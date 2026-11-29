@@ -3,10 +3,35 @@ import { ChevronRight, ChevronDown } from "lucide-react";
 import { motion, type Variants } from "motion/react";
 import { cn } from "../../../lib/asr-utils";
 
-const ALL_HERO_VIDEOS = [
-  "/jason-bergeron-UMC-1.mp4",
-  "/olof-wood-tac-stride-plyo-stick.mp4",
+interface HeroVideoAsset {
+  src: string;
+  fallbackSrc: string;
+  poster: string;
+}
+
+const ALL_HERO_VIDEOS: HeroVideoAsset[] = [
+  {
+    src: "/jason-bergeron-UMC-1.mp4",
+    fallbackSrc:
+      "https://raw.githubusercontent.com/ryanmford/apexskillrun-old/main/public/jason-bergeron-UMC-1.mp4",
+    poster: "/posters/jason-bergeron-UMC-1.webp",
+  },
+  {
+    src: "/olof-wood-tac-stride-plyo-stick.mp4",
+    fallbackSrc:
+      "https://raw.githubusercontent.com/ryanmford/apexskillrun-old/main/public/olof-wood-tac-stride-plyo-stick.mp4",
+    poster: "/posters/olof-wood-tac-stride-plyo-stick.webp",
+  },
 ];
+
+function resolveWorkingSrc(
+  video: HeroVideoAsset,
+  failedUrls: string[],
+): string | null {
+  if (!failedUrls.includes(video.src)) return video.src;
+  if (!failedUrls.includes(video.fallbackSrc)) return video.fallbackSrc;
+  return null;
+}
 
 interface HomeHeroProps {
   theme: "light" | "dark";
@@ -17,12 +42,7 @@ interface HomeHeroProps {
 
 export const HomeHero = React.memo(
   ({ theme, onGetStarted, onJumpToContent, itemVariants }: HomeHeroProps) => {
-    const [failedVideos, setFailedVideos] = React.useState<string[]>([]);
-
-    const availableVideos = useMemo(() => {
-      const working = ALL_HERO_VIDEOS.filter((v) => !failedVideos.includes(v));
-      return working.length > 0 ? working : [ALL_HERO_VIDEOS[0]];
-    }, [failedVideos]);
+    const [failedUrls, setFailedUrls] = React.useState<string[]>([]);
 
     const [activeVideoIndex, setActiveVideoIndex] = React.useState(() => {
       const key = "asr_skill_hero_video_index";
@@ -31,7 +51,11 @@ export const HomeHero = React.memo(
         const saved = sessionStorage.getItem(key);
         if (saved !== null) {
           const parsed = parseInt(saved, 10);
-          if (!Number.isNaN(parsed) && parsed >= 0 && parsed < ALL_HERO_VIDEOS.length) {
+          if (
+            !Number.isNaN(parsed) &&
+            parsed >= 0 &&
+            parsed < ALL_HERO_VIDEOS.length
+          ) {
             nextIndex = (parsed + 1) % ALL_HERO_VIDEOS.length;
           }
         }
@@ -42,15 +66,29 @@ export const HomeHero = React.memo(
       return nextIndex;
     });
 
-    const currentVideoSrc = useMemo(() => {
-      const preferred = ALL_HERO_VIDEOS[activeVideoIndex] || ALL_HERO_VIDEOS[0];
-      return failedVideos.includes(preferred) ? availableVideos[0] : preferred;
-    }, [activeVideoIndex, failedVideos, availableVideos]);
+    const workingEntries = useMemo(
+      () =>
+        ALL_HERO_VIDEOS.map((video, index) => ({
+          index,
+          video,
+          src: resolveWorkingSrc(video, failedUrls),
+        })).filter(
+          (entry): entry is { index: number; video: HeroVideoAsset; src: string } =>
+            entry.src !== null,
+        ),
+      [failedUrls],
+    );
 
-    const currentPosterSrc = useMemo(() => {
-      const base = currentVideoSrc.replace(/^\//, "").replace(/\.mp4$/i, "");
-      return `/posters/${base}.webp`;
-    }, [currentVideoSrc]);
+    const activeEntry = useMemo(() => {
+      const preferred = workingEntries.find((e) => e.index === activeVideoIndex);
+      return preferred ?? workingEntries[0] ?? null;
+    }, [workingEntries, activeVideoIndex]);
+
+    const currentVideoSrc = activeEntry?.src ?? null;
+    const currentPosterSrc =
+      activeEntry?.video.poster ??
+      ALL_HERO_VIDEOS[activeVideoIndex]?.poster ??
+      ALL_HERO_VIDEOS[0].poster;
 
     const videoRef = React.useRef<HTMLVideoElement>(null);
     const heroContainerRef = React.useRef<HTMLDivElement>(null);
@@ -65,7 +103,8 @@ export const HomeHero = React.memo(
       reducedMotionRef.current = Boolean(mq?.matches);
 
       const video = videoRef.current;
-      if (!video) return;
+      if (!video || !currentVideoSrc) return;
+      video.muted = true;
       video.load();
       if (reducedMotionRef.current) {
         video.pause();
@@ -94,6 +133,7 @@ export const HomeHero = React.memo(
           isHeroVisibleRef.current &&
           (typeof document === "undefined" || document.visibilityState === "visible");
         if (shouldPlay) {
+          video.muted = true;
           if (video.paused) video.play()?.catch(() => {});
         } else if (!video.paused) {
           video.pause();
@@ -127,12 +167,21 @@ export const HomeHero = React.memo(
     }, []);
 
     const handleVideoError = React.useCallback(() => {
-      setFailedVideos((prev) =>
+      if (!currentVideoSrc) return;
+      setFailedUrls((prev) =>
         prev.includes(currentVideoSrc) ? prev : [...prev, currentVideoSrc],
       );
     }, [currentVideoSrc]);
 
-    const allFailed = failedVideos.length >= ALL_HERO_VIDEOS.length;
+    const handleVideoEnded = React.useCallback(() => {
+      if (workingEntries.length <= 1) return;
+      setActiveVideoIndex((prev) => {
+        const currentPos = workingEntries.findIndex((e) => e.index === prev);
+        const nextEntry =
+          workingEntries[(currentPos + 1) % workingEntries.length];
+        return nextEntry ? nextEntry.index : (prev + 1) % ALL_HERO_VIDEOS.length;
+      });
+    }, [workingEntries]);
 
     return (
       <motion.div
@@ -144,7 +193,7 @@ export const HomeHero = React.memo(
         )}
       >
         <div className="absolute inset-0 z-0 bg-black">
-          {!allFailed ? (
+          {currentVideoSrc ? (
             <video
               ref={videoRef}
               src={currentVideoSrc}
@@ -153,18 +202,17 @@ export const HomeHero = React.memo(
               autoPlay
               playsInline
               muted
-              onEnded={() => {
-                setActiveVideoIndex(
-                  (prev) => (prev + 1) % ALL_HERO_VIDEOS.length,
-                );
-              }}
+              loop={workingEntries.length <= 1}
+              onEnded={handleVideoEnded}
               onError={handleVideoError}
               className="w-full h-full object-cover opacity-85 transition-opacity duration-700"
             />
           ) : (
-            <div
-              className="w-full h-full object-cover opacity-60 bg-center bg-cover"
-              style={{ backgroundImage: "url('/asr.png')" }}
+            <img
+              src={currentPosterSrc}
+              alt=""
+              aria-hidden="true"
+              className="w-full h-full object-cover opacity-85"
             />
           )}
           <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_0%,rgba(0,0,0,0.6)_100%)] pointer-events-none" />
