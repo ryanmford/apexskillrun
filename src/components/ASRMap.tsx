@@ -1,1300 +1,877 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import React, { useEffect, useRef, useContext, forwardRef, useImperativeHandle } from "react";
-import { Plus, Minus, Satellite, Map as MapIcon } from "lucide-react";
-import L from "leaflet";
-import "leaflet/dist/leaflet.css";
-import "leaflet.markercluster";
-import "leaflet.markercluster/dist/MarkerCluster.css";
-import "leaflet.markercluster/dist/MarkerCluster.Default.css";
-
-import { trackEvent, cn, getSkillRating, getSkillTierConfig } from "../lib/asr-utils";
-import { getMapboxTileUrls } from "../lib/mapbox";
-import { ThemeContext } from "../theme-context";
-import { useAppStore } from "../store/useAppStore";
+import React, {
+  useEffect,
+  useRef,
+  useImperativeHandle,
+  forwardRef,
+  useMemo,
+  useCallback,
+} from "react";
+import mapboxgl from "mapbox-gl";
+import "mapbox-gl/dist/mapbox-gl.css";
+import { Crosshair, Layers, RotateCcw } from "lucide-react";
 import { SkillData } from "../types";
+import { useAppStore } from "../store/useAppStore";
+import { cn } from "../lib/asr-utils";
+import { getMapboxAccessToken, getMapboxGlStyleUrl } from "../lib/mapbox";
+import {
+  DEFAULT_WORLD_CENTER,
+  DEFAULT_WORLD_ZOOM,
+  SINGLE_PIN_ZOOM,
+  getAtmosphereFog,
+  buildChallengesGeoJson,
+  buildSelectedGeoJson,
+  buildUserAccuracyGeoJson,
+  computeClusterExtent,
+  resolveClusterClickCamera,
+  normalizeHeading,
+} from "./views/map/map-utils";
 
-export interface ASRMapProps {
-  challenges?: SkillData[];
-  totalSkills?: number;
-  searchQuery?: string;
-  onSkillClick?: (skill: SkillData) => void;
-  onPinClick?: (skill: SkillData) => void;
-  onBoundsChange?: (bounds: { north: number; south: number; east: number; west: number }) => void;
-  onMapClick?: () => void;
-  theme?: string | null;
-  className?: string;
-  hideControls?: boolean;
-  isSidebarOpen?: boolean;
+interface MapBounds {
+  north: number;
+  south: number;
+  east: number;
+  west: number;
 }
 
-const MERCATOR_BOUNDS: L.LatLngBoundsExpression = [
-  [-85.05112878, -179.9999],
-  [85.05112878, 179.9999],
-];
+interface ASRMapProps {
+  challenges: SkillData[];
+  totalSkills?: number;
+  searchQuery?: string;
+  theme: "light" | "dark";
+  onSkillClick?: (challenge: SkillData) => void;
+  onPinClick?: (challenge: SkillData) => void;
+  onOpenStackedPicker?: (challenges: SkillData[]) => void;
+  onMapClick?: () => void;
+  onBoundsChange?: (bounds: MapBounds) => void;
+  clearedSet?: Set<string>;
+  upgradeDeltaMap?: Map<string, number>;
+  isSidebarOpen?: boolean;
+  className?: string;
+}
 
-export const ASRMap = forwardRef(({
-  challenges = [],
-  totalSkills = 0,
-  searchQuery = "",
-  onSkillClick,
-  onPinClick,
-  onBoundsChange,
-  onMapClick,
-  theme: propTheme,
-  className,
-  hideControls = false,
-  isSidebarOpen = true,
-}: ASRMapProps, ref: any) => {
-  const contextTheme = useContext(ThemeContext);
-  const theme = propTheme || contextTheme;
-  const isDark = theme === "dark";
+export interface ASRMapHandle {
+  resetView: () => void;
+  fitToChallenges: () => void;
+  frameSkillAndUser: (coords: [number, number]) => void;
+  locateUser: () => void;
+  flyToCoords: (coords: [number, number], zoom?: number) => void;
+}
 
-  const activeSkillId = useAppStore(s => s.activeSkillId);
-  const activeSkillIdRef = useRef(activeSkillId);
-  useEffect(() => {
-    activeSkillIdRef.current = activeSkillId;
-  }, [activeSkillId]);
+const SOURCE_CHALLENGES = "asr-challenges";
+const SOURCE_SELECTED = "asr-selected";
+const SOURCE_USER_ACCURACY = "asr-user-accuracy";
 
-  const isSidebarOpenRef = useRef(isSidebarOpen);
-  useEffect(() => {
-    isSidebarOpenRef.current = isSidebarOpen;
-  }, [isSidebarOpen]);
+const LAYER_CLUSTERS = "asr-clusters";
+const LAYER_CLUSTER_COUNT = "asr-cluster-count";
+const LAYER_UNCLUSTERED_UPGRADE_RING = "asr-unclustered-upgrade-ring";
+const LAYER_UNCLUSTERED_CLEARED_RING = "asr-unclustered-cleared-ring";
+const LAYER_UNCLUSTERED_PIN = "asr-unclustered-pin";
+const LAYER_UNCLUSTERED_STACK_BADGE = "asr-unclustered-stack-badge";
+const LAYER_SELECTED_PULSE = "asr-selected-pulse";
+const LAYER_USER_ACCURACY_FILL = "asr-user-accuracy-fill";
+const LAYER_USER_ACCURACY_LINE = "asr-user-accuracy-line";
 
-  const isLocating = useAppStore(s => s.isMapLocating);
-  const setIsLocating = useAppStore(s => s.setIsMapLocating);
-  const mapReady = useAppStore(s => s.isMapReady);
-  const setMapReady = useAppStore(s => s.setIsMapReady);
-  const userLocation = useAppStore(s => s.userLocation);
-  const setUserLocation = useAppStore(s => s.setUserLocation);
-  const setMapViewport = useAppStore(s => s.setMapViewport);
-  const mapLayerMode = useAppStore(s => s.mapLayerMode);
-  const setMapLayerMode = useAppStore(s => s.setMapLayerMode);
-  const setSkillSortMode = useAppStore(s => s.setSkillSortMode);
-  
-  const mapContainerRef = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<L.Map | null>(null);
-  const clusterGroupRef = useRef<L.MarkerClusterGroup | null>(null);
-  const tileLayersRef = useRef<{ light?: L.TileLayer; dark?: L.TileLayer; satellite?: L.TileLayer }>({});
-  const activeTileLayerRef = useRef<L.TileLayer | null>(null);
-  const layerSwapCleanupRef = useRef<(() => void) | null>(null);
-  const markersRef = useRef<Map<string, L.Marker>>(new Map());
-  const skillDataRef = useRef<Map<string, SkillData>>(new Map());
-  const skillCoordsRef = useRef<Map<string, [number, number]>>(new Map());
-  const userMarkerRef = useRef<L.Marker | null>(null);
-  const watchIdRef = useRef<number | null>(null);
-  const locateTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const headingDegRef = useRef<number | null>(null);
-  const orientationListenerRef = useRef<((e: DeviceOrientationEvent) => void) | null>(null);
-  const hoveredMarkerIdRef = useRef<string | null>(null);
-  const prevActiveIdRef = useRef<string | null>(null);
-  const prevIsDarkRenderedRef = useRef<boolean | null>(null);
-  const prevUserLocRenderedRef = useRef<[number, number] | null>(null);
-  const isDarkRef = useRef(isDark);
-  isDarkRef.current = isDark;
+function buildUserLocationDom(theme: "light" | "dark"): {
+  root: HTMLDivElement;
+  headingWrap: HTMLDivElement;
+} {
+  const root = document.createElement("div");
+  root.className = "asr-location-puck";
+  root.innerHTML = `
+    <div class="asr-location-halo"></div>
+    <div class="asr-location-pulse-ring"></div>
+    <div class="asr-location-heading-wrap">
+      <svg class="asr-location-heading-cone" viewBox="0 0 80 80" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <radialGradient id="asr-pov-grad" cx="40" cy="40" r="36" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#a855f7" stop-opacity="0.55" />
+            <stop offset="100%" stop-color="#a855f7" stop-opacity="0" />
+          </radialGradient>
+        </defs>
+        <path d="M40 40 L22 8 A36 36 0 0 1 58 8 Z" fill="url(#asr-pov-grad)" />
+      </svg>
+    </div>
+    <div class="asr-location-base ${theme === "dark" ? "asr-location-base--dark" : ""}">
+      <div class="asr-location-core"></div>
+    </div>
+  `;
+  const headingWrap = root.querySelector(".asr-location-heading-wrap") as HTMLDivElement;
+  return { root, headingWrap };
+}
 
-  const getDesktopPanelOffset = React.useCallback(() => {
-    if (window.innerWidth < 768 || !isSidebarOpenRef.current) return 0;
-    return window.innerWidth >= 1024 ? 450 : 400;
-  }, []);
+export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
+  (
+    {
+      challenges,
+      searchQuery,
+      theme,
+      onSkillClick,
+      onPinClick,
+      onOpenStackedPicker,
+      onMapClick,
+      onBoundsChange,
+      clearedSet,
+      upgradeDeltaMap,
+      isSidebarOpen,
+      className,
+    },
+    ref,
+  ) => {
+    const containerRef = useRef<HTMLDivElement>(null);
+    const mapRef = useRef<mapboxgl.Map | null>(null);
+    const styleLoadedRef = useRef(false);
+    const userMarkerRef = useRef<mapboxgl.Marker | null>(null);
+    const headingWrapRef = useRef<HTMLDivElement | null>(null);
+    const watchIdRef = useRef<number | null>(null);
+    const currentStyleKeyRef = useRef<string>("");
 
-  const fitMapToSkills = React.useCallback(() => {
-    if (!mapReady || !mapRef.current || !challenges) return;
+    const activeSkillId = useAppStore((s) => s.activeSkillId);
+    const userLocation = useAppStore((s) => s.userLocation);
+    const setUserLocation = useAppStore((s) => s.setUserLocation);
+    const userLocationAccuracy = useAppStore((s) => s.userLocationAccuracy);
+    const setUserLocationAccuracy = useAppStore((s) => s.setUserLocationAccuracy);
+    const isMapLocating = useAppStore((s) => s.isMapLocating);
+    const setIsMapLocating = useAppStore((s) => s.setIsMapLocating);
+    const setIsMapReady = useAppStore((s) => s.setIsMapReady);
+    const mapViewport = useAppStore((s) => s.mapViewport);
+    const setMapViewport = useAppStore((s) => s.setMapViewport);
+    const mapLayerMode = useAppStore((s) => s.mapLayerMode);
+    const setMapLayerMode = useAppStore((s) => s.setMapLayerMode);
+    const setSkillSortMode = useAppStore((s) => s.setSkillSortMode);
 
-    const bounds = L.latLngBounds([]);
-    let validCoordsCount = 0;
-    let lastValidCoord: [number, number] | null = null;
-
-    challenges.forEach((c: any) => {
-      if (c.parsedCoords && !c.isDivider) {
-        bounds.extend(c.parsedCoords);
-        validCoordsCount++;
-        lastValidCoord = c.parsedCoords;
-      }
+    // Refs to keep Mapbox event listeners fresh without re-binding
+    const callbacksRef = useRef({
+      onSkillClick,
+      onPinClick,
+      onOpenStackedPicker,
+      onMapClick,
+      onBoundsChange,
     });
+    callbacksRef.current = {
+      onSkillClick,
+      onPinClick,
+      onOpenStackedPicker,
+      onMapClick,
+      onBoundsChange,
+    };
 
-    if (validCoordsCount === 1 && lastValidCoord) {
-      const isDesktop = window.innerWidth >= 768;
-      const panelWidth = getDesktopPanelOffset();
-      const pt = mapRef.current.project(lastValidCoord, 16);
-      if (isDesktop) pt.x -= panelWidth / 2;
-      else pt.y += window.innerHeight * 0.15; // Offset for mobile bottom drawer
-      const targetLatLng = mapRef.current.unproject(pt, 16);
-      mapRef.current.flyTo(targetLatLng, 16, { duration: 1.5 });
-    } else if (validCoordsCount > 1) {
-      if (bounds.isValid()) {
-        const isDesktop = window.innerWidth >= 768;
-        const panelWidth = getDesktopPanelOffset();
-        const spanMeters = bounds.getNorthEast().distanceTo(bounds.getSouthWest());
-        const targetMaxZoom = spanMeters < 80 ? 20 : spanMeters < 300 ? 18 : 15;
-        mapRef.current.fitBounds(bounds, {
-          paddingTopLeft: isDesktop ? [panelWidth + (panelWidth > 0 ? 16 : 50), 50] : [16, 50],
-          paddingBottomRight: isDesktop ? [50, 50] : [16, window.innerHeight * 0.3 + 50],
-          maxZoom: targetMaxZoom,
-          duration: 1.5,
-        });
-      }
-    } else {
-      const isMobile = window.innerWidth < 768;
-      const defaultCenter: L.LatLngTuple = isMobile ? [28, -100] : [15, -90];
-      const defaultZoom = isMobile ? 2 : 3;
-      mapRef.current.flyTo(defaultCenter, defaultZoom, { duration: 1.5 });
-    }
-  }, [challenges, mapReady, getDesktopPanelOffset]);
+    const { geojson: challengesGeoJson, stacksByCoordKey } = useMemo(
+      () => buildChallengesGeoJson(challenges, { clearedSet, upgradeDeltaMap }),
+      [challenges, clearedSet, upgradeDeltaMap],
+    );
 
-  const resetViewToDefault = React.useCallback(() => {
-    if (!mapReady || !mapRef.current) return;
-    setMapViewport(null);
-    const isMobile = window.innerWidth < 768;
-    const defaultCenter: L.LatLngTuple = isMobile ? [28, -100] : [15, -90];
-    const defaultZoom = isMobile ? 2 : 3;
-    mapRef.current.stop();
-    mapRef.current.flyTo(defaultCenter, defaultZoom, { duration: 1.0 });
-  }, [mapReady, setMapViewport]);
+    const stacksRef = useRef(stacksByCoordKey);
+    stacksRef.current = stacksByCoordKey;
 
-  const frameSkillAndUser = React.useCallback((skillCoords: [number, number]) => {
-    if (!mapReady || !mapRef.current) return;
-    const map = mapRef.current;
-    map.stop();
-    const currentLoc = useAppStore.getState().userLocation;
-    const isDesktop = window.innerWidth >= 768;
-    const panelWidth = getDesktopPanelOffset();
+    const activeSkill = useMemo(() => {
+      if (!activeSkillId) return null;
+      const upper = activeSkillId.toUpperCase();
+      return challenges.find((c) => (c.name || "").toUpperCase() === upper) || null;
+    }, [activeSkillId, challenges]);
 
-    if (currentLoc) {
-      const bounds = L.latLngBounds([currentLoc, skillCoords]);
-      const distMeters = L.latLng(currentLoc).distanceTo(skillCoords);
-      map.fitBounds(bounds, {
-        paddingTopLeft: isDesktop ? [panelWidth + 48, 64] : [36, 64],
-        paddingBottomRight: isDesktop ? [64, 64] : [36, window.innerHeight * 0.35 + 48],
-        maxZoom: distMeters < 120 ? 19 : 16,
-        duration: 1.25,
+    const selectedGeoJson = useMemo(() => buildSelectedGeoJson(activeSkill), [activeSkill]);
+
+    const accuracyGeoJson = useMemo(
+      () =>
+        buildUserAccuracyGeoJson(
+          userLocation ? userLocation[0] : null,
+          userLocation ? userLocation[1] : null,
+          userLocationAccuracy,
+        ),
+      [userLocation, userLocationAccuracy],
+    );
+
+    const latestGeoRef = useRef({ challengesGeoJson, selectedGeoJson, accuracyGeoJson });
+    latestGeoRef.current = { challengesGeoJson, selectedGeoJson, accuracyGeoJson };
+
+    const getMapPadding = useCallback(() => {
+      const isDesktop = typeof window !== "undefined" && window.innerWidth >= 768;
+      return {
+        top: 64,
+        right: 56,
+        bottom: isDesktop ? 56 : 180,
+        left: isDesktop && isSidebarOpen ? 460 : 48,
+      };
+    }, [isSidebarOpen]);
+
+    const emitBounds = useCallback((map: mapboxgl.Map) => {
+      const b = map.getBounds();
+      if (!b) return;
+      callbacksRef.current.onBoundsChange?.({
+        north: b.getNorth(),
+        south: b.getSouth(),
+        east: b.getEast(),
+        west: b.getWest(),
       });
-    } else {
-      const pt = map.project(skillCoords, 18);
-      if (isDesktop) pt.x -= panelWidth / 2;
-      else pt.y += window.innerHeight * 0.18;
-      map.flyTo(map.unproject(pt, 18), 18, { duration: 1.25 });
-    }
-  }, [mapReady, getDesktopPanelOffset]);
+    }, []);
 
-  const applyHeadingToDom = React.useCallback((deg: number | null) => {
-    const el = userMarkerRef.current?.getElement();
-    if (!el) return;
-    const wrap = el.querySelector(".asr-location-heading-wrap") as HTMLElement | null;
-    if (!wrap) return;
-    if (deg === null || Number.isNaN(deg)) {
-      wrap.style.opacity = "0";
-    } else {
-      wrap.style.opacity = "1";
-      wrap.style.transform = `rotate3d(0, 0, 1, ${deg.toFixed(1)}deg)`;
-    }
-  }, []);
-
-  const createUserLocationIcon = React.useCallback((currentIsDark: boolean) => {
-    const h = headingDegRef.current;
-    const headingStyle = h !== null && !Number.isNaN(h)
-      ? `opacity: 1; transform: rotate3d(0, 0, 1, ${h.toFixed(1)}deg);`
-      : `opacity: 0;`;
-
-    return L.divIcon({
-      html: `
-        <div class="asr-location-puck">
-          <div class="asr-location-heading-wrap" style="${headingStyle}">
-            <svg class="asr-location-heading-cone" viewBox="0 0 80 80" fill="none">
-              <defs>
-                <radialGradient id="asrHeadingBeamGrad" cx="40" cy="40" r="36" gradientUnits="userSpaceOnUse">
-                  <stop offset="18%" stop-color="#4285F4" stop-opacity="0.55" />
-                  <stop offset="100%" stop-color="#4285F4" stop-opacity="0" />
-                </radialGradient>
-              </defs>
-              <path d="M40 40 L21 6 A39 39 0 0 1 59 6 Z" fill="url(#asrHeadingBeamGrad)" />
-            </svg>
-          </div>
-          <div class="asr-location-halo"></div>
-          <div class="asr-location-pulse-ring"></div>
-          <div class="asr-location-base ${currentIsDark ? "asr-location-base--dark" : ""}">
-            <div class="asr-location-core"></div>
-          </div>
-        </div>
-      `,
-      className: "asr-user-location-marker",
-      iconSize: [80, 80],
-      iconAnchor: [40, 40],
-    });
-  }, []);
-
-  const startCompassTracking = React.useCallback(() => {
-    if (orientationListenerRef.current || typeof window === "undefined") return;
-
-    const attachListener = () => {
-      if (orientationListenerRef.current) return;
-      const handler = (event: DeviceOrientationEvent & { webkitCompassHeading?: number }) => {
-        let heading: number | null = null;
-        if (typeof event.webkitCompassHeading === "number" && event.webkitCompassHeading >= 0) {
-          heading = event.webkitCompassHeading;
-        } else if (event.absolute && typeof event.alpha === "number") {
-          heading = (360 - event.alpha) % 360;
-        } else if (typeof event.alpha === "number") {
-          heading = (360 - event.alpha) % 360;
+    const setupSourcesAndLayers = useCallback(
+      (map: mapboxgl.Map) => {
+        const isSat = mapLayerMode === "satellite";
+        try {
+          map.setProjection("globe");
+          map.setFog(getAtmosphereFog(theme, isSat) as any);
+        } catch {
+          // ignore if fog/globe unsupported in headless renderer
         }
-        if (heading !== null && !Number.isNaN(heading)) {
-          headingDegRef.current = heading;
-          applyHeadingToDom(heading);
+
+        const {
+          challengesGeoJson: cGeo,
+          selectedGeoJson: sGeo,
+          accuracyGeoJson: aGeo,
+        } = latestGeoRef.current;
+
+        // 1. User Accuracy Polygon
+        if (!map.getSource(SOURCE_USER_ACCURACY)) {
+          map.addSource(SOURCE_USER_ACCURACY, {
+            type: "geojson",
+            data: aGeo,
+          });
+        }
+        if (!map.getLayer(LAYER_USER_ACCURACY_FILL)) {
+          map.addLayer({
+            id: LAYER_USER_ACCURACY_FILL,
+            type: "fill",
+            source: SOURCE_USER_ACCURACY,
+            paint: {
+              "fill-color": "#a855f7",
+              "fill-opacity": 0.14,
+            },
+          });
+        }
+        if (!map.getLayer(LAYER_USER_ACCURACY_LINE)) {
+          map.addLayer({
+            id: LAYER_USER_ACCURACY_LINE,
+            type: "line",
+            source: SOURCE_USER_ACCURACY,
+            paint: {
+              "line-color": "#a855f7",
+              "line-width": 1.5,
+              "line-opacity": 0.45,
+            },
+          });
+        }
+
+        // 2. Challenges GeoJSON Source (GPU-clustered)
+        if (!map.getSource(SOURCE_CHALLENGES)) {
+          map.addSource(SOURCE_CHALLENGES, {
+            type: "geojson",
+            data: cGeo,
+            cluster: true,
+            clusterMaxZoom: 13,
+            clusterRadius: 46,
+          });
+        }
+
+        // Cluster Bubbles
+        if (!map.getLayer(LAYER_CLUSTERS)) {
+          map.addLayer({
+            id: LAYER_CLUSTERS,
+            type: "circle",
+            source: SOURCE_CHALLENGES,
+            filter: ["has", "point_count"],
+            paint: {
+              "circle-color":
+                theme === "dark" || isSat ? "#18181b" : "#ffffff",
+              "circle-stroke-color": "#a855f7",
+              "circle-stroke-width": 2.5,
+              "circle-radius": [
+                "step",
+                ["get", "point_count"],
+                17,
+                10,
+                21,
+                35,
+                25,
+                100,
+                30,
+              ],
+            },
+          });
+        }
+
+        if (!map.getLayer(LAYER_CLUSTER_COUNT)) {
+          map.addLayer({
+            id: LAYER_CLUSTER_COUNT,
+            type: "symbol",
+            source: SOURCE_CHALLENGES,
+            filter: ["has", "point_count"],
+            layout: {
+              "text-field": ["get", "point_count_abbreviated"],
+              "text-size": 12,
+              "text-font": ["DIN Pro Bold", "Arial Unicode MS Bold"],
+              "text-allow-overlap": true,
+            },
+            paint: {
+              "text-color": theme === "dark" || isSat ? "#ffffff" : "#18181b",
+            },
+          });
+        }
+
+        // Upgrade Radar outer violet ring (challenges that raise pinned player's Rating)
+        if (!map.getLayer(LAYER_UNCLUSTERED_UPGRADE_RING)) {
+          map.addLayer({
+            id: LAYER_UNCLUSTERED_UPGRADE_RING,
+            type: "circle",
+            source: SOURCE_CHALLENGES,
+            filter: [
+              "all",
+              ["!", ["has", "point_count"]],
+              ["==", ["get", "raisesRating"], true],
+            ],
+            paint: {
+              "circle-radius": 14,
+              "circle-color": "rgba(168, 85, 247, 0.25)",
+              "circle-stroke-color": "#a855f7",
+              "circle-stroke-width": 2,
+            },
+          });
+        }
+
+        // Cleared outer emerald ring (challenges sent by pinned player)
+        if (!map.getLayer(LAYER_UNCLUSTERED_CLEARED_RING)) {
+          map.addLayer({
+            id: LAYER_UNCLUSTERED_CLEARED_RING,
+            type: "circle",
+            source: SOURCE_CHALLENGES,
+            filter: [
+              "all",
+              ["!", ["has", "point_count"]],
+              ["==", ["get", "cleared"], true],
+            ],
+            paint: {
+              "circle-radius": 12.5,
+              "circle-color": "rgba(16, 185, 129, 0.22)",
+              "circle-stroke-color": "#10b981",
+              "circle-stroke-width": 2,
+            },
+          });
+        }
+
+        // Unclustered Tier-Colored Challenge Pin
+        if (!map.getLayer(LAYER_UNCLUSTERED_PIN)) {
+          map.addLayer({
+            id: LAYER_UNCLUSTERED_PIN,
+            type: "circle",
+            source: SOURCE_CHALLENGES,
+            filter: ["!", ["has", "point_count"]],
+            paint: {
+              "circle-color": ["get", "tierColor"],
+              "circle-radius": [
+                "case",
+                [">", ["get", "stackCount"], 1],
+                9.5,
+                7.5,
+              ],
+              "circle-stroke-color":
+                theme === "dark" || isSat ? "#09090b" : "#ffffff",
+              "circle-stroke-width": 2.2,
+            },
+          });
+        }
+
+        // Stack Count Label (when 2+ challenges share the same GPS pin)
+        if (!map.getLayer(LAYER_UNCLUSTERED_STACK_BADGE)) {
+          map.addLayer({
+            id: LAYER_UNCLUSTERED_STACK_BADGE,
+            type: "symbol",
+            source: SOURCE_CHALLENGES,
+            filter: [
+              "all",
+              ["!", ["has", "point_count"]],
+              [">", ["get", "stackCount"], 1],
+            ],
+            layout: {
+              "text-field": ["to-string", ["get", "stackCount"]],
+              "text-size": 10,
+              "text-font": ["DIN Pro Bold", "Arial Unicode MS Bold"],
+              "text-allow-overlap": true,
+            },
+            paint: {
+              "text-color": "#ffffff",
+            },
+          });
+        }
+
+        // 3. Selected / Hovered Highlight Halo
+        if (!map.getSource(SOURCE_SELECTED)) {
+          map.addSource(SOURCE_SELECTED, {
+            type: "geojson",
+            data: sGeo,
+          });
+        }
+        if (!map.getLayer(LAYER_SELECTED_PULSE)) {
+          map.addLayer({
+            id: LAYER_SELECTED_PULSE,
+            type: "circle",
+            source: SOURCE_SELECTED,
+            paint: {
+              "circle-radius": 17,
+              "circle-color": "rgba(168, 85, 247, 0.22)",
+              "circle-stroke-color": "#ffffff",
+              "circle-stroke-width": 2.5,
+            },
+          });
+        }
+      },
+      [theme, mapLayerMode],
+    );
+
+    // Initialize Mapbox GL instance once
+    useEffect(() => {
+      if (!containerRef.current) return;
+
+      mapboxgl.accessToken = getMapboxAccessToken();
+      const initialStyleKey =
+        mapLayerMode === "satellite" ? "satellite" : theme;
+      currentStyleKeyRef.current = initialStyleKey;
+
+      const initialCenter: [number, number] = mapViewport
+        ? [mapViewport.center[1], mapViewport.center[0]]
+        : DEFAULT_WORLD_CENTER;
+      const initialZoom = mapViewport ? mapViewport.zoom : DEFAULT_WORLD_ZOOM;
+
+      const map = new mapboxgl.Map({
+        container: containerRef.current,
+        style: getMapboxGlStyleUrl(initialStyleKey),
+        center: initialCenter,
+        zoom: initialZoom,
+        minZoom: 1.2,
+        maxZoom: 19,
+        attributionControl: false,
+        pitchWithRotate: false,
+      });
+
+      map.addControl(
+        new mapboxgl.AttributionControl({ compact: true }),
+        "bottom-right",
+      );
+
+      mapRef.current = map;
+
+      map.on("style.load", () => {
+        styleLoadedRef.current = true;
+        setupSourcesAndLayers(map);
+        setIsMapReady(true);
+        emitBounds(map);
+      });
+
+      map.on("moveend", () => {
+        emitBounds(map);
+        const c = map.getCenter();
+        setMapViewport({
+          center: [c.lat, c.lng],
+          zoom: map.getZoom(),
+        });
+      });
+
+      // Cluster click -> decisive zoom jump
+      map.on("click", LAYER_CLUSTERS, (e) => {
+        const features = map.queryRenderedFeatures(e.point, {
+          layers: [LAYER_CLUSTERS],
+        });
+        const feature = features[0];
+        if (!feature || feature.geometry.type !== "Point") return;
+        const clusterId = feature.properties?.cluster_id;
+        const clusterCoords = feature.geometry.coordinates as [number, number];
+        const source = map.getSource(SOURCE_CHALLENGES) as mapboxgl.GeoJSONSource | undefined;
+        if (!source || clusterId === undefined) return;
+
+        source.getClusterExpansionZoom(clusterId, (err, expansionZoom) => {
+          source.getClusterLeaves(clusterId, 100, 0, (leafErr, leaves) => {
+            const leafCoords: Array<[number, number]> = [];
+            if (!leafErr && Array.isArray(leaves)) {
+              for (const leaf of leaves) {
+                if (leaf.geometry.type === "Point") {
+                  leafCoords.push(leaf.geometry.coordinates as [number, number]);
+                }
+              }
+            }
+            const extent = computeClusterExtent(leafCoords);
+            const target = resolveClusterClickCamera(
+              map.getZoom(),
+              err ? null : expansionZoom ?? null,
+              clusterCoords,
+              extent,
+            );
+            map.easeTo({
+              center: target.center,
+              zoom: target.zoom,
+              duration: 550,
+            });
+          });
+        });
+      });
+
+      // Unclustered pin click -> StackedSpotPicker if co-located, else inspect challenge
+      map.on("click", LAYER_UNCLUSTERED_PIN, (e) => {
+        const features = map.queryRenderedFeatures(e.point, {
+          layers: [LAYER_UNCLUSTERED_PIN],
+        });
+        const feature = features[0];
+        if (!feature) return;
+        const coordKey = String(feature.properties?.coordKey || "");
+        const stack = stacksRef.current.get(coordKey) || [];
+        if (stack.length > 1 && callbacksRef.current.onOpenStackedPicker) {
+          callbacksRef.current.onOpenStackedPicker(stack);
+        } else if (stack.length >= 1) {
+          const chosen = stack[0];
+          if (callbacksRef.current.onPinClick) {
+            callbacksRef.current.onPinClick(chosen);
+          } else {
+            callbacksRef.current.onSkillClick?.(chosen);
+          }
+        }
+      });
+
+      // Background map click
+      map.on("click", (e) => {
+        const hit = map.queryRenderedFeatures(e.point, {
+          layers: [LAYER_CLUSTERS, LAYER_UNCLUSTERED_PIN].filter((id) =>
+            Boolean(map.getLayer(id)),
+          ),
+        });
+        if (hit.length === 0) {
+          callbacksRef.current.onMapClick?.();
+        }
+      });
+
+      // Pointer cursor feedback
+      const setPointer = () => {
+        map.getCanvas().style.cursor = "pointer";
+      };
+      const resetPointer = () => {
+        map.getCanvas().style.cursor = "";
+      };
+      map.on("mouseenter", LAYER_CLUSTERS, setPointer);
+      map.on("mouseleave", LAYER_CLUSTERS, resetPointer);
+      map.on("mouseenter", LAYER_UNCLUSTERED_PIN, setPointer);
+      map.on("mouseleave", LAYER_UNCLUSTERED_PIN, resetPointer);
+
+      return () => {
+        styleLoadedRef.current = false;
+        userMarkerRef.current?.remove();
+        userMarkerRef.current = null;
+        if (watchIdRef.current !== null && navigator.geolocation) {
+          navigator.geolocation.clearWatch(watchIdRef.current);
+          watchIdRef.current = null;
+        }
+        map.remove();
+        mapRef.current = null;
+      };
+    }, []);
+
+    // Switch style when theme or satellite toggle changes
+    useEffect(() => {
+      const map = mapRef.current;
+      if (!map) return;
+      const desiredKey = mapLayerMode === "satellite" ? "satellite" : theme;
+      if (currentStyleKeyRef.current === desiredKey) return;
+      currentStyleKeyRef.current = desiredKey;
+      styleLoadedRef.current = false;
+      map.setStyle(getMapboxGlStyleUrl(desiredKey));
+    }, [theme, mapLayerMode]);
+
+    // Push updated challenges GeoJSON to GPU source without recreating map
+    useEffect(() => {
+      const map = mapRef.current;
+      if (!map || !styleLoadedRef.current) return;
+      const src = map.getSource(SOURCE_CHALLENGES) as mapboxgl.GeoJSONSource | undefined;
+      if (src) src.setData(challengesGeoJson);
+    }, [challengesGeoJson]);
+
+    // Push updated selected challenge highlight
+    useEffect(() => {
+      const map = mapRef.current;
+      if (!map || !styleLoadedRef.current) return;
+      const src = map.getSource(SOURCE_SELECTED) as mapboxgl.GeoJSONSource | undefined;
+      if (src) src.setData(selectedGeoJson);
+    }, [selectedGeoJson]);
+
+    // Push updated GPS accuracy polygon & user location puck marker
+    useEffect(() => {
+      const map = mapRef.current;
+      if (!map) return;
+
+      if (styleLoadedRef.current) {
+        const src = map.getSource(SOURCE_USER_ACCURACY) as mapboxgl.GeoJSONSource | undefined;
+        if (src) src.setData(accuracyGeoJson);
+      }
+
+      if (userLocation) {
+        const [lat, lng] = userLocation;
+        if (!userMarkerRef.current) {
+          const { root, headingWrap } = buildUserLocationDom(theme);
+          headingWrapRef.current = headingWrap;
+          userMarkerRef.current = new mapboxgl.Marker({
+            element: root,
+            anchor: "center",
+          })
+            .setLngLat([lng, lat])
+            .addTo(map);
+        } else {
+          userMarkerRef.current.setLngLat([lng, lat]);
+        }
+      } else if (userMarkerRef.current) {
+        userMarkerRef.current.remove();
+        userMarkerRef.current = null;
+        headingWrapRef.current = null;
+      }
+    }, [userLocation, accuracyGeoJson, theme]);
+
+    // Device compass POV heading cone listener
+    useEffect(() => {
+      if (!userLocation) return;
+      const handleOrientation = (e: DeviceOrientationEvent) => {
+        const webkitHeading = (e as unknown as { webkitCompassHeading?: number })
+          .webkitCompassHeading;
+        const heading =
+          typeof webkitHeading === "number"
+            ? webkitHeading
+            : typeof e.alpha === "number"
+              ? 360 - e.alpha
+              : null;
+        if (heading !== null && headingWrapRef.current) {
+          const norm = normalizeHeading(heading);
+          headingWrapRef.current.style.opacity = "1";
+          headingWrapRef.current.style.transform = `rotate(${norm}deg)`;
         }
       };
-      orientationListenerRef.current = handler;
-      window.addEventListener("deviceorientationabsolute" as any, handler as any, true);
-      window.addEventListener("deviceorientation", handler, true);
-    };
+      window.addEventListener("deviceorientation", handleOrientation, true);
+      return () => {
+        window.removeEventListener("deviceorientation", handleOrientation, true);
+      };
+    }, [userLocation]);
 
-    const DevOrient = (window as unknown as { DeviceOrientationEvent?: { requestPermission?: () => Promise<string> } }).DeviceOrientationEvent;
-    if (DevOrient && typeof DevOrient.requestPermission === "function") {
-      DevOrient.requestPermission()
-        .then((state) => {
-          if (state === "granted") attachListener();
-        })
-        .catch(() => {
-          // Compass permission optional; location dot still works without beam
+    // Auto-frame map when search query narrows challenges cleanly
+    const prevSearchRef = useRef(searchQuery || "");
+    useEffect(() => {
+      const q = (searchQuery || "").trim();
+      if (q === prevSearchRef.current) return;
+      prevSearchRef.current = q;
+      const map = mapRef.current;
+      if (!map || !q) return;
+
+      const coords: Array<[number, number]> = [];
+      for (const c of challenges) {
+        if (c.parsedCoords && c.parsedCoords.length === 2) {
+          coords.push([c.parsedCoords[1], c.parsedCoords[0]]);
+        }
+      }
+      if (coords.length === 1) {
+        map.flyTo({
+          center: coords[0],
+          zoom: SINGLE_PIN_ZOOM,
+          padding: getMapPadding(),
+          duration: 650,
         });
-    } else {
-      attachListener();
-    }
-  }, [applyHeadingToDom]);
-
-  const upsertUserMarker = React.useCallback((latitude: number, longitude: number) => {
-    if (!mapRef.current) return;
-    if (userMarkerRef.current && mapRef.current.hasLayer(userMarkerRef.current)) {
-      userMarkerRef.current.setLatLng([latitude, longitude]);
-      applyHeadingToDom(headingDegRef.current);
-    } else {
-      userMarkerRef.current = L.marker([latitude, longitude], {
-        icon: createUserLocationIcon(isDarkRef.current),
-        pane: "userLocationPane",
-        interactive: false,
-      }).addTo(mapRef.current);
-    }
-  }, [createUserLocationIcon, applyHeadingToDom]);
-
-  const startLocationWatch = React.useCallback(() => {
-    if (watchIdRef.current !== null || !navigator.geolocation) return;
-    watchIdRef.current = navigator.geolocation.watchPosition(
-      (watchPos) => {
-        const nextLoc: [number, number] = [watchPos.coords.latitude, watchPos.coords.longitude];
-        setUserLocation(nextLoc);
-        upsertUserMarker(nextLoc[0], nextLoc[1]);
-        if (typeof watchPos.coords.heading === "number" && !Number.isNaN(watchPos.coords.heading) && watchPos.coords.heading >= 0) {
-          headingDegRef.current = watchPos.coords.heading;
-          applyHeadingToDom(watchPos.coords.heading);
-        }
-      },
-      () => {
-        // Keep last known position marker on transient GPS dropouts
-      },
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
-    );
-  }, [setUserLocation, upsertUserMarker, applyHeadingToDom]);
-
-  const flyToLocation = React.useCallback((latitude: number, longitude: number) => {
-    const map = mapRef.current;
-    if (!map) return;
-    map.stop();
-    const currentZoom = map.getZoom();
-    const distMeters = map.getCenter().distanceTo([latitude, longitude]);
-    const targetZoom =
-      currentZoom < 14
-        ? 14
-        : distMeters < 300 && currentZoom < 18
-          ? Math.min(currentZoom + 1, 18)
-          : currentZoom;
-    const duration = distMeters < 50 && targetZoom === currentZoom ? 0.35 : 1.2;
-    map.flyTo([latitude, longitude], targetZoom, { duration });
-  }, []);
-
-  const handleFindMe = React.useCallback(() => {
-    if (!mapRef.current || !navigator.geolocation) return;
-    trackEvent("map_find_me_click", { status: "requested" });
-    startCompassTracking();
-
-    // If we already have a session location fix, respond instantaneously on click
-    const knownLoc = useAppStore.getState().userLocation;
-    const alreadyFlew = Boolean(knownLoc);
-    if (knownLoc) {
-      setSkillSortMode("nearest");
-      upsertUserMarker(knownLoc[0], knownLoc[1]);
-      flyToLocation(knownLoc[0], knownLoc[1]);
-    }
-
-    setIsLocating(true);
-    if (locateTimeoutRef.current !== null) {
-      clearTimeout(locateTimeoutRef.current);
-    }
-    locateTimeoutRef.current = setTimeout(() => {
-      setIsLocating(false);
-      locateTimeoutRef.current = null;
-    }, 12000);
-
-    const finishLocating = () => {
-      if (locateTimeoutRef.current !== null) {
-        clearTimeout(locateTimeoutRef.current);
-        locateTimeoutRef.current = null;
-      }
-      setIsLocating(false);
-    };
-
-    const onPositionSuccess = (pos: GeolocationPosition) => {
-      finishLocating();
-      if (!mapRef.current) return;
-      const { latitude, longitude } = pos.coords;
-      const prevLoc = useAppStore.getState().userLocation;
-      setUserLocation([latitude, longitude]);
-      setSkillSortMode("nearest");
-      upsertUserMarker(latitude, longitude);
-      startLocationWatch();
-
-      if (!alreadyFlew) {
-        flyToLocation(latitude, longitude);
-      } else if (prevLoc && L.latLng(prevLoc).distanceTo([latitude, longitude]) > 25) {
-        mapRef.current.stop();
-        mapRef.current.panTo([latitude, longitude], { animate: true, duration: 0.8 });
-      }
-      trackEvent("map_find_me_success");
-    };
-
-    navigator.geolocation.getCurrentPosition(
-      onPositionSuccess,
-      (err) => {
-        // Code 1 = PERMISSION_DENIED; otherwise fall back to fast Wi-Fi/cached network location
-        if (err.code === 1) {
-          finishLocating();
-          return;
-        }
-        navigator.geolocation.getCurrentPosition(
-          onPositionSuccess,
-          () => finishLocating(),
-          { enableHighAccuracy: false, timeout: 7000, maximumAge: 120000 }
-        );
-      },
-      { enableHighAccuracy: true, timeout: 5000, maximumAge: 10000 }
-    );
-  }, [setIsLocating, startCompassTracking, setSkillSortMode, upsertUserMarker, flyToLocation, setUserLocation, startLocationWatch]);
-
-  // Expose methods to parent
-  useImperativeHandle(
-    ref,
-    () => ({
-      locateUser: handleFindMe,
-      resetView: resetViewToDefault,
-      fitToChallenges: fitMapToSkills,
-      frameSkillAndUser,
-      frameCourseAndUser: frameSkillAndUser,
-    }),
-    [handleFindMe, resetViewToDefault, fitMapToSkills, frameSkillAndUser]
-  );
-
-  const onSkillClickRef = useRef(onSkillClick);
-  const onPinClickRef = useRef(onPinClick);
-  const onBoundsChangeRef = useRef(onBoundsChange);
-  const onMapClickRef = useRef(onMapClick);
-
-  useEffect(() => { onSkillClickRef.current = onSkillClick; }, [onSkillClick]);
-  useEffect(() => { onPinClickRef.current = onPinClick; }, [onPinClick]);
-  useEffect(() => { onBoundsChangeRef.current = onBoundsChange; }, [onBoundsChange]);
-  useEffect(() => { onMapClickRef.current = onMapClick; }, [onMapClick]);
-
-  // Map Initialization
-  useEffect(() => {
-    if (!mapContainerRef.current || mapRef.current) return;
-
-    const isMobile = window.innerWidth < 768;
-    // Set map to focus on Americas and Hawaii on mobile, keep original for desktop
-    const defaultCenter: L.LatLngTuple = isMobile ? [28, -100] : [15, -90];
-    const defaultZoom = isMobile ? 2 : 3;
-    const savedViewport = useAppStore.getState().mapViewport;
-    const initialCenter: L.LatLngTuple = savedViewport ? savedViewport.center : defaultCenter;
-    const initialZoom = savedViewport ? savedViewport.zoom : defaultZoom;
-
-    const map = L.map(mapContainerRef.current, {
-      zoomControl: false,
-      attributionControl: false,
-      minZoom: 2,
-      maxZoom: 21,
-      maxBounds: [
-        [-90, -180],
-        [90, 180],
-      ],
-      maxBoundsViscosity: 1.0,
-      worldCopyJump: false,
-      dragging: true,
-      touchZoom: true,
-      scrollWheelZoom: true,
-      doubleClickZoom: true,
-      boxZoom: true,
-      keyboard: true,
-    }).setView(initialCenter, initialZoom);
-
-    // Dedicated pane above marker/cluster panes (z-index 600) so clusters never bury the user dot
-    const userPane = map.createPane("userLocationPane");
-    userPane.style.zIndex = "650";
-    userPane.style.pointerEvents = "none";
-
-    const { light: lightTileUrl, dark: darkTileUrl, satellite: satelliteUrl } = getMapboxTileUrls();
-
-    const lightLayer = L.tileLayer(lightTileUrl, {
-      maxZoom: 21,
-      maxNativeZoom: 19,
-      noWrap: true,
-      bounds: MERCATOR_BOUNDS,
-    });
-
-    const darkLayer = L.tileLayer(darkTileUrl, {
-      maxZoom: 21,
-      maxNativeZoom: 19,
-      noWrap: true,
-      bounds: MERCATOR_BOUNDS,
-    });
-
-    const satelliteLayer = L.tileLayer(satelliteUrl, {
-      maxZoom: 21,
-      maxNativeZoom: 19,
-      noWrap: true,
-      bounds: MERCATOR_BOUNDS,
-    });
-
-    // Only attach the active theme/mode's tile layer so we never fetch 2x retina tiles simultaneously
-    const initialLayerMode = useAppStore.getState().mapLayerMode;
-    const initialLayer =
-      initialLayerMode === "satellite"
-        ? satelliteLayer
-        : isDarkRef.current
-          ? darkLayer
-          : lightLayer;
-    initialLayer.addTo(map);
-    activeTileLayerRef.current = initialLayer;
-    tileLayersRef.current = { light: lightLayer, dark: darkLayer, satellite: satelliteLayer };
-
-    const getClusterIcon = (cluster: any) => {
-      const count = cluster.getChildCount();
-      const childMarkers = typeof cluster.getAllChildMarkers === "function" ? cluster.getAllChildMarkers() : [];
-      let minR = Infinity;
-      let maxR = -Infinity;
-      const tierHexSet = new Set<string>();
-
-      for (let i = 0; i < childMarkers.length; i++) {
-        const r = Number((childMarkers[i] as any)?._skillRating || 0);
-        if (r > 0) {
-          if (r < minR) minR = r;
-          if (r > maxR) maxR = r;
-          tierHexSet.add(getSkillTierConfig(r).pinHex);
-        }
-      }
-
-      const uniqueHexes = Array.from(tierHexSet);
-      let gradientStyle = "linear-gradient(90deg, #52525b, #a1a1aa, #f4f4f5, #a1a1aa, #52525b)";
-      if (uniqueHexes.length === 1) {
-        const c = uniqueHexes[0];
-        gradientStyle = `linear-gradient(90deg, ${c}, ${c}cc, #ffffff, ${c}cc, ${c})`;
-      } else if (uniqueHexes.length > 1) {
-        const stops = [...uniqueHexes, uniqueHexes[0]].join(", ");
-        gradientStyle = `linear-gradient(90deg, ${stops})`;
-      }
-
-      const currentIsDark = isDarkRef.current;
-      const outerShadow = currentIsDark ? 'shadow-[0_4px_12px_rgba(0,0,0,0.6)]' : 'shadow-[0_4px_12px_rgba(0,0,0,0.2)]';
-      const innerSurface = currentIsDark 
-        ? 'bg-zinc-900 shadow-[inset_0_1px_1px_rgba(255,255,255,0.1),inset_0_-1px_2px_rgba(0,0,0,0.8)]' 
-        : 'bg-white shadow-[inset_0_2px_3px_rgba(255,255,255,1),inset_0_-1px_2px_rgba(0,0,0,0.1)]';
-      const textColor = currentIsDark ? 'text-white' : 'text-zinc-900';
-      const tooltipClasses = currentIsDark
-        ? 'bg-zinc-950/95 text-white border-white/20 shadow-[0_4px_20px_rgba(0,0,0,0.85)]'
-        : 'bg-white/95 text-zinc-950 border-black/15 shadow-[0_4px_16px_rgba(0,0,0,0.15)]';
-
-      let clusterHoverHtml = "";
-      if (minR <= maxR) {
-        const rangeLabel = minR === maxR ? `LVL ${minR}` : `LVL ${minR}–${maxR}`;
-        clusterHoverHtml = `
-          <div class="absolute bottom-[54px] left-1/2 -translate-x-1/2 pointer-events-none opacity-0 pointer-fine:group-hover:opacity-100 transition-all duration-200 ease-out translate-y-1 pointer-fine:group-hover:translate-y-0 scale-95 pointer-fine:group-hover:scale-100 z-50 whitespace-nowrap">
-            <div class="relative flex items-center px-2.5 py-1 rounded-full border backdrop-blur-md ${tooltipClasses}">
-              <span class="text-[10px] font-mono font-black tracking-widest uppercase select-none leading-none">
-                ${rangeLabel}
-              </span>
-            </div>
-          </div>
-        `;
-      }
-
-      return L.divIcon({
-        html: `
-          <div class="relative flex items-center justify-center w-full h-full transition-transform duration-300 pointer-fine:hover:scale-110 group cursor-pointer ${outerShadow} rounded-full">
-            ${clusterHoverHtml}
-            <div class="absolute inset-0 rounded-full z-0 animate-border-shift blur-[4px] opacity-60" style="background: ${gradientStyle}; background-size: 200% 100%;"></div>
-            <div class="absolute inset-0 rounded-full z-0 animate-border-shift opacity-90" style="background: ${gradientStyle}; background-size: 200% 100%;"></div>
-            <div class="absolute inset-[1.5px] rounded-full z-10 transition-colors ${innerSurface}"></div>
-            <div class="absolute inset-[3px] rounded-full z-10 transition-colors shadow-[inset_0_0_10px_rgba(255,255,255,0.1)]"></div>
-            <span class="relative z-20 ${textColor} font-black text-xs sm:text-sm tracking-tighter drop-shadow-md">
-               ${count}
-            </span>
-          </div>
-        `,
-        className: "bg-transparent",
-        iconSize: [50, 50],
-      });
-    };
-
-    const clusterGroup = L.markerClusterGroup({
-      chunkedLoading: true,
-      chunkInterval: 100,
-      chunkDelay: 16,
-      // Tighter dynamic radius as user zooms in so nearby spots separate naturally
-      maxClusterRadius: (zoom: number) => (zoom >= 17 ? 16 : zoom >= 15 ? 28 : zoom >= 12 ? 38 : 48),
-      // At zoom 18+, dissolve all clusters so every pin sits directly on its true starting coordinate
-      disableClusteringAtZoom: 18,
-      showCoverageOnHover: false,
-      // Never displace pins into synthetic spiderfy circles away from their real coordinates
-      spiderfyOnMaxZoom: false,
-      zoomToBoundsOnClick: false,
-      iconCreateFunction: getClusterIcon,
-    });
-
-    clusterGroup.on("clusterclick", (e: any) => {
-      if (e.originalEvent) {
-        (e.originalEvent as any)._markerClicked = true;
-      }
-      const cluster = e.layer;
-      if (!cluster || !mapRef.current) return;
-
-      const m = mapRef.current;
-      const bounds: L.LatLngBounds = cluster.getBounds();
-      const isDesktop = window.innerWidth >= 768;
-      const panelWidth = getDesktopPanelOffset();
-      const ne = bounds.getNorthEast();
-      const sw = bounds.getSouthWest();
-      const spanMeters = ne.distanceTo(sw);
-
-      // If all challenges in this cluster are in the same plaza/park (<120m span),
-      // jump straight to unclustered precision view (zoom 18-20) accounting for sidebar/bottom sheet padding
-      if (spanMeters < 2) {
-        const targetZoom = Math.max(m.getZoom() + 2, 20);
-        const center = cluster.getLatLng();
-        const pt = m.project(center, targetZoom);
-        if (isDesktop) pt.x -= panelWidth / 2;
-        else pt.y += window.innerHeight * 0.18;
-        m.flyTo(m.unproject(pt, targetZoom), targetZoom, { duration: 0.9 });
-      } else {
-        const targetMaxZoom = spanMeters < 45 ? 20 : spanMeters < 140 ? 19 : 18;
-        m.fitBounds(bounds, {
-          paddingTopLeft: isDesktop ? [panelWidth + (panelWidth > 0 ? 44 : 56), 56] : [36, 56],
-          paddingBottomRight: isDesktop ? [56, 56] : [36, window.innerHeight * 0.32 + 48],
-          maxZoom: targetMaxZoom,
-          duration: 0.95,
-        });
-      }
-    });
-
-    map.addLayer(clusterGroup);
-    clusterGroupRef.current = clusterGroup;
-
-    mapRef.current = map;
-    setMapReady(true);
-
-    return () => {
-      if (locateTimeoutRef.current !== null) {
-        clearTimeout(locateTimeoutRef.current);
-        locateTimeoutRef.current = null;
-      }
-      if (watchIdRef.current !== null && navigator.geolocation) {
-        navigator.geolocation.clearWatch(watchIdRef.current);
-        watchIdRef.current = null;
-      }
-      if (orientationListenerRef.current) {
-        window.removeEventListener("deviceorientation", orientationListenerRef.current, true);
-        window.removeEventListener("deviceorientationabsolute" as any, orientationListenerRef.current as any, true);
-        orientationListenerRef.current = null;
-      }
-      if (layerSwapCleanupRef.current) {
-        layerSwapCleanupRef.current();
-        layerSwapCleanupRef.current = null;
-      }
-      activeTileLayerRef.current = null;
-      setIsLocating(false);
-      if (mapRef.current) {
-        mapRef.current.remove();
-        mapRef.current = null;
-      }
-      clusterGroupRef.current = null;
-      tileLayersRef.current = {};
-      markersRef.current.clear();
-      skillDataRef.current.clear();
-      skillCoordsRef.current.clear();
-      userMarkerRef.current = null;
-      hoveredMarkerIdRef.current = null;
-      prevActiveIdRef.current = null;
-      prevIsDarkRenderedRef.current = null;
-      prevUserLocRenderedRef.current = null;
-      setMapReady(false);
-    };
-  }, [setMapReady, setIsLocating, getDesktopPanelOffset]); // Send once on mount
-
-  // Map Event Handlers
-  useEffect(() => {
-    if (!mapReady || !mapRef.current) return;
-    const map = mapRef.current;
-    
-    const handleMapClick = (e: any) => {
-      if ((e.originalEvent as any)._markerClicked) return;
-      if (onMapClickRef.current) {
-        onMapClickRef.current();
-      }
-    };
-    
-    const triggerBounds = () => {
-      const center = map.getCenter();
-      setMapViewport({
-        center: [center.lat, center.lng],
-        zoom: map.getZoom(),
-      });
-      if (onBoundsChangeRef.current) {
-         const bounds = map.getBounds();
-         onBoundsChangeRef.current({
-            north: bounds.getNorth(),
-            south: bounds.getSouth(),
-            east: bounds.getEast(),
-            west: bounds.getWest()
-         });
-      }
-    };
-
-    const clearHoveredZIndex = () => {
-      const hoveredId = hoveredMarkerIdRef.current;
-      if (!hoveredId) return;
-      hoveredMarkerIdRef.current = null;
-      const hoveredMarker = markersRef.current.get(hoveredId);
-      if (hoveredMarker) {
-        hoveredMarker.setZIndexOffset(activeSkillIdRef.current === hoveredId ? 1000 : 0);
-      }
-    };
-
-    map.on('click', handleMapClick);
-    map.on('moveend', triggerBounds);
-    map.on('dragstart', clearHoveredZIndex);
-    map.on('zoomstart', clearHoveredZIndex);
-    triggerBounds();
-
-    return () => {
-      map.off('click', handleMapClick);
-      map.off('moveend', triggerBounds);
-      map.off('dragstart', clearHoveredZIndex);
-      map.off('zoomstart', clearHoveredZIndex);
-    };
-  }, [mapReady, setMapViewport]);
-
-  // ResizeObserver for Container
-  useEffect(() => {
-    if (!mapReady || !mapContainerRef.current || !mapRef.current) return;
-
-    let rafId: number | null = null;
-    const observer = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        if (entry.target === mapContainerRef.current) {
-          if (rafId !== null) cancelAnimationFrame(rafId);
-          rafId = requestAnimationFrame(() => {
-            rafId = null;
-            if (mapRef.current) {
-              mapRef.current.invalidateSize();
-            }
+      } else if (coords.length > 1) {
+        const extent = computeClusterExtent(coords);
+        if (extent) {
+          map.fitBounds(extent.bounds, {
+            padding: getMapPadding(),
+            maxZoom: 13.5,
+            duration: 650,
           });
         }
       }
-    });
+    }, [searchQuery, challenges, getMapPadding]);
 
-    observer.observe(mapContainerRef.current);
-
-    return () => {
-      if (rafId !== null) cancelAnimationFrame(rafId);
-      observer.disconnect();
-    };
-  }, [mapReady]);
-
-  // Solve Leaflet Gray Tiles bug when map mounts or views transition
-  useEffect(() => {
-    if (!mapReady || !mapRef.current) return;
-    const timer = setTimeout(() => {
-      if (mapRef.current) {
-        mapRef.current.invalidateSize();
-      }
-    }, 200);
-    return () => clearTimeout(timer);
-  }, [mapReady]);
-
-  // Theme & Satellite synchronization for Tiles (only active layer remains mounted; wait for incoming tiles before removing previous layer)
-  useEffect(() => {
-    const map = mapRef.current;
-    const { light, dark, satellite } = tileLayersRef.current;
-    if (!mapReady || !map || !light || !dark || !satellite) return;
-
-    const nextLayer =
-      mapLayerMode === "satellite"
-        ? satellite
-        : isDark
-          ? dark
-          : light;
-
-    const prevLayer = activeTileLayerRef.current;
-    if (prevLayer === nextLayer && map.hasLayer(nextLayer)) {
-      return;
-    }
-
-    if (layerSwapCleanupRef.current) {
-      layerSwapCleanupRef.current();
-      layerSwapCleanupRef.current = null;
-    }
-
-    const allLayers = [light, dark, satellite];
-    allLayers.forEach((layer) => {
-      if (layer !== nextLayer && layer !== prevLayer && map.hasLayer(layer)) {
-        map.removeLayer(layer);
-      }
-    });
-
-    if (!map.hasLayer(nextLayer)) {
-      nextLayer.addTo(map);
-    }
-    nextLayer.bringToFront();
-    activeTileLayerRef.current = nextLayer;
-
-    if (prevLayer && prevLayer !== nextLayer && map.hasLayer(prevLayer)) {
-      let cleaned = false;
-      const removePrev = () => {
-        if (cleaned) return;
-        cleaned = true;
-        nextLayer.off("load", removePrev);
-        clearTimeout(fallbackTimer);
-        if (mapRef.current && mapRef.current.hasLayer(prevLayer) && activeTileLayerRef.current !== prevLayer) {
-          mapRef.current.removeLayer(prevLayer);
+    const fitToChallenges = useCallback(() => {
+      const map = mapRef.current;
+      if (!map) return;
+      const coords: Array<[number, number]> = [];
+      for (const c of challenges) {
+        if (c.parsedCoords && c.parsedCoords.length === 2) {
+          coords.push([c.parsedCoords[1], c.parsedCoords[0]]);
         }
-      };
-
-      const fallbackTimer = setTimeout(removePrev, 800);
-      nextLayer.once("load", removePrev);
-      layerSwapCleanupRef.current = () => {
-        cleaned = true;
-        nextLayer.off("load", removePrev);
-        clearTimeout(fallbackTimer);
-      };
-    }
-  }, [isDark, mapLayerMode, mapReady]);
-
-  // Helpers for hover feature
-  const getSkillDisplayName = (fullName: string): string => {
-    if (!fullName) return "";
-    const trimmed = fullName.trim();
-    const match = trimmed.match(/^(.*?)(?:\s+SKILL[\s_-]*RUN|\s+SKILLRUN|\s+CHALLENGE)/i);
-    if (match && match[1].trim()) {
-      return match[1].trim();
-    }
-    const fallbackMatch = trimmed.match(/^(.*?)(?:SKILL[\s_-]*RUN|SKILLRUN)/i);
-    if (fallbackMatch && fallbackMatch[1].trim()) {
-      return fallbackMatch[1].trim();
-    }
-    return trimmed;
-  };
-
-  const escapeHtml = (str: string): string => {
-    return str
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#039;");
-  };
-
-  // Helper to create marker icon with 1-100 difficulty rating stamped inside, ground-truth coordinate dot, and live distance badge
-  const createPinIcon = (skillOrName: SkillData | string, isActive: boolean, coords?: [number, number] | null) => {
-    const skillName = typeof skillOrName === "string" ? skillOrName : (skillOrName?.name || "");
-    const skillObj = typeof skillOrName === "string" ? skillDataRef.current.get(skillOrName) : skillOrName;
-    const ratingVal = getSkillRating(skillObj);
-    const ratingInt = Math.round(ratingVal);
-    const tierCfg = getSkillTierConfig(ratingInt);
-    const hasRating = ratingInt > 0;
-
-    const currentIsDark = isDarkRef.current;
-    const outerShadow = currentIsDark ? 'shadow-[0_4px_12px_rgba(0,0,0,0.7)]' : 'shadow-[0_4px_12px_rgba(0,0,0,0.25)]';
-    const innerSurface = currentIsDark 
-      ? 'bg-zinc-950 shadow-[inset_0_1px_1px_rgba(255,255,255,0.12),inset_0_-1px_2px_rgba(0,0,0,0.9)]' 
-      : 'bg-white shadow-[inset_0_2px_3px_rgba(255,255,255,1),inset_0_-1px_2px_rgba(0,0,0,0.12)]';
-
-    const dotClasses = currentIsDark 
-      ? 'bg-white shadow-[0_0_12px_rgba(255,255,255,0.9)]'
-      : 'bg-zinc-900 shadow-[0_0_12px_rgba(0,0,0,0.3)]';
-
-    const stemClasses = currentIsDark
-      ? 'from-white/85 to-white/40'
-      : 'from-zinc-900/75 to-zinc-900/35';
-
-    const tooltipClasses = currentIsDark
-      ? 'bg-zinc-950/95 text-white border-white/20 shadow-[0_4px_20px_rgba(0,0,0,0.85)]'
-      : 'bg-white/95 text-zinc-950 border-black/15 shadow-[0_4px_16px_rgba(0,0,0,0.15)]';
-
-    const activeOuterClasses = isActive
-      ? 'scale-[1.35] z-[1000] brightness-110'
-      : 'pointer-fine:hover:scale-[1.15] active:scale-95 drop-shadow-lg';
-    
-    const shortName = getSkillDisplayName(skillName);
-    const escapedShortName = escapeHtml(shortName);
-
-    const currentLoc = useAppStore.getState().userLocation;
-    const resolvedCoords = coords || skillObj?.parsedCoords || skillCoordsRef.current.get(skillName);
-    let distBadgeHtml = "";
-    if (currentLoc && resolvedCoords) {
-      const km = L.latLng(currentLoc).distanceTo(resolvedCoords) / 1000;
-      distBadgeHtml = `<span class="ml-1.5 pl-1.5 border-l ${currentIsDark ? 'border-white/20 text-blue-400' : 'border-black/15 text-blue-600'} tabular-nums">${km.toFixed(2)} KM</span>`;
-    }
-
-    const ratingBadgeHtml = hasRating
-      ? `<span class="ml-1.5 px-1.5 py-0.5 rounded-full text-[9px] font-mono font-black leading-none" style="background-color: ${tierCfg.pinHex}22; color: ${tierCfg.pinHex}; border: 1px solid ${tierCfg.pinHex}66;">${ratingInt}</span>`
-      : "";
-
-    const hoverPillHtml = escapedShortName
-      ? `<div class="absolute bottom-[42px] left-1/2 -translate-x-1/2 pointer-events-none opacity-0 pointer-fine:group-hover:opacity-100 transition-all duration-200 ease-out translate-y-1 pointer-fine:group-hover:translate-y-0 scale-95 pointer-fine:group-hover:scale-100 z-50 whitespace-nowrap">
-           <div class="relative flex items-center px-2.5 py-1 rounded-full border backdrop-blur-md ${tooltipClasses}">
-             <span class="text-[10px] sm:text-[11px] font-mono font-black tracking-widest uppercase select-none leading-none flex items-center">
-               ${escapedShortName}${distBadgeHtml}
-             </span>
-             ${ratingBadgeHtml}
-           </div>
-         </div>`
-      : "";
-
-    const ringStyle = hasRating
-      ? `border: 2px solid ${tierCfg.pinHex}; box-shadow: 0 0 ${isActive ? '14px' : '6px'} ${tierCfg.pinHex}${isActive ? 'aa' : '55'};`
-      : "";
-
-    const anchorDotStyle = hasRating
-      ? `background-color: ${tierCfg.pinHex}; box-shadow: 0 0 6px ${tierCfg.pinHex};`
-      : currentIsDark
-        ? "background-color: #ffffff; box-shadow: 0 0 6px rgba(255,255,255,0.9);"
-        : "background-color: #18181b; box-shadow: 0 0 6px rgba(0,0,0,0.4);";
-
-    const pinTextColor = currentIsDark ? "text-white" : "text-zinc-950";
-    const innerContentHtml = hasRating
-      ? `<span class="relative z-20 font-mono font-black text-[10px] tracking-tighter leading-none select-none ${pinTextColor}">${ratingInt}</span>`
-      : `<div class="relative z-20 w-1.5 h-1.5 rounded-full ${dotClasses} ${isActive ? 'scale-125' : 'pointer-fine:group-hover:scale-125'} transition-all"></div>`;
-
-    return L.divIcon({
-      html: `
-        <div class="asr-pin relative flex flex-col items-center justify-center group transition-all duration-300 cursor-pointer ${activeOuterClasses}" style="width: 44px; height: 44px; transform-origin: 22px 39px;">
-          ${hoverPillHtml}
-          <div class="absolute inset-0 bg-transparent"></div>
-          <div class="relative flex flex-col items-center mt-1">
-            <div class="relative w-7 h-7 rounded-full flex items-center justify-center ${outerShadow}" style="${ringStyle}">
-              ${!hasRating ? `
-                <div class="absolute inset-0 rounded-full animate-border-shift neon-gradient-base blur-[4px] opacity-50 z-0"></div>
-                <div class="absolute inset-0 rounded-full animate-border-shift neon-gradient-base opacity-90 z-0"></div>
-              ` : ''}
-              <div class="absolute inset-[1.5px] rounded-full z-10 transition-colors ${innerSurface}"></div>
-              ${innerContentHtml}
-            </div>
-            <div class="w-[1.5px] h-[6px] bg-gradient-to-b ${stemClasses}"></div>
-            <div class="w-[5px] h-[5px] rounded-full border ${currentIsDark ? 'border-black/80' : 'border-white/90'}" style="${anchorDotStyle}"></div>
-          </div>
-        </div>
-      `,
-      className: "bg-transparent",
-      iconSize: [44, 44],
-      iconAnchor: [22, 39],
-    });
-  };
-
-  // Marker Syncing
-  useEffect(() => {
-    if (!mapReady || !clusterGroupRef.current) return;
-    
-    const currentSkillIds = new Set(challenges.map((c: SkillData) => c.name));
-    
-    // Remove markers that are no longer in `challenges`
-    const markersToRemove: L.Marker[] = [];
-    for (const [id, marker] of markersRef.current.entries()) {
-       if (!currentSkillIds.has(id)) {
-          markersToRemove.push(marker);
-          markersRef.current.delete(id);
-          skillDataRef.current.delete(id);
-          skillCoordsRef.current.delete(id);
-       }
-    }
-
-    if (markersToRemove.length > 0) {
-       clusterGroupRef.current.removeLayers(markersToRemove);
-    }
-
-    // Group identical coordinates (< 0.15m apart, 6 decimal places) so exact duplicate takeoff blocks
-    // get a sub-meter micro-fan (±0.6m) rather than burying pins completely underneath one another
-    const coordGroups = new Map<string, string[]>();
-    challenges.forEach((c: SkillData & { parsedCoords?: [number, number] }) => {
-      if (!c.parsedCoords || !c.name) return;
-      const key = `${c.parsedCoords[0].toFixed(6)},${c.parsedCoords[1].toFixed(6)}`;
-      const bucket = coordGroups.get(key);
-      if (bucket) {
-        bucket.push(c.name);
-      } else {
-        coordGroups.set(key, [c.name]);
       }
-    });
-
-    const resolveDisplayCoords = (c: SkillData & { parsedCoords?: [number, number] }): [number, number] => {
-      const base = c.parsedCoords!;
-      const key = `${base[0].toFixed(6)},${base[1].toFixed(6)}`;
-      const siblings = coordGroups.get(key);
-      if (!siblings || siblings.length <= 1) return base;
-      const idx = siblings.indexOf(c.name);
-      if (idx <= 0) return base;
-      // Sub-meter ring (~0.65m radius) around the shared takeoff block so all pins remain visible & clickable at zoom 20-21
-      const angle = (2 * Math.PI * idx) / siblings.length;
-      const radiusLat = 0.000006; // ~0.65 meters
-      const cosLat = Math.max(0.2, Math.cos((base[0] * Math.PI) / 180));
-      const radiusLng = radiusLat / cosLat;
-      return [
-        base[0] + radiusLat * Math.sin(angle),
-        base[1] + radiusLng * Math.cos(angle),
-      ];
-    };
-
-    // Add or update markers without blowing up the whole cluster.
-    const newMarkers: L.Marker[] = [];
-    let hasMarkerMutated = markersToRemove.length > 0;
-
-    challenges.forEach((c: SkillData & { parsedCoords?: [number, number] }) => {
-      const id = c.name;
-      if (!c.parsedCoords) return;
-
-      const displayCoords = resolveDisplayCoords(c);
-      const prevCoords = skillCoordsRef.current.get(id);
-      skillDataRef.current.set(id, c);
-      skillCoordsRef.current.set(id, displayCoords);
-      const isActive = activeSkillIdRef.current === id;
-
-      if (!markersRef.current.has(id)) {
-        const marker = L.marker(displayCoords, {
-          icon: createPinIcon(c, isActive, c.parsedCoords),
-          keyboard: false,
-          zIndexOffset: isActive ? 1000 : 0,
+      if (coords.length === 0) {
+        map.flyTo({
+          center: DEFAULT_WORLD_CENTER,
+          zoom: DEFAULT_WORLD_ZOOM,
+          duration: 600,
         });
-        (marker as any)._skillRating = Math.round(getSkillRating(c));
-
-        marker.on("mouseover", () => {
-          hoveredMarkerIdRef.current = id;
-          marker.setZIndexOffset(10000);
+        return;
+      }
+      if (coords.length === 1) {
+        map.flyTo({
+          center: coords[0],
+          zoom: SINGLE_PIN_ZOOM,
+          padding: getMapPadding(),
+          duration: 600,
         });
-
-        marker.on("mouseout", () => {
-          if (hoveredMarkerIdRef.current === id) {
-            hoveredMarkerIdRef.current = null;
-          }
-          const isCurrentActive = activeSkillIdRef.current === id;
-          marker.setZIndexOffset(isCurrentActive ? 1000 : 0);
+        return;
+      }
+      const extent = computeClusterExtent(coords);
+      if (extent) {
+        map.fitBounds(extent.bounds, {
+          padding: getMapPadding(),
+          maxZoom: 14,
+          duration: 650,
         });
+      }
+    }, [challenges, getMapPadding]);
 
-        marker.on("click", (e) => {
-          (e.originalEvent as any)._markerClicked = true;
-          if (hoveredMarkerIdRef.current === id) {
-            hoveredMarkerIdRef.current = null;
+    const locateUser = useCallback(() => {
+      if (typeof navigator === "undefined" || !navigator.geolocation) return;
+      setIsMapLocating(true);
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          setUserLocation([lat, lng]);
+          setUserLocationAccuracy(pos.coords.accuracy || null);
+          setSkillSortMode("nearest");
+          setIsMapLocating(false);
+          mapRef.current?.flyTo({
+            center: [lng, lat],
+            zoom: 12.5,
+            padding: getMapPadding(),
+            duration: 750,
+          });
+
+          if (watchIdRef.current === null) {
+            watchIdRef.current = navigator.geolocation.watchPosition(
+              (watchPos) => {
+                setUserLocation([
+                  watchPos.coords.latitude,
+                  watchPos.coords.longitude,
+                ]);
+                setUserLocationAccuracy(watchPos.coords.accuracy || null);
+              },
+              () => {
+                // ignore background watch errors
+              },
+              { enableHighAccuracy: true, maximumAge: 15000, timeout: 15000 },
+            );
           }
-          if (document.activeElement instanceof HTMLElement) {
-            document.activeElement.blur();
-          }
-          if (!mapRef.current) return;
+        },
+        () => {
+          setIsMapLocating(false);
+        },
+        { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 },
+      );
+    }, [
+      getMapPadding,
+      setIsMapLocating,
+      setSkillSortMode,
+      setUserLocation,
+      setUserLocationAccuracy,
+    ]);
 
-          const latestSkill = skillDataRef.current.get(id) || c;
-          const coords = skillCoordsRef.current.get(id) || latestSkill.parsedCoords || c.parsedCoords!;
-
-          // Intelligent Panning (preserve micro-zoom if already zoomed in, otherwise frame at zoom 16+)
-          const currentZoom = Math.max(mapRef.current.getZoom(), 16);
-          const pt = mapRef.current.project(coords, currentZoom);
-          const isDesktop = window.innerWidth >= 768;
-
-          if (!isDesktop) {
-            const targetLatLng = mapRef.current.unproject({ x: pt.x, y: pt.y + window.innerHeight * 0.22 }, currentZoom);
-            mapRef.current.flyTo(targetLatLng, currentZoom, { duration: 0.85 });
+    useImperativeHandle(
+      ref,
+      () => ({
+        resetView: () => {
+          mapRef.current?.flyTo({
+            center: DEFAULT_WORLD_CENTER,
+            zoom: DEFAULT_WORLD_ZOOM,
+            duration: 650,
+          });
+        },
+        fitToChallenges,
+        frameSkillAndUser: (coords: [number, number]) => {
+          const map = mapRef.current;
+          if (!map) return;
+          const [lat, lng] = coords;
+          if (userLocation) {
+            const bounds = new mapboxgl.LngLatBounds();
+            bounds.extend([lng, lat]);
+            bounds.extend([userLocation[1], userLocation[0]]);
+            map.fitBounds(bounds, {
+              padding: getMapPadding(),
+              maxZoom: SINGLE_PIN_ZOOM,
+              duration: 700,
+            });
           } else {
-            const panelWidth = getDesktopPanelOffset();
-            const targetLatLng = mapRef.current.unproject({ x: pt.x - panelWidth / 2, y: pt.y }, currentZoom);
-            mapRef.current.flyTo(targetLatLng, currentZoom, { duration: 0.85 });
+            map.flyTo({
+              center: [lng, lat],
+              zoom: SINGLE_PIN_ZOOM,
+              padding: getMapPadding(),
+              duration: 700,
+            });
           }
+        },
+        locateUser,
+        flyToCoords: (coords: [number, number], zoom = SINGLE_PIN_ZOOM) => {
+          mapRef.current?.flyTo({
+            center: [coords[1], coords[0]],
+            zoom,
+            padding: getMapPadding(),
+            duration: 650,
+          });
+        },
+      }),
+      [fitToChallenges, getMapPadding, locateUser, userLocation],
+    );
 
-          if (onPinClickRef.current) onPinClickRef.current(latestSkill);
-          else if (onSkillClickRef.current) onSkillClickRef.current(latestSkill);
-        });
+    const isDarkControl = theme === "dark" || mapLayerMode === "satellite";
 
-        markersRef.current.set(id, marker);
-        newMarkers.push(marker);
-      } else {
-        const existingMarker = markersRef.current.get(id);
-        if (existingMarker) {
-          const nextRating = Math.round(getSkillRating(c));
-          const prevRating = (existingMarker as any)._skillRating;
-          if (prevRating !== nextRating) {
-            (existingMarker as any)._skillRating = nextRating;
-            existingMarker.setIcon(createPinIcon(c, isActive, c.parsedCoords));
-            hasMarkerMutated = true;
-          }
-          if (prevCoords && (prevCoords[0] !== displayCoords[0] || prevCoords[1] !== displayCoords[1])) {
-            existingMarker.setLatLng(displayCoords);
-            hasMarkerMutated = true;
-          }
-        }
-      }
-    });
+    return (
+      <div
+        id="asr-map-container"
+        className={cn("relative w-full h-full overflow-hidden", className)}
+      >
+        <div ref={containerRef} className="w-full h-full" />
 
-    if (newMarkers.length > 0) {
-      clusterGroupRef.current.addLayers(newMarkers);
-      hasMarkerMutated = true;
-    }
-    if (hasMarkerMutated) {
-      clusterGroupRef.current.refreshClusters();
-    }
-  }, [challenges, mapReady, getDesktopPanelOffset]);
-
-  // Active Pin State, Theme, AND User Location updates (re-render icons with live distance badge)
-  useEffect(() => {
-    if (!mapReady) return;
-
-    const themeChanged = prevIsDarkRenderedRef.current !== null && prevIsDarkRenderedRef.current !== isDark;
-    const prevLoc = prevUserLocRenderedRef.current;
-    const locChanged =
-      (prevLoc === null && userLocation !== null) ||
-      (prevLoc !== null && userLocation === null) ||
-      (prevLoc !== null && userLocation !== null && (prevLoc[0] !== userLocation[0] || prevLoc[1] !== userLocation[1]));
-    const prevActiveId = prevActiveIdRef.current;
-
-    if (themeChanged || locChanged) {
-      for (const [id, marker] of markersRef.current.entries()) {
-        const isActive = activeSkillId === id;
-        const skillObj = skillDataRef.current.get(id) || id;
-        const trueCoords = typeof skillObj !== "string" ? skillObj.parsedCoords : skillCoordsRef.current.get(id);
-        marker.setIcon(createPinIcon(skillObj, isActive, trueCoords));
-        marker.setZIndexOffset(isActive ? 1000 : 0);
-      }
-      if (themeChanged) {
-        clusterGroupRef.current?.refreshClusters();
-      }
-    } else if (prevActiveId !== activeSkillId) {
-      if (prevActiveId) {
-        const prevMarker = markersRef.current.get(prevActiveId);
-        if (prevMarker) {
-          const prevSkillObj = skillDataRef.current.get(prevActiveId) || prevActiveId;
-          const prevTrueCoords = typeof prevSkillObj !== "string" ? prevSkillObj.parsedCoords : skillCoordsRef.current.get(prevActiveId);
-          prevMarker.setIcon(createPinIcon(prevSkillObj, false, prevTrueCoords));
-          prevMarker.setZIndexOffset(hoveredMarkerIdRef.current === prevActiveId ? 10000 : 0);
-        }
-      }
-      if (activeSkillId) {
-        const nextMarker = markersRef.current.get(activeSkillId);
-        if (nextMarker) {
-          const nextSkillObj = skillDataRef.current.get(activeSkillId) || activeSkillId;
-          const nextTrueCoords = typeof nextSkillObj !== "string" ? nextSkillObj.parsedCoords : skillCoordsRef.current.get(activeSkillId);
-          nextMarker.setIcon(createPinIcon(nextSkillObj, true, nextTrueCoords));
-          nextMarker.setZIndexOffset(1000);
-        }
-      }
-    }
-
-    prevIsDarkRenderedRef.current = isDark;
-    prevUserLocRenderedRef.current = userLocation;
-    prevActiveIdRef.current = activeSkillId;
-  }, [activeSkillId, isDark, mapReady, userLocation]);
-
-  // Restore & sync user location marker whenever map mounts (e.g. returning from another app tab) or location updates
-  useEffect(() => {
-    if (!mapReady || !mapRef.current || !userLocation) return;
-    upsertUserMarker(userLocation[0], userLocation[1]);
-    startLocationWatch();
-  }, [mapReady, userLocation, upsertUserMarker, startLocationWatch]);
-
-  // Recover cleanly when returning from a backgrounded browser tab
-  useEffect(() => {
-    if (!mapReady) return;
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible" && mapRef.current) {
-        mapRef.current.invalidateSize();
-        const savedLoc = useAppStore.getState().userLocation;
-        if (savedLoc) {
-          upsertUserMarker(savedLoc[0], savedLoc[1]);
-          if (userMarkerRef.current) {
-            userMarkerRef.current.setIcon(createUserLocationIcon(isDarkRef.current));
-          }
-        }
-      }
-    };
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-    return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
-  }, [mapReady, upsertUserMarker, createUserLocationIcon]);
-
-  // User Marker theming
-  useEffect(() => {
-    if (userMarkerRef.current && mapRef.current?.hasLayer(userMarkerRef.current)) {
-      userMarkerRef.current.setIcon(createUserLocationIcon(isDark));
-    }
-  }, [isDark, createUserLocationIcon]);
-
-  const prevSearchQueryRef = useRef(searchQuery);
-
-  // CAMERA DIRECTOR: Automatic Map Framing
-  useEffect(() => {
-    if (!mapReady || !mapRef.current || !challenges) return;
-
-    const activeSkillsCount = challenges.filter((c: any) => c && !c.isDivider).length;
-    const isFiltered = activeSkillsCount < totalSkills * 0.95 && activeSkillsCount > 0;
-    
-    // If we're showing all challenges (or near all), we don't force recenter.
-    // Let the user stay where they are reading the map.
-    if (!isFiltered || !searchQuery) {
-      prevSearchQueryRef.current = searchQuery;
-      return;
-    }
-
-    // Only recenter if the actual search query caused this filtering change
-    // Don't recenter just because the user toggled the "All Time" / "Open" flag
-    if (searchQuery === prevSearchQueryRef.current) {
-      return;
-    }
-    prevSearchQueryRef.current = searchQuery;
-
-    fitMapToSkills();
-  }, [challenges, totalSkills, mapReady, searchQuery, fitMapToSkills]);
-
-  const handleToggleLayerMode = React.useCallback(() => {
-    const nextMode = mapLayerMode === "satellite" ? "street" : "satellite";
-    setMapLayerMode(nextMode);
-    trackEvent("map_layer_toggle", { mode: nextMode });
-  }, [mapLayerMode, setMapLayerMode]);
-
-  const handleZoomIn = React.useCallback(() => mapRef.current?.zoomIn(), []);
-  const handleZoomOut = React.useCallback(() => mapRef.current?.zoomOut(), []);
-
-  return (
-    <div
-      id="asr-map-container"
-      className={cn(
-        "relative w-full overflow-hidden shadow-2xl transition-colors duration-500 [&_.leaflet-container]:!bg-transparent",
-        mapLayerMode === "satellite"
-          ? "bg-[#050505]"
-          : isDark
-            ? "bg-[#191a1a] shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]"
-            : "bg-[#cad2d3]",
-        className || "h-[60vh] sm:h-[75vh] min-h-[500px] rounded-[2.5rem] sm:rounded-[3.5rem] border border-slate-200 dark:border-zinc-800"
-      )}
-    >
-      <div ref={mapContainerRef} className="absolute inset-0 z-[10]" />
-
-      {/* Map Controls - Top Right */}
-      <div className="absolute top-4 right-2 sm:right-4 z-[40] flex flex-col gap-3 pointer-events-none">
-        {/* Locate Me & Layer Toggle Buttons */}
-        {!hideControls && (
-          <>
-            <button
-              onClick={handleFindMe}
-              title="Find my location"
-              aria-label="Find my location"
-              className={cn(
-                "pointer-events-auto p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full border transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2",
-                isDark
-                  ? "bg-black border-zinc-800 text-white hover:bg-zinc-900 focus-visible:ring-offset-[#030303] shadow-[0_4px_12px_rgba(0,0,0,0.6)]"
-                  : "bg-white border-slate-200 text-black shadow-[0_4px_12px_rgba(0,0,0,0.15)] hover:bg-slate-50 theme-focus"
-              )}
-            >
-              <svg
-                width="22"
-                height="22"
-                viewBox="0 0 22 22"
-                fill="none"
-                aria-hidden="true"
-                className="shrink-0"
-              >
-                <circle
-                  cx="11"
-                  cy="11"
-                  r="10"
-                  className={cn(
-                    isDark ? "fill-blue-500/25" : "fill-blue-500/20",
-                    isLocating && "animate-pulse"
-                  )}
-                />
-                <circle
-                  cx="11"
-                  cy="11"
-                  r="6.5"
-                  className="fill-white"
-                  stroke="rgba(37, 99, 235, 0.2)"
-                  strokeWidth="0.5"
-                />
-                <circle
-                  cx="11"
-                  cy="11"
-                  r="4.75"
-                  className={cn(
-                    "fill-blue-500 transition-transform duration-200 origin-center",
-                    isLocating && "scale-90"
-                  )}
-                />
-              </svg>
-            </button>
-
-            {/* Satellite / Street Geometry Toggle */}
-            <button
-              onClick={handleToggleLayerMode}
-              title={mapLayerMode === "satellite" ? "Switch to Street Map" : "Switch to Satellite Imagery"}
-              aria-label={mapLayerMode === "satellite" ? "Switch to Street Map" : "Switch to Satellite Imagery"}
-              aria-pressed={mapLayerMode === "satellite"}
-              className={cn(
-                "pointer-events-auto p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full border transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2",
-                mapLayerMode === "satellite"
-                  ? "bg-blue-600 border-blue-400 text-white shadow-[0_0_16px_rgba(59,130,246,0.5)]"
-                  : isDark
-                    ? "bg-black border-zinc-800 text-white hover:bg-zinc-900 focus-visible:ring-offset-[#030303] shadow-[0_4px_12px_rgba(0,0,0,0.6)]"
-                    : "bg-white border-slate-200 text-black shadow-[0_4px_12px_rgba(0,0,0,0.15)] hover:bg-slate-50 theme-focus"
-              )}
-            >
-              {mapLayerMode === "satellite" ? (
-                <MapIcon size={18} strokeWidth={2.5} />
-              ) : (
-                <Satellite size={18} strokeWidth={2.25} />
-              )}
-            </button>
-          </>
-        )}
-
-        {/* Zoom Controls (Desktop Only) */}
-        <div className={cn(
-          "pointer-events-auto relative flex flex-col items-center p-0.5 rounded-[2rem] transition-all duration-300 group hidden md:flex",
-          isDark ? "shadow-[0_4px_12px_rgba(0,0,0,0.6)]" : "shadow-[0_4px_12px_rgba(0,0,0,0.15)]"
-        )}>
-          <div className="absolute inset-0 rounded-[2rem] pointer-events-none">
-            <div className="absolute inset-0 rounded-[2rem] neon-gradient-base animate-border-shift blur-[6px] opacity-0 group-hover:opacity-40 transition-opacity duration-300" />
-            <div className="absolute inset-0 rounded-[2rem] neon-gradient-base animate-border-shift opacity-50 group-hover:opacity-90 transition-opacity duration-300" />
-            <div className={cn(
-              "absolute inset-[1.5px] rounded-[2rem] z-10 transition-colors",
-              isDark ? "bg-zinc-900 shadow-[inset_0_1px_1px_rgba(255,255,255,0.1),inset_0_-1px_2px_rgba(0,0,0,0.8)]" : "bg-white shadow-[inset_0_2px_3px_rgba(255,255,255,1),inset_0_-1px_2px_rgba(0,0,0,0.1)]"
-            )} />
-          </div>
-
+        {/* Map Controls Stack (Top-Right) */}
+        <div className="absolute top-4 right-3 sm:right-4 z-20 flex flex-col gap-2 pointer-events-auto">
           <button
-            onClick={handleZoomIn}
+            type="button"
+            onClick={locateUser}
+            aria-label="Center on my location"
+            title="Locate me"
             className={cn(
-              "relative z-20 p-2.5 rounded-t-full transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-              isDark ? "text-white hover:bg-white/10" : "text-zinc-900 hover:bg-black/5"
+              "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-lg transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 backdrop-blur-xl",
+              isMapLocating
+                ? "bg-purple-600 border-purple-400 text-white animate-pulse"
+                : userLocation
+                  ? "bg-purple-600 border-purple-400 text-white"
+                  : isDarkControl
+                    ? "bg-zinc-950/85 border-white/15 text-zinc-200 hover:text-white"
+                    : "bg-white/90 border-black/10 text-zinc-800 hover:text-black",
             )}
           >
-            <Plus size={18} strokeWidth={2.5}/>
+            <Crosshair size={18} strokeWidth={2.3} />
           </button>
-          <div className={cn("relative z-20 w-4 h-px my-0.5", isDark ? "bg-white/10" : "bg-black/10")} />
+
           <button
-            onClick={handleZoomOut}
+            type="button"
+            onClick={() =>
+              setMapLayerMode(mapLayerMode === "satellite" ? "street" : "satellite")
+            }
+            aria-label={`Switch to ${mapLayerMode === "satellite" ? "vector" : "satellite"} map`}
+            title={mapLayerMode === "satellite" ? "Vector map" : "Satellite view"}
             className={cn(
-              "relative z-20 p-2.5 rounded-b-full transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-              isDark ? "text-white hover:bg-white/10" : "text-zinc-900 hover:bg-black/5"
+              "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-lg transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 backdrop-blur-xl",
+              mapLayerMode === "satellite"
+                ? "bg-purple-600 border-purple-400 text-white"
+                : isDarkControl
+                  ? "bg-zinc-950/85 border-white/15 text-zinc-200 hover:text-white"
+                  : "bg-white/90 border-black/10 text-zinc-800 hover:text-black",
             )}
           >
-            <Minus size={18} strokeWidth={2.5}/>
+            <Layers size={18} strokeWidth={2.3} />
+          </button>
+
+          <button
+            type="button"
+            onClick={fitToChallenges}
+            aria-label="Fit map to visible challenges"
+            title="Fit challenges"
+            className={cn(
+              "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-lg transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 backdrop-blur-xl",
+              isDarkControl
+                ? "bg-zinc-950/85 border-white/15 text-zinc-200 hover:text-white"
+                : "bg-white/90 border-black/10 text-zinc-800 hover:text-black",
+            )}
+          >
+            <RotateCcw size={17} strokeWidth={2.3} />
           </button>
         </div>
       </div>
-    </div>
-  );
-});
+    );
+  },
+);

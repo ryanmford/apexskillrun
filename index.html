@@ -6,6 +6,7 @@
     
     <!-- Primary Meta Tags -->
     <title>Apex Skill Run</title>
+    <link rel="canonical" href="https://apexskillrun.com/">
     <meta name="title" content="Apex Skill Run">
     <meta name="description" content="ASR Leaderboard and Challenge Directory">
 
@@ -30,9 +31,10 @@
 
     <!-- PWA Setup -->
     <link rel="manifest" href="/manifest.json">
+    <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="Apex">
+    <meta name="apple-mobile-web-app-title" content="Skill Run">
     <link rel="icon" type="image/png" href="/asr.png">
     <link rel="apple-touch-icon" href="/asr.png">
     
@@ -51,7 +53,6 @@
     <!-- Preconnect to external domains -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="preconnect" href="https://unpkg.com">
     <link rel="preconnect" href="https://api.mapbox.com">
 
     <!-- Fonts -->
@@ -69,17 +70,17 @@
             display: flex;
             align-items: center;
             justify-content: center;
-            background-color: #000;
+            background-color: #030303;
         }
         
         #root:empty::before {
             content: "SCANNING LIVE STATS";
-            color: #3b82f6;
+            color: #a855f7;
             font-weight: 900;
             letter-spacing: 0.4em;
             font-size: 12px;
             animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-            text-shadow: 0 0 20px rgba(59, 130, 246, 0.4);
+            text-shadow: 0 0 20px rgba(168, 85, 247, 0.45);
         }
         
         @keyframes pulse { 

@@ -1,0 +1,89 @@
+import React, { useState } from "react";
+import { Download, Share, PlusSquare } from "lucide-react";
+import { cn } from "../../lib/asr-utils";
+import { usePWAInstall } from "../../hooks/usePWAInstall";
+import { ASRModalShell } from "./ASRModalShell";
+
+interface PWAInstallButtonProps {
+  theme: "light" | "dark";
+  surfaceTheme?: "light" | "dark";
+  compact?: boolean;
+}
+
+export const PWAInstallButton = React.memo(
+  ({ theme, surfaceTheme, compact = false }: PWAInstallButtonProps) => {
+    const btnTheme = surfaceTheme || theme;
+    const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+    const [showIOSGuide, setShowIOSGuide] = useState(false);
+
+    if (isInstalled || (!isInstallable && !isIOS)) return null;
+
+    const handleClick = async () => {
+      if (isInstallable) {
+        await install();
+      } else if (isIOS) {
+        setShowIOSGuide(true);
+      }
+    };
+
+    return (
+      <>
+        <button
+          type="button"
+          onClick={handleClick}
+          aria-label="Install Apex Skill Run app"
+          title="Install Apex Skill Run"
+          className={cn(
+            "h-9 sm:h-10 flex items-center justify-center gap-1.5 rounded-full border text-[11px] font-black uppercase tracking-wider transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+            compact ? "w-9 sm:w-10 px-0" : "px-3",
+            btnTheme === "dark"
+              ? "bg-black/40 border-white/20 text-zinc-100 hover:border-purple-400/70 hover:text-white"
+              : "bg-white border-zinc-200 text-zinc-700 hover:border-purple-500/50 hover:text-zinc-950 shadow-xs",
+          )}
+        >
+          <Download size={14} strokeWidth={2.5} className="text-purple-400 shrink-0" />
+          {!compact && <span className="hidden lg:inline">Install</span>}
+        </button>
+
+        <ASRModalShell
+          isOpen={showIOSGuide}
+          onClose={() => setShowIOSGuide(false)}
+          title="Install Apex Skill Run"
+          subtitle="Add Apex Skill Run to your iPhone or iPad Home Screen"
+          theme={theme}
+          maxWidthClass="max-w-sm"
+        >
+          <div className="p-6 space-y-5 text-sm">
+            <p className={theme === "dark" ? "text-zinc-300" : "text-zinc-600"}>
+              Install Apex Skill Run for full-screen challenge maps, instant cold loads, and offline leaderboard access.
+            </p>
+            <ol className="space-y-4">
+              <li className="flex items-start gap-3">
+                <span className="w-7 h-7 rounded-lg bg-purple-500/15 text-purple-500 flex items-center justify-center shrink-0 mt-0.5">
+                  <Share size={15} />
+                </span>
+                <div>
+                  <div className="font-bold">1. Tap Share in Safari</div>
+                  <p className={cn("text-xs mt-0.5", theme === "dark" ? "text-zinc-400" : "text-zinc-500")}>
+                    Open the Safari share sheet at the bottom of your screen.
+                  </p>
+                </div>
+              </li>
+              <li className="flex items-start gap-3">
+                <span className="w-7 h-7 rounded-lg bg-purple-500/15 text-purple-500 flex items-center justify-center shrink-0 mt-0.5">
+                  <PlusSquare size={15} />
+                </span>
+                <div>
+                  <div className="font-bold">2. Select &ldquo;Add to Home Screen&rdquo;</div>
+                  <p className={cn("text-xs mt-0.5", theme === "dark" ? "text-zinc-400" : "text-zinc-500")}>
+                    Scroll down the share sheet and tap Add to Home Screen, then confirm Add.
+                  </p>
+                </div>
+              </li>
+            </ol>
+          </div>
+        </ASRModalShell>
+      </>
+    );
+  },
+);

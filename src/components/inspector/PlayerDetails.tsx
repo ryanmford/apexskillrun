@@ -43,6 +43,7 @@ import { ModalScrollContext } from "../common/ASRBaseModal";
 
 import { PlayerProfile, ASRDataContext } from "../../types";
 import { usePlayerDetailsData } from "../../hooks/useInspectorFormatting";
+import { ASRCompareDrawer } from "./ASRCompareDrawer";
 
 interface PlayerDetailsProps {
   player: PlayerProfile & Record<string, unknown>;
@@ -118,6 +119,22 @@ export const PlayerDetails = React.memo(
         next.set("dir", dir);
         return next;
       }, { replace: true, state: location.state, preventScrollReset: true });
+    };
+
+    const compareParam = searchParams.get("compare");
+    const setCompareOpponent = (slug: string | null) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (slug) {
+            next.set("compare", slug);
+          } else {
+            next.delete("compare");
+          }
+          return next;
+        },
+        { replace: true, state: location.state, preventScrollReset: true },
+      );
     };
 
     const [selectedItem, setSelectedItem] = useState<{ type: string; item: unknown } | null>(null);
@@ -274,6 +291,17 @@ export const PlayerDetails = React.memo(
             </div>
           }
         />
+
+        {compareParam && (
+          <ASRCompareDrawer
+            basePlayer={player}
+            opponentSlug={compareParam}
+            onSelectOpponent={setCompareOpponent}
+            onEntityClick={onEntityClick}
+            dataContext={dataContext}
+            theme={theme}
+          />
+        )}
 
         <div
           className={cn(
@@ -693,7 +721,7 @@ export const PlayerDetails = React.memo(
                     )}
                   >
                     <span className={cn(
-                      "text-base font-black uppercase tracking-tight truncate group-hover:text-blue-500 transition-colors",
+                      "text-base font-black uppercase tracking-tight truncate group-hover:text-purple-500 transition-colors",
                       theme === "dark" ? "text-white" : "text-zinc-900"
                     )}>
                       {assignedShoe.model}

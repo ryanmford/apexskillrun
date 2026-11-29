@@ -21,9 +21,11 @@ import {
   getSkillRating,
   getSkillTierConfig,
   isPlaceholderPlayer,
+  computeRatingUpgradeMetrics,
 } from "../../lib/asr-utils";
 import { parseSafeDate } from "../../lib/asr-data";
 import { useAppStore } from "../../store/useAppStore";
+import { useDataStore } from "../../store/useDataStore";
 import { ProfileHeader, ASRPatronPill, SectionTitle, InspectorTabContainer } from "./InspectorComponents";
 import { FallbackAvatar } from "../common/FallbackAvatar";
 import { ASRPromotionBanner } from "../common/ASRPromotionBanner";
@@ -102,7 +104,7 @@ const SetterDisplay = ({
               onSetterClick?.("setter", { name });
             }}
             className={cn(
-              "group flex flex-col relative pl-[52px] pr-5 py-3.5 rounded-[1.25rem] transition-all text-left w-full outline-none hover:scale-[1.02] active:scale-95 focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2",
+              "group flex flex-col relative pl-[52px] pr-5 py-3.5 rounded-[1.25rem] transition-all text-left w-full outline-none hover:scale-[1.02] active:scale-95 focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2",
               "theme-focus theme-card border",
             )}
           >
@@ -120,7 +122,7 @@ const SetterDisplay = ({
                 <span
                   className={cn(
                     "font-black text-sm uppercase tracking-tight truncate",
-                    "theme-text-base group-hover:text-blue-500",
+                    "theme-text-base group-hover:text-purple-500",
                   )}
                 >
                   {name}
@@ -147,8 +149,12 @@ export const SkillDetails = React.memo(
       pRaw = {},
       skillRunsHistory = {},
     } = dataContext || {};
-    const setPlayingVideoUrl = useAppStore(s => s.setPlayingVideoUrl);
-    const userLocation = useAppStore(s => s.userLocation);
+    const openVideo = useAppStore((s) => s.openVideo);
+    const userLocation = useAppStore((s) => s.userLocation);
+    const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
+    const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
+    const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
+    const atPerfsStore = useDataStore((s) => s.atPerfs);
     const cName = (challenge?.name || "").toUpperCase();
     const meta: any = cMet[cName] || challenge || {};
 
@@ -405,6 +411,78 @@ export const SkillDetails = React.memo(
 
     const rulesUrl = firstRunVideoUrl || meta.demoVideo;
 
+    // Empirical Difficulty Calibration & Scientific Telemetry
+    const telemetry = useMemo(() => {
+      const realM = atRecordsM.filter((r: any) => !r.isInterim);
+      const realF = atRecordsF.filter((r: any) => !r.isInterim);
+      const totalSenders = realM.length + realF.length;
+
+      const ratingByKey = new Map<string, number>();
+      [...(playerList_M_AT || []), ...(playerList_F_AT || [])].forEach((p: any) => {
+        if (p && !p.isDivider && p.pKey && Number(p.rating) > 0) {
+          ratingByKey.set(p.pKey, Number(p.rating));
+        }
+      });
+
+      const senderRatings: number[] = [];
+      [...realM, ...realF].forEach((rec: any) => {
+        const r = ratingByKey.get(rec.pKey);
+        if (typeof r === "number" && r > 0) senderRatings.push(r);
+      });
+      senderRatings.sort((a, b) => a - b);
+
+      let medianSenderRating: number | null = null;
+      if (senderRatings.length > 0) {
+        const mid = Math.floor(senderRatings.length / 2);
+        medianSenderRating =
+          senderRatings.length % 2 === 1
+            ? senderRatings[mid]
+            : (senderRatings[mid - 1] + senderRatings[mid]) / 2;
+      }
+
+      const calibrationDelta =
+        medianSenderRating !== null && ratingInt > 0
+          ? medianSenderRating - ratingInt
+          : null;
+
+      return {
+        menCount: realM.length,
+        womenCount: realF.length,
+        totalSenders,
+        ratedSenderCount: senderRatings.length,
+        medianSenderRating,
+        calibrationDelta,
+      };
+    }, [atRecordsM, atRecordsF, playerList_M_AT, playerList_F_AT, ratingInt]);
+
+    // Pinned Player Radar Status on this Challenge
+    const pinnedStatus = useMemo(() => {
+      if (!pinnedPlayerKey) return null;
+      const all = [...(playerList_M_AT || []), ...(playerList_F_AT || [])];
+      const player = all.find(
+        (p: any) => p && !p.isDivider && (p.pKey === pinnedPlayerKey || p.name === pinnedPlayerKey),
+      );
+      if (!player) return null;
+      const perfs = (atPerfsStore?.[player.pKey] || {}) as Record<string, any>;
+      const sentKeys = new Set(Object.keys(perfs).map((k) => k.toUpperCase()));
+      const isCleared = sentKeys.has(cName);
+
+      const scores: number[] = [];
+      sentKeys.forEach((k) => {
+        const lvl = getSkillRating(cMet?.[k] || { points: perfs[k]?.pts });
+        if (lvl > 0) scores.push(lvl);
+      });
+      const upgrade = computeRatingUpgradeMetrics(scores);
+      const delta = !isCleared && ratingInt > 0 ? upgrade.simulateNewSendDelta(ratingInt) : 0;
+
+      return {
+        playerName: player.name,
+        isCleared,
+        delta,
+        lowestTop10: upgrade.lowestTop10Score,
+      };
+    }, [pinnedPlayerKey, playerList_M_AT, playerList_F_AT, atPerfsStore, cMet, cName, ratingInt]);
+
     return (
       <div
         className={cn(
@@ -427,7 +505,7 @@ export const SkillDetails = React.memo(
                 <MapPin size={12} className="shrink-0" />
                 <span className="truncate">{formatLocation(meta)}</span>
                 {distanceFromUserKm !== null && (
-                  <span className="shrink-0 ml-1 px-1.5 py-0.5 rounded-md bg-blue-500/15 text-blue-400 border border-blue-500/30 font-mono text-[10px] tabular-nums">
+                  <span className="shrink-0 ml-1 px-1.5 py-0.5 rounded-md bg-purple-500/15 text-purple-400 border border-purple-500/30 font-mono text-[10px] tabular-nums">
                     {distanceFromUserKm.toFixed(2)} KM
                   </span>
                 )}
@@ -512,7 +590,7 @@ export const SkillDetails = React.memo(
             onClick={(e: React.MouseEvent) => {
               e.preventDefault();
               if (rulesUrl) {
-                setPlayingVideoUrl(rulesUrl);
+                openVideo(rulesUrl, `${cName} · DEMO`);
               }
             }}
           >
@@ -520,6 +598,38 @@ export const SkillDetails = React.memo(
             <span>DEMO</span>
           </ASRStandardButton>
         </div>
+
+        {pinnedStatus && (
+          <div
+            className={cn(
+              "px-4 py-2.5 border-b text-xs font-medium flex items-center justify-between gap-2",
+              pinnedStatus.isCleared
+                ? theme === "dark"
+                  ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-300"
+                  : "bg-emerald-500/8 border-emerald-500/20 text-emerald-700"
+                : pinnedStatus.delta > 0
+                  ? theme === "dark"
+                    ? "bg-purple-500/12 border-purple-500/25 text-purple-200"
+                    : "bg-purple-500/8 border-purple-500/20 text-purple-800"
+                  : theme === "dark"
+                    ? "bg-white/[0.02] border-white/[0.05] text-zinc-400"
+                    : "bg-black/[0.02] border-black/[0.05] text-zinc-600",
+            )}
+          >
+            <span className="truncate">
+              {pinnedStatus.isCleared
+                ? `Cleared by ${pinnedStatus.playerName}`
+                : pinnedStatus.delta > 0
+                  ? `Raises ${pinnedStatus.playerName}'s Rating`
+                  : `Unsent by ${pinnedStatus.playerName}`}
+            </span>
+            {pinnedStatus.delta > 0 && (
+              <span className="font-mono font-black tabular-nums text-purple-500 shrink-0">
+                +{pinnedStatus.delta.toFixed(2)}
+              </span>
+            )}
+          </div>
+        )}
 
         <div
           className={cn(
@@ -780,6 +890,77 @@ export const SkillDetails = React.memo(
                   ))}
                 </div>
               </div>
+
+              {/* Scientific Difficulty Calibration & Send Telemetry */}
+              {telemetry.totalSenders > 0 && (
+                <div className="flex flex-col gap-3">
+                  <SectionTitle>CALIBRATION TELEMETRY</SectionTitle>
+                  <div
+                    className={cn(
+                      "rounded-2xl border p-4 space-y-3.5",
+                      theme === "dark"
+                        ? "bg-zinc-950/80 border-white/10"
+                        : "bg-zinc-50/80 border-black/10",
+                    )}
+                  >
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <div className="text-[10px] font-black uppercase tracking-widest opacity-50">
+                          Median Sender Rating
+                        </div>
+                        <div className="font-mono tabular-nums text-lg font-black mt-0.5">
+                          {telemetry.medianSenderRating !== null
+                            ? telemetry.medianSenderRating.toFixed(2)
+                            : "-"}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-black uppercase tracking-widest opacity-50">
+                          vs Assigned LVL
+                        </div>
+                        <div
+                          className={cn(
+                            "font-mono tabular-nums text-lg font-black mt-0.5",
+                            telemetry.calibrationDelta === null
+                              ? "opacity-50"
+                              : Math.abs(telemetry.calibrationDelta) <= 5
+                                ? "text-emerald-500"
+                                : telemetry.calibrationDelta > 5
+                                  ? "text-amber-500"
+                                  : "text-purple-500",
+                          )}
+                        >
+                          {telemetry.calibrationDelta === null
+                            ? "-"
+                            : `${telemetry.calibrationDelta > 0 ? "+" : ""}${telemetry.calibrationDelta.toFixed(2)}`}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Men vs Women Send Split Bar */}
+                    <div className="space-y-1.5 pt-1 border-t border-current/10">
+                      <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
+                        <span>MEN · {telemetry.menCount}</span>
+                        <span>WOMEN · {telemetry.womenCount}</span>
+                      </div>
+                      <div className="h-2 rounded-full overflow-hidden flex bg-current/10">
+                        <div
+                          className="h-full bg-purple-500"
+                          style={{
+                            width: `${(telemetry.menCount / telemetry.totalSenders) * 100}%`,
+                          }}
+                        />
+                        <div
+                          className="h-full bg-pink-500"
+                          style={{
+                            width: `${(telemetry.womenCount / telemetry.totalSenders) * 100}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div className="flex flex-col gap-4">
                 <SectionTitle>WEEKLY ACTIVITY</SectionTitle>

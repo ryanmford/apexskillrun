@@ -1,55 +1,142 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect, useRef, useDeferredValue, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  Search,
+  MapPin,
+  User,
+  Users,
+  Wrench,
+  ChevronRight,
+  Clock,
+  Pin,
+  X,
+  Home,
+  Trophy,
+  Plus,
+  Compass,
+} from "lucide-react";
 import { useDataStore } from "../../store/useDataStore";
+import { useAppStore, RecentSearchItem } from "../../store/useAppStore";
 import { useAppNavigation } from "../../hooks/useDerivedData";
-import { ASRSearchInput } from "./ASRSearchInput";
-import { MapPin, User, Users, ChevronRight } from "lucide-react";
-import { motion, AnimatePresence } from "motion/react";
-import { cn, normalizeForSearch } from "../../lib/asr-utils";
+import { useModalBehavior, hasBlockingModalForSearch } from "../../hooks/useModalBehavior";
+import { cn, normalizeForSearch, getSkillRating, getSkillTierConfig } from "../../lib/asr-utils";
 import { ASREmptyState } from "./ASREmptyState";
 
-import { useDebounce } from "../../hooks/useDataHooks";
-
-interface SearchResultPlayer {
-
-  pKey?: string;
-  name?: string;
-  _gRank?: number;
-  _g?: string;
-}
-interface SearchResultSkill {
-  name?: string;
-  totalAllTimeRuns?: number;
-  totalRuns?: number;
-}
-interface SearchResultTeam {
-  name?: string;
-  pts?: number;
-  _isGym?: boolean;
-}
-interface SearchResultLocation {
-  [key: string]: any;
-  name: string;
-  city: string;
-  stateProv: string;
-  country: string;
-  flag: string;
+interface CommandItem {
+  id: string;
+  section: string;
+  label: string;
+  meta?: string;
+  icon: React.ReactNode;
+  accentHex?: string;
+  onSelect: () => void;
 }
 
 export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" }) => {
-  const [search, setSearch] = useState("");
-  const { navigateToEntity } = useAppNavigation();
+  const isOpen = useAppStore((s) => s.isSearchOpen);
+  const setIsOpen = useAppStore((s) => s.setIsSearchOpen);
+  const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
+  const recentSearchItems = useAppStore((s) => s.recentSearchItems);
+  const addRecentSearchItem = useAppStore((s) => s.addRecentSearchItem);
+  const clearRecentSearches = useAppStore((s) => s.clearRecentSearches);
+  const setIsSubmitModalOpen = useAppStore((s) => s.setIsSubmitModalOpen);
 
   const masterSkillList = useDataStore((s) => s.masterSkillList);
   const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
   const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
+  const settersList = useDataStore((s) => s.settersList);
   const teamsAggregated = useDataStore((s) => s.teamsAggregated);
 
-  const debouncedSearch = useDebounce(search, 200);
+  const { navigateToEntity } = useAppNavigation();
+  const navigate = useNavigate();
+
+  const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const handleClose = useCallback(() => {
+    setIsOpen(false);
+    setQuery("");
+    setActiveIndex(0);
+  }, [setIsOpen]);
+
+  useModalBehavior(isOpen, handleClose, dialogRef);
+
+  // Global keyboard shortcuts: Cmd/Ctrl+K and `/`
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditable = Boolean(
+        target &&
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.tagName === "SELECT" ||
+            target.isContentEditable),
+      );
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (isOpen) {
+          handleClose();
+        } else if (!hasBlockingModalForSearch()) {
+          setIsOpen(true);
+        }
+        return;
+      }
+
+      if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !isEditable && !isOpen) {
+        if (!hasBlockingModalForSearch()) {
+          e.preventDefault();
+          setIsOpen(true);
+        }
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, setIsOpen, handleClose]);
+
+  useEffect(() => {
+    if (isOpen) {
+      setActiveIndex(0);
+      const t = window.setTimeout(() => {
+        inputRef.current?.focus();
+      }, 20);
+      return () => window.clearTimeout(t);
+    }
+  }, [isOpen]);
+
+  const allPlayers = useMemo(() => {
+    const seen = new Set<string>();
+    const out: any[] = [];
+    for (const p of [...playerList_M_AT, ...playerList_F_AT]) {
+      if (!p || p.isDivider) continue;
+      const key = p.pKey || p.name;
+      if (key && !seen.has(key)) {
+        seen.add(key);
+        out.push(p);
+      }
+    }
+    return out;
+  }, [playerList_M_AT, playerList_F_AT]);
+
+  const pinnedPlayer = useMemo(() => {
+    if (!pinnedPlayerKey) return null;
+    return (
+      allPlayers.find(
+        (p) => p.pKey === pinnedPlayerKey || normalizeForSearch(p.name) === normalizeForSearch(pinnedPlayerKey),
+      ) || null
+    );
+  }, [pinnedPlayerKey, allPlayers]);
 
   const locationsList = useMemo(() => {
-    const locationMap = new Map<string, SearchResultLocation & { searchKey: string }>();
-    masterSkillList.forEach(c => {
+    const locationMap = new Map<string, any>();
+    masterSkillList.forEach((c: any) => {
       if (!c.isDivider && (c.city || c.stateProv || c.country)) {
         const city = c.city || "";
         const stateProv = c.stateProv || "";
@@ -57,227 +144,511 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         const locKey = normalizeForSearch(`${city}, ${stateProv}, ${country}`);
         if (!locationMap.has(locKey)) {
           const locName = [city, stateProv, country].filter(Boolean).join(", ");
-          locationMap.set(locKey, { 
-            name: locName, 
-            city, 
-            stateProv, 
-            country, 
+          locationMap.set(locKey, {
+            name: locName,
+            city,
+            stateProv,
+            country,
             flag: c.flag || "📍",
             skillCount: 1,
             searchKey: normalizeForSearch(locName),
           });
         } else {
-          locationMap.get(locKey)!.skillCount!++;
+          locationMap.get(locKey).skillCount++;
         }
       }
     });
     return Array.from(locationMap.values());
   }, [masterSkillList]);
 
-  const searchResults = useMemo(() => {
-    if (debouncedSearch.length < 2) return null;
-    const q = normalizeForSearch(debouncedSearch);
-    const searchTerms = q.split(/[\s,]+/).filter(Boolean);
-    
-    const players = [...playerList_M_AT, ...playerList_F_AT].filter((p: any) => {
-      if (!p || p.isDivider) return false;
-      const key = p.searchKey || normalizeForSearch(`${p.name} ${p.igHandle} ${p.teams?.map((t: any) => t.name).join(" ")} ${p.location} ${p.homeGym}`);
-      return searchTerms.every(term => key.includes(term));
-    }).sort((a, b) => (b.sends || 0) - (a.sends || 0));
+  const selectEntity = useCallback(
+    (
+      type: "player" | "challenge" | "setter" | "gym" | "team" | "location",
+      data: any,
+      recentMeta?: RecentSearchItem,
+    ) => {
+      if (recentMeta) {
+        addRecentSearchItem(recentMeta);
+      }
+      handleClose();
+      navigateToEntity(type, data);
+    },
+    [addRecentSearchItem, handleClose, navigateToEntity],
+  );
 
-    const challenges = masterSkillList.filter((c: any) => {
-      if (!c || c.isDivider) return false;
-      const key = c.searchKey || normalizeForSearch(`${c.name} ${c.city} ${c.stateProv} ${c.country}`);
-      return searchTerms.every(term => key.includes(term));
-    }).sort((a, b) => (b.totalAllTimeRuns || 0) - (a.totalAllTimeRuns || 0));
+  const items = useMemo<CommandItem[]>(() => {
+    const trimmed = deferredQuery.trim();
+    const out: CommandItem[] = [];
 
-    const gymsArr = ((teamsAggregated as any)?.gyms?.allTime || []);
-    const teamsArr = ((teamsAggregated as any)?.teams?.allTime || []);
+    if (trimmed.length < 2) {
+      // 1. Pinned Player
+      if (pinnedPlayer) {
+        out.push({
+          id: `pinned-${pinnedPlayer.pKey || pinnedPlayer.name}`,
+          section: "Pinned Record",
+          label: pinnedPlayer.name,
+          meta: `${pinnedPlayer.rating ? Number(pinnedPlayer.rating).toFixed(2) : "0.00"} Rating · ${pinnedPlayer.challenges || 0} Challenges`,
+          icon: <Pin size={15} className="text-purple-500" />,
+          onSelect: () =>
+            selectEntity("player", pinnedPlayer, {
+              type: "player",
+              name: pinnedPlayer.name,
+              pKey: pinnedPlayer.pKey,
+              flag: pinnedPlayer.flag,
+            }),
+        });
+      }
 
-    const matchedGyms = gymsArr.filter((t: SearchResultTeam & { searchKey?: string }) => {
-      const key = t.searchKey || normalizeForSearch(t.name);
-      return searchTerms.every(term => key.includes(term));
-    }).sort((a: SearchResultTeam, b: SearchResultTeam) => (b.pts || 0) - (a.pts || 0));
-    
-    const matchedTeams = teamsArr.filter((t: SearchResultTeam & { searchKey?: string }) => {
-      const key = t.searchKey || normalizeForSearch(t.name);
-      return searchTerms.every(term => key.includes(term));
-    }).sort((a: SearchResultTeam, b: SearchResultTeam) => (b.pts || 0) - (a.pts || 0));
+      // 2. Recent Searches
+      recentSearchItems.forEach((recent, idx) => {
+        out.push({
+          id: `recent-${idx}-${recent.type}-${recent.name}`,
+          section: "Recent",
+          label: recent.name,
+          meta: recent.type.toUpperCase(),
+          icon: <Clock size={15} className="opacity-55" />,
+          onSelect: () => {
+            if (recent.type === "player") {
+              const found = allPlayers.find(
+                (p) => (recent.pKey && p.pKey === recent.pKey) || p.name === recent.name,
+              );
+              selectEntity("player", found || { name: recent.name, pKey: recent.pKey });
+            } else if (recent.type === "challenge") {
+              const found = masterSkillList.find((c: any) => c.name === recent.name);
+              selectEntity("challenge", found || { name: recent.name });
+            } else if (recent.type === "setter") {
+              const found = settersList.find((s: any) => s.name === recent.name);
+              selectEntity("setter", found || { name: recent.name });
+            } else if (recent.type === "gym") {
+              selectEntity("gym", { name: recent.name, category: "gyms" });
+            } else if (recent.type === "team") {
+              selectEntity("team", { name: recent.name, category: "teams" });
+            } else if (recent.type === "region") {
+              const found = locationsList.find((l) => l.name === recent.name);
+              selectEntity("location", found || { name: recent.name, flag: recent.flag || "📍" });
+            }
+          },
+        });
+      });
 
-    const locations = locationsList.filter(l => {
-      return searchTerms.every(term => l.searchKey.includes(term));
-    }).sort((a, b) => (b.skillCount || 0) - (a.skillCount || 0));
+      // 3. Quick Jumps
+      const jumps: CommandItem[] = [
+        {
+          id: "jump-home",
+          section: "Quick Jumps",
+          label: "Home",
+          meta: "Daily featured & live ticker",
+          icon: <Home size={15} className="opacity-65" />,
+          onSelect: () => {
+            handleClose();
+            navigate("/home");
+          },
+        },
+        {
+          id: "jump-challenges",
+          section: "Quick Jumps",
+          label: "Challenge Map",
+          meta: `${masterSkillList.filter((c: any) => !c.isDivider).length} outdoor challenges`,
+          icon: <Compass size={15} className="opacity-65" />,
+          onSelect: () => {
+            handleClose();
+            navigate("/challenges");
+          },
+        },
+        {
+          id: "jump-rankings",
+          section: "Quick Jumps",
+          label: "Global Rankings",
+          meta: "Players, Setters, Gyms, Teams, Regions",
+          icon: <Users size={15} className="opacity-65" />,
+          onSelect: () => {
+            handleClose();
+            navigate("/rankings");
+          },
+        },
+        {
+          id: "jump-hof",
+          section: "Quick Jumps",
+          label: "Hall of Fame",
+          meta: "All-time milestones & records",
+          icon: <Trophy size={15} className="opacity-65" />,
+          onSelect: () => {
+            handleClose();
+            navigate("/hof");
+          },
+        },
+        {
+          id: "jump-submit",
+          section: "Quick Jumps",
+          label: "Submit a Send",
+          meta: "Raw video proof & Apex Skool audit",
+          icon: <Plus size={15} className="text-purple-500" />,
+          onSelect: () => {
+            handleClose();
+            setIsSubmitModalOpen(true);
+          },
+        },
+      ];
+      out.push(...jumps);
+      return out;
+    }
 
-    const isGeoSearch = locations.length > 0 && locations.some(l => {
-      const nCity = normalizeForSearch(l.city);
-      const nState = normalizeForSearch(l.stateProv);
-      const nCountry = normalizeForSearch(l.country);
-      return nCity === q || nState === q || nCountry === q || l.searchKey === q;
+    const q = normalizeForSearch(trimmed);
+    const terms = q.split(/[\s,]+/).filter(Boolean);
+
+    // 1. Challenges
+    const matchedChallenges = masterSkillList
+      .filter((c: any) => {
+        if (!c || c.isDivider) return false;
+        const key = c.searchKey || normalizeForSearch(`${c.name} ${c.city} ${c.stateProv} ${c.country}`);
+        return terms.every((t) => key.includes(t));
+      })
+      .sort((a: any, b: any) => (b.totalAllTimeRuns || 0) - (a.totalAllTimeRuns || 0))
+      .slice(0, 8);
+
+    matchedChallenges.forEach((c: any) => {
+      const rating = getSkillRating(c);
+      const tier = getSkillTierConfig(rating);
+      const loc = [c.city, c.country].filter(Boolean).join(", ");
+      out.push({
+        id: `challenge-${c.name}`,
+        section: "Challenges",
+        label: c.name,
+        meta: `${rating > 0 ? `LVL ${Math.round(rating)}` : "UNRATED"}${loc ? ` · ${loc}` : ""} · ${c.totalAllTimeRuns || 0} sends`,
+        icon: <MapPin size={15} style={{ color: tier.pinHex }} />,
+        accentHex: tier.pinHex,
+        onSelect: () =>
+          selectEntity("challenge", c, {
+            type: "challenge",
+            name: c.name,
+            flag: c.flag,
+          }),
+      });
     });
 
-    return { 
-      players: isGeoSearch ? [] : players, 
-      challenges, 
-      gyms: matchedGyms, 
-      teams: isGeoSearch ? [] : matchedTeams, 
-      locations 
-    };
-  }, [debouncedSearch, playerList_M_AT, playerList_F_AT, masterSkillList, teamsAggregated, locationsList]);
+    // 2. Players
+    const matchedPlayers = allPlayers
+      .filter((p: any) => {
+        const key =
+          p.searchKey ||
+          normalizeForSearch(
+            `${p.name} ${p.igHandle} ${p.teams?.map((t: any) => t.name).join(" ")} ${p.location} ${p.homeGym}`,
+          );
+        return terms.every((t) => key.includes(t));
+      })
+      .sort((a: any, b: any) => (b.rating || 0) - (a.rating || 0))
+      .slice(0, 8);
 
-  const allSearchResults = useMemo(() => {
-    if (!searchResults) return [];
-    return [
-      ...searchResults.locations.slice(0, 50).map(l => ({ type: "location", data: l })),
-      ...searchResults.challenges.slice(0, 50).map(c => ({ type: "challenge", data: c })),
-      ...searchResults.gyms.slice(0, 50).map(g => ({ type: "gym", data: { ...g, category: "gyms" } })),
-      ...searchResults.players.slice(0, 50).map(p => ({ type: "player", data: p })),
-      ...searchResults.teams.slice(0, 50).map(t => ({ type: "team", data: { ...t, category: "teams" } }))
-    ] as { type: "player" | "challenge" | "team" | "gym" | "location", data: SearchResultPlayer | SearchResultSkill | SearchResultTeam | SearchResultLocation }[];
-  }, [searchResults]);
+    matchedPlayers.forEach((p: any) => {
+      out.push({
+        id: `player-${p.pKey || p.name}`,
+        section: "Players",
+        label: p.name,
+        meta: `${Number(p.rating || 0).toFixed(2)} Rating · ${p.sends || 0} sends`,
+        icon: <User size={15} className="opacity-65" />,
+        onSelect: () =>
+          selectEntity("player", p, {
+            type: "player",
+            name: p.name,
+            pKey: p.pKey,
+            flag: p.flag,
+          }),
+      });
+    });
 
-  const [searchFocusedIndex, setSearchFocusedIndex] = useState(-1);
+    // 3. Setters
+    const matchedSetters = (settersList || [])
+      .filter((s: any) => {
+        if (!s || s.isDivider) return false;
+        const key = normalizeForSearch(`${s.name} ${s.location || ""}`);
+        return terms.every((t) => key.includes(t));
+      })
+      .sort((a: any, b: any) => (b.impact || 0) - (a.impact || 0))
+      .slice(0, 5);
 
-  React.useEffect(() => {
-    setSearchFocusedIndex(-1);
-  }, [search]);
+    matchedSetters.forEach((s: any) => {
+      out.push({
+        id: `setter-${s.name}`,
+        section: "Setters",
+        label: s.name,
+        meta: `${s.sets || 0} sets · ${s.impact || 0} impact`,
+        icon: <Wrench size={15} className="opacity-65" />,
+        onSelect: () =>
+          selectEntity("setter", s, {
+            type: "setter",
+            name: s.name,
+          }),
+      });
+    });
 
-  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (!allSearchResults.length) return;
+    // 4. Gyms & Teams
+    const gymsArr = (teamsAggregated as any)?.gyms?.allTime || [];
+    const teamsArr = (teamsAggregated as any)?.teams?.allTime || [];
+
+    gymsArr
+      .filter((g: any) => terms.every((t) => (g.searchKey || normalizeForSearch(g.name)).includes(t)))
+      .sort((a: any, b: any) => (b.pts || 0) - (a.pts || 0))
+      .slice(0, 5)
+      .forEach((g: any) => {
+        out.push({
+          id: `gym-${g.name}`,
+          section: "Gyms",
+          label: g.name,
+          meta: `${Number(g.pts || 0).toFixed(2)} pts`,
+          icon: <Users size={15} className="opacity-65" />,
+          onSelect: () =>
+            selectEntity("gym", { ...g, category: "gyms" }, { type: "gym", name: g.name }),
+        });
+      });
+
+    teamsArr
+      .filter((t: any) => terms.every((term) => (t.searchKey || normalizeForSearch(t.name)).includes(term)))
+      .sort((a: any, b: any) => (b.pts || 0) - (a.pts || 0))
+      .slice(0, 5)
+      .forEach((t: any) => {
+        out.push({
+          id: `team-${t.name}`,
+          section: "Teams",
+          label: t.name,
+          meta: `${Number(t.pts || 0).toFixed(2)} pts`,
+          icon: <Users size={15} className="opacity-65" />,
+          onSelect: () =>
+            selectEntity("team", { ...t, category: "teams" }, { type: "team", name: t.name }),
+        });
+      });
+
+    // 5. Regions
+    locationsList
+      .filter((l) => terms.every((t) => l.searchKey.includes(t)))
+      .sort((a, b) => (b.skillCount || 0) - (a.skillCount || 0))
+      .slice(0, 5)
+      .forEach((l) => {
+        out.push({
+          id: `loc-${l.name}`,
+          section: "Regions",
+          label: l.name,
+          meta: `${l.skillCount} challenges`,
+          icon: <span className="text-sm leading-none">{l.flag}</span>,
+          onSelect: () =>
+            selectEntity("location", l, { type: "region", name: l.name, flag: l.flag }),
+        });
+      });
+
+    return out;
+  }, [
+    deferredQuery,
+    pinnedPlayer,
+    recentSearchItems,
+    allPlayers,
+    masterSkillList,
+    settersList,
+    teamsAggregated,
+    locationsList,
+    selectEntity,
+    handleClose,
+    navigate,
+    setIsSubmitModalOpen,
+  ]);
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [deferredQuery]);
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (items.length === 0) return;
     if (e.key === "ArrowDown") {
-      setSearchFocusedIndex(prev => (prev + 1) % allSearchResults.length);
       e.preventDefault();
+      setActiveIndex((prev) => (prev + 1) % items.length);
     } else if (e.key === "ArrowUp") {
-      setSearchFocusedIndex(prev => (prev === -1 ? allSearchResults.length - 1 : prev - 1 + allSearchResults.length) % allSearchResults.length);
       e.preventDefault();
+      setActiveIndex((prev) => (prev - 1 + items.length) % items.length);
     } else if (e.key === "Enter") {
-      if (searchFocusedIndex >= 0 && searchFocusedIndex < allSearchResults.length) {
-        const item = allSearchResults[searchFocusedIndex];
-        navigateToEntity(item.type, item.data);
-        setSearch("");
-      }
+      e.preventDefault();
+      const chosen = items[activeIndex];
+      if (chosen) chosen.onSelect();
     }
   };
 
-  const clearSearch = () => setSearch("");
+  useEffect(() => {
+    const activeEl = listRef.current?.querySelector<HTMLElement>(`[data-cmd-idx="${activeIndex}"]`);
+    activeEl?.scrollIntoView({ block: "nearest" });
+  }, [activeIndex]);
+
+  // Group items by section while preserving flat index
+  const grouped = useMemo(() => {
+    const sections: Array<{ name: string; rows: Array<{ item: CommandItem; flatIndex: number }> }> = [];
+    const map = new Map<string, Array<{ item: CommandItem; flatIndex: number }>>();
+    items.forEach((item, flatIndex) => {
+      if (!map.has(item.section)) {
+        const arr: Array<{ item: CommandItem; flatIndex: number }> = [];
+        map.set(item.section, arr);
+        sections.push({ name: item.section, rows: arr });
+      }
+      map.get(item.section)!.push({ item, flatIndex });
+    });
+    return sections;
+  }, [items]);
+
+  if (!isOpen) return null;
 
   return (
-    <div className="relative w-full z-[100] group">
-      <ASRSearchInput
-          value={search}
-          onChange={(e: any) => setSearch(e.target.value)}
-          onKeyDown={handleSearchKeyDown}
-          placeholder="search Apex Skill Run..."
-          theme={theme}
-          className="w-full"
-          enableFocusShortcut="slash"
+    <div
+      className="fixed inset-0 z-[150] flex items-start justify-center pt-[8vh] sm:pt-[12vh] px-3 sm:px-6 pointer-events-auto"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Global Search"
+    >
+      <div
+        className="absolute inset-0 bg-black/65 backdrop-blur-sm asr-backdrop-in"
+        onClick={handleClose}
+        aria-hidden="true"
       />
-      <AnimatePresence>
-        {searchResults && (
-          <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            className="absolute top-[calc(100%+8px)] left-0 w-full min-w-[250px] sm:max-w-2xl bg-white dark:bg-zinc-900 border border-black/10 dark:border-white/10 rounded-2xl shadow-2xl overflow-hidden max-h-[60vh] lg:max-h-[70vh] overflow-y-auto overscroll-none"
-          >
-             {/* Locations */}
-             {searchResults.locations && searchResults.locations.length > 0 && (
-               <div className="p-2 border-b border-black/10 dark:border-white/10">
-                 <div className="px-3 py-2 text-[10px] font-bold text-zinc-500 uppercase tracking-widest">Locations</div>
-                 {searchResults.locations.slice(0, 50).map((l, i) => {
-                   const isFocused = searchFocusedIndex === i;
-                   return (
-                     <button type="button" key={l.name || i} onClick={() => { navigateToEntity("location", l); clearSearch(); }} onTouchStart={() => {}} className={cn("w-full flex items-center gap-3 px-3 py-2 text-left rounded-xl transition-all active:scale-[0.98]", isFocused ? "bg-black/10 dark:bg-white/10 ring-1 ring-zinc-500" : "hover:bg-black/5 dark:hover:bg-white/5 active:bg-black/10 dark:active:bg-white/10")}>
-                        <span className="text-base">{l.flag}</span>
-                        <div className="flex flex-1 items-center gap-2 overflow-hidden">
-                          <span className="font-bold text-sm truncate">{l.name}</span>
-                          {l.skillCount && l.skillCount > 0 && (
-                            <span className="text-xs font-medium text-zinc-500 flex-shrink-0">
-                              ({l.skillCount})
-                            </span>
+
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className={cn(
+          "relative w-full max-w-xl rounded-2xl sm:rounded-3xl border shadow-2xl overflow-hidden flex flex-col max-h-[76dvh] outline-none asr-dialog-in",
+          theme === "dark"
+            ? "bg-zinc-950/98 border-white/12 text-zinc-100"
+            : "bg-white border-black/10 text-zinc-900",
+        )}
+      >
+        {/* Search Input Row */}
+        <div
+          className={cn(
+            "flex items-center gap-3 px-4 sm:px-5 py-3.5 border-b shrink-0",
+            theme === "dark" ? "border-white/10" : "border-black/8",
+          )}
+        >
+          <Search size={18} className="text-purple-500 shrink-0" strokeWidth={2.5} />
+          <input
+            ref={inputRef}
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder="Search challenges, players, setters, regions..."
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
+            className={cn(
+              "flex-1 bg-transparent outline-none text-[16px] font-medium placeholder:opacity-50",
+              theme === "dark" ? "text-white" : "text-zinc-900",
+            )}
+          />
+          {query ? (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery("");
+                inputRef.current?.focus();
+              }}
+              aria-label="Clear search query"
+              className={cn(
+                "min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center transition-colors",
+                theme === "dark" ? "text-zinc-400 hover:bg-white/10" : "text-zinc-500 hover:bg-black/5",
+              )}
+            >
+              <X size={16} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleClose}
+              aria-label="Close search"
+              className={cn(
+                "px-2 py-1 rounded-md border text-[10px] font-mono uppercase tracking-wider",
+                theme === "dark"
+                  ? "border-white/15 text-zinc-400 hover:text-white"
+                  : "border-black/10 text-zinc-500 hover:text-black",
+              )}
+            >
+              ESC
+            </button>
+          )}
+        </div>
+
+        {/* Results Body */}
+        <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2 sm:p-3 space-y-3">
+          {grouped.length > 0 ? (
+            grouped.map((sec) => (
+              <div key={sec.name}>
+                <div className="flex items-center justify-between px-3 py-1.5">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-zinc-500">
+                    {sec.name}
+                  </span>
+                  {sec.name === "Recent" && recentSearchItems.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={clearRecentSearches}
+                      className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 hover:text-purple-500 transition-colors"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                <div className="space-y-0.5">
+                  {sec.rows.map(({ item, flatIndex }) => {
+                    const isActive = flatIndex === activeIndex;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        data-cmd-idx={flatIndex}
+                        onMouseEnter={() => setActiveIndex(flatIndex)}
+                        onClick={item.onSelect}
+                        className={cn(
+                          "w-full min-h-[44px] flex items-center gap-3 px-3 py-2 text-left rounded-xl transition-colors outline-none",
+                          isActive
+                            ? theme === "dark"
+                              ? "bg-purple-500/18 text-white"
+                              : "bg-purple-500/10 text-zinc-950"
+                            : theme === "dark"
+                              ? "text-zinc-200 hover:bg-white/5"
+                              : "text-zinc-800 hover:bg-black/5",
+                        )}
+                      >
+                        <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 bg-current/[0.06]">
+                          {item.icon}
+                        </span>
+                        <div className="flex-1 min-w-0">
+                          <div className="text-sm font-bold truncate">{item.label}</div>
+                          {item.meta && (
+                            <div className="text-[11px] font-mono tabular-nums opacity-60 truncate">
+                              {item.meta}
+                            </div>
                           )}
                         </div>
-                        <ChevronRight className="w-4 h-4 opacity-30 ml-auto flex-shrink-0" />
-                     </button>
-                   );
-                 })}
-               </div>
-             )}
-             {/* Challenges */}
-             {searchResults.challenges.length > 0 && (
-               <div className="p-2 border-b border-black/10 dark:border-white/10">
-                 <div className="px-3 py-2 text-[10px] font-bold text-zinc-500 uppercase tracking-widest">Challenges</div>
-                 {searchResults.challenges.slice(0, 50).map((c, i) => {
-                   const isFocused = searchFocusedIndex === i + searchResults.locations.slice(0, 50).length;
-                   return (
-                     <button type="button" key={c.name} onClick={() => { navigateToEntity("challenge", c); clearSearch(); }} onTouchStart={() => {}} className={cn("w-full flex items-center gap-3 px-3 py-2 text-left rounded-xl transition-all active:scale-[0.98]", isFocused ? "bg-black/10 dark:bg-white/10 ring-1 ring-zinc-500" : "hover:bg-black/5 dark:hover:bg-white/5 active:bg-black/10 dark:active:bg-white/10")}>
-                        <MapPin className="w-4 h-4 opacity-50 flex-shrink-0" />
-                        <span className="font-bold flex-1 text-sm truncate">{c.name}</span>
-                        <ChevronRight className="w-4 h-4 opacity-30 ml-auto flex-shrink-0" />
-                     </button>
-                   );
-                 })}
-               </div>
-             )}
-             {/* Gyms */}
-             {searchResults.gyms.length > 0 && (
-               <div className="p-2 border-b border-black/10 dark:border-white/10">
-                 <div className="px-3 py-2 text-[10px] font-bold text-zinc-500 uppercase tracking-widest">Gyms</div>
-                 {searchResults.gyms.slice(0, 50).map((g: SearchResultTeam, i) => {
-                   const isFocused = searchFocusedIndex === i + searchResults.locations.slice(0, 50).length + searchResults.challenges.slice(0, 50).length;
-                   return (
-                     <button type="button" key={g.name || i} onClick={() => { navigateToEntity("gym", { ...g, category: "gyms" }); clearSearch(); }} onTouchStart={() => {}} className={cn("w-full flex items-center gap-3 px-3 py-2 text-left rounded-xl transition-all active:scale-[0.98]", isFocused ? "bg-black/10 dark:bg-white/10 ring-1 ring-zinc-500" : "hover:bg-black/5 dark:hover:bg-white/5 active:bg-black/10 dark:active:bg-white/10")}>
-                        <Users className="w-4 h-4 opacity-50 flex-shrink-0" />
-                        <span className="font-bold flex-1 text-sm truncate">{g.name}</span>
-                        <ChevronRight className="w-4 h-4 opacity-30 ml-auto flex-shrink-0" />
-                     </button>
-                   );
-                 })}
-               </div>
-             )}
-             {/* Players */}
-             {searchResults.players.length > 0 && (
-               <div className="p-2 border-b border-black/10 dark:border-white/10">
-                 <div className="px-3 py-2 text-[10px] font-bold text-zinc-500 uppercase tracking-widest">Players</div>
-                 {searchResults.players.slice(0, 50).map((p, i) => {
-                   const isFocused = searchFocusedIndex === i + searchResults.locations.slice(0, 50).length + searchResults.challenges.slice(0, 50).length + searchResults.gyms.slice(0, 50).length;
-                   return (
-                     <button type="button" key={(p as SearchResultPlayer).pKey || p.name || i} onClick={() => { navigateToEntity("player", p); clearSearch(); }} onTouchStart={() => {}} className={cn("w-full flex items-center gap-3 px-3 py-2 text-left rounded-xl transition-all active:scale-[0.98]", isFocused ? "bg-black/10 dark:bg-white/10 ring-1 ring-zinc-500" : "hover:bg-black/5 dark:hover:bg-white/5 active:bg-black/10 dark:active:bg-white/10")}>
-                        <User className="w-4 h-4 opacity-50 flex-shrink-0" />
-                        <span className="font-bold flex-1 text-sm truncate">{p.name}</span>
-                        <ChevronRight className="w-4 h-4 opacity-30 ml-auto flex-shrink-0" />
-                     </button>
-                   );
-                 })}
-               </div>
-             )}
-             {/* Teams */}
-             {searchResults.teams.length > 0 && (
-               <div className="p-2 border-b border-black/10 dark:border-white/10">
-                 <div className="px-3 py-2 text-[10px] font-bold text-zinc-500 uppercase tracking-widest">Teams</div>
-                 {searchResults.teams.slice(0, 50).map((t: SearchResultTeam, i) => {
-                   const isFocused = searchFocusedIndex === i + searchResults.locations.slice(0, 50).length + searchResults.challenges.slice(0, 50).length + searchResults.gyms.slice(0, 50).length + searchResults.players.slice(0, 50).length;
-                   return (
-                     <button type="button" key={t.name || i} onClick={() => { navigateToEntity("team", { ...t, category: "teams" }); clearSearch(); }} onTouchStart={() => {}} className={cn("w-full flex items-center gap-3 px-3 py-2 text-left rounded-xl transition-all active:scale-[0.98]", isFocused ? "bg-black/10 dark:bg-white/10 ring-1 ring-zinc-500" : "hover:bg-black/5 dark:hover:bg-white/5 active:bg-black/10 dark:active:bg-white/10")}>
-                        <Users className="w-4 h-4 opacity-50 flex-shrink-0" />
-                        <span className="font-bold flex-1 text-sm truncate">{t.name}</span>
-                        <ChevronRight className="w-4 h-4 opacity-30 ml-auto flex-shrink-0" />
-                     </button>
-                   );
-                 })}
-               </div>
-             )}
-             {searchResults.players.length === 0 && searchResults.challenges.length === 0 && searchResults.teams.length === 0 && searchResults.gyms.length === 0 && (!searchResults.locations || searchResults.locations.length === 0) && (
-               <div className="p-4">
-                 <ASREmptyState
-                   theme={theme}
-                   title="NO RESULTS FOUND"
-                   message="TRY ANOTHER SEARCH TERM."
-                 />
-               </div>
-             )}
-          </motion.div>
-        )}
-      </AnimatePresence>
+                        <ChevronRight size={15} className="opacity-35 shrink-0" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))
+          ) : (
+            <div className="py-6">
+              <ASREmptyState
+                theme={theme}
+                title="NO RESULTS FOUND"
+                message="Try a challenge name, player, setter, or city."
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Footer Hints (Desktop) */}
+        <div
+          className={cn(
+            "hidden sm:flex items-center justify-between px-5 py-2.5 border-t text-[10px] font-mono uppercase tracking-wider opacity-60 shrink-0",
+            theme === "dark" ? "border-white/10" : "border-black/5",
+          )}
+        >
+          <span>↑↓ Navigate · ↵ Open · Esc Close</span>
+          <span>Apex Skill Run</span>
+        </div>
+      </div>
     </div>
   );
 });

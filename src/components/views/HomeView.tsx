@@ -27,6 +27,7 @@ import {
 } from "../../lib/asr-utils";
 import { LineChart, Line, ResponsiveContainer, YAxis } from "recharts";
 import { ASRWeeklyActivityChart } from "../inspector/ASRWeeklyActivityChart";
+import { HomePinnedCard } from "./home/HomePinnedCard";
 
 const HERO_VIDEOS = [
   "https://raw.githubusercontent.com/ryanmford/apexskillrun-old/main/public/jason-bergeron-UMC-1.mp4",
@@ -502,7 +503,7 @@ export const HomeView = React.memo(() => {
             type="button"
             onClick={handleJumpToContent}
             aria-label="Jump to next section"
-            className="flex items-center justify-center w-11 h-11 text-zinc-400 hover:text-white dark:text-zinc-400 dark:hover:text-white active:scale-90 transition-all duration-200 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-full"
+            className="flex items-center justify-center w-11 h-11 text-zinc-400 hover:text-white dark:text-zinc-400 dark:hover:text-white active:scale-90 transition-all duration-200 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-full"
           >
             <ChevronDown size={24} strokeWidth={2.25} className="animate-bounce" />
           </button>
@@ -511,6 +512,9 @@ export const HomeView = React.memo(() => {
 
       {/* Anchor for jumping to next content section */}
       <div id="home-content" className="scroll-mt-20 sm:scroll-mt-24" />
+
+      {/* Pinned Player Live Record */}
+      <HomePinnedCard theme={theme} />
 
       {/* Of The Day Section */}
       {(topPlayer || topSkill || dailyRecord) && (

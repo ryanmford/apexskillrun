@@ -27,12 +27,18 @@ function readEnv(key: string): string | undefined {
 }
 
 export function getMapboxAccessToken(): string {
-  return (
-    readEnv("MAPBOX_ACCESS_TOKEN") ||
-    readEnv("VITE_MAPBOX_ACCESS_TOKEN") ||
-    readEnv("VITE_MAPBOX_TOKEN") ||
-    decodeBase64(DEFAULT_MAPBOX_PUBLIC_TOKEN_B64)
-  );
+  const candidates = [
+    readEnv("VITE_MAPBOX_ACCESS_TOKEN"),
+    readEnv("VITE_MAPBOX_TOKEN"),
+    readEnv("MAPBOX_ACCESS_TOKEN"),
+  ];
+  for (const candidate of candidates) {
+    const trimmed = (candidate || "").trim();
+    if (trimmed.startsWith("pk.")) {
+      return trimmed;
+    }
+  }
+  return decodeBase64(DEFAULT_MAPBOX_PUBLIC_TOKEN_B64);
 }
 
 export function getMapboxStyles() {
@@ -41,6 +47,13 @@ export function getMapboxStyles() {
     dark: readEnv("VITE_MAPBOX_DARK_STYLE") || DEFAULT_MAPBOX_DARK_STYLE,
     satellite: DEFAULT_MAPBOX_SATELLITE_STYLE,
   };
+}
+
+export function getMapboxGlStyleUrl(mode: "light" | "dark" | "satellite"): string {
+  const styles = getMapboxStyles();
+  const styleId =
+    mode === "satellite" ? styles.satellite : mode === "dark" ? styles.dark : styles.light;
+  return `mapbox://styles/${styleId}`;
 }
 
 export function getMapboxTileUrls() {

@@ -1,0 +1,338 @@
+import type { Feature, FeatureCollection, Point, Polygon } from "geojson";
+import type { SkillData } from "../../../types";
+import { getSkillRating, getSkillTierConfig } from "../../../lib/asr-utils";
+
+export const DEFAULT_WORLD_CENTER: [number, number] = [-98.5, 39.8]; // [lng, lat]
+export const DEFAULT_WORLD_ZOOM = 2.2;
+export const SINGLE_PIN_ZOOM = 14.5;
+
+export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+export function formatDistanceKm(km: number): string {
+  if (!Number.isFinite(km) || km < 0) return "0.00 KM";
+  return `${km.toFixed(2)} KM`;
+}
+
+export function normalizeHeading(deg: number): number {
+  if (!Number.isFinite(deg)) return 0;
+  return ((deg % 360) + 360) % 360;
+}
+
+export function shortestAngleDelta(fromDeg: number, toDeg: number): number {
+  const diff = ((toDeg - fromDeg + 540) % 360) - 180;
+  return diff;
+}
+
+export function getAtmosphereFog(theme: "light" | "dark", isSatellite: boolean) {
+  if (isSatellite) {
+    return {
+      color: "rgb(18, 24, 38)",
+      "high-color": "rgb(9, 13, 24)",
+      "horizon-blend": 0.08,
+      "space-color": "rgb(4, 6, 12)",
+      "star-intensity": 0.45,
+    };
+  }
+  if (theme === "dark") {
+    return {
+      color: "rgb(16, 14, 24)",
+      "high-color": "rgb(10, 8, 18)",
+      "horizon-blend": 0.06,
+      "space-color": "rgb(3, 3, 6)",
+      "star-intensity": 0.35,
+    };
+  }
+  return {
+    color: "rgb(232, 236, 244)",
+    "high-color": "rgb(198, 210, 232)",
+    "horizon-blend": 0.06,
+    "space-color": "rgb(220, 226, 238)",
+    "star-intensity": 0,
+  };
+}
+
+export function coordBucketKey(lat: number, lng: number): string {
+  // ~11m bucket so challenges set at the exact same park/spot stack cleanly
+  return `${lat.toFixed(4)},${lng.toFixed(4)}`;
+}
+
+export interface ChallengeGeoProperties {
+  skillKey: string;
+  name: string;
+  coordKey: string;
+  rating: number;
+  tierColor: string;
+  sends: number;
+  cleared: boolean;
+  raisesRating: boolean;
+  ratingDelta: number;
+  stackCount: number;
+  isStackTop: boolean;
+}
+
+export function buildChallengesGeoJson(
+  challenges: SkillData[],
+  options?: {
+    clearedSet?: Set<string>;
+    upgradeDeltaMap?: Map<string, number>;
+  },
+): {
+  geojson: FeatureCollection<Point, ChallengeGeoProperties>;
+  stacksByCoordKey: Map<string, SkillData[]>;
+} {
+  const clearedSet = options?.clearedSet;
+  const upgradeDeltaMap = options?.upgradeDeltaMap;
+  const stacksByCoordKey = new Map<string, SkillData[]>();
+
+  for (const c of challenges) {
+    if (!c || (c as unknown as { isDivider?: boolean }).isDivider) continue;
+    const coords = c.parsedCoords;
+    if (!Array.isArray(coords) || coords.length !== 2) continue;
+    const [lat, lng] = coords;
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    const key = coordBucketKey(lat, lng);
+    const list = stacksByCoordKey.get(key);
+    if (list) list.push(c);
+    else stacksByCoordKey.set(key, [c]);
+  }
+
+  const features: Array<Feature<Point, ChallengeGeoProperties>> = [];
+
+  stacksByCoordKey.forEach((group, coordKey) => {
+    // Sort stack so highest LVL or upgrade target renders on top
+    const sortedGroup = [...group].sort((a, b) => {
+      const aName = (a.name || "").toUpperCase();
+      const bName = (b.name || "").toUpperCase();
+      const aDelta = upgradeDeltaMap?.get(aName) || 0;
+      const bDelta = upgradeDeltaMap?.get(bName) || 0;
+      if (aDelta > 0 && bDelta <= 0) return -1;
+      if (bDelta > 0 && aDelta <= 0) return 1;
+      return getSkillRating(b) - getSkillRating(a);
+    });
+    stacksByCoordKey.set(coordKey, sortedGroup);
+
+    const top = sortedGroup[0];
+    const [lat, lng] = top.parsedCoords!;
+    const upperName = (top.name || "").toUpperCase();
+    const rating = Math.round(getSkillRating(top));
+    const tier = getSkillTierConfig(rating);
+
+    const anyRaisesRating = sortedGroup.some(
+      (item) => (upgradeDeltaMap?.get((item.name || "").toUpperCase()) || 0) > 0,
+    );
+    const allCleared =
+      Boolean(clearedSet && clearedSet.size > 0) &&
+      sortedGroup.every((item) => clearedSet!.has((item.name || "").toUpperCase()));
+    const bestDelta = Math.max(
+      0,
+      ...sortedGroup.map((item) => upgradeDeltaMap?.get((item.name || "").toUpperCase()) || 0),
+    );
+
+    features.push({
+      type: "Feature",
+      geometry: {
+        type: "Point",
+        coordinates: [lng, lat],
+      },
+      properties: {
+        skillKey: upperName,
+        name: top.name,
+        coordKey,
+        rating,
+        tierColor: tier.pinHex,
+        sends: Number(top.totalAllTimeRuns || top.totalRuns || 0),
+        cleared: allCleared,
+        raisesRating: anyRaisesRating,
+        ratingDelta: Number(bestDelta.toFixed(2)),
+        stackCount: sortedGroup.length,
+        isStackTop: true,
+      },
+    });
+  });
+
+  return {
+    geojson: {
+      type: "FeatureCollection",
+      features,
+    },
+    stacksByCoordKey,
+  };
+}
+
+export function buildSelectedGeoJson(
+  activeSkill: SkillData | null,
+): FeatureCollection<Point, { name: string; tierColor: string }> {
+  if (!activeSkill?.parsedCoords || activeSkill.parsedCoords.length !== 2) {
+    return { type: "FeatureCollection", features: [] };
+  }
+  const [lat, lng] = activeSkill.parsedCoords;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return { type: "FeatureCollection", features: [] };
+  }
+  const tier = getSkillTierConfig(getSkillRating(activeSkill));
+  return {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        geometry: {
+          type: "Point",
+          coordinates: [lng, lat],
+        },
+        properties: {
+          name: activeSkill.name,
+          tierColor: tier.pinHex,
+        },
+      },
+    ],
+  };
+}
+
+/**
+ * Generates a geodesic accuracy ring polygon around [lng, lat] for a radius in meters.
+ */
+export function buildUserAccuracyGeoJson(
+  lat: number | null,
+  lng: number | null,
+  accuracyMeters: number | null,
+  steps = 48,
+): FeatureCollection<Polygon> {
+  if (
+    lat === null ||
+    lng === null ||
+    accuracyMeters === null ||
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    !Number.isFinite(accuracyMeters) ||
+    accuracyMeters <= 0
+  ) {
+    return { type: "FeatureCollection", features: [] };
+  }
+
+  const clampedMeters = Math.min(Math.max(accuracyMeters, 8), 2500);
+  const earthRadius = 6378137;
+  const latRad = (lat * Math.PI) / 180;
+  const ring: Array<[number, number]> = [];
+
+  for (let i = 0; i <= steps; i++) {
+    const theta = (i / steps) * 2 * Math.PI;
+    const dLat = (clampedMeters * Math.cos(theta)) / earthRadius;
+    const dLng =
+      (clampedMeters * Math.sin(theta)) / (earthRadius * Math.max(0.01, Math.cos(latRad)));
+    const pLat = lat + (dLat * 180) / Math.PI;
+    const pLng = lng + (dLng * 180) / Math.PI;
+    ring.push([pLng, pLat]);
+  }
+
+  return {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        geometry: {
+          type: "Polygon",
+          coordinates: [ring],
+        },
+        properties: {},
+      },
+    ],
+  };
+}
+
+export interface ClusterExtent {
+  center: [number, number]; // [lng, lat]
+  spanLng: number;
+  spanLat: number;
+  bounds: [[number, number], [number, number]];
+}
+
+/**
+ * Computes antimeridian-safe bounding extent for a set of [lng, lat] coordinates.
+ */
+export function computeClusterExtent(coords: Array<[number, number]>): ClusterExtent | null {
+  if (!coords || coords.length === 0) return null;
+
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  const lngs: number[] = [];
+
+  for (const [lng, lat] of coords) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    if (lat < minLat) minLat = lat;
+    if (lat > maxLat) maxLat = lat;
+    lngs.push((((lng + 180) % 360) + 360) % 360 - 180);
+  }
+
+  if (lngs.length === 0) return null;
+  lngs.sort((a, b) => a - b);
+
+  // Find largest gap across the 360° circle (handles Pacific antimeridian cleanly)
+  let maxGap = -1;
+  let gapIndex = 0;
+  for (let i = 0; i < lngs.length; i++) {
+    const next = i === lngs.length - 1 ? lngs[0] + 360 : lngs[i + 1];
+    const gap = next - lngs[i];
+    if (gap > maxGap) {
+      maxGap = gap;
+      gapIndex = i;
+    }
+  }
+
+  const west = lngs[(gapIndex + 1) % lngs.length];
+  let east = lngs[gapIndex];
+  if (east < west) east += 360;
+
+  const spanLng = Math.max(0, east - west);
+  const spanLat = Math.max(0, maxLat - minLat);
+  let centerLng = west + spanLng / 2;
+  if (centerLng > 180) centerLng -= 360;
+  const centerLat = (minLat + maxLat) / 2;
+
+  return {
+    center: [centerLng, centerLat],
+    spanLng,
+    spanLat,
+    bounds: [
+      [west, minLat],
+      [east > 180 ? east - 360 : east, maxLat],
+    ],
+  };
+}
+
+/**
+ * Determines decisive camera target when clicking a cluster so users never get stuck
+ * doing tiny +0.2 zoom increments.
+ */
+export function resolveClusterClickCamera(
+  currentZoom: number,
+  expansionZoom: number | null,
+  clusterCenter: [number, number],
+  extent: ClusterExtent | null,
+): { center: [number, number]; zoom: number } {
+  const minStepZoom = currentZoom + 2.2;
+  const baseTarget =
+    typeof expansionZoom === "number" && Number.isFinite(expansionZoom)
+      ? Math.max(expansionZoom + 0.5, minStepZoom)
+      : minStepZoom;
+
+  if (extent && extent.spanLng < 0.002 && extent.spanLat < 0.002) {
+    return {
+      center: extent.center,
+      zoom: Math.max(baseTarget, SINGLE_PIN_ZOOM),
+    };
+  }
+
+  return {
+    center: extent ? extent.center : clusterCenter,
+    zoom: Math.min(16.5, baseTarget),
+  };
+}

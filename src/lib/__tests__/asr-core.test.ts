@@ -1,0 +1,216 @@
+import { describe, it, expect } from "vitest";
+import {
+  computeRatingUpgradeMetrics,
+  resolveVideoEmbed,
+  isSafeHttpUrl,
+  buildSisterAppUrl,
+  getSetterLevel,
+  getSkillTierConfig,
+  isQualifiedAthlete,
+} from "../asr-utils";
+import { parseSafeDate, validateMinimumFeedIntegrity } from "../asr-data";
+import { computeAllState } from "../asr-data-compute";
+
+describe("ASR Scoring, Rating & Upgrade Threshold Math", () => {
+  it("computes Top-10 rating mean and upgrade threshold when player has < 10 challenges", () => {
+    const metrics = computeRatingUpgradeMetrics([60, 50, 40]);
+    expect(metrics.currentRating).toBeCloseTo(50, 4);
+    expect(metrics.slotsRemainingInTop10).toBe(7);
+    expect(metrics.lowestTop10Score).toBe(0);
+    expect(metrics.minLvlToRaiseRating).toBe(51);
+    expect(metrics.simulateNewSendDelta(70)).toBeCloseTo(5, 4); // (60+50+40+70)/4 = 55 => +5
+    expect(metrics.simulateNewSendDelta(40)).toBeLessThan(0);
+  });
+
+  it("computes Top-10 replacement threshold when player has >= 10 challenges", () => {
+    const scores = [90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 30, 20];
+    const metrics = computeRatingUpgradeMetrics(scores);
+    // Top 10: 90..45, mean = 67.5
+    expect(metrics.currentRating).toBeCloseTo(67.5, 4);
+    expect(metrics.slotsRemainingInTop10).toBe(0);
+    expect(metrics.lowestTop10Score).toBe(45);
+    expect(metrics.minLvlToRaiseRating).toBe(46);
+    // Replacing 45 with 55 adds +10 across 10 slots = +1.00 Rating
+    expect(metrics.simulateNewSendDelta(55)).toBeCloseTo(1.0, 4);
+    // Sending a 40 does not enter Top 10
+    expect(metrics.simulateNewSendDelta(40)).toBe(0);
+  });
+
+  it("enforces 3-challenge qualification gate", () => {
+    expect(isQualifiedAthlete({ challenges: 2 })).toBe(false);
+    expect(isQualifiedAthlete({ challenges: 3 })).toBe(true);
+    expect(isQualifiedAthlete({ challenges: 12 })).toBe(true);
+  });
+
+  it("maps 5-tier Challenge LVL scale accurately", () => {
+    expect(getSkillTierConfig(0).tierName).toBe("UNRATED");
+    expect(getSkillTierConfig(10).tierName).toBe("ENTRY");
+    expect(getSkillTierConfig(35).tierName).toBe("CORE");
+    expect(getSkillTierConfig(50).tierName).toBe("SOLID");
+    expect(getSkillTierConfig(75).tierName).toBe("HARD");
+    expect(getSkillTierConfig(95).tierName).toBe("APEX");
+  });
+
+  it("enforces Setter Certification Level thresholds", () => {
+    expect(getSetterLevel(9, 3)).toBeNull();
+    expect(getSetterLevel(10, 2)).toBeNull();
+    expect(getSetterLevel(10, 3)).toBe("1");
+    expect(getSetterLevel(100, 10)).toBe("2");
+    expect(getSetterLevel(1000, 100)).toBe("3");
+  });
+});
+
+describe("ASR End-to-End Pipeline (computeAllState)", () => {
+  const setsCsv = [
+    "Challenge,Rating,Length,Elev,City,Country,Coordinates,Lead Setter,Assistant Setter,All-Time?,2026?,Open?",
+    'ALPHA LINE,80,15,2,Boulder,USA,"40.0150, -105.2705",Ryan Ford,Alex Pro,TRUE,TRUE,TRUE',
+    'BETA LINE,60,12,1,Boulder,USA,"40.0150, -105.2705",Ryan Ford,,TRUE,TRUE,TRUE',
+    'GAMMA LINE,40,10,0,Denver,USA,"39.7392, -104.9903",Alex Pro,,TRUE,TRUE,TRUE',
+    'DELTA LINE,90,20,3,London,UK,"51.5072, -0.1276",Ryan Ford,,TRUE,TRUE,TRUE',
+  ].join("\n");
+
+  const mensCsv = [
+    "Athlete,Country,Home Gym,Team,Shoe",
+    "Alice Fast,USA,Apex School of Movement,Vans,Vans Ultrarange",
+    "Bob Runner,USA,Apex School of Movement,Apex Squad,Strike MVMNT",
+    "Carl Rookie,USA,Apex School of Movement,Strike MVMNT,Strike MVMNT",
+  ].join("\n");
+
+  const liveCsv = [
+    "Athlete,Gender,Challenge,Result,Date,Video,Filmer",
+    // Alice Fast: 3 challenges (80, 60, 40) -> Rating 60.00, Pts 180, earlier latestRunDate
+    "Alice Fast,M,ALPHA LINE,80,2026-01-01,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
+    "Alice Fast,M,BETA LINE,60,2026-01-02,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
+    "Alice Fast,M,GAMMA LINE,40,2026-01-03,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
+    // Bob Runner: exact same 3 challenges (80, 60, 40) + DELTA LINE (90)
+    "Bob Runner,M,ALPHA LINE,80,2026-02-01,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
+    "Bob Runner,M,BETA LINE,60,2026-02-02,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
+    "Bob Runner,M,GAMMA LINE,40,2026-02-03,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
+    // Carl Rookie: only 2 challenges (90, 80) -> Unranked (UR)
+    "Carl Rookie,M,DELTA LINE,90,,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
+    "Carl Rookie,M,ALPHA LINE,80,2026-02-10,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
+    // Later dated send on DELTA LINE must NOT claim 1st Send because Carl Rookie has an undated legacy send
+    "Bob Runner,M,DELTA LINE,90,2026-03-01,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
+  ].join("\n");
+
+  it("computes tiebreakers, qualification gate, legacy 1st-send protection, and footwear team exclusion", () => {
+    const state = computeAllState({
+      rM: mensCsv,
+      rF: "",
+      rLive: liveCsv,
+      rSet: setsCsv,
+      hasTotalError: false,
+      hasPartialError: false,
+    });
+
+    const mensList = state.playerList_M_AT.filter((p: any) => !p.isDivider);
+    const bob = mensList.find((p: any) => p.name === "Bob Runner");
+    const alice = mensList.find((p: any) => p.name === "Alice Fast");
+    const carl = mensList.find((p: any) => p.name === "Carl Rookie");
+
+    expect(bob).toBeDefined();
+    expect(alice).toBeDefined();
+    expect(carl).toBeDefined();
+
+    // Bob has 4 challenges (90, 80, 60, 40) -> Rating 67.50 -> Rank 1
+    expect(bob.currentRank).toBe(1);
+    expect(bob.rating).toBeCloseTo(67.5, 2);
+    // Alice has 3 challenges (80, 60, 40) -> Rating 60.00 -> Rank 2
+    expect(alice.currentRank).toBe(2);
+    expect(alice.rating).toBeCloseTo(60, 2);
+    // Carl has only 2 challenges -> Unranked
+    expect(carl.currentRank).toBe("UR");
+
+    // First-send protection: Bob sent DELTA LINE on 2026-03-01, but Carl has an undated legacy send on DELTA LINE
+    // so Bob should have 0 first sends (Alice has 3 on ALPHA, BETA, GAMMA).
+    expect(alice.firstSends).toBe(3);
+    expect(bob.firstSends).toBe(0);
+
+    // Footwear exclusion: "Vans" and "Strike MVMNT" must not appear in Teams leaderboard
+    const teamNames = (state.teamsAggregated.teams.allTime || []).map((t: any) =>
+      String(t.name).toLowerCase(),
+    );
+    expect(teamNames).not.toContain("vans");
+    expect(teamNames).not.toContain("strike mvmnt");
+    expect(teamNames).toContain("apex squad");
+  });
+});
+
+describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
+  it("parses YYYY-MM-DD and UTC midnight ISO strings without off-by-one local drift", () => {
+    const d1 = parseSafeDate("2026-07-04");
+    const d2 = parseSafeDate("2026-07-04T00:00:00.000Z");
+    expect(d1?.getFullYear()).toBe(2026);
+    expect(d1?.getMonth()).toBe(6);
+    expect(d1?.getDate()).toBe(4);
+    expect(d2?.getDate()).toBe(4);
+    expect(parseSafeDate("not-a-date")).toBeNull();
+  });
+
+  it("rejects unsafe protocols and resolves universal video embeds safely", () => {
+    expect(isSafeHttpUrl("javascript:alert(1)")).toBe(false);
+    expect(isSafeHttpUrl("data:text/html,<script>alert(1)</script>")).toBe(false);
+    expect(isSafeHttpUrl("https://apexskillrun.com")).toBe(true);
+
+    const yt = resolveVideoEmbed("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+    expect(yt?.provider).toBe("youtube");
+    expect(yt?.layout).toBe("landscape");
+    expect(yt?.src).toContain("youtube-nocookie.com/embed/dQw4w9WgXcQ");
+
+    const ytShort = resolveVideoEmbed("https://youtube.com/shorts/dQw4w9WgXcQ");
+    expect(ytShort?.layout).toBe("portrait");
+
+    const ig = resolveVideoEmbed("https://www.instagram.com/reel/Cx12345AbCd/");
+    expect(ig?.provider).toBe("instagram");
+    expect(ig?.layout).toBe("card");
+    expect(ig?.src).toBe("https://www.instagram.com/reel/Cx12345AbCd/embed/");
+
+    const gd = resolveVideoEmbed("https://drive.google.com/file/d/1AbCdEfGhIj/view");
+    expect(gd?.provider).toBe("gdrive-file");
+    expect(gd?.src).toBe("https://drive.google.com/file/d/1AbCdEfGhIj/preview");
+
+    // Insecure HTTP direct mp4 is blocked to prevent mixed content
+    expect(resolveVideoEmbed("http://example.com/clip.mp4")).toBeNull();
+    const mp4 = resolveVideoEmbed("https://cdn.example.com/clip.mp4");
+    expect(mp4?.kind).toBe("video");
+    expect(mp4?.provider).toBe("direct");
+  });
+
+  it("builds sister-app URLs with theme handoff cleanly", () => {
+    expect(
+      buildSisterAppUrl("https://apexparkourworld.com/", {
+        path: "players/ryan-ford",
+        theme: "dark",
+      }),
+    ).toBe("https://apexparkourworld.com/players/ryan-ford?theme=dark");
+    expect(buildSisterAppUrl("https://apexspeedrun.com", { theme: "light" })).toBe(
+      "https://apexspeedrun.com?theme=light",
+    );
+  });
+
+  it("blocks degraded feeds and sharp count drops", () => {
+    expect(
+      validateMinimumFeedIntegrity({ rLive: "", rSet: "" }, { data: [], masterSkillList: [] }).ok,
+    ).toBe(false);
+    expect(
+      validateMinimumFeedIntegrity(
+        { rLive: "<!DOCTYPE html><html><body>502</body></html>", rSet: "a,b" },
+        { data: [1], masterSkillList: [1] },
+      ).ok,
+    ).toBe(false);
+    expect(
+      validateMinimumFeedIntegrity(
+        { rLive: "a,b", rSet: "a,b" },
+        { data: new Array(10), masterSkillList: new Array(10), kpiStats: { totalRuns: 10 } },
+        { data: new Array(100), masterSkillList: new Array(100), kpiStats: { totalRuns: 200 } },
+      ).ok,
+    ).toBe(false);
+    expect(
+      validateMinimumFeedIntegrity(
+        { rLive: "a,b", rSet: "a,b" },
+        { data: new Array(95), masterSkillList: new Array(95), kpiStats: { totalRuns: 195 } },
+        { data: new Array(100), masterSkillList: new Array(100), kpiStats: { totalRuns: 200 } },
+      ).ok,
+    ).toBe(true);
+  });
+});

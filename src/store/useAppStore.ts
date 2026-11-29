@@ -1,4 +1,13 @@
-import { create } from 'zustand';
+import { create } from "zustand";
+
+export interface RecentSearchItem {
+  type: "player" | "challenge" | "setter" | "gym" | "team" | "region";
+  name: string;
+  pKey?: string;
+  flag?: string;
+}
+
+export type MapFilterMode = "all" | "unsent" | "upgrades";
 
 export interface AppState {
   gen: "M" | "F";
@@ -8,32 +17,50 @@ export interface AppState {
   mapMode: "map" | "list";
   setMapMode: (mode: "map" | "list") => void;
   playingVideoUrl: string | null;
-  setPlayingVideoUrl: (url: string | null) => void;
+  playingVideoTitle: string | null;
+  setPlayingVideoUrl: (url: string | null, title?: string | null) => void;
+  openVideo: (url: string, title?: string | null) => void;
+  closeVideo: () => void;
   showOnboarding: boolean;
   setShowOnboarding: (show: boolean) => void;
   isSubmitModalOpen: boolean;
   setIsSubmitModalOpen: (val: boolean) => void;
+  isSearchOpen: boolean;
+  setIsSearchOpen: (val: boolean) => void;
   activeSkillId: string | null;
   setActiveSkillId: (id: string | null) => void;
+
+  // Pinned Player & Recent Searches
+  pinnedPlayerKey: string | null;
+  setPinnedPlayerKey: (pKey: string | null) => void;
+  recentSearchItems: RecentSearchItem[];
+  addRecentSearchItem: (item: RecentSearchItem) => void;
+  clearRecentSearches: () => void;
 
   // Global UI Toggles & States
   isNavCompact: boolean;
   setIsNavCompact: (val: boolean) => void;
   isKeyboardOpen: boolean;
   setIsKeyboardOpen: (val: boolean) => void;
+  isMapInspectorOpen: boolean;
+  setIsMapInspectorOpen: (val: boolean) => void;
   isMapLocating: boolean;
   setIsMapLocating: (val: boolean) => void;
   isMapReady: boolean;
   setIsMapReady: (val: boolean) => void;
   userLocation: [number, number] | null;
   setUserLocation: (loc: [number, number] | null) => void;
+  userLocationAccuracy: number | null;
+  setUserLocationAccuracy: (acc: number | null) => void;
   mapViewport: { center: [number, number]; zoom: number } | null;
   setMapViewport: (vp: { center: [number, number]; zoom: number } | null) => void;
   mapLayerMode: "street" | "satellite";
   setMapLayerMode: (mode: "street" | "satellite") => void;
+  mapFilterMode: MapFilterMode;
+  setMapFilterMode: (mode: MapFilterMode) => void;
   skillSortMode: "runs" | "nearest";
   setSkillSortMode: (mode: "runs" | "nearest") => void;
-  
+
   // HomeView Caching & State
   homeVisibleRuns: number;
   setHomeVisibleRuns: (val: number) => void;
@@ -45,18 +72,63 @@ export interface AppState {
   setHomeAutoPlayTimer: (val: number) => void;
 }
 
-const getInitialGen = () => {
-    try { return JSON.parse(localStorage.getItem("gen") || "null") || "M"; } catch { return "M"; }
+const PINNED_PLAYER_STORAGE_KEY = "asr_pinned_player_pkey_v1";
+const RECENT_SEARCHES_STORAGE_KEY = "asr_recent_searches_v1";
+const MAP_LAYER_STORAGE_KEY = "asr_map_layer_mode_v1";
+
+const getInitialGen = (): "M" | "F" => {
+  try {
+    return JSON.parse(localStorage.getItem("gen") || "null") || "M";
+  } catch {
+    return "M";
+  }
 };
-const getInitialTeamCategory = () => {
-    try { 
-      const val = JSON.parse(localStorage.getItem("teamCategory") || "null");
-      if (val === "countries") return "teams";
-      return val || "gyms"; 
-    } catch { return "gyms"; }
+
+const getInitialTeamCategory = (): "gyms" | "teams" => {
+  try {
+    const val = JSON.parse(localStorage.getItem("teamCategory") || "null");
+    if (val === "countries") return "teams";
+    return val || "gyms";
+  } catch {
+    return "gyms";
+  }
 };
-const getInitialMapMode = () => {
-    try { return JSON.parse(localStorage.getItem("mapMode") || "null") || "map"; } catch { return "map"; }
+
+const getInitialMapMode = (): "map" | "list" => {
+  try {
+    return JSON.parse(localStorage.getItem("mapMode") || "null") || "map";
+  } catch {
+    return "map";
+  }
+};
+
+const getInitialMapLayerMode = (): "street" | "satellite" => {
+  try {
+    const val = localStorage.getItem(MAP_LAYER_STORAGE_KEY);
+    return val === "satellite" ? "satellite" : "street";
+  } catch {
+    return "street";
+  }
+};
+
+const getInitialPinnedPlayerKey = (): string | null => {
+  try {
+    const val = localStorage.getItem(PINNED_PLAYER_STORAGE_KEY);
+    return val && val.trim() ? val.trim() : null;
+  } catch {
+    return null;
+  }
+};
+
+const getInitialRecentSearches = (): RecentSearchItem[] => {
+  try {
+    const raw = localStorage.getItem(RECENT_SEARCHES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(0, 6) : [];
+  } catch {
+    return [];
+  }
 };
 
 export const useAppStore = create<AppState>((set) => ({
@@ -64,8 +136,8 @@ export const useAppStore = create<AppState>((set) => ({
   setGen: (gen) => {
     try {
       localStorage.setItem("gen", JSON.stringify(gen));
-    } catch (e) {
-      console.warn("localStorage setItem failed:", e);
+    } catch {
+      // ignore storage errors
     }
     set({ gen });
   },
@@ -73,8 +145,8 @@ export const useAppStore = create<AppState>((set) => ({
   setTeamCategory: (teamCategory) => {
     try {
       localStorage.setItem("teamCategory", JSON.stringify(teamCategory));
-    } catch (e) {
-      console.warn("localStorage setItem failed:", e);
+    } catch {
+      // ignore storage errors
     }
     set({ teamCategory });
   },
@@ -82,37 +154,98 @@ export const useAppStore = create<AppState>((set) => ({
   setMapMode: (mapMode) => {
     try {
       localStorage.setItem("mapMode", JSON.stringify(mapMode));
-    } catch (e) {
-      console.warn("localStorage setItem failed:", e);
+    } catch {
+      // ignore storage errors
     }
     set({ mapMode });
   },
   playingVideoUrl: null,
-  setPlayingVideoUrl: (playingVideoUrl) => set({ playingVideoUrl }),
+  playingVideoTitle: null,
+  setPlayingVideoUrl: (playingVideoUrl, title = null) =>
+    set({ playingVideoUrl, playingVideoTitle: playingVideoUrl ? title : null }),
+  openVideo: (url, title = null) => set({ playingVideoUrl: url, playingVideoTitle: title }),
+  closeVideo: () => set({ playingVideoUrl: null, playingVideoTitle: null }),
   showOnboarding: false,
   setShowOnboarding: (showOnboarding) => set({ showOnboarding }),
   isSubmitModalOpen: false,
   setIsSubmitModalOpen: (isSubmitModalOpen) => set({ isSubmitModalOpen }),
+  isSearchOpen: false,
+  setIsSearchOpen: (isSearchOpen) => set({ isSearchOpen }),
   activeSkillId: null,
   setActiveSkillId: (activeSkillId) => set({ activeSkillId }),
+
+  pinnedPlayerKey: getInitialPinnedPlayerKey(),
+  setPinnedPlayerKey: (pinnedPlayerKey) => {
+    try {
+      if (pinnedPlayerKey) {
+        localStorage.setItem(PINNED_PLAYER_STORAGE_KEY, pinnedPlayerKey);
+      } else {
+        localStorage.removeItem(PINNED_PLAYER_STORAGE_KEY);
+      }
+    } catch {
+      // ignore storage errors
+    }
+    set((prev) => ({
+      pinnedPlayerKey,
+      mapFilterMode: pinnedPlayerKey ? prev.mapFilterMode : "all",
+    }));
+  },
+  recentSearchItems: getInitialRecentSearches(),
+  addRecentSearchItem: (item) =>
+    set((prev) => {
+      const key = `${item.type}:${(item.pKey || item.name).toLowerCase()}`;
+      const next = [
+        item,
+        ...prev.recentSearchItems.filter(
+          (existing) => `${existing.type}:${(existing.pKey || existing.name).toLowerCase()}` !== key,
+        ),
+      ].slice(0, 6);
+      try {
+        localStorage.setItem(RECENT_SEARCHES_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return { recentSearchItems: next };
+    }),
+  clearRecentSearches: () => {
+    try {
+      localStorage.removeItem(RECENT_SEARCHES_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    set({ recentSearchItems: [] });
+  },
 
   isNavCompact: false,
   setIsNavCompact: (isNavCompact) => set({ isNavCompact }),
   isKeyboardOpen: false,
   setIsKeyboardOpen: (isKeyboardOpen) => set({ isKeyboardOpen }),
+  isMapInspectorOpen: false,
+  setIsMapInspectorOpen: (isMapInspectorOpen) => set({ isMapInspectorOpen }),
   isMapLocating: false,
   setIsMapLocating: (isMapLocating) => set({ isMapLocating }),
   isMapReady: false,
   setIsMapReady: (isMapReady) => set({ isMapReady }),
   userLocation: null,
   setUserLocation: (userLocation) => set({ userLocation }),
+  userLocationAccuracy: null,
+  setUserLocationAccuracy: (userLocationAccuracy) => set({ userLocationAccuracy }),
   mapViewport: null,
   setMapViewport: (mapViewport) => set({ mapViewport }),
-  mapLayerMode: "street",
-  setMapLayerMode: (mapLayerMode) => set({ mapLayerMode }),
+  mapLayerMode: getInitialMapLayerMode(),
+  setMapLayerMode: (mapLayerMode) => {
+    try {
+      localStorage.setItem(MAP_LAYER_STORAGE_KEY, mapLayerMode);
+    } catch {
+      // ignore storage errors
+    }
+    set({ mapLayerMode });
+  },
+  mapFilterMode: "all",
+  setMapFilterMode: (mapFilterMode) => set({ mapFilterMode }),
   skillSortMode: "runs",
   setSkillSortMode: (skillSortMode) => set({ skillSortMode }),
-  
+
   homeVisibleRuns: 10,
   setHomeVisibleRuns: (homeVisibleRuns) => set({ homeVisibleRuns }),
   homeVisibleSets: 10,

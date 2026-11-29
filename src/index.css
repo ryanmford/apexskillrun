@@ -287,11 +287,11 @@ video::-webkit-media-controls-start-playback-button {
   border-radius: 9999px;
   background: radial-gradient(
     circle,
-    rgba(66, 133, 244, 0.28) 0%,
-    rgba(66, 133, 244, 0.14) 65%,
-    rgba(66, 133, 244, 0.04) 100%
+    rgba(168, 85, 247, 0.3) 0%,
+    rgba(168, 85, 247, 0.14) 65%,
+    rgba(168, 85, 247, 0.04) 100%
   );
-  border: 1px solid rgba(66, 133, 244, 0.22);
+  border: 1px solid rgba(168, 85, 247, 0.25);
   transform-origin: center center;
   animation: asr-gmaps-halo-breathe 2.4s ease-in-out infinite;
 }
@@ -303,7 +303,7 @@ video::-webkit-media-controls-start-playback-button {
   width: 20px;
   height: 20px;
   border-radius: 9999px;
-  background-color: rgba(66, 133, 244, 0.45);
+  background-color: rgba(168, 85, 247, 0.45);
   transform-origin: center center;
   animation: asr-gmaps-radar-pulse 2.4s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
 }
@@ -325,7 +325,7 @@ video::-webkit-media-controls-start-playback-button {
 .asr-location-base--dark {
   box-shadow:
     0 2px 8px rgba(0, 0, 0, 0.65),
-    0 0 12px rgba(66, 133, 244, 0.35);
+    0 0 12px rgba(168, 85, 247, 0.45);
 }
 
 .asr-location-core {
@@ -335,7 +335,7 @@ video::-webkit-media-controls-start-playback-button {
   width: 14px;
   height: 14px;
   border-radius: 9999px;
-  background-color: #4285f4;
+  background-color: #a855f7;
   transform-origin: center center;
   animation: asr-gmaps-core-breathe 2.4s ease-in-out infinite;
 }
@@ -391,4 +391,51 @@ video::-webkit-media-controls-start-playback-button {
     transform: scale3d(0.84, 0.84, 1);
   }
 }
+
+/* Crisp CSS Modal & Sheet Entrances (Zero Motion Library Overhead) */
+@keyframes asr-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes asr-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes asr-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.asr-backdrop-in {
+  animation: asr-backdrop-in 160ms ease-out both;
+}
+.asr-dialog-in {
+  animation: asr-dialog-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.asr-sheet-in {
+  animation: asr-sheet-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Mapbox GL compact attribution polish */
+.mapboxgl-ctrl-attrib.mapboxgl-compact {
+  margin: 0 8px 8px 0;
+  background-color: rgba(24, 24, 27, 0.65);
+  color: rgba(255, 255, 255, 0.75);
+}
+.mapboxgl-ctrl-attrib a {
+  color: inherit;
+}
+
 

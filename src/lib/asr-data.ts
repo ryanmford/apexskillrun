@@ -975,20 +975,116 @@ export const calculateWofStats = (
   }
 };
 
-export const fetchGoogleSheetCSV = async (sheetId: string, gid: string): Promise<string> => {
+const isHtmlErrorPayload = (contentType: string, text: string): boolean => {
+  const ct = (contentType || "").toLowerCase();
+  const head = text.trimStart().slice(0, 48).toLowerCase();
+  return (
+    ct.includes("text/html") ||
+    head.startsWith("<!doctype") ||
+    head.startsWith("<html")
+  );
+};
+
+async function fetchCsvAttempt(url: string, timeoutMs: number): Promise<{ ok: boolean; status: number; text: string }> {
+  try {
+    const init: RequestInit = {};
+    if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+      init.signal = AbortSignal.timeout(timeoutMs);
+    }
+    const response = await fetch(url, init);
+    if (!response.ok) {
+      return { ok: false, status: response.status, text: "" };
+    }
+    const contentType = response.headers.get("content-type") || "";
+    const text = await response.text();
+    if (!text.trim() || isHtmlErrorPayload(contentType, text)) {
+      return { ok: false, status: 502, text: "" };
+    }
+    return { ok: true, status: response.status, text };
+  } catch {
+    return { ok: false, status: 0, text: "" };
+  }
+}
+
+export const fetchGoogleSheetCSV = async (
+  sheetId: string,
+  gid: string,
+  options?: { timeoutMs?: number; retries?: number; skipProxy?: boolean },
+): Promise<string> => {
+  const timeoutMs = options?.timeoutMs ?? 12000;
+  const retries = options?.retries ?? 1;
   const cacheBucket = Math.floor(Date.now() / 300000); // 5 mins cache bucket for gviz
   const directUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv&gid=${gid}&cb=${cacheBucket}`;
   const proxyUrl = `/api/proxy-sheet?gid=${gid}&cb=${cacheBucket}`;
 
-  let response = await fetch(directUrl).catch(() => null);
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const direct = await fetchCsvAttempt(directUrl, timeoutMs);
+    if (direct.ok) return direct.text;
 
-  if (!response || !response.ok) {
-    response = await fetch(proxyUrl);
+    if (!options?.skipProxy && typeof window !== "undefined") {
+      const proxied = await fetchCsvAttempt(proxyUrl, timeoutMs);
+      if (proxied.ok) return proxied.text;
+    }
+
+    if (attempt < retries) {
+      await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+    }
   }
 
-  if (!response || !response.ok) {
-    throw new Error(`Failed to fetch spreadsheet: ${response?.statusText || 'Unknown Network Error'}`);
-  }
-
-  return response.text();
+  throw new Error(`Failed to fetch valid CSV for sheet gid=${gid}`);
 };
+
+export interface FeedIntegrityResult {
+  ok: boolean;
+  reason?: string;
+}
+
+export const validateMinimumFeedIntegrity = (
+  raw: { rM?: string | null; rF?: string | null; rLive?: string | null; rSet?: string | null },
+  computed: {
+    data?: unknown[];
+    masterSkillList?: unknown[];
+    kpiStats?: { totalRuns?: number; totalSkills?: number; totalAthletes?: number } | null;
+  },
+  previous?: {
+    data?: unknown[];
+    masterSkillList?: unknown[];
+    kpiStats?: { totalRuns?: number; totalSkills?: number; totalAthletes?: number } | null;
+  } | null,
+): FeedIntegrityResult => {
+  const liveText = String(raw.rLive || "");
+  const setText = String(raw.rSet || "");
+  if (!liveText.trim() && !setText.trim()) {
+    return { ok: false, reason: "Core LIVE and SETS feeds are both empty" };
+  }
+  if (isHtmlErrorPayload("", liveText) || isHtmlErrorPayload("", setText)) {
+    return { ok: false, reason: "Upstream returned an HTML error page instead of CSV" };
+  }
+
+  const nextPlayers = Array.isArray(computed.data) ? computed.data.length : 0;
+  const nextSkills = Array.isArray(computed.masterSkillList) ? computed.masterSkillList.length : 0;
+  const nextRuns = Number(computed.kpiStats?.totalRuns || 0);
+
+  if (nextPlayers === 0 && nextSkills === 0) {
+    return { ok: false, reason: "Computed state produced 0 players and 0 challenges" };
+  }
+
+  if (previous) {
+    const prevPlayers = Array.isArray(previous.data) ? previous.data.length : 0;
+    const prevSkills = Array.isArray(previous.masterSkillList) ? previous.masterSkillList.length : 0;
+    const prevRuns = Number(previous.kpiStats?.totalRuns || 0);
+
+    if (prevPlayers >= 20 && nextPlayers < Math.floor(prevPlayers * 0.5)) {
+      return { ok: false, reason: `Player count dropped sharply (${prevPlayers} -> ${nextPlayers})` };
+    }
+    if (prevSkills >= 20 && nextSkills < Math.floor(prevSkills * 0.5)) {
+      return { ok: false, reason: `Challenge count dropped sharply (${prevSkills} -> ${nextSkills})` };
+    }
+    if (prevRuns >= 50 && nextRuns < Math.floor(prevRuns * 0.5)) {
+      return { ok: false, reason: `Send count dropped sharply (${prevRuns} -> ${nextRuns})` };
+    }
+  }
+
+  return { ok: true };
+};
+

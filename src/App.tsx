@@ -9,14 +9,14 @@ import React, {
   useEffect,
 } from "react";
 import { useLocation, useNavigate, useParams, Routes, Route, Navigate } from "react-router-dom";
-import {
-  AlertCircle,
-} from "lucide-react";
+import { AlertCircle, Pin, ArrowLeftRight } from "lucide-react";
 import { ASRHeader } from "./components/common/ASRHeader";
 import { ASRNavDock } from "./components/common/ASRNavDock";
 import { ASRLiveTicker } from "./components/common/ASRLiveTicker";
 import { ASRBaseModal } from "./components/common/ASRBaseModal";
 import { ASRFooter } from "./components/common/ASRFooter";
+import { ASRGlobalSearch } from "./components/common/ASRGlobalSearch";
+import { OfflineIndicator } from "./components/common/OfflineIndicator";
 
 const CHUNK_RELOAD_KEY = "asr_chunk_reload_ts";
 
@@ -80,20 +80,10 @@ import { motion } from "motion/react";
 import { RouteScrollRestoration } from "./components/common/RouteScrollRestoration";
 import { useAppStore } from "./store/useAppStore";
 import { useDataStore } from "./store/useDataStore";
-
-import {
-  CONFIG,
-  cn,
-  trackPageview,
-} from "./lib/asr-utils";
-
-// --- CONTEXT & UTILS ---
-import { ThemeContext } from "./theme-context"; // if needed
+import { CONFIG, cn, trackPageview } from "./lib/asr-utils";
+import { ThemeContext } from "./theme-context";
 import { GlobalErrorBoundary } from "./components/common/GlobalErrorBoundary";
 import { ErrorBoundary as RouteErrorBoundary } from "./components/common/ErrorBoundary";
-
-// --- MAIN APP WRAPPER ---
-
 import {
   useURLState,
   useAppNavigation,
@@ -110,25 +100,43 @@ function LegacyMapRedirect() {
   return <Navigate to={target} replace state={location.state} />;
 }
 
-export default function App() {
-  const [theme, setTheme] = useState<"light" | "dark">(() => {
+function getInitialTheme(): "light" | "dark" {
+  // 1. Honor cross-app `?theme=light|dark` handoff from Apex Parkour World / Apex Speed Run
+  if (typeof window !== "undefined") {
     try {
-      if (typeof localStorage !== "undefined") {
-        const p = localStorage.getItem(CONFIG.PREFS_KEY);
-        if (p) {
-          const prefs = JSON.parse(p);
-          if (prefs.theme === "light" || prefs.theme === "dark") return prefs.theme;
-        }
+      const params = new URLSearchParams(window.location.search);
+      const urlTheme = params.get("theme");
+      if (urlTheme === "light" || urlTheme === "dark") {
+        params.delete("theme");
+        const cleanSearch = params.toString();
+        const nextUrl = `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ""}${window.location.hash}`;
+        window.history.replaceState(window.history.state, "", nextUrl);
+        return urlTheme;
       }
-    } catch (e) {
-      console.warn("localStorage not available in current environment", e);
+    } catch {
+      // ignore URL parsing errors
     }
-    if (typeof window !== "undefined" && window.matchMedia) {
-      if (window.matchMedia("(prefers-color-scheme: light)").matches) return "light";
+  }
+  try {
+    if (typeof localStorage !== "undefined") {
+      const p = localStorage.getItem(CONFIG.PREFS_KEY);
+      if (p) {
+        const prefs = JSON.parse(p);
+        if (prefs.theme === "light" || prefs.theme === "dark") return prefs.theme;
+      }
     }
-    return "dark";
-  });
-  
+  } catch (e) {
+    console.warn("localStorage not available in current environment", e);
+  }
+  if (typeof window !== "undefined" && window.matchMedia) {
+    if (window.matchMedia("(prefers-color-scheme: light)").matches) return "light";
+  }
+  return "dark";
+}
+
+export default function App() {
+  const [theme, setTheme] = useState<"light" | "dark">(getInitialTheme);
+
   // Initiate global data fetching
   useFetchASRData();
 
@@ -141,15 +149,24 @@ export default function App() {
   );
 }
 
-function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme: (theme: "light" | "dark") => void }) {
+function MainAppContent({
+  theme,
+  setTheme,
+}: {
+  theme: "light" | "dark";
+  setTheme: (theme: "light" | "dark") => void;
+}) {
   const isLoading = useDataStore((s) => s.isLoading);
   const showOnboarding = useAppStore((s) => s.showOnboarding);
   const setShowOnboarding = useAppStore((s) => s.setShowOnboarding);
   const playingVideoUrl = useAppStore((s) => s.playingVideoUrl);
   const isSubmitModalOpen = useAppStore((s) => s.isSubmitModalOpen);
+  const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
+  const setPinnedPlayerKey = useAppStore((s) => s.setPinnedPlayerKey);
 
   const { eventType, setEventType } = useURLState();
-  const { navigateToEntity, closeModals, goBackOne, canGoForward, goForwardOne } = useAppNavigation();
+  const { navigateToEntity, closeModals, goBackOne, canGoForward, goForwardOne } =
+    useAppNavigation();
 
   useEffect(() => {
     try {
@@ -160,7 +177,7 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
     } catch (e) {
       console.warn("Could not write theme to localStorage:", e);
     }
-    
+
     if (theme === "dark") {
       document.documentElement.classList.add("dark");
       document.documentElement.style.backgroundColor = "#030303";
@@ -180,11 +197,20 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
   }, [activeLocation.pathname]);
 
   let backgroundLocation = activeLocation;
-  while (backgroundLocation.state && (backgroundLocation.state as { backgroundLocation?: typeof activeLocation }).backgroundLocation) {
-    backgroundLocation = (backgroundLocation.state as { backgroundLocation: typeof activeLocation }).backgroundLocation;
+  while (
+    backgroundLocation.state &&
+    (backgroundLocation.state as { backgroundLocation?: typeof activeLocation }).backgroundLocation
+  ) {
+    backgroundLocation = (
+      backgroundLocation.state as { backgroundLocation: typeof activeLocation }
+    ).backgroundLocation;
   }
 
-  const inspectorDataObj = useInspectorData() || { current: null, history: [], historyIndex: -1 };
+  const inspectorDataObj = useInspectorData() || {
+    current: null,
+    history: [],
+    historyIndex: -1,
+  };
   const inspectorData = inspectorDataObj.current;
   const setActiveSkillId = useAppStore((s) => s.setActiveSkillId);
 
@@ -199,18 +225,100 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
 
   const view = backgroundLocation.pathname.split("/")[1] || "rankings";
 
-  const handleViewChange = useCallback((v: string) => {
-    navigate(`/${v}`);
-  }, [navigate]);
+  const handleViewChange = useCallback(
+    (v: string) => {
+      const targetPath = `/${v}`;
+      const isSameRoot =
+        backgroundLocation.pathname === targetPath &&
+        !backgroundLocation.search &&
+        !inspectorData;
+
+      if (isSameRoot) {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+
+      navigate(targetPath);
+      window.scrollTo({ top: 0, behavior: "instant" });
+    },
+    [navigate, backgroundLocation.pathname, backgroundLocation.search, inspectorData],
+  );
+
+  // Pin & Compare actions for player / setter inspector modals
+  const isPlayerInspect =
+    Boolean(inspectorData) &&
+    (inspectorData?.type === "player" || inspectorData?.type === "setter") &&
+    Boolean(inspectorData?.data?.name);
+
+  const inspectedPKey = inspectorData?.data?.pKey || inspectorData?.data?.name || null;
+  const isCurrentPinned = Boolean(
+    isPlayerInspect && inspectedPKey && pinnedPlayerKey === inspectedPKey,
+  );
+
+  const handleTogglePin = () => {
+    if (!inspectedPKey) return;
+    setPinnedPlayerKey(isCurrentPinned ? null : inspectedPKey);
+  };
+
+  const handleOpenCompare = () => {
+    const params = new URLSearchParams(activeLocation.search);
+    if (params.has("compare")) {
+      params.delete("compare");
+    } else {
+      params.set("compare", "open");
+    }
+    const nextSearch = params.toString();
+    navigate(`${activeLocation.pathname}${nextSearch ? `?${nextSearch}` : ""}`, {
+      state: activeLocation.state,
+      replace: true,
+    });
+  };
+
+  const modalHeaderActions = isPlayerInspect ? (
+    <>
+      <button
+        type="button"
+        onClick={handleTogglePin}
+        title={isCurrentPinned ? "Unpin player" : "Pin my record"}
+        aria-label={isCurrentPinned ? "Unpin player" : "Pin my record"}
+        className={cn(
+          "p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+          isCurrentPinned
+            ? "text-purple-500 bg-purple-500/15"
+            : theme === "dark"
+              ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
+              : "text-zinc-500 hover:text-black hover:bg-slate-100",
+        )}
+      >
+        <Pin size={17} strokeWidth={2.5} className={isCurrentPinned ? "fill-purple-500" : ""} />
+      </button>
+      <button
+        type="button"
+        onClick={handleOpenCompare}
+        title="Compare head-to-head"
+        aria-label="Compare head-to-head"
+        className={cn(
+          "p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+          new URLSearchParams(activeLocation.search).has("compare")
+            ? "text-purple-500 bg-purple-500/15"
+            : theme === "dark"
+              ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
+              : "text-zinc-500 hover:text-black hover:bg-slate-100",
+        )}
+      >
+        <ArrowLeftRight size={17} strokeWidth={2.5} />
+      </button>
+    </>
+  ) : undefined;
 
   return (
     <div
       className={cn(
         "flex flex-col transition-colors duration-500",
         view === "challenges" ? "fixed inset-0 overflow-hidden" : "min-h-[100dvh]",
-        theme === "dark" 
-          ? "dark theme-bg-base text-zinc-100 selection:bg-blue-500/30" 
-          : "theme-bg-base text-zinc-900 selection:bg-blue-500/20",
+        theme === "dark"
+          ? "dark theme-bg-base text-zinc-100 selection:bg-purple-500/30"
+          : "theme-bg-base text-zinc-900 selection:bg-purple-500/20",
       )}
     >
       {/* Background Texture/Gradient */}
@@ -218,17 +326,17 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
         className={cn(
           "fixed inset-0 pointer-events-none transition-opacity duration-1000",
           theme === "dark"
-            ? "bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(161,161,170,0.1),rgba(255,255,255,0))] opacity-100" // zinc-400
-            : "bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(161,161,170,0.15),rgba(0,0,0,0))] opacity-100",
+            ? "bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(168,85,247,0.08),rgba(255,255,255,0))] opacity-100"
+            : "bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(168,85,247,0.09),rgba(0,0,0,0))] opacity-100",
         )}
       />
-      
+
       {/* Global Noise Texture */}
-      <div 
+      <div
         className={cn(
           "fixed inset-0 pointer-events-none textured-surface transition-opacity duration-500",
-          theme === "dark" ? "opacity-[0.03] mix-blend-screen" : "opacity-[0.04] mix-blend-multiply"
-        )} 
+          theme === "dark" ? "opacity-[0.03] mix-blend-screen" : "opacity-[0.04] mix-blend-multiply",
+        )}
       />
 
       <RouteScrollRestoration />
@@ -242,150 +350,218 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
         </React.Suspense>
       )}
 
-      <div 
-        className={cn(
-          "w-full flex flex-col pointer-events-auto transition-all duration-300",
-          "sticky top-0 z-[70]"
-        )}
-      >
+      <div className="w-full flex flex-col pointer-events-auto transition-all duration-300 sticky top-0 z-[70]">
         {view === "home" && !isLoading && (
-          <ASRLiveTicker
-            theme={theme}
-            onEntityClick={navigateToEntity}
-          />
+          <ASRLiveTicker theme={theme} onEntityClick={navigateToEntity} />
         )}
         <ASRHeader
           theme={theme as "light" | "dark"}
           setTheme={setTheme}
           eventType={eventType as "all-time" | "2026"}
           setEventType={setEventType}
+          currentView={view}
+          onNavigateView={handleViewChange}
+          activeEntity={inspectorData}
           hideTabs={view === "hof" || view === "setters" || view === "home"}
           isTransparent={view === "home"}
-          showSearch={view === "home"}
-          leftSlot={view === "hof" ? (
-            <button
-              type="button"
-              onClick={() => {
-                window.scrollTo({ top: 0, left: 0, behavior: "smooth" });
-                if (document.scrollingElement) {
-                  document.scrollingElement.scrollTo({ top: 0, left: 0, behavior: "smooth" });
-                }
-                document.documentElement.scrollTo({ top: 0, left: 0, behavior: "smooth" });
-                document.body.scrollTo({ top: 0, left: 0, behavior: "smooth" });
-              }}
-              className="flex items-center text-left cursor-pointer group outline-none select-none transition-transform active:scale-95 py-1 -my-1"
-              aria-label="Scroll to top of Hall of Fame"
-            >
-              <h1 className="text-lg sm:text-xl font-black italic uppercase tracking-widest text-zinc-900 dark:text-zinc-100 group-hover:text-blue-500 transition-colors">
-                HALL OF FAME
-              </h1>
-            </button>
-          ) : undefined}
         />
       </div>
 
       <main
         className={cn(
           "flex-1 w-full mx-auto flex flex-col relative",
-          (view === "challenges" || view === "admin") ? "max-w-none pt-0" : "max-w-7xl pt-0 sm:pt-4",
-          view === "home" ? "pt-0 -mt-[calc(140px+var(--pwa-top-clear))] sm:-mt-[calc(160px+var(--pwa-top-clear))]" : ""
+          view === "challenges" || view === "admin"
+            ? "max-w-none pt-0"
+            : "max-w-7xl pt-0 sm:pt-4",
+          view === "home"
+            ? "pt-0 -mt-[calc(112px+var(--pwa-top-clear))] sm:-mt-[calc(126px+var(--pwa-top-clear))]"
+            : "",
         )}
       >
         <div className="flex-1 flex flex-col">
-            <RouteErrorBoundary resetKey={backgroundLocation.pathname}>
-            <React.Suspense fallback={
-              <div className="flex-1 flex flex-col items-center justify-center min-h-[50vh]">
-                <div className="w-10 h-10 border-4 border-zinc-900 dark:border-zinc-100 border-t-transparent dark:border-t-transparent rounded-full animate-spin opacity-50" />
-              </div>
-            }>
-            <Routes location={backgroundLocation}>
+          <RouteErrorBoundary resetKey={backgroundLocation.pathname}>
+            <React.Suspense
+              fallback={
+                <div className="flex-1 flex flex-col items-center justify-center min-h-[50vh]">
+                  <div className="w-10 h-10 border-4 border-purple-500 border-t-transparent rounded-full animate-spin opacity-70" />
+                </div>
+              }
+            >
+              <Routes location={backgroundLocation}>
                 <Route path="/" element={<Navigate to="/home" replace />} />
-                <Route path="/rankings" element={
-                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }} className="flex-1 flex flex-col">
-                    <RankingsView theme={theme} />
-                  </motion.div>
-                } />
-                <Route path="/players/:id?" element={
-                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }} className="flex-1 flex flex-col">
-                    <RankingsView theme={theme} />
-                  </motion.div>
-                } />
-                <Route path="/teams/:id?" element={
-                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }} className="flex-1 flex flex-col">
-                    <RankingsView theme={theme} />
-                  </motion.div>
-                } />
-                <Route path="/gyms/:id?" element={
-                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }} className="flex-1 flex flex-col">
-                    <RankingsView theme={theme} />
-                  </motion.div>
-                } />
-                <Route path="/regions/:id?" element={
-                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }} className="flex-1 flex flex-col">
-                    <RankingsView theme={theme} />
-                  </motion.div>
-                } />
-                <Route path="/setters/:id?" element={
-                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }} className="flex-1 flex flex-col">
-                    <RankingsView theme={theme} />
-                  </motion.div>
-                } />
-                <Route path="/home" element={
-                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }} className="flex-1 flex flex-col">
-                    <HomeView />
-                  </motion.div>
-                } />
-                <Route path="/map/:id?" element={<LegacyMapRedirect />} />
-                <Route path="/challenges/:id?" element={
-                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }} className="flex-1 flex flex-col">
-                    <MapSkillsView theme={theme} />
-                  </motion.div>
-                } />
-                <Route path="/wof" element={<Navigate to="/hof" replace />} />
-                <Route path="/hof" element={
-                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }} className="flex flex-col">
-                    <ASRWallOfFame
-                      theme={theme}
-                      onEntityClick={navigateToEntity}
-                    />
-                  </motion.div>
-                } />
-                <Route path="/admin/annotator" element={
-                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }} className="flex-1 flex flex-col bg-black min-h-0 z-50 relative">
-                    <ASRVideoAnnotator theme={theme} />
-                  </motion.div>
-                } />
-                <Route path="*" element={
-                  !isLoading ? (
-                    <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="flex-1 flex flex-col items-center justify-center p-12 text-center opacity-30">
-                      <div className="w-12 h-12 rounded-2xl border-2 border-dashed border-current mb-4 flex items-center justify-center">
-                        <AlertCircle size={24} />
-                      </div>
-                      <h2 className="text-sm font-black uppercase tracking-[0.2em] mb-2">
-                        PAGE NOT FOUND
-                      </h2>
-                      <p className="text-[10px] font-medium tracking-widest max-w-[200px]">
-                        THE REQUESTED VIEW "{view.toUpperCase()}" IS NOT AVAILABLE.
-                      </p>
-                      <button
-                        onClick={() => {
-                          navigate("/rankings", { replace: false });
-                        }}
-                        className="mt-6 px-6 py-2 rounded-full border border-current text-[9px] font-black uppercase tracking-widest hover:bg-current/5 transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500 active:scale-95"
-                      >
-                        RETURN HOME
-                      </button>
+                <Route
+                  path="/rankings"
+                  element={
+                    <motion.div
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      transition={{ duration: 0.15 }}
+                      className="flex-1 flex flex-col"
+                    >
+                      <RankingsView theme={theme} />
                     </motion.div>
-                  ) : <div />
-                } />
+                  }
+                />
+                <Route
+                  path="/players/:id?"
+                  element={
+                    <motion.div
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      transition={{ duration: 0.15 }}
+                      className="flex-1 flex flex-col"
+                    >
+                      <RankingsView theme={theme} />
+                    </motion.div>
+                  }
+                />
+                <Route
+                  path="/teams/:id?"
+                  element={
+                    <motion.div
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      transition={{ duration: 0.15 }}
+                      className="flex-1 flex flex-col"
+                    >
+                      <RankingsView theme={theme} />
+                    </motion.div>
+                  }
+                />
+                <Route
+                  path="/gyms/:id?"
+                  element={
+                    <motion.div
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      transition={{ duration: 0.15 }}
+                      className="flex-1 flex flex-col"
+                    >
+                      <RankingsView theme={theme} />
+                    </motion.div>
+                  }
+                />
+                <Route
+                  path="/regions/:id?"
+                  element={
+                    <motion.div
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      transition={{ duration: 0.15 }}
+                      className="flex-1 flex flex-col"
+                    >
+                      <RankingsView theme={theme} />
+                    </motion.div>
+                  }
+                />
+                <Route
+                  path="/setters/:id?"
+                  element={
+                    <motion.div
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      transition={{ duration: 0.15 }}
+                      className="flex-1 flex flex-col"
+                    >
+                      <RankingsView theme={theme} />
+                    </motion.div>
+                  }
+                />
+                <Route
+                  path="/home"
+                  element={
+                    <motion.div
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      transition={{ duration: 0.15 }}
+                      className="flex-1 flex flex-col"
+                    >
+                      <HomeView />
+                    </motion.div>
+                  }
+                />
+                <Route path="/map/:id?" element={<LegacyMapRedirect />} />
+                <Route
+                  path="/challenges/:id?"
+                  element={
+                    <motion.div
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      transition={{ duration: 0.15 }}
+                      className="flex-1 flex flex-col"
+                    >
+                      <MapSkillsView theme={theme} />
+                    </motion.div>
+                  }
+                />
+                <Route path="/wof" element={<Navigate to="/hof" replace />} />
+                <Route
+                  path="/hof"
+                  element={
+                    <motion.div
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      transition={{ duration: 0.15 }}
+                      className="flex flex-col"
+                    >
+                      <ASRWallOfFame theme={theme} onEntityClick={navigateToEntity} />
+                    </motion.div>
+                  }
+                />
+                <Route
+                  path="/admin/annotator"
+                  element={
+                    <motion.div
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      transition={{ duration: 0.15 }}
+                      className="flex-1 flex flex-col bg-black min-h-0 z-50 relative"
+                    >
+                      <ASRVideoAnnotator theme={theme} />
+                    </motion.div>
+                  }
+                />
+                <Route
+                  path="*"
+                  element={
+                    !isLoading ? (
+                      <motion.div
+                        initial={{ opacity: 0, scale: 0.95 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        className="flex-1 flex flex-col items-center justify-center p-12 text-center opacity-50"
+                      >
+                        <div className="w-12 h-12 rounded-2xl border-2 border-dashed border-current mb-4 flex items-center justify-center">
+                          <AlertCircle size={24} />
+                        </div>
+                        <h2 className="text-sm font-black uppercase tracking-[0.2em] mb-2">
+                          PAGE NOT FOUND
+                        </h2>
+                        <p className="text-[10px] font-medium tracking-widest max-w-[200px]">
+                          THE REQUESTED VIEW &ldquo;{view.toUpperCase()}&rdquo; IS NOT AVAILABLE.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => navigate("/rankings", { replace: false })}
+                          className="mt-6 px-6 py-2.5 rounded-full border border-current text-[10px] font-black uppercase tracking-widest hover:bg-current/5 transition-all outline-none focus-visible:ring-2 focus-visible:ring-purple-500 active:scale-95"
+                        >
+                          RETURN HOME
+                        </button>
+                      </motion.div>
+                    ) : (
+                      <div />
+                    )
+                  }
+                />
               </Routes>
-          </React.Suspense>
+            </React.Suspense>
           </RouteErrorBoundary>
         </div>
         {view !== "challenges" && <ASRFooter />}
       </main>
 
       <ASRNavDock currentView={view} setView={handleViewChange} theme={theme} />
+      <OfflineIndicator theme={theme} />
+      <ASRGlobalSearch theme={theme} />
 
       {/* Details Modal */}
       <ASRBaseModal
@@ -395,22 +571,23 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
         onForward={goForwardOne}
         canForward={canGoForward}
         theme={theme}
+        headerActions={modalHeaderActions}
         history={inspectorDataObj.history}
         historyIndex={inspectorDataObj.historyIndex}
         onJump={(idx) => {
-            const spacesToGoBack = inspectorDataObj.historyIndex - idx;
-            if (spacesToGoBack > 0) {
-                let targetLoc = activeLocation;
-                for (let i = 0; i < spacesToGoBack; i++) {
-                    if (targetLoc.state?.backgroundLocation) {
-                        targetLoc = targetLoc.state.backgroundLocation;
-                    }
-                }
-                navigate(`${targetLoc.pathname}${targetLoc.search}`, {
-                    state: targetLoc.state,
-                    replace: true
-                });
+          const spacesToGoBack = inspectorDataObj.historyIndex - idx;
+          if (spacesToGoBack > 0) {
+            let targetLoc = activeLocation;
+            for (let i = 0; i < spacesToGoBack; i++) {
+              if (targetLoc.state?.backgroundLocation) {
+                targetLoc = targetLoc.state.backgroundLocation;
+              }
             }
+            navigate(`${targetLoc.pathname}${targetLoc.search}`, {
+              state: targetLoc.state,
+              replace: true,
+            });
+          }
         }}
         title={
           inspectorData?.data?.name ||
@@ -426,27 +603,31 @@ function MainAppContent({ theme, setTheme }: { theme: "light" | "dark", setTheme
               : "closed"
           }
         >
-            <React.Suspense fallback={
-          <div className="flex-1 flex flex-col items-center justify-center min-h-[50vh]">
-            <div className="w-10 h-10 border-4 border-zinc-900 dark:border-zinc-100 border-t-transparent dark:border-t-transparent rounded-full animate-spin opacity-50" />
-          </div>
-        }>
-          <InspectorBody
-            key={
-              inspectorData
-                ? `${inspectorData.type}-${inspectorData.data?.name || inspectorData.data?.pKey}`
-                : "empty"
+          <React.Suspense
+            fallback={
+              <div className="flex-1 flex flex-col items-center justify-center min-h-[50vh]">
+                <div className="w-10 h-10 border-4 border-purple-500 border-t-transparent rounded-full animate-spin opacity-70" />
+              </div>
             }
-            item={inspectorData?.data}
-            type={inspectorData?.type}
-            options={(inspectorData as { options?: Record<string, unknown> })?.options}
-            onEntityClick={navigateToEntity}
-            theme={theme}
-            initialMode={(inspectorData as { options?: { initialMode?: "all-time" } })?.options?.initialMode}
-            isNotFound={(inspectorData as { isNotFound?: boolean })?.isNotFound}
-            requestedId={(inspectorData as { requestedId?: string })?.requestedId}
-          />
-        </React.Suspense>
+          >
+            <InspectorBody
+              key={
+                inspectorData
+                  ? `${inspectorData.type}-${inspectorData.data?.name || inspectorData.data?.pKey}`
+                  : "empty"
+              }
+              item={inspectorData?.data}
+              type={inspectorData?.type}
+              options={(inspectorData as { options?: Record<string, unknown> })?.options}
+              onEntityClick={navigateToEntity}
+              theme={theme}
+              initialMode={
+                (inspectorData as { options?: { initialMode?: "all-time" } })?.options?.initialMode
+              }
+              isNotFound={(inspectorData as { isNotFound?: boolean })?.isNotFound}
+              requestedId={(inspectorData as { requestedId?: string })?.requestedId}
+            />
+          </React.Suspense>
         </RouteErrorBoundary>
       </ASRBaseModal>
 

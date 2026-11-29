@@ -1,0 +1,176 @@
+import { describe, it, expect } from "vitest";
+import {
+  haversineKm,
+  formatDistanceKm,
+  normalizeHeading,
+  shortestAngleDelta,
+  buildChallengesGeoJson,
+  buildUserAccuracyGeoJson,
+  computeClusterExtent,
+  resolveClusterClickCamera,
+  SINGLE_PIN_ZOOM,
+} from "../../components/views/map/map-utils";
+import {
+  injectMetaTags,
+  buildWebAppJsonLd,
+  buildPersonJsonLd,
+  buildChallengeJsonLd,
+} from "../asr-seo";
+import type { SkillData } from "../../types";
+
+const makeSkill = (overrides: Partial<SkillData>): SkillData =>
+  ({
+    name: "TEST LINE",
+    points: 50,
+    totalAllTimeRuns: 5,
+    parsedCoords: [40.015, -105.2705],
+    ...overrides,
+  }) as SkillData;
+
+describe("Mapbox GL v3 Spatial Utilities", () => {
+  it("calculates haversine distance and formats to 2 decimal places", () => {
+    // Boulder to Denver ~39-44 km
+    const km = haversineKm(40.015, -105.2705, 39.7392, -104.9903);
+    expect(km).toBeGreaterThan(35);
+    expect(km).toBeLessThan(45);
+    expect(formatDistanceKm(km)).toMatch(/^\d+\.\d{2} KM$/);
+    expect(formatDistanceKm(-5)).toBe("0.00 KM");
+  });
+
+  it("normalizes headings and calculates shortest angle delta across 0/360", () => {
+    expect(normalizeHeading(-30)).toBe(330);
+    expect(normalizeHeading(390)).toBe(30);
+    expect(shortestAngleDelta(350, 10)).toBe(20);
+    expect(shortestAngleDelta(10, 350)).toBe(-20);
+  });
+
+  it("stacks co-located challenges and flags Upgrade Radar & Cleared state", () => {
+    const s1 = makeSkill({ name: "SPOT A", points: 45, parsedCoords: [40.015, -105.2705] });
+    const s2 = makeSkill({ name: "SPOT B", points: 82, parsedCoords: [40.015, -105.2705] });
+    const s3 = makeSkill({ name: "SPOT C", points: 30, parsedCoords: [39.7392, -104.9903] });
+
+    const { geojson, stacksByCoordKey } = buildChallengesGeoJson([s1, s2, s3], {
+      clearedSet: new Set(["SPOT C"]),
+      upgradeDeltaMap: new Map([["SPOT B", 2.45]]),
+    });
+
+    expect(geojson.features.length).toBe(2);
+    expect(stacksByCoordKey.size).toBe(2);
+
+    const stackedFeature = geojson.features.find((f) => f.properties.stackCount === 2);
+    expect(stackedFeature).toBeDefined();
+    // SPOT B has positive upgrade delta so it renders on top of the stack
+    expect(stackedFeature?.properties.name).toBe("SPOT B");
+    expect(stackedFeature?.properties.raisesRating).toBe(true);
+    expect(stackedFeature?.properties.ratingDelta).toBe(2.45);
+    expect(stackedFeature?.properties.cleared).toBe(false);
+
+    const clearedFeature = geojson.features.find((f) => f.properties.name === "SPOT C");
+    expect(clearedFeature?.properties.cleared).toBe(true);
+  });
+
+  it("generates a closed geodesic accuracy polygon and handles invalid inputs", () => {
+    expect(buildUserAccuracyGeoJson(null, -105, 25).features.length).toBe(0);
+    expect(buildUserAccuracyGeoJson(40, -105, 0).features.length).toBe(0);
+
+    const fc = buildUserAccuracyGeoJson(40.015, -105.2705, 50, 32);
+    expect(fc.features.length).toBe(1);
+    const ring = fc.features[0].geometry.coordinates[0];
+    expect(ring.length).toBe(33);
+    expect(ring[0][0]).toBeCloseTo(ring[ring.length - 1][0], 5);
+    expect(ring[0][1]).toBeCloseTo(ring[ring.length - 1][1], 5);
+  });
+
+  it("computes antimeridian-safe cluster extents and decisive cluster camera zoom", () => {
+    // Two spots straddling the Pacific antimeridian: 179°E and 179°W (-179)
+    const pacificExtent = computeClusterExtent([
+      [179, 10],
+      [-179, 12],
+    ]);
+    expect(pacificExtent).not.toBeNull();
+    expect(pacificExtent!.spanLng).toBeCloseTo(2, 2);
+    expect(Math.abs(pacificExtent!.center[0])).toBeCloseTo(180, 1);
+
+    const coLocatedExtent = computeClusterExtent([
+      [-105.2705, 40.015],
+      [-105.2705, 40.015],
+    ]);
+    const cam = resolveClusterClickCamera(6, 7, [-105.2705, 40.015], coLocatedExtent);
+    expect(cam.zoom).toBeGreaterThanOrEqual(SINGLE_PIN_ZOOM);
+  });
+});
+
+describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
+  const sampleHtml = `<!doctype html>
+<html>
+  <head>
+    <title>Apex Skill Run</title>
+    <link rel="canonical" href="https://apexskillrun.com/">
+    <meta name="title" content="Apex Skill Run">
+    <meta name="description" content="Default">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Apex Skill Run">
+    <meta property="og:description" content="Default">
+    <meta property="og:url" content="https://apexskillrun.com/">
+    <meta property="og:image" content="https://apexskillrun.com/asr.png">
+    <meta name="twitter:url" content="https://apexskillrun.com/">
+    <meta name="twitter:title" content="Apex Skill Run">
+    <meta name="twitter:description" content="Default">
+    <meta name="twitter:image" content="https://apexskillrun.com/asr.png">
+  </head>
+  <body></body>
+</html>`;
+
+  it("safely injects titles containing $&, $1, $$ without regex backreference corruption", () => {
+    const out = injectMetaTags(sampleHtml, {
+      title: "CASH $& $1 $$ CHALLENGE",
+      description: 'Score > 90 & <script>alert("x")</script>',
+      canonicalUrl: "https://apexskillrun.com/challenges/cash",
+      ogImageUrl: "https://apexskillrun.com/og/challenges-cash.png",
+      jsonLd: buildChallengeJsonLd("https://apexskillrun.com", {
+        name: "CASH $& CHALLENGE",
+        slug: "cash",
+        city: "Boulder",
+        country: "USA",
+        points: 88,
+        parsedCoords: [40.015, -105.2705],
+        notes: "</script><script>alert(1)</script>",
+      }),
+    });
+
+    expect(out).toContain("<title>CASH $&amp; $1 $$ CHALLENGE</title>");
+    expect(out).toContain('href="https://apexskillrun.com/challenges/cash"');
+    expect(out).toContain('content="https://apexskillrun.com/og/challenges-cash.png"');
+    // Raw closing </script> must be unicode-escaped inside JSON-LD
+    expect(out).not.toContain('</script><script>alert(1)</script>');
+    expect(out).toContain("\\u003c/script\\u003e");
+  });
+
+  it("builds valid WebApplication, Person, and SportsActivityLocation JSON-LD objects", () => {
+    const appLd = buildWebAppJsonLd("https://apexskillrun.com/", {
+      totalAthletes: 120,
+      totalRuns: 540,
+    });
+    expect(appLd["@type"]).toBe("WebApplication");
+    expect(appLd.url).toBe("https://apexskillrun.com/");
+
+    const personLd = buildPersonJsonLd("https://apexskillrun.com", {
+      name: "Ryan Ford",
+      slug: "ryan-ford",
+      countryName: "USA",
+      homeGym: "Apex School of Movement",
+      ig: "@ryanmford",
+    });
+    expect(personLd["@type"]).toBe("Person");
+    expect(personLd.sameAs).toEqual(["https://instagram.com/ryanmford"]);
+
+    const challengeLd = buildChallengeJsonLd("https://apexskillrun.com", {
+      name: "BOULDER WALL",
+      slug: "boulder-wall",
+      points: 72,
+      parsedCoords: [40.015, -105.2705],
+    });
+    expect(challengeLd["@type"]).toBe("SportsActivityLocation");
+    expect((challengeLd.geo as any)?.latitude).toBe(40.015);
+  });
+});

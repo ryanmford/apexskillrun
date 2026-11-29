@@ -21,6 +21,11 @@ export const CONFIG = {
     UNKNOWN_FLAG: "🏳️",
     UNAFFILIATED: "UNAFFILIATED",
   },
+  LINKS: {
+    APW: "https://apexparkourworld.com",
+    SPEED_RUN: "https://apexspeedrun.com",
+    SKILL_RUN: "https://apexskillrun.com",
+  },
 };
 
 export const THEME = {
@@ -54,11 +59,11 @@ export const THEME = {
     ),
   INPUT: (t: string) =>
     t === "dark"
-      ? "bg-black/40 text-white focus:bg-white/[0.03] border-white/10 focus:border-blue-500/50 shadow-inner"
-      : "bg-white/80 text-zinc-900 border-zinc-200 focus:border-blue-500 shadow-[inset_0_1px_3px_rgba(0,0,0,0.02)]",
+      ? "bg-black/40 text-white focus:bg-white/[0.03] border-white/10 focus:border-purple-500/60 shadow-inner"
+      : "bg-white/80 text-zinc-900 border-zinc-200 focus:border-purple-500 shadow-[inset_0_1px_3px_rgba(0,0,0,0.02)]",
   ICON_BUTTON: (t: string) =>
     cn(
-      "p-2 sm:p-3 transition-all active:scale-90 text-zinc-500 hover:text-blue-500 flex items-center justify-center",
+      "p-2 sm:p-3 transition-all active:scale-90 text-zinc-500 hover:text-purple-500 flex items-center justify-center",
       t === "dark" ? "" : "",
     ),
   PILL_BASE: (t: string) =>
@@ -110,6 +115,16 @@ export const normalizeName = (n: string) => {
     .replace(/[^a-z0-9]/g, "")
     .trim();
   return ALIAS_MAP[raw] || raw;
+};
+
+export const slugify = (value: string): string => {
+  if (!value) return "";
+  return String(value)
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
 };
 
 const normalizeCountryName = (name: string) => {
@@ -1170,5 +1185,260 @@ export const parseSearchQueryWithRating = (rawQuery: string): {
     ratingRange,
   };
 };
+
+// --- URL SAFETY, UNIVERSAL VIDEO EMBED RESOLVER & CROSS-APP ECOSYSTEM UTILS ---
+
+export const parseSafeHttpUrl = (raw?: string | null): URL | null => {
+  if (!raw || typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+};
+
+export const isSafeHttpUrl = (raw?: string | null): boolean => Boolean(parseSafeHttpUrl(raw));
+
+const YOUTUBE_HOSTS = new Set([
+  "youtube.com",
+  "www.youtube.com",
+  "m.youtube.com",
+  "music.youtube.com",
+  "youtube-nocookie.com",
+  "www.youtube-nocookie.com",
+  "youtu.be",
+]);
+
+const INSTAGRAM_HOSTS = new Set(["instagram.com", "www.instagram.com", "m.instagram.com"]);
+const VIMEO_HOSTS = new Set(["vimeo.com", "www.vimeo.com", "player.vimeo.com"]);
+const TIKTOK_HOSTS = new Set(["tiktok.com", "www.tiktok.com", "m.tiktok.com"]);
+
+export const extractYouTubeId = (raw?: string | null): string | null => {
+  const parsed = parseSafeHttpUrl(raw);
+  if (!parsed) return null;
+  const host = parsed.hostname.toLowerCase();
+  if (!YOUTUBE_HOSTS.has(host)) return null;
+
+  if (host === "youtu.be") {
+    const id = parsed.pathname.replace(/^\/+/, "").split("/")[0] || "";
+    return /^[a-zA-Z0-9_-]{11}$/.test(id) ? id : null;
+  }
+
+  const vParam = parsed.searchParams.get("v");
+  if (vParam && /^[a-zA-Z0-9_-]{11}$/.test(vParam)) return vParam;
+
+  const pathMatch = parsed.pathname.match(/^\/(?:embed|shorts|live|v)\/([a-zA-Z0-9_-]{11})(?:\/|$)/i);
+  return pathMatch?.[1] || null;
+};
+
+export interface VideoEmbedSpec {
+  kind: "iframe" | "video";
+  src: string;
+  provider: "youtube" | "instagram" | "gdrive-file" | "gdrive-folder" | "vimeo" | "tiktok" | "direct";
+  layout: "landscape" | "portrait" | "card";
+}
+
+export const resolveVideoEmbed = (url?: string | null): VideoEmbedSpec | null => {
+  const parsed = parseSafeHttpUrl(url);
+  if (!parsed) return null;
+
+  const host = parsed.hostname.toLowerCase();
+  const pathname = parsed.pathname;
+
+  // 1. YouTube (watch, youtu.be, shorts, embed, live) -> privacy-enhanced nocookie embed
+  const ytId = extractYouTubeId(parsed.href);
+  if (ytId) {
+    const isShort = YOUTUBE_HOSTS.has(host) && /^\/shorts\//i.test(pathname);
+    return {
+      kind: "iframe",
+      src: `https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&rel=0&playsinline=1`,
+      provider: "youtube",
+      layout: isShort ? "portrait" : "landscape",
+    };
+  }
+
+  // 2. Instagram (/p/, /reel/, /reels/, /tv/, with or without username prefix)
+  if (INSTAGRAM_HOSTS.has(host)) {
+    const igMatch = pathname.match(/^\/(?:[^/]+\/)?(p|reel|reels|tv)\/([A-Za-z0-9_-]+)(?:\/|$)/i);
+    if (igMatch?.[2]) {
+      const rawType = igMatch[1].toLowerCase();
+      const normType = rawType === "reels" ? "reel" : rawType;
+      return {
+        kind: "iframe",
+        src: `https://www.instagram.com/${normType}/${igMatch[2]}/embed/`,
+        provider: "instagram",
+        layout: "card",
+      };
+    }
+  }
+
+  // 3. Google Drive file preview & folder grid
+  if (host === "drive.google.com") {
+    const gdFileMatch = pathname.match(/^\/file\/d\/([A-Za-z0-9_-]+)(?:\/|$)/i);
+    if (gdFileMatch?.[1]) {
+      return {
+        kind: "iframe",
+        src: `https://drive.google.com/file/d/${gdFileMatch[1]}/preview`,
+        provider: "gdrive-file",
+        layout: "landscape",
+      };
+    }
+    const openId = parsed.searchParams.get("id");
+    if (pathname === "/open" && openId && /^[A-Za-z0-9_-]+$/.test(openId)) {
+      return {
+        kind: "iframe",
+        src: `https://drive.google.com/file/d/${openId}/preview`,
+        provider: "gdrive-file",
+        layout: "landscape",
+      };
+    }
+    const gdFolderMatch = pathname.match(/^\/drive\/(?:u\/\d+\/)?folders\/([A-Za-z0-9_-]+)(?:\/|$)/i);
+    if (gdFolderMatch?.[1]) {
+      return {
+        kind: "iframe",
+        src: `https://drive.google.com/embeddedfolderview?id=${gdFolderMatch[1]}#grid`,
+        provider: "gdrive-folder",
+        layout: "card",
+      };
+    }
+  }
+
+  // 4. Vimeo
+  if (VIMEO_HOSTS.has(host)) {
+    const vimeoMatch = pathname.match(/^\/(?:video\/)?(\d+)(?:\/|$)/i);
+    if (vimeoMatch?.[1]) {
+      return {
+        kind: "iframe",
+        src: `https://player.vimeo.com/video/${vimeoMatch[1]}?autoplay=1&playsinline=1`,
+        provider: "vimeo",
+        layout: "landscape",
+      };
+    }
+  }
+
+  // 5. TikTok
+  if (TIKTOK_HOSTS.has(host)) {
+    const tiktokMatch = pathname.match(/^\/@[^/]+\/video\/(\d+)(?:\/|$)/i);
+    if (tiktokMatch?.[1]) {
+      return {
+        kind: "iframe",
+        src: `https://www.tiktok.com/embed/v2/${tiktokMatch[1]}`,
+        provider: "tiktok",
+        layout: "portrait",
+      };
+    }
+  }
+
+  // 6. Direct HTML5 video files (HTTPS only to prevent mixed-content blocking)
+  if (parsed.protocol === "https:" && /\.(mp4|webm|mov|m4v)$/i.test(pathname)) {
+    return {
+      kind: "video",
+      src: parsed.href,
+      provider: "direct",
+      layout: "landscape",
+    };
+  }
+
+  return null;
+};
+
+export const buildSisterAppUrl = (
+  baseUrl: string,
+  options?: { path?: string; theme?: "light" | "dark" },
+): string => {
+  const trimmedBase = baseUrl.replace(/\/+$/, "");
+  const cleanPath = options?.path ? `/${options.path.replace(/^\/+/, "")}` : "";
+  const url = `${trimmedBase}${cleanPath}`;
+  if (options?.theme) {
+    const sep = url.includes("?") ? "&" : "?";
+    return `${url}${sep}theme=${options.theme}`;
+  }
+  return url;
+};
+
+export const getSearchShortcutLabel = (): string => {
+  if (typeof navigator === "undefined") return "Ctrl K";
+  const platform = `${navigator.platform || ""} ${navigator.userAgent || ""}`.toLowerCase();
+  return /mac|iphone|ipad|ipod/.test(platform) ? "⌘K" : "Ctrl K";
+};
+
+export const copyTextWithFallback = async (text: string): Promise<boolean> => {
+  if (!text) return false;
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // fall through to textarea copy fallback
+  }
+  try {
+    if (typeof document === "undefined") return false;
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    ta.style.pointerEvents = "none";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Computes a player's Top-10 Rating upgrade threshold and simulated Rating delta
+ * for completing an unsent challenge of a given LVL (1-100).
+ */
+export const computeRatingUpgradeMetrics = (
+  uniqueSkillScores: number[],
+): {
+  currentRating: number;
+  top10Scores: number[];
+  lowestTop10Score: number;
+  slotsRemainingInTop10: number;
+  minLvlToRaiseRating: number;
+  simulateNewSendDelta: (challengeLvl: number) => number;
+} => {
+  const sorted = [...uniqueSkillScores]
+    .filter((v) => Number.isFinite(v) && v > 0)
+    .sort((a, b) => b - a);
+  const top10 = sorted.slice(0, 10);
+  const currentRating =
+    top10.length > 0 ? top10.reduce((sum, v) => sum + v, 0) / top10.length : 0;
+  const slotsRemaining = Math.max(0, 10 - top10.length);
+  const lowestTop10Score = top10.length >= 10 ? top10[9] : 0;
+  const minLvlToRaiseRating =
+    top10.length < 10
+      ? Math.max(1, Math.floor(currentRating) + 1)
+      : Math.min(100, Math.floor(lowestTop10Score) + 1);
+
+  const simulateNewSendDelta = (challengeLvl: number): number => {
+    const lvl = Number(challengeLvl);
+    if (!Number.isFinite(lvl) || lvl <= 0) return 0;
+    const nextTop10 = [...top10, lvl].sort((a, b) => b - a).slice(0, 10);
+    const nextRating =
+      nextTop10.reduce((sum, v) => sum + v, 0) / nextTop10.length;
+    return Number((nextRating - currentRating).toFixed(4));
+  };
+
+  return {
+    currentRating,
+    top10Scores: top10,
+    lowestTop10Score,
+    slotsRemainingInTop10: slotsRemaining,
+    minLvlToRaiseRating,
+    simulateNewSendDelta,
+  };
+};
+
 
 

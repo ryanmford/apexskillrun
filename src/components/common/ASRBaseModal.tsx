@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect, useRef, useLayoutEffect } from "react";
 import { Share, CornerUpLeft, CornerUpRight, X, Check } from "lucide-react";
-import { cn } from "../../lib/asr-utils";
+import { cn, copyTextWithFallback } from "../../lib/asr-utils";
+import { useModalBehavior } from "../../hooks/useModalBehavior";
 
 interface ASRBaseModalProps {
   isOpen: boolean;
@@ -12,13 +13,13 @@ interface ASRBaseModalProps {
   onJump?: (index: number) => void;
   children: React.ReactNode;
   footer?: React.ReactNode;
+  headerActions?: React.ReactNode;
+  title?: string;
   theme: "light" | "dark";
   onBack?: () => void;
   onForward?: () => void;
   canForward?: boolean;
 }
-
-import { motion, AnimatePresence } from "motion/react";
 
 export const ModalScrollContext = React.createContext<
   React.RefObject<HTMLDivElement | null>
@@ -33,6 +34,8 @@ export const ASRBaseModal = React.memo(
     onJump,
     children,
     footer,
+    headerActions,
+    title,
     theme,
     onBack,
     onForward,
@@ -44,6 +47,12 @@ export const ASRBaseModal = React.memo(
     const prevIndexRef = useRef(-1);
     const [copied, setCopied] = useState(false);
 
+    // Touch-velocity vertical swipe-to-dismiss on the mobile header grab bar
+    const swipeStartRef = useRef<{ y: number; time: number } | null>(null);
+    const [swipeOffsetY, setSwipeOffsetY] = useState(0);
+
+    useModalBehavior(isOpen, onClose, modalRef, { allowGlobalSearch: true });
+
     useEffect(() => {
       if (copied) {
         const t = setTimeout(() => setCopied(false), 2000);
@@ -51,22 +60,23 @@ export const ASRBaseModal = React.memo(
       }
     }, [copied]);
 
+    useEffect(() => {
+      if (!isOpen) setSwipeOffsetY(0);
+    }, [isOpen]);
+
     // Handle scroll restoration within modal history
     useLayoutEffect(() => {
       if (!isOpen) {
-        // Reset when closed
         historyScrollPositions.current = {};
         prevIndexRef.current = -1;
         return;
       }
 
-      // Save current scroll before index changes
       if (prevIndexRef.current !== -1 && scrollContainerRef.current) {
         historyScrollPositions.current[prevIndexRef.current] =
           scrollContainerRef.current.scrollTop;
       }
 
-      // Restore or reset scroll for the new index
       let rafId: number | null = null;
       let timerId: ReturnType<typeof setTimeout> | null = null;
 
@@ -110,259 +120,259 @@ export const ASRBaseModal = React.memo(
       prevIndexRef.current = historyIndex;
     }, [historyIndex, isOpen]);
 
-    const handleShare = () => {
+    const handleShare = async () => {
       const url = window.location.href;
-      if (navigator.share) {
-        navigator.share({ title: "Apex Skill Run", url }).catch(() => {
-          navigator.clipboard
-            .writeText(url)
-            .then(() => setCopied(true))
-            .catch((e) => console.warn("Clipboard copy failed", e));
-        });
-      } else {
-        navigator.clipboard
-          .writeText(url)
-          .then(() => setCopied(true))
-          .catch((e) => console.warn("Clipboard copy failed", e));
+      if (typeof navigator !== "undefined" && navigator.share) {
+        try {
+          await navigator.share({ title: title ? `${title} | Apex Skill Run` : "Apex Skill Run", url });
+          return;
+        } catch {
+          // User cancelled or share failed; fall through to clipboard
+        }
+      }
+      const ok = await copyTextWithFallback(url);
+      if (ok) setCopied(true);
+    };
+
+    const handleTouchStart = (e: React.TouchEvent) => {
+      if (window.innerWidth >= 640) return;
+      const touch = e.touches[0];
+      if (!touch) return;
+      swipeStartRef.current = { y: touch.clientY, time: Date.now() };
+    };
+
+    const handleTouchMove = (e: React.TouchEvent) => {
+      if (!swipeStartRef.current) return;
+      const touch = e.touches[0];
+      if (!touch) return;
+      const deltaY = touch.clientY - swipeStartRef.current.y;
+      if (deltaY > 0) {
+        setSwipeOffsetY(Math.min(deltaY, 260));
       }
     };
 
-    useEffect(() => {
-      if (isOpen) {
-        const original = document.body.style.overflow;
-        document.body.style.overflow = "hidden";
-        return () => {
-          document.body.style.overflow = original;
-        };
+    const handleTouchEnd = () => {
+      if (!swipeStartRef.current) return;
+      const elapsed = Math.max(1, Date.now() - swipeStartRef.current.time);
+      const velocity = swipeOffsetY / elapsed; // px/ms
+      swipeStartRef.current = null;
+      if (swipeOffsetY > 110 || velocity > 0.6) {
+        setSwipeOffsetY(0);
+        onClose();
+      } else {
+        setSwipeOffsetY(0);
       }
-    }, [isOpen]);
+    };
+
+    if (!isOpen) return null;
 
     return (
-      <>
-        {isOpen && (
-          <div className="fixed inset-0 z-[110] flex items-center justify-center pointer-events-auto p-0 sm:p-6 lg:p-12 overflow-hidden">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.18, ease: "easeOut" }}
-              className="absolute inset-0 bg-black/60 sm:backdrop-blur-sm"
-              onClick={onClose}
-            />
-            <motion.div
-              ref={modalRef}
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{
-                duration: 0.2,
-                ease: [0.22, 1, 0.36, 1],
-              }}
-              drag="x"
-              dragDirectionLock
-              dragConstraints={{ left: 0, right: 0 }}
-              dragElastic={{ left: 0, right: 0.5 }}
-              dragThreshold={20}
-              onDragEnd={(e, { offset, velocity }) => {
-                if (offset.x > 100 || velocity.x > 500) {
-                  if (onBack) {
-                    onBack();
-                  } else if (historyIndex > 0) {
-                    onBack?.();
-                  } else {
-                    onClose();
-                  }
-                } else if (offset.x < -100 || velocity.x < -500) {
-                  if (canForward) {
-                    onForward?.();
-                  }
-                }
-              }}
-              className={cn(
-                "relative flex-1 sm:flex-none flex flex-col w-full h-[100dvh] sm:aspect-[9/19.5] sm:h-auto sm:max-h-[90vh] sm:max-w-[400px] mx-auto sm:rounded-[32px] overflow-hidden shadow-2xl sm:ring-1",
-                theme === "dark"
-                  ? "bg-[#030303] sm:bg-zinc-950/95 sm:backdrop-blur-3xl sm:ring-white/10"
-                  : "bg-white sm:bg-white/95 sm:backdrop-blur-3xl sm:ring-zinc-200",
-              )}
-            >
-              {/* Modal Header - Sticky */}
+      <div
+        className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center pointer-events-auto p-0 sm:p-6 lg:p-10 overflow-hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title || "Inspector"}
+      >
+        <div
+          className="absolute inset-0 bg-black/65 sm:backdrop-blur-sm asr-backdrop-in"
+          onClick={onClose}
+          aria-hidden="true"
+        />
+
+        <div
+          ref={modalRef}
+          tabIndex={-1}
+          style={
+            swipeOffsetY > 0
+              ? { transform: `translateY(${swipeOffsetY}px)`, transition: "none" }
+              : undefined
+          }
+          className={cn(
+            "relative flex-1 sm:flex-none flex flex-col w-full h-[100dvh] sm:h-[88dvh] sm:max-h-[860px] sm:max-w-[440px] mx-auto sm:rounded-[32px] overflow-hidden shadow-2xl sm:ring-1 outline-none asr-sheet-in transition-transform duration-200",
+            theme === "dark"
+              ? "bg-[#030303] sm:bg-zinc-950/95 sm:backdrop-blur-3xl sm:ring-white/10"
+              : "bg-white sm:bg-white/95 sm:backdrop-blur-3xl sm:ring-zinc-200",
+          )}
+        >
+          {/* Mobile Swipe Handle + Sticky Modal Header */}
+          <div
+            onTouchStart={handleTouchStart}
+            onTouchMove={handleTouchMove}
+            onTouchEnd={handleTouchEnd}
+            className={cn(
+              "sticky top-0 z-50 px-3 sm:px-5 pb-3 flex flex-col border-b sm:backdrop-blur-xl pt-[calc(0.5rem+var(--safe-top))] sm:pt-3.5 shrink-0",
+              theme === "dark"
+                ? "bg-[#030303]/95 sm:bg-zinc-950/85 border-white/10"
+                : "bg-white/95 sm:bg-white/85 border-zinc-200",
+            )}
+          >
+            {/* Mobile grab bar */}
+            <div className="sm:hidden flex justify-center pb-2">
               <div
                 className={cn(
-                  "sticky top-0 z-50 px-6 py-4 flex items-center justify-between border-b min-h-[60px] sm:backdrop-blur-xl pt-[calc(1rem+var(--safe-top))] sm:pt-4",
-                  theme === "dark"
-                    ? "bg-[#030303]/95 sm:bg-zinc-950/80 border-white/10"
-                    : "bg-white/95 sm:bg-white/80 border-zinc-200",
+                  "w-10 h-1 rounded-full",
+                  theme === "dark" ? "bg-white/20" : "bg-black/15",
                 )}
-              >
-                {/* Navigation Buttons (Undo/Redo Style) */}
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    onClick={() => {
-                      if (onBack) {
-                        onBack();
-                      } else if (historyIndex > 0) {
-                        onBack?.();
-                      } else {
-                        onClose();
-                      }
-                    }}
-                    className={cn(
-                      "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                      theme === "dark"
-                        ? "text-zinc-400 hover:text-white hover:bg-zinc-800/20"
-                        : "text-slate-400 hover:text-black hover:bg-slate-100",
-                    )}
-                    title="Back"
-                  >
-                    <CornerUpLeft size={20} strokeWidth={2.5} />
-                  </button>
-                  {canForward && (
-                    <button
-                      onClick={() => onForward?.()}
-                      className={cn(
-                        "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                        theme === "dark"
-                          ? "text-zinc-400 hover:text-white hover:bg-zinc-800/20"
-                          : "text-slate-400 hover:text-black hover:bg-slate-100",
-                      )}
-                      title="Forward"
-                    >
-                      <CornerUpRight size={20} strokeWidth={2.5} />
-                    </button>
-                  )}
-                </div>
+              />
+            </div>
 
-                {/* Breadcrumbs */}
-                <div className="flex-1 flex items-center justify-center px-4 overflow-hidden mask-fade-edges">
-                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap px-2">
-                    {history &&
-                      history.length > 0 &&
-                      history.map((item: any, idx: number) => {
-                        const isLast = idx === historyIndex;
-                        const isFuture = idx > historyIndex;
-
-                        if (isFuture) return null;
-
-                        return (
-                          <React.Fragment key={idx}>
-                            {idx > 0 && (
-                              <span className="text-[8px] font-black opacity-20">
-                                /
-                              </span>
-                            )}
-                            <button
-                              onClick={() => onJump?.(idx)}
-                              disabled={isLast}
-                              className={cn(
-                                "text-[10px] min-h-[44px] px-2 flex items-center justify-center font-black uppercase tracking-widest transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg",
-                                isLast
-                                  ? theme === "dark"
-                                    ? "text-white"
-                                    : "text-zinc-900"
-                                  : theme === "dark"
-                                    ? "text-zinc-500 hover:text-zinc-300"
-                                    : "text-slate-400 hover:text-slate-600",
-                              )}
-                            >
-                              {item.data?.name ||
-                                item.data?.skillName ||
-                                item.data?.level ||
-                                item.data?.athleteName ||
-                                "DETAIL"}
-                            </button>
-                          </React.Fragment>
-                        );
-                      })}
-                  </div>
-                </div>
-
-                {/* Close & Share Buttons */}
-                <div className="flex items-center gap-1 shrink-0 relative">
-                  {copied && (
-                    <div className="absolute -top-12 left-1/2 -translate-x-1/2 px-3 py-1.5 bg-blue-500 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-xl animate-in fade-in slide-in-from-bottom-2 duration-300">
-                      COPIED!
-                    </div>
-                  )}
-                  <button
-                    onClick={handleShare}
-                    className={cn(
-                      "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                      theme === "dark"
-                        ? "text-zinc-500 hover:text-white hover:bg-zinc-800/20"
-                        : "text-zinc-500 hover:text-black hover:bg-slate-100",
-                    )}
-                    title="Share"
-                  >
-                    {copied ? (
-                      <Check
-                        size={20}
-                        strokeWidth={2.5}
-                        className="text-green-500"
-                      />
-                    ) : (
-                      <Share size={20} strokeWidth={2.5} />
-                    )}
-                  </button>
-                  <button
-                    onClick={onClose}
-                    className={cn(
-                      "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                      theme === "dark"
-                        ? "text-zinc-500 hover:text-white hover:bg-zinc-800/20"
-                        : "text-zinc-500 hover:text-black hover:bg-slate-100",
-                    )}
-                    title="Close"
-                    aria-label="Close modal"
-                  >
-                    <X size={20} strokeWidth={2.5} />
-                  </button>
-                </div>
-              </div>
-
-              {/* Content */}
-              <div
-                ref={scrollContainerRef}
-                className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-none [-webkit-overflow-scrolling:touch] touch-pan-y flex flex-col relative pb-[env(safe-area-inset-bottom)]"
-              >
-                <AnimatePresence
-                  mode="wait"
-                  initial={false}
-                  custom={historyIndex > prevIndexRef.current ? 1 : -1}
-                >
-                  <motion.div
-                    key={historyIndex}
-                    custom={historyIndex > prevIndexRef.current ? 1 : -1}
-                    initial={(d: number) => ({
-                      x: d > 0 ? 32 : -32,
-                      opacity: 0,
-                    })}
-                    animate={{ x: 0, opacity: 1 }}
-                    exit={(d: number) => ({ x: d > 0 ? -32 : 32, opacity: 0 })}
-                    transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                    className="flex-1 shrink-0 w-full flex flex-col h-fit"
-                  >
-                    <ModalScrollContext.Provider value={scrollContainerRef}>
-                      {children}
-                    </ModalScrollContext.Provider>
-                  </motion.div>
-                </AnimatePresence>
-              </div>
-
-              {/* Footer */}
-              {footer && (
-                <div
+            <div className="flex items-center justify-between gap-1 min-h-[44px]">
+              {/* Back / Forward */}
+              <div className="flex items-center gap-0.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onBack) {
+                      onBack();
+                    } else if (historyIndex > 0) {
+                      onBack?.();
+                    } else {
+                      onClose();
+                    }
+                  }}
                   className={cn(
-                    "p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] border-t",
+                    "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                     theme === "dark"
-                      ? "bg-zinc-900/10 border-zinc-800"
-                      : "bg-white border-slate-100",
+                      ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
+                      : "text-slate-500 hover:text-black hover:bg-slate-100",
                   )}
+                  title="Back"
+                  aria-label="Back"
                 >
-                  {footer}
+                  <CornerUpLeft size={19} strokeWidth={2.5} />
+                </button>
+                {canForward && (
+                  <button
+                    type="button"
+                    onClick={() => onForward?.()}
+                    className={cn(
+                      "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                      theme === "dark"
+                        ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
+                        : "text-slate-500 hover:text-black hover:bg-slate-100",
+                    )}
+                    title="Forward"
+                    aria-label="Forward"
+                  >
+                    <CornerUpRight size={19} strokeWidth={2.5} />
+                  </button>
+                )}
+              </div>
+
+              {/* Breadcrumbs */}
+              <div className="flex-1 flex items-center justify-center px-1 overflow-hidden mask-fade-edges min-w-0">
+                <div className="flex items-center gap-1 overflow-x-auto no-scrollbar whitespace-nowrap px-1">
+                  {history &&
+                    history.length > 0 &&
+                    history.map((item: any, idx: number) => {
+                      const isLast = idx === historyIndex;
+                      const isFuture = idx > historyIndex;
+
+                      if (isFuture) return null;
+
+                      return (
+                        <React.Fragment key={idx}>
+                          {idx > 0 && (
+                            <span className="text-[8px] font-black opacity-25">/</span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => onJump?.(idx)}
+                            disabled={isLast}
+                            className={cn(
+                              "text-[10px] min-h-[36px] px-1.5 flex items-center justify-center font-black uppercase tracking-widest transition-all outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-lg",
+                              isLast
+                                ? theme === "dark"
+                                  ? "text-white"
+                                  : "text-zinc-900"
+                                : theme === "dark"
+                                  ? "text-zinc-500 hover:text-zinc-300"
+                                  : "text-slate-400 hover:text-slate-600",
+                            )}
+                          >
+                            {item.data?.name ||
+                              item.data?.skillName ||
+                              item.data?.level ||
+                              item.data?.athleteName ||
+                              "DETAIL"}
+                          </button>
+                        </React.Fragment>
+                      );
+                    })}
                 </div>
-              )}
-            </motion.div>
+              </div>
+
+              {/* Custom Actions + Share + Close */}
+              <div className="flex items-center gap-0.5 shrink-0 relative">
+                {copied && (
+                  <div className="absolute -bottom-9 right-2 px-2.5 py-1 bg-purple-600 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-xl pointer-events-none whitespace-nowrap">
+                    Link Copied
+                  </div>
+                )}
+                {headerActions}
+                <button
+                  type="button"
+                  onClick={handleShare}
+                  className={cn(
+                    "p-2 min-w-[42px] min-h-[42px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    theme === "dark"
+                      ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
+                      : "text-zinc-500 hover:text-black hover:bg-slate-100",
+                  )}
+                  title="Share link"
+                  aria-label="Share link"
+                >
+                  {copied ? (
+                    <Check size={18} strokeWidth={2.5} className="text-emerald-500" />
+                  ) : (
+                    <Share size={18} strokeWidth={2.5} />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className={cn(
+                    "p-2 min-w-[42px] min-h-[42px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    theme === "dark"
+                      ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
+                      : "text-zinc-500 hover:text-black hover:bg-slate-100",
+                  )}
+                  title="Close"
+                  aria-label="Close modal"
+                >
+                  <X size={19} strokeWidth={2.5} />
+                </button>
+              </div>
+            </div>
           </div>
-        )}
-      </>
+
+          {/* Content */}
+          <div
+            ref={scrollContainerRef}
+            className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain [-webkit-overflow-scrolling:touch] touch-pan-y flex flex-col relative pb-[env(safe-area-inset-bottom)]"
+          >
+            <div key={historyIndex} className="flex-1 shrink-0 w-full flex flex-col h-fit">
+              <ModalScrollContext.Provider value={scrollContainerRef}>
+                {children}
+              </ModalScrollContext.Provider>
+            </div>
+          </div>
+
+          {/* Footer */}
+          {footer && (
+            <div
+              className={cn(
+                "p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] border-t shrink-0",
+                theme === "dark"
+                  ? "bg-zinc-900/20 border-zinc-800"
+                  : "bg-white border-slate-100",
+              )}
+            >
+              {footer}
+            </div>
+          )}
+        </div>
+      </div>
     );
   },
 );

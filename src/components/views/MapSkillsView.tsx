@@ -21,9 +21,11 @@ import {
   parseSearchQueryWithRating,
   createSlug,
   normalizeForSearch,
+  computeRatingUpgradeMetrics,
 } from "../../lib/asr-utils";
-import { ChevronLeft, ChevronRight, X, Compass, Navigation } from "lucide-react";
+import { ChevronLeft, ChevronRight, X, Compass, Navigation, Radar } from "lucide-react";
 import { ASRSearchInput } from "../common/ASRSearchInput";
+import { StackedSpotPicker } from "./map/StackedSpotPicker";
 
 const ASRMap = React.lazy(() => import("../ASRMap").then((m) => ({ default: m.ASRMap })));
 
@@ -100,6 +102,66 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
   const userLocation = useAppStore(s => s.userLocation);
   const skillSortMode = useAppStore(s => s.skillSortMode);
   const setSkillSortMode = useAppStore(s => s.setSkillSortMode);
+  const pinnedPlayerKey = useAppStore(s => s.pinnedPlayerKey);
+  const mapFilterMode = useAppStore(s => s.mapFilterMode);
+  const setMapFilterMode = useAppStore(s => s.setMapFilterMode);
+  const setIsMapInspectorOpen = useAppStore(s => s.setIsMapInspectorOpen);
+
+  const playerList_M_AT = useDataStore(s => s.playerList_M_AT);
+  const playerList_F_AT = useDataStore(s => s.playerList_F_AT);
+  const atPerfs = useDataStore(s => s.atPerfs);
+  const cMet = useDataStore(s => s.cMet);
+
+  const [stackedChallenges, setStackedChallenges] = React.useState<SkillData[]>([]);
+
+  React.useEffect(() => {
+    setIsMapInspectorOpen(stackedChallenges.length > 0);
+    return () => setIsMapInspectorOpen(false);
+  }, [stackedChallenges.length, setIsMapInspectorOpen]);
+
+  const { pinnedPlayerName, clearedSet, upgradeDeltaMap } = useMemo(() => {
+    if (!pinnedPlayerKey) {
+      return {
+        pinnedPlayerName: null as string | null,
+        clearedSet: undefined as Set<string> | undefined,
+        upgradeDeltaMap: undefined as Map<string, number> | undefined,
+      };
+    }
+    const all = [...(playerList_M_AT || []), ...(playerList_F_AT || [])];
+    const player = all.find(
+      (p: any) => p && !p.isDivider && (p.pKey === pinnedPlayerKey || p.name === pinnedPlayerKey),
+    );
+    if (!player) {
+      return {
+        pinnedPlayerName: null,
+        clearedSet: undefined,
+        upgradeDeltaMap: undefined,
+      };
+    }
+    const perfs = (atPerfs?.[player.pKey] || {}) as Record<string, any>;
+    const cleared = new Set<string>(Object.keys(perfs).map((k) => k.toUpperCase()));
+    const scores: number[] = [];
+    cleared.forEach((k) => {
+      const lvl = getSkillRating(cMet?.[k] || { points: perfs[k]?.pts });
+      if (lvl > 0) scores.push(lvl);
+    });
+    const upgrade = computeRatingUpgradeMetrics(scores);
+    const deltaMap = new Map<string, number>();
+    (skillList || []).forEach((c: any) => {
+      if (!c || c.isDivider) return;
+      const upper = (c.name || "").toUpperCase();
+      if (cleared.has(upper)) return;
+      const lvl = Math.round(getSkillRating(c));
+      if (lvl <= 0) return;
+      const delta = upgrade.simulateNewSendDelta(lvl);
+      if (delta > 0) deltaMap.set(upper, delta);
+    });
+    return {
+      pinnedPlayerName: player.name as string,
+      clearedSet: cleared,
+      upgradeDeltaMap: deltaMap,
+    };
+  }, [pinnedPlayerKey, playerList_M_AT, playerList_F_AT, atPerfs, cMet, skillList]);
 
   const sortMode: MapSortMode =
     (rawSort === "nearest" || (!rawSort && skillSortMode === "nearest")) && userLocation
@@ -154,17 +216,29 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
   );
 
   const skillsWithDistance = useMemo(() => {
-    if (!userLocation) return validSkillList;
     return validSkillList.map((item: any) => {
-      if (item?.isDivider || !item?.parsedCoords) return item;
-      const distKm = computeDistanceKm(userLocation, item.parsedCoords);
+      if (item?.isDivider) return item;
+      const upper = (item.name || "").toUpperCase();
+      const isCleared = Boolean(clearedSet?.has(upper));
+      const ratingDelta = upgradeDeltaMap?.get(upper) || 0;
+      const distKm =
+        userLocation && item?.parsedCoords
+          ? computeDistanceKm(userLocation, item.parsedCoords)
+          : undefined;
+
+      const subtitleParts: string[] = [];
+      if (typeof distKm === "number") subtitleParts.push(`${distKm.toFixed(2)} KM`);
+      if (isCleared) subtitleParts.push("CLEARED");
+      else if (ratingDelta > 0) subtitleParts.push(`+${ratingDelta.toFixed(2)} RATING`);
+
+      if (subtitleParts.length === 0 && typeof distKm !== "number") return item;
       return {
         ...item,
-        distanceKm: distKm,
-        subtitle: `${distKm.toFixed(2)} KM AWAY`,
+        ...(typeof distKm === "number" ? { distanceKm: distKm } : {}),
+        subtitle: subtitleParts.join(" · "),
       };
     });
-  }, [validSkillList, userLocation]);
+  }, [validSkillList, userLocation, clearedSet, upgradeDeltaMap]);
 
   const runKey = isAllTimeContext ? "totalAllTimeRuns" : (eventType === "2026" ? "season26Runs" : eventType === "open" ? "openRuns" : "totalAllTimeRuns");
 
@@ -240,6 +314,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
 
   const clearAllFilters = React.useCallback(() => {
     setActiveSkillId(null);
+    setMapFilterMode("all");
     startTransition(() => {
       setSearchParams(prev => {
         prev.delete(searchKey);
@@ -248,7 +323,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
         return prev;
       }, { replace: true, state: location.state });
     });
-  }, [setActiveSkillId, setSearchParams, location.state, searchKey]);
+  }, [setActiveSkillId, setMapFilterMode, setSearchParams, location.state, searchKey]);
 
   const columns = React.useMemo(() => {
     const isLvlSort = sortMode === "easiest" || sortMode === "hardest";
@@ -407,16 +482,32 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
     return counts;
   }, [textFilteredData, visibleBounds, isWithinBounds]);
 
-  // Step 2: Filter by active rating range(s) (used for map pins & list)
+  // Step 2: Filter by active rating range(s) and pinned player radar filter (used for map pins & list)
   const searchedData = useMemo(() => {
-    if (activeRatingRanges.length === 0) return textFilteredData;
-    return textFilteredData.filter((item: any) => {
-      if (!item || item.isDivider) return false;
-      const r = Math.round(getSkillRating(item));
-      if (r <= 0) return false;
-      return activeRatingRanges.some(range => r >= range.min && r <= range.max);
-    });
-  }, [textFilteredData, activeRatingRanges]);
+    let base = textFilteredData;
+    if (activeRatingRanges.length > 0) {
+      base = base.filter((item: any) => {
+        if (!item || item.isDivider) return false;
+        const r = Math.round(getSkillRating(item));
+        if (r <= 0) return false;
+        return activeRatingRanges.some(range => r >= range.min && r <= range.max);
+      });
+    }
+    if (pinnedPlayerName && mapFilterMode !== "all") {
+      base = base.filter((item: any) => {
+        if (!item || item.isDivider) return false;
+        const upper = (item.name || "").toUpperCase();
+        if (mapFilterMode === "unsent") {
+          return !clearedSet?.has(upper);
+        }
+        if (mapFilterMode === "upgrades") {
+          return (upgradeDeltaMap?.get(upper) || 0) > 0;
+        }
+        return true;
+      });
+    }
+    return base;
+  }, [textFilteredData, activeRatingRanges, pinnedPlayerName, mapFilterMode, clearedSet, upgradeDeltaMap]);
 
   const nearestOverallSkill = useMemo(() => {
     if (!userLocation) return null;
@@ -626,6 +717,39 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
           })}
         </div>
 
+        {/* Pinned Player Rating Upgrade Radar Filters */}
+        {pinnedPlayerName && (
+          <div className="grid grid-cols-3 gap-1.5 w-full">
+            {(
+              [
+                { id: "all", label: "ALL" },
+                { id: "unsent", label: "UNSENT" },
+                { id: "upgrades", label: "RAISES RATING" },
+              ] as const
+            ).map((opt) => {
+              const active = mapFilterMode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setMapFilterMode(opt.id)}
+                  className={cn(
+                    "py-1.5 px-2 rounded-full border text-[10px] font-black uppercase tracking-wider flex items-center justify-center gap-1 transition-all active:scale-95 outline-none",
+                    active
+                      ? "bg-purple-600 border-purple-500 text-white shadow-[0_0_12px_rgba(168,85,247,0.35)]"
+                      : isDark
+                        ? "bg-zinc-900/70 border-white/10 text-zinc-400 hover:text-white"
+                        : "bg-zinc-100/80 border-black/10 text-zinc-600 hover:text-black",
+                  )}
+                >
+                  {opt.id === "upgrades" && <Radar size={11} strokeWidth={2.5} />}
+                  <span className="truncate">{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         {/* Viewport Count & Proximity Sort Controls */}
         <div className="flex items-center justify-between px-1">
           <span className="text-[10px] font-black uppercase tracking-widest opacity-50 tabular-nums">
@@ -644,7 +768,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
               className={cn(
                 "flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 outline-none",
                 userLocation && sortMode === "nearest"
-                  ? "bg-blue-600 border-blue-400 text-white shadow-[0_0_12px_rgba(59,130,246,0.4)]"
+                  ? "bg-purple-600 border-purple-400 text-white shadow-[0_0_12px_rgba(168,85,247,0.4)]"
                   : isDark
                     ? "bg-zinc-900/80 border-white/10 text-zinc-400 hover:text-white"
                     : "bg-white/90 border-black/10 text-zinc-600 hover:text-black"
@@ -697,13 +821,13 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
                 className={cn(
                   "w-12 h-12 rounded-full flex items-center justify-center mb-3",
                   isDark
-                    ? "bg-blue-500/15 text-blue-400 border border-blue-500/30"
-                    : "bg-blue-50 text-blue-600 border border-blue-200"
+                    ? "bg-purple-500/15 text-purple-400 border border-purple-500/30"
+                    : "bg-purple-50 text-purple-600 border border-purple-200"
                 )}
               >
                 <Compass size={22} strokeWidth={2} />
               </div>
-              <span className="text-[10px] font-black uppercase tracking-[0.2em] text-blue-500 mb-1">
+              <span className="text-[10px] font-black uppercase tracking-[0.2em] text-purple-500 mb-1">
                 NO CHALLENGES IN IMMEDIATE VIEWPORT
               </span>
               <h4
@@ -727,7 +851,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
                 <button
                   type="button"
                   onClick={handleJumpToNearest}
-                  className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-black uppercase tracking-widest transition-all active:scale-95 shadow-[0_4px_14px_rgba(37,99,235,0.4)] cursor-pointer"
+                  className="w-full py-2.5 px-4 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-black uppercase tracking-widest transition-all active:scale-95 shadow-[0_4px_14px_rgba(168,85,247,0.4)] cursor-pointer"
                 >
                   FRAME NEAREST CHALLENGE
                 </button>
@@ -830,13 +954,25 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
             theme={theme}
             onSkillClick={handleItemClick}
             onPinClick={handlePinClick}
+            onOpenStackedPicker={setStackedChallenges}
             onMapClick={handleMapBackgroundClick}
             onBoundsChange={handleBoundsChange}
+            clearedSet={clearedSet}
+            upgradeDeltaMap={upgradeDeltaMap}
             isSidebarOpen={isSidebarOpen}
             className="w-full h-full rounded-none border-none"
           />
         </React.Suspense>
       </div>
+
+      <StackedSpotPicker
+        challenges={stackedChallenges}
+        onSelect={handlePinClick}
+        onClose={() => setStackedChallenges([])}
+        clearedSet={clearedSet}
+        upgradeDeltaMap={upgradeDeltaMap}
+        theme={theme}
+      />
 
       {!isMobile ? (
         <>
