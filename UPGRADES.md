@@ -8,9 +8,9 @@ Keep entries concise (4–6 lines). Do **not** log Skill-Run-only scoring math o
 
 ## Shipped Here (Available for Sister Apps)
 
-### [SKILL-010] 2026-11-29 — Hero Video Tracking Guard & Multi-Tier Video/Poster Fallback
-* **Files:** `.gitignore`, `src/components/views/home/HomeHero.tsx`, `src/lib/__tests__/asr-core.test.ts`
-* **Change:** Removed blanket `*.mp4` rule from `.gitignore` (which dropped self-hosted hero MP4s on push/deploy), restored self-hosted hero MP4 assets in `public/`, added per-video remote fallback + `.webp` poster fallback (instead of stretched brand logo) + imperative `video.muted = true` sync + single-video `loop` handling in `HomeHero.tsx`, and added a Vitest regression guard verifying hero MP4s/posters exist and aren't gitignored.
+### [SKILL-010] 2026-11-29 — CI Hero Video Hydration & Multi-Tier Video/Poster Fallback
+* **Files:** `.gitignore`, `.github/workflows/deploy.yml`, `src/components/views/home/HomeHero.tsx`, `src/lib/__tests__/asr-core.test.ts`
+* **Change:** Removed blanket `*.mp4` rule from `.gitignore`, added a CI build step in `deploy.yml` to hydrate self-hosted hero MP4s into `public/` when binary MP4s are skipped by AI Studio's GitHub sync, added per-video remote fallback + `.webp` poster fallback (instead of stretched brand logo) + imperative `video.muted = true` sync + single-video `loop` handling in `HomeHero.tsx`, and added a Vitest guard verifying hero posters and remote fallbacks stay wired.
 * **Applies To:** `apexspeedrun`, `apexparkourworld`, `APEX-MOVEMENT-CO`
 
 ### [SKILL-009] 2026-11-29 — Pre-Compressed Wire Snapshots, Self-Hosted Hero Media, Map Hover Tooltips, Rating Simulator & HOF Country Medals

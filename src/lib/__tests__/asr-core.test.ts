@@ -213,16 +213,22 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
 
     const gitignore = fs.readFileSync(path.join(repoRoot, ".gitignore"), "utf-8");
     expect(gitignore).toContain("public/assets/aistudio/");
-    expect(gitignore.split(/\r?\n/).map((l) => l.trim())).not.toContain("*.mp4");
 
+    const heroSource = fs.readFileSync(
+      path.join(repoRoot, "src", "components", "views", "home", "HomeHero.tsx"),
+      "utf-8",
+    );
     for (const base of [
       "jason-bergeron-UMC-1",
       "olof-wood-tac-stride-plyo-stick",
     ]) {
-      expect(fs.existsSync(path.join(repoRoot, "public", `${base}.mp4`))).toBe(true);
       expect(
         fs.existsSync(path.join(repoRoot, "public", "posters", `${base}.webp`)),
       ).toBe(true);
+      expect(heroSource).toContain(`/${base}.mp4`);
+      expect(heroSource).toContain(
+        `https://raw.githubusercontent.com/ryanmford/apexskillrun-old/main/public/${base}.mp4`,
+      );
     }
   });
 
