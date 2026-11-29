@@ -8,6 +8,21 @@ Keep entries concise (4–6 lines). Do **not** log Skill-Run-only scoring math o
 
 ## Shipped Here (Available for Sister Apps)
 
+### [SKILL-008] 2026-11-29 — Mapbox `style.load` Stale-Closure Fix, Compact `APEX APPS` Switcher & Edge-to-Edge Ticker
+* **Files:** `src/components/ASRMap.tsx`, `src/components/common/ASRHeader.tsx`, `src/components/common/ASRLiveTicker.tsx`
+* **Change:** Routed `map.on("style.load")` through a ref (`setupSourcesAndLayersRef`) so switching between light/dark/satellite map styles never paints stale initial-theme cluster fills, count labels, pin strokes, selection halos, or atmosphere fog; synced user-location puck dark class on theme toggle; renamed `APEX ECOSYSTEM` menu header to `APEX APPS` with compact single-line rows (no subtitles); removed the left `LIVE SENDS` ticker cap for a full-width edge-masked ticker.
+* **Applies To:** `apexspeedrun`, `apexparkourworld`, `APEX-MOVEMENT-CO`
+
+### [SKILL-007] 2026-11-29 — Solo y=0 Header, Hero-Seam Broadcast Live Ticker & Smart Hero Scroll Threshold
+* **Files:** `src/App.tsx`, `src/components/common/ASRHeader.tsx`, `src/components/common/ASRLiveTicker.tsx`, `src/components/views/HomeView.tsx`, `src/components/views/home/HomeHero.tsx`, `src/components/views/home/HomeKpiGrid.tsx`
+* **Change:** Kept `ASRHeader` solo at `top: 0` on every route (borderless gradient over dark hero, switching only once scroll clears hero height instead of at 40px), moved `ASRLiveTicker` to a non-sticky full-bleed strip flush at the bottom edge of `HomeHero` (`100dvh - 40px` on desktop, below `100dvh` hero on mobile to clear `ASRNavDock`) with tier-colored `LVL` badges and keyboard-focus pause, added reduced-motion hero video handling, and fixed the 404 Return Home link.
+* **Applies To:** `apexspeedrun` (v2 back-port of `SPEED-010` ticker placement)
+
+### [SKILL-006] 2026-11-29 — Unified 4-App Ecosystem Chrome, Shared OG Renderer, CI Quality Gate & Annotator Utilities
+* **Files:** `index.html`, `src/index.css`, `src/App.tsx`, `src/components/common/ASRHeader.tsx`, `src/components/common/ASRLiveTicker.tsx`, `src/components/common/ASRFooter.tsx`, `src/components/common/ASRBaseModal.tsx`, `src/lib/asr-og.ts`, `src/lib/asr-seo.ts`, `src/lib/annotator-utils.ts`, `scripts/prerender.ts`, `server.ts`, `vite.config.ts`, `.github/workflows/deploy.yml`, `.gitignore`
+* **Change:** Consolidated Satori+Resvg OG card generation (restoring Mapbox attribution on static prerendered cards), shipped `robots.txt` + `sitemap.xml` (both static prerender and Express routes) + `og:image:alt`/`twitter:image:alt`, stacked `ASRHeader` above `ASRLiveTicker` with shared `overDarkHero` frosted chrome and full 4-app keyboard-navigable switcher, added pre-paint `?theme=` handoff + cross-tab storage sync + `#asr-theme-color` meta, extracted `annotator-utils.ts` with Vitest coverage, enforced `typecheck && lint && test` in CI, and added `public/assets/aistudio/` hygiene guards.
+* **Applies To:** `apexspeedrun`, `apexparkourworld`, `APEX-MOVEMENT-CO`
+
 ### [SKILL-005] 2026-11-28 — PWA Install Prompt, Offline Banner & Shared Modal Behavior Hooks
 * **Files:** `src/components/common/PWAInstallButton.tsx`, `src/components/common/OfflineIndicator.tsx`, `src/components/common/ASRModalShell.tsx`, `src/hooks/usePWAInstall.ts`, `src/hooks/useOnlineStatus.ts`, `src/hooks/useModalBehavior.ts`
 * **Change:** Dedicated PWA install CTA, live offline status banner, unified modal shell, and reusable modal scroll-lock/escape/history hook.
@@ -37,9 +52,25 @@ Keep entries concise (4–6 lines). Do **not** log Skill-Run-only scoring math o
 
 ## Synced / Skipped From Sister Apps
 
-Track foreign IDs (`SPEED-###`, `APW-###`, `HQ-###`) here once ported or intentionally skipped.
+Track foreign IDs (`SPEED-###`, `APW-###`, `HQ-###`) here once ported (`[x]`) or intentionally skipped (`[N/A]`).
 
-<!-- Example:
-- [x] `APW-001` (2026-12-01) — Ported `/api/snapshot` ETag + `localforage` hydration (v2 improvement logged in `SKILL-005`)
-- [N/A] `HQ-001` (2026-12-01) — Static cohort banner config; Skill Run uses live sheet data
--->
+- [x] `SPEED-001` (2026-11-29) — Extracted `src/lib/annotator-utils.ts` + Vitest unit tests (`annotator-utils.test.ts`)
+- [x] `SPEED-002` (2026-11-28) — Cross-app sync protocol installed
+- [x] `SPEED-003` (2026-11-29) — Unified `index.html` pre-paint theme handoff (`?theme=` + `#asr-theme-color` + dual-theme splash) & cross-tab storage sync
+- [x] `SPEED-004` (2026-11-29) — Already present in Skill Run (`ASRModalShell`, `useModalBehavior`, `OfflineIndicator`, `PWAInstallButton`, `ASRCompareDrawer`, `HomePinnedCard`)
+- [x] `SPEED-005` (2026-11-29) — Already present in Skill Run (`ASRMap` Mapbox GL v3 3D globe + Upgrade Radar + `MapSkillsView`)
+- [x] `SPEED-006` (2026-11-29) — Already present in Skill Run (full dual-theme + mobile ergonomics baseline)
+- [x] `SPEED-007` (2026-11-29) — Already present in Skill Run (strict CSV/snapshot integrity guard + 404/noindex SSR/prerender)
+- [x] `SPEED-008` (2026-11-29) — Already present in Skill Run (`server.ts` CSP script-hash injection, gzip/br compression, ETag 304, rate-limited `/api/proxy-sheet` & `/api/og.png`)
+- [x] `SPEED-009` (2026-11-29) — Shared `src/lib/asr-og.ts`, `robots.txt` + `sitemap.xml` (prerender + Express), `og:image:alt`/`twitter:image:alt`, `npm run typecheck`, CI quality gate, and `vite.config.ts` Workbox runtimeCaching/optimizeDeps
+- [x] `SPEED-010` (2026-11-29) — Flipped sticky stack to `ASRHeader` above `ASRLiveTicker`, 4-app keyboard-navigable switcher, `overDarkHero` frosted chrome, skip-to-content link, `>= 44px` header/modal touch targets, and removed stray blue accents
+- [x] `APW-001` (2026-11-29) — Already present in Skill Run (`dataWorker` off-thread compute + precomputed flat rankings)
+- [N/A] `APW-002` (2026-11-29) — Skill Run retains high-density virtualized `ASRDataTable` / `ASRRankList` architecture rather than APW's custom grid rows
+- [x] `APW-003` (2026-11-29) — Already present in Skill Run (Mapbox GL v3 native markers, clustering, and Upgrade Radar)
+- [x] `APW-004` (2026-11-28) — Cross-app sync protocol installed
+- [x] `APW-005` (2026-11-29) — Ecosystem contract alignment (`CONFIG.LINKS.APW` + `HQ`), `public/assets/aistudio/` `.gitignore` + Workbox `globIgnores` + Vitest hygiene guard, and CI quality gate
+- [x] `HQ-001` (2026-11-29) — Adopted `scroll-padding-top`, `text-wrap: balance/pretty`, dual-theme `html` root background, and `>= 44px` touch targets
+- [x] `HQ-002` (2026-11-28) — Cross-app sync protocol & `APEX_ECOSYSTEM.md` anchor active
+- [x] `HQ-003` (2026-11-29) — Full 4-app switcher & footer links (`APEX MOVEMENT` + `APEX PARKOUR WORLD` + `APEX SPEED RUN`) with `?theme=` handoff
+- [x] `HQ-004` (2026-11-29) — Pre-paint `?theme=` handoff + `#asr-theme-color` + `robots.txt` + `og:image:alt`/`twitter:image:alt`
+- [x] `HQ-005` (2026-11-29) — `public/assets/aistudio/` `.gitignore`, Workbox `globIgnores`, and Vitest hygiene guard active

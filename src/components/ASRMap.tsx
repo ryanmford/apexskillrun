@@ -453,7 +453,8 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             paint: {
               "circle-radius": 17,
               "circle-color": "rgba(168, 85, 247, 0.22)",
-              "circle-stroke-color": "#ffffff",
+              "circle-stroke-color":
+                theme === "dark" || isSat ? "#ffffff" : "#18181b",
               "circle-stroke-width": 2.5,
             },
           });
@@ -461,6 +462,9 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       },
       [theme, mapLayerMode],
     );
+
+    const setupSourcesAndLayersRef = useRef(setupSourcesAndLayers);
+    setupSourcesAndLayersRef.current = setupSourcesAndLayers;
 
     // Initialize Mapbox GL instance once
     useEffect(() => {
@@ -496,7 +500,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
 
       map.on("style.load", () => {
         styleLoadedRef.current = true;
-        setupSourcesAndLayers(map);
+        setupSourcesAndLayersRef.current(map);
         setIsMapReady(true);
         emitBounds(map);
       });
@@ -670,6 +674,10 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             .addTo(map);
         } else {
           userMarkerRef.current.setLngLat([lng, lat]);
+          const baseEl = userMarkerRef.current
+            .getElement()
+            .querySelector(".asr-location-base");
+          baseEl?.classList.toggle("asr-location-base--dark", theme === "dark");
         }
       } else if (userMarkerRef.current) {
         userMarkerRef.current.remove();

@@ -3,6 +3,7 @@ export interface SeoInjectionOptions {
   description: string;
   canonicalUrl: string;
   ogImageUrl: string;
+  ogImageAlt?: string;
   ogType?: string;
   noIndex?: boolean;
   jsonLd?: Record<string, unknown> | Record<string, unknown>[] | null;
@@ -45,6 +46,10 @@ export function injectMetaTags(
   const safeDesc = escapeHtml(opts.description);
   const safeCanonical = escapeHtml(opts.canonicalUrl);
   const safeOgImage = escapeHtml(opts.ogImageUrl);
+  const defaultAlt = /apex skill run/i.test(opts.title)
+    ? opts.title
+    : `${opts.title} — Apex Skill Run`;
+  const safeOgImageAlt = escapeHtml(opts.ogImageAlt || defaultAlt);
   const safeOgType = escapeHtml(opts.ogType || "website");
 
   let out = html;
@@ -96,6 +101,11 @@ export function injectMetaTags(
   );
   out = replaceOrInjectHeadTag(
     out,
+    /<meta\s+property="og:image:alt"[^>]*>/i,
+    `<meta property="og:image:alt" content="${safeOgImageAlt}">`,
+  );
+  out = replaceOrInjectHeadTag(
+    out,
     /<meta\s+(?:name|property)="twitter:url"[^>]*>/i,
     `<meta name="twitter:url" content="${safeCanonical}">`,
   );
@@ -113,6 +123,11 @@ export function injectMetaTags(
     out,
     /<meta\s+(?:name|property)="twitter:image"[^>]*>/i,
     `<meta name="twitter:image" content="${safeOgImage}">`,
+  );
+  out = replaceOrInjectHeadTag(
+    out,
+    /<meta\s+(?:name|property)="twitter:image:alt"[^>]*>/i,
+    `<meta name="twitter:image:alt" content="${safeOgImageAlt}">`,
   );
 
   if (opts.noIndex) {
@@ -137,6 +152,25 @@ export function injectMetaTags(
 
 export function normalizeOrigin(origin: string): string {
   return String(origin || "https://apexskillrun.com").replace(/\/+$/, "");
+}
+
+export function buildRobotsTxt(origin: string): string {
+  const base = normalizeOrigin(origin);
+  return [
+    "User-agent: *",
+    "Allow: /",
+    "Disallow: /api/",
+    `Sitemap: ${base}/sitemap.xml`,
+    "",
+  ].join("\n");
+}
+
+export function buildSitemapXml(urls: string[]): string {
+  const uniqueUrls = Array.from(new Set(urls.filter(Boolean)));
+  const entries = uniqueUrls
+    .map((u) => `  <url><loc>${escapeHtml(u)}</loc></url>`)
+    .join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries}\n</urlset>\n`;
 }
 
 export function buildWebAppJsonLd(

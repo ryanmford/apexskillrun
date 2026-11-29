@@ -24,7 +24,7 @@ export const ProfileHeader = React.memo(
       <div
         className={cn(
           "absolute inset-0 pointer-events-none opacity-40",
-          "bg-[radial-gradient(circle_at_top_left,rgba(59,130,246,0.04),transparent_60%)] dark:bg-[radial-gradient(circle_at_top_left,rgba(59,130,246,0.06),transparent_60%)]",
+          "bg-[radial-gradient(circle_at_top_left,rgba(168,85,247,0.05),transparent_60%)] dark:bg-[radial-gradient(circle_at_top_left,rgba(168,85,247,0.07),transparent_60%)]",
         )}
       />
 

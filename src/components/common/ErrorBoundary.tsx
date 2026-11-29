@@ -14,6 +14,9 @@ interface State {
 }
 
 export class ErrorBoundary extends Component<Props, State> {
+  declare props: Readonly<Props>;
+  declare setState: (state: Partial<State>) => void;
+
   public state: State = {
     hasError: false,
     error: null,
@@ -66,7 +69,7 @@ export class ErrorBoundary extends Component<Props, State> {
                 <button
                   type="button"
                   onClick={() => window.location.reload()}
-                  className="flex items-center gap-2 px-4 py-2 rounded-full bg-blue-600 text-white hover:bg-blue-500 transition-colors text-xs font-bold uppercase tracking-[0.1em]"
+                  className="flex items-center gap-2 px-4 py-2 rounded-full bg-purple-600 text-white hover:bg-purple-500 transition-colors text-xs font-bold uppercase tracking-[0.1em]"
                 >
                   Reload
                 </button>

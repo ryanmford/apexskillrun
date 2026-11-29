@@ -1,16 +1,17 @@
 import React, { useRef, useState, useEffect, useCallback } from "react";
 import { Play, Pause, Square, Download, Video, Trash2 } from "lucide-react";
 import { cn } from "../../lib/asr-utils";
-
-interface Annotation {
-  id: string;
-  type: "laser" | "start-block" | "stop-block";
-  points: { x: number; y: number }[]; // Normalized coordinates 0-1
-  time: number;
-  freezeDuration: number;
-  color: string;
-  lineWidth: number;
-}
+import {
+  type Annotation,
+  type AnnotationTool,
+  clampDecimalValue,
+  mapCanvasClickToNormalizedPoint,
+  shouldClearLastFrozen,
+  findFreezeTrigger,
+  isAnnotationVisibleOnFrame,
+  sortAnnotationsByTime,
+  formatAnnotatorTimer,
+} from "../../lib/annotator-utils";
 
 interface CapturableVideoElement extends HTMLVideoElement {
   captureStream?(fps?: number): MediaStream;
@@ -53,16 +54,10 @@ const ASRDecimalInput = ({
 
   const handleBlur = () => {
     setIsFocused(false);
-    const parsed = parseFloat(localVal);
-    if (!isNaN(parsed)) {
-      let clamped = parsed;
-      if (min !== undefined && clamped < min) clamped = min;
-      if (max !== undefined && clamped > max) clamped = max;
-
-      setLocalVal(clamped.toFixed(2));
+    const clamped = clampDecimalValue(localVal, value, min, max);
+    setLocalVal(clamped.toFixed(2));
+    if (clamped !== value || !isNaN(parseFloat(localVal))) {
       onChange(clamped);
-    } else {
-      setLocalVal(value.toFixed(2));
     }
   };
 
@@ -94,7 +89,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
   const [drawingState, setDrawingState] = useState<{
     active: boolean;
-    tool: "laser" | "start-block" | "stop-block";
+    tool: AnnotationTool;
     currentPoints: { x: number; y: number }[];
     color: string;
     lineWidth: number;
@@ -119,7 +114,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
   const [recordingUrl, setRecordingUrl] = useState<string | null>(null);
   const [showExportModal, setShowExportModal] = useState(false);
 
-  const requestRef = useRef<number>();
+  const requestRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     isPlayingRef.current = isPlaying;
@@ -260,22 +255,18 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
       const time = video.currentTime;
 
       // Reset lastFrozenId if we move away organically (scrubbing)
-      if (lastFrozenIdRef.current) {
-        const lastFrozenAnn = annotations.find(
-          (a) => a.id === lastFrozenIdRef.current,
-        );
-        if (!lastFrozenAnn || Math.abs(time - lastFrozenAnn.time) > 0.2) {
-          lastFrozenIdRef.current = null;
-        }
+      if (
+        shouldClearLastFrozen(annotations, time, lastFrozenIdRef.current)
+      ) {
+        lastFrozenIdRef.current = null;
       }
 
       // Trigger Freeze
       if (!video.paused && !video.seeking) {
-        const toFreeze = annotations.find(
-          (a) =>
-            time >= a.time &&
-            time < a.time + 0.1 &&
-            lastFrozenIdRef.current !== a.id,
+        const toFreeze = findFreezeTrigger(
+          annotations,
+          time,
+          lastFrozenIdRef.current,
         );
 
         if (toFreeze) {
@@ -292,11 +283,14 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
 
       // Draw annotations if frozen or scrubbing manually over the exact frame
       annotations.forEach((ann) => {
-        const isCurrentFreeze =
-          lastFrozenIdRef.current === ann.id && video.paused;
-        const isNearTime = video.paused && Math.abs(time - ann.time) <= 0.05;
-
-        if (isCurrentFreeze || isNearTime) {
+        if (
+          isAnnotationVisibleOnFrame(
+            ann,
+            time,
+            video.paused,
+            lastFrozenIdRef.current,
+          )
+        ) {
           drawAnnotation(ctx, ann, canvas.width, canvas.height);
         }
       });
@@ -348,49 +342,20 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     }
 
     const rect = canvasRef.current.getBoundingClientRect();
+    const point = mapCanvasClickToNormalizedPoint(
+      e.nativeEvent.offsetX,
+      e.nativeEvent.offsetY,
+      rect.width,
+      rect.height,
+      canvasRef.current.width,
+      canvasRef.current.height,
+    );
+    if (!point) return;
 
-    if (canvasRef.current.width === 0 || canvasRef.current.height === 0) return;
-
-    const canvasAsp = canvasRef.current.width / canvasRef.current.height;
-    const rectAsp = rect.width / rect.height;
-
-    const rawX = e.nativeEvent.offsetX;
-    const rawY = e.nativeEvent.offsetY;
-
-    // The dimensions of the canvas element itself (not the buffer)
-    const cw = rect.width;
-    const ch = rect.height;
-
-    let renderedW = cw;
-    let renderedH = ch;
-    let imgOffsetX = 0;
-    let imgOffsetY = 0;
-
-    if (canvasAsp > rectAsp) {
-      // letterbox top/bottom
-      renderedH = cw / canvasAsp;
-      imgOffsetY = (ch - renderedH) / 2;
-    } else {
-      // pillarbox left/right
-      renderedW = ch * canvasAsp;
-      imgOffsetX = (cw - renderedW) / 2;
-    }
-
-    const x = (rawX - imgOffsetX) / renderedW;
-    const y = (rawY - imgOffsetY) / renderedH;
-
-    // ensure inside bounds
-    if (x < 0 || x > 1 || y < 0 || y > 1) return;
-
-    const newPoints = [...drawingState.currentPoints, { x, y }];
-    const maxPts = Infinity; // Support any number of points
-
-    if (newPoints.length >= maxPts) {
-      // This path is disabled, handled by "Finish Shape" mostly, but just in case:
-      // ..
-    } else {
-      setDrawingState((prev) => ({ ...prev, currentPoints: newPoints }));
-    }
+    setDrawingState((prev) => ({
+      ...prev,
+      currentPoints: [...prev.currentPoints, point],
+    }));
   };
 
   const finalizeShape = () => {
@@ -405,7 +370,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
       color: drawingState.color,
       lineWidth: drawingState.lineWidth,
     };
-    setAnnotations((prev) => [...prev, newAnn].sort((a, b) => a.time - b.time));
+    setAnnotations((prev) => sortAnnotationsByTime([...prev, newAnn]));
     setDrawingState((prev) => ({ ...prev, active: false, currentPoints: [] }));
     setActiveAnnotationId(newAnn.id);
   };
@@ -532,7 +497,7 @@ console.log("HD Export capability unlocked in version 2.0. Join ASR Discord.");
               <span className="hidden lg:inline">EXPORT MENU</span>
             </button>
           )}
-          <label className="cursor-pointer bg-blue-600 hover:bg-blue-500 text-white px-6 py-3 rounded-none font-black text-[10px] tracking-widest uppercase transition-colors inline-flex items-center gap-2">
+          <label className="cursor-pointer bg-purple-600 hover:bg-purple-500 text-white px-6 py-3 rounded-none font-black text-[10px] tracking-widest uppercase transition-colors inline-flex items-center gap-2">
             <Video size={16} />
             <span className="hidden sm:inline">Load Video</span>
             <span className="sm:hidden">Load</span>
@@ -596,8 +561,8 @@ console.log("HD Export capability unlocked in version 2.0. Join ASR Discord.");
                 </button>
                 <div className="flex flex-col flex-1 gap-1">
                   <div className="flex justify-between text-[10px] font-mono tracking-widest uppercase opacity-80 text-white">
-                    <span>{currentTime.toFixed(2)}s</span>
-                    <span>{duration.toFixed(2)}s</span>
+                    <span>{formatAnnotatorTimer(currentTime)}</span>
+                    <span>{formatAnnotatorTimer(duration)}</span>
                   </div>
                   <input
                     type="range"
@@ -685,7 +650,7 @@ console.log("HD Export capability unlocked in version 2.0. Join ASR Discord.");
                 className={cn(
                   "px-2 py-3 border font-black text-[10px] tracking-widest uppercase transition-all col-span-2",
                   drawingState.active && drawingState.tool === "laser"
-                    ? "border-blue-400 text-blue-400 bg-blue-400/10 shadow-[0_0_15px_rgba(59,130,246,0.2)]"
+                    ? "border-purple-400 text-purple-400 bg-purple-400/10 shadow-[0_0_15px_rgba(168,85,247,0.2)]"
                     : "border-current/20 hover:border-current/50 hover:bg-current/5",
                 )}
               >
@@ -846,11 +811,12 @@ console.log("HD Export capability unlocked in version 2.0. Join ASR Discord.");
                         step={0.1}
                         min={0}
                         onChange={(val) => {
-                          const newAnns = [...annotations];
-                          const idx = newAnns.findIndex((a) => a.id === ann.id);
-                          newAnns[idx].time = val;
-                          setAnnotations(
-                            newAnns.sort((a, b) => a.time - b.time),
+                          setAnnotations((prev) =>
+                            sortAnnotationsByTime(
+                              prev.map((a) =>
+                                a.id === ann.id ? { ...a, time: val } : a,
+                              ),
+                            ),
                           );
                         }}
                         className="bg-current/5 border border-current/20 outline-none focus:border-current p-1.5 w-full text-base"
@@ -938,7 +904,7 @@ console.log("HD Export capability unlocked in version 2.0. Join ASR Discord.");
                   <a
                     href={recordingUrl}
                     download="asr_skill_rules.webm"
-                    className="flex justify-center flex-col items-center gap-2 px-4 py-4 bg-blue-500/20 text-blue-400 border border-blue-500 font-black text-[10px] tracking-widest uppercase hover:bg-blue-500/30 transition-colors w-full"
+                    className="flex justify-center flex-col items-center gap-2 px-4 py-4 bg-purple-500/20 text-purple-400 border border-purple-500 font-black text-[10px] tracking-widest uppercase hover:bg-purple-500/30 transition-colors w-full"
                   >
                     <span className="flex items-center gap-2">
                       <Download size={14} /> SAVE RECORDED WEBM
@@ -956,13 +922,13 @@ console.log("HD Export capability unlocked in version 2.0. Join ASR Discord.");
               {/* HQ MP4 */}
               <div className="flex flex-col gap-4">
                 <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 border border-blue-500 text-blue-400 bg-blue-500/10 flex items-center justify-center shrink-0">
+                  <div className="w-12 h-12 border border-purple-500 text-purple-400 bg-purple-500/10 flex items-center justify-center shrink-0">
                     <Download size={24} />
                   </div>
                   <div className="flex-1">
                     <h3 className="font-black whitespace-nowrap uppercase text-sm tracking-widest flex items-center gap-3">
                       HD Node Render{" "}
-                      <span className="text-[8px] bg-blue-500/20 text-blue-400 px-1.5 py-0.5 border border-blue-500/30 tracking-widest">
+                      <span className="text-[8px] bg-purple-500/20 text-purple-400 px-1.5 py-0.5 border border-purple-500/30 tracking-widest">
                         EXPERIMENTAL
                       </span>
                     </h3>
@@ -975,7 +941,7 @@ console.log("HD Export capability unlocked in version 2.0. Join ASR Discord.");
                 <button
                   type="button"
                   onClick={handleNodescriptGen}
-                  className="flex items-center justify-center gap-2 w-full px-4 py-4 bg-blue-600 text-white font-black text-[10px] tracking-widest uppercase hover:bg-blue-500 transition-colors shadow-lg"
+                  className="flex items-center justify-center gap-2 w-full px-4 py-4 bg-purple-600 text-white font-black text-[10px] tracking-widest uppercase hover:bg-purple-500 transition-colors shadow-lg"
                 >
                   <Download size={14} /> DOWNLOAD RENDER PIPELINE
                 </button>

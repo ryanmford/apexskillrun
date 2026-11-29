@@ -143,9 +143,9 @@ export const HomeKpiGrid = React.memo(
           label: "PLAYERS",
           current: playersCount,
           target: MISSION_TARGETS.players,
-          barClass: "bg-blue-500",
-          textClass: "text-blue-500",
-          icon: <User className="w-3.5 h-3.5 text-blue-500" />,
+          barClass: "bg-purple-500",
+          textClass: "text-purple-500",
+          icon: <User className="w-3.5 h-3.5 text-purple-500" />,
         },
       ].map((m) => ({
         ...m,
@@ -183,7 +183,7 @@ export const HomeKpiGrid = React.memo(
         <div
           role="button"
           tabIndex={0}
-          className="col-span-12 sm:col-span-6 relative overflow-hidden bg-black/5 dark:bg-white/5 rounded-3xl p-6 sm:p-8 backdrop-blur-md flex flex-col items-start text-left cursor-pointer transition-all duration-300 group hover:bg-black/10 dark:hover:bg-white/10 hover:-translate-y-1 active:scale-[0.98] active:bg-black/10 dark:active:bg-white/10 min-h-[220px]"
+          className="col-span-12 sm:col-span-6 relative overflow-hidden bg-black/5 dark:bg-white/5 rounded-3xl p-6 sm:p-8 backdrop-blur-md flex flex-col items-start text-left cursor-pointer transition-all duration-300 group hover:bg-black/10 dark:hover:bg-white/10 hover:-translate-y-1 active:scale-[0.98] active:bg-black/10 dark:active:bg-white/10 min-h-[220px] outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
           onClick={() => navigate("/players?eventType=all-time&mode=players")}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
@@ -193,11 +193,11 @@ export const HomeKpiGrid = React.memo(
           }}
         >
           <div className="absolute inset-x-0 bottom-0 top-1/4 opacity-25 group-hover:opacity-45 pointer-events-none transition-opacity duration-500 flex items-end mask-image-bottom">
-            <MiniSparkline data={runsTrendData} stroke="#3b82f6" />
+            <MiniSparkline data={runsTrendData} stroke="#a855f7" />
           </div>
 
           <div className="absolute top-0 right-0 p-6 pointer-events-none z-30 transition-transform duration-300 group-hover:scale-110 group-hover:rotate-6 origin-top-right">
-            <User className="w-12 h-12 text-blue-500/20 dark:text-blue-500/30 group-hover:text-blue-500/40 transition-colors" />
+            <User className="w-12 h-12 text-purple-500/20 dark:text-purple-500/30 group-hover:text-purple-500/40 transition-colors" />
           </div>
 
           <div className="flex flex-col items-start gap-1 z-10 w-full relative pt-2">
@@ -230,7 +230,7 @@ export const HomeKpiGrid = React.memo(
                 COUNTRIES
               </span>
             </div>
-            <ArrowRight className="w-5 h-5 text-blue-500 opacity-0 -translate-x-4 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-300" />
+            <ArrowRight className="w-5 h-5 text-purple-500 opacity-0 -translate-x-4 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-300" />
           </div>
         </div>
 
@@ -238,7 +238,7 @@ export const HomeKpiGrid = React.memo(
         <div
           role="button"
           tabIndex={0}
-          className="col-span-12 sm:col-span-6 relative overflow-hidden bg-black/5 dark:bg-white/5 rounded-3xl p-6 sm:p-8 backdrop-blur-md flex flex-col items-start text-left cursor-pointer transition-all duration-300 group hover:bg-black/10 dark:hover:bg-white/10 hover:-translate-y-1 active:scale-[0.98] active:bg-black/10 dark:active:bg-white/10 min-h-[220px]"
+          className="col-span-12 sm:col-span-6 relative overflow-hidden bg-black/5 dark:bg-white/5 rounded-3xl p-6 sm:p-8 backdrop-blur-md flex flex-col items-start text-left cursor-pointer transition-all duration-300 group hover:bg-black/10 dark:hover:bg-white/10 hover:-translate-y-1 active:scale-[0.98] active:bg-black/10 dark:active:bg-white/10 min-h-[220px] outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
           onClick={() => navigate("/challenges")}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
@@ -293,7 +293,7 @@ export const HomeKpiGrid = React.memo(
         <div
           role="button"
           tabIndex={0}
-          className="col-span-12 sm:col-span-6 relative overflow-hidden bg-black/5 dark:bg-white/5 rounded-3xl p-6 sm:p-8 backdrop-blur-md flex flex-col items-start text-left cursor-pointer transition-all duration-300 group hover:bg-black/10 dark:hover:bg-white/10 hover:-translate-y-1 active:scale-[0.98] active:bg-black/10 dark:active:bg-white/10 min-h-[220px]"
+          className="col-span-12 sm:col-span-6 relative overflow-hidden bg-black/5 dark:bg-white/5 rounded-3xl p-6 sm:p-8 backdrop-blur-md flex flex-col items-start text-left cursor-pointer transition-all duration-300 group hover:bg-black/10 dark:hover:bg-white/10 hover:-translate-y-1 active:scale-[0.98] active:bg-black/10 dark:active:bg-white/10 min-h-[220px] outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
           onClick={() => {
             setTeamCategory("gyms");
             navigate("/gyms?eventType=all-time&mode=gyms");
@@ -352,7 +352,7 @@ export const HomeKpiGrid = React.memo(
         <div
           role="button"
           tabIndex={0}
-          className="col-span-12 sm:col-span-6 relative overflow-hidden bg-black/5 dark:bg-white/5 rounded-3xl p-6 sm:p-8 backdrop-blur-md flex flex-col items-start text-left cursor-pointer transition-all duration-300 group hover:bg-black/10 dark:hover:bg-white/10 hover:-translate-y-1 active:scale-[0.98] active:bg-black/10 dark:active:bg-white/10 min-h-[220px]"
+          className="col-span-12 sm:col-span-6 relative overflow-hidden bg-black/5 dark:bg-white/5 rounded-3xl p-6 sm:p-8 backdrop-blur-md flex flex-col items-start text-left cursor-pointer transition-all duration-300 group hover:bg-black/10 dark:hover:bg-white/10 hover:-translate-y-1 active:scale-[0.98] active:bg-black/10 dark:active:bg-white/10 min-h-[220px] outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
           onClick={() => navigate("/hof")}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {

@@ -92,19 +92,37 @@ nav,
    This ensures the app fills the screen correctly on mobile browsers 
    where the address bar might expand or collapse.
 */
+html {
+  scroll-padding-top: calc(var(--nav-height-desktop) + 20px);
+  background-color: #FAFAFA;
+}
+html.dark {
+  background-color: #030303;
+}
+
 html,
 body {
   min-height: 100%;
   min-height: 100dvh;
   margin: 0;
   padding: 0;
-  background-color: #000; /* Dark background matches dark theme default */
+  background-color: inherit;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
   transition: background-color 0.5s ease, color 0.5s ease;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
 }
 
 /* Ensure Leaflet maps don't break the layout stack */

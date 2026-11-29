@@ -7,3 +7,5 @@ coverage/
 .env*
 !.env.example
 *.mp4
+public/assets/aistudio/
+

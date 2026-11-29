@@ -1,5 +1,8 @@
+import fs from "fs";
+import path from "path";
 import { describe, it, expect } from "vitest";
 import {
+  CONFIG,
   computeRatingUpgradeMetrics,
   resolveVideoEmbed,
   isSafeHttpUrl,
@@ -103,28 +106,34 @@ describe("ASR End-to-End Pipeline (computeAllState)", () => {
       hasPartialError: false,
     });
 
-    const mensList = state.playerList_M_AT.filter((p: any) => !p.isDivider);
-    const bob = mensList.find((p: any) => p.name === "Bob Runner");
-    const alice = mensList.find((p: any) => p.name === "Alice Fast");
-    const carl = mensList.find((p: any) => p.name === "Carl Rookie");
+    type RankedPlayerEntry = Exclude<
+      (typeof state.playerList_M_AT)[number],
+      { isDivider: boolean }
+    >;
+    const mensList = state.playerList_M_AT.filter(
+      (p): p is RankedPlayerEntry => !("isDivider" in p),
+    );
+    const bob = mensList.find((p) => p.name === "Bob Runner");
+    const alice = mensList.find((p) => p.name === "Alice Fast");
+    const carl = mensList.find((p) => p.name === "Carl Rookie");
 
     expect(bob).toBeDefined();
     expect(alice).toBeDefined();
     expect(carl).toBeDefined();
 
     // Bob has 4 challenges (90, 80, 60, 40) -> Rating 67.50 -> Rank 1
-    expect(bob.currentRank).toBe(1);
-    expect(bob.rating).toBeCloseTo(67.5, 2);
+    expect(bob!.currentRank).toBe(1);
+    expect(bob!.rating).toBeCloseTo(67.5, 2);
     // Alice has 3 challenges (80, 60, 40) -> Rating 60.00 -> Rank 2
-    expect(alice.currentRank).toBe(2);
-    expect(alice.rating).toBeCloseTo(60, 2);
+    expect(alice!.currentRank).toBe(2);
+    expect(alice!.rating).toBeCloseTo(60, 2);
     // Carl has only 2 challenges -> Unranked
-    expect(carl.currentRank).toBe("UR");
+    expect(carl!.currentRank).toBe("UR");
 
     // First-send protection: Bob sent DELTA LINE on 2026-03-01, but Carl has an undated legacy send on DELTA LINE
     // so Bob should have 0 first sends (Alice has 3 on ALPHA, BETA, GAMMA).
-    expect(alice.firstSends).toBe(3);
-    expect(bob.firstSends).toBe(0);
+    expect(alice!.firstSends).toBe(3);
+    expect(bob!.firstSends).toBe(0);
 
     // Footwear exclusion: "Vans" and "Strike MVMNT" must not appear in Teams leaderboard
     const teamNames = (state.teamsAggregated.teams.allTime || []).map((t: any) =>
@@ -176,16 +185,34 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
     expect(mp4?.provider).toBe("direct");
   });
 
-  it("builds sister-app URLs with theme handoff cleanly", () => {
+  it("builds sister-app URLs with theme handoff and canonical ecosystem origins", () => {
+    expect(CONFIG.LINKS.HQ).toBe("https://apexmovement.co");
+    expect(CONFIG.LINKS.APW).toBe(
+      "https://ryanmford.github.io/apexparkourworld",
+    );
+    expect(CONFIG.LINKS.SPEED_RUN).toBe("https://apexspeedrun.com");
+
     expect(
-      buildSisterAppUrl("https://apexparkourworld.com/", {
+      buildSisterAppUrl(CONFIG.LINKS.APW, {
         path: "players/ryan-ford",
         theme: "dark",
       }),
-    ).toBe("https://apexparkourworld.com/players/ryan-ford?theme=dark");
-    expect(buildSisterAppUrl("https://apexspeedrun.com", { theme: "light" })).toBe(
+    ).toBe("https://ryanmford.github.io/apexparkourworld/players/ryan-ford?theme=dark");
+    expect(buildSisterAppUrl(CONFIG.LINKS.SPEED_RUN, { theme: "light" })).toBe(
       "https://apexspeedrun.com?theme=light",
     );
+    expect(buildSisterAppUrl(CONFIG.LINKS.HQ, { theme: "dark" })).toBe(
+      "https://apexmovement.co?theme=dark",
+    );
+  });
+
+  it("enforces repository hygiene against leaked AI Studio scratch screenshots", () => {
+    const repoRoot = process.cwd();
+    const leakedDir = path.join(repoRoot, "public", "assets", "aistudio");
+    expect(fs.existsSync(leakedDir)).toBe(false);
+
+    const gitignore = fs.readFileSync(path.join(repoRoot, ".gitignore"), "utf-8");
+    expect(gitignore).toContain("public/assets/aistudio/");
   });
 
   it("blocks degraded feeds and sharp count drops", () => {

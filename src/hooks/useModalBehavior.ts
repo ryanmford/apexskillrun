@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, type RefObject } from "react";
 
 /**
  * Global LIFO modal stack so only the top-most open modal responds to Escape
@@ -49,7 +49,7 @@ const FOCUSABLE_SELECTOR =
 export function useModalBehavior(
   isOpen: boolean,
   onClose: () => void,
-  containerRef?: React.RefObject<HTMLElement | null>,
+  containerRef?: RefObject<HTMLElement | null>,
   options?: { allowGlobalSearch?: boolean },
 ) {
   const id = useId();
@@ -86,8 +86,10 @@ export function useModalBehavior(
         return;
       }
       if (e.key === "Tab" && containerRef?.current) {
-        const focusables = Array.from(
-          containerRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+        const focusables = (
+          Array.from(
+            containerRef.current.querySelectorAll(FOCUSABLE_SELECTOR),
+          ) as HTMLElement[]
         ).filter((el) => el.offsetParent !== null);
         if (focusables.length === 0) {
           e.preventDefault();

@@ -33,6 +33,7 @@ interface ASRHeaderProps {
   centerSlot?: React.ReactNode;
   leftSlot?: React.ReactNode;
   isTransparent?: boolean;
+  overDarkHero?: boolean;
   showSearch?: boolean;
 }
 
@@ -55,16 +56,21 @@ export const ASRHeader = React.memo(
     hideTabs,
     centerSlot,
     isTransparent,
+    overDarkHero: overDarkHeroProp,
   }: ASRHeaderProps) => {
     const setIsSearchOpen = useAppStore((s) => s.setIsSearchOpen);
     const setIsSubmitModalOpen = useAppStore((s) => s.setIsSubmitModalOpen);
     const [isNetworkOpen, setIsNetworkOpen] = useState(false);
     const [isScrolled, setIsScrolled] = useState(false);
     const networkRef = useRef<HTMLDivElement>(null);
+    const triggerRef = useRef<HTMLButtonElement>(null);
+    const menuRef = useRef<HTMLDivElement>(null);
+    const focusFirstOnOpenRef = useRef(false);
 
     const shortcutLabel = getSearchShortcutLabel();
 
     useEffect(() => {
+      if (typeof overDarkHeroProp === "boolean") return;
       if (!isTransparent) {
         setIsScrolled(false);
         return;
@@ -75,23 +81,69 @@ export const ASRHeader = React.memo(
       handleScroll();
       window.addEventListener("scroll", handleScroll, { passive: true });
       return () => window.removeEventListener("scroll", handleScroll);
-    }, [isTransparent]);
+    }, [isTransparent, overDarkHeroProp]);
 
     // Over the dark full-bleed Home hero, force light-on-dark surface until scrolled past hero
-    const isOverDarkHero = Boolean(isTransparent && !isScrolled);
+    const isOverDarkHero =
+      typeof overDarkHeroProp === "boolean"
+        ? overDarkHeroProp
+        : Boolean(isTransparent && !isScrolled);
     const useDarkSurface = theme === "dark" || isOverDarkHero;
     const surfaceTheme: "light" | "dark" = useDarkSurface ? "dark" : "light";
 
     useEffect(() => {
       if (!isNetworkOpen) return;
+
+      const getMenuItems = () =>
+        menuRef.current
+          ? (Array.from(
+              menuRef.current.querySelectorAll('[role="menuitem"]'),
+            ) as HTMLElement[])
+          : [];
+
+      if (focusFirstOnOpenRef.current) {
+        focusFirstOnOpenRef.current = false;
+        window.requestAnimationFrame(() => {
+          getMenuItems()[0]?.focus();
+        });
+      }
+
       const onPointerDown = (e: MouseEvent) => {
         if (networkRef.current && !networkRef.current.contains(e.target as Node)) {
           setIsNetworkOpen(false);
         }
       };
+
       const onKeyDown = (e: KeyboardEvent) => {
-        if (e.key === "Escape") setIsNetworkOpen(false);
+        if (e.key === "Escape") {
+          e.preventDefault();
+          setIsNetworkOpen(false);
+          triggerRef.current?.focus();
+          return;
+        }
+        const items = getMenuItems();
+        if (items.length === 0) return;
+        const activeIdx = items.indexOf(document.activeElement as HTMLElement);
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          const next = activeIdx < 0 ? 0 : (activeIdx + 1) % items.length;
+          items[next]?.focus();
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          const prev =
+            activeIdx < 0
+              ? items.length - 1
+              : (activeIdx - 1 + items.length) % items.length;
+          items[prev]?.focus();
+        } else if (e.key === "Home") {
+          e.preventDefault();
+          items[0]?.focus();
+        } else if (e.key === "End") {
+          e.preventDefault();
+          items[items.length - 1]?.focus();
+        }
       };
+
       window.addEventListener("mousedown", onPointerDown);
       window.addEventListener("keydown", onKeyDown);
       return () => {
@@ -115,6 +167,7 @@ export const ASRHeader = React.memo(
       path: entitySlug ? `players/${entitySlug}` : "",
       theme,
     });
+    const hqHref = buildSisterAppUrl(CONFIG.LINKS.HQ, { theme });
 
     const isMapOrRankings =
       currentView === "rankings" ||
@@ -130,19 +183,19 @@ export const ASRHeader = React.memo(
         className={cn(
           "z-[60] w-full px-3 sm:px-5 pb-2.5 sm:pb-3 flex flex-col gap-2.5 pointer-events-auto transition-[background-color,border-color,box-shadow,color] duration-300 select-none border-b",
           isOverDarkHero
-            ? "bg-gradient-to-b from-black/75 via-black/40 to-transparent border-transparent shadow-none pt-[max(0.65rem,var(--safe-top))] sm:pt-3.5 text-white"
+            ? "bg-gradient-to-b from-black/75 via-black/35 to-transparent border-transparent shadow-none pt-[max(0.5rem,var(--safe-top))] sm:pt-[max(0.65rem,var(--safe-top))] text-white"
             : cn(
-                "backdrop-blur-xl pt-[max(0.65rem,var(--safe-top))] sm:pt-[max(0.85rem,var(--safe-top))]",
+                "backdrop-blur-xl pt-[max(0.5rem,var(--safe-top))] sm:pt-[max(0.65rem,var(--safe-top))]",
                 theme === "dark"
-                  ? "bg-zinc-950/85 border-white/[0.06] text-white"
-                  : "bg-white/90 border-black/[0.08] text-zinc-950 shadow-xs",
+                  ? "bg-zinc-950/90 border-white/[0.06] text-white"
+                  : "bg-white/92 border-black/[0.08] text-zinc-950 shadow-xs",
               ),
         )}
       >
         {/* Primary Top Row */}
         <div className="w-full max-w-6xl mx-auto flex items-center justify-between gap-1.5 sm:gap-2">
           {/* Left Zone: Brand + Apex Network Switcher */}
-          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink-0" ref={networkRef}>
+          <div className="flex items-center gap-1 sm:gap-2 min-w-0 shrink-0" ref={networkRef}>
             <button
               type="button"
               onClick={() => {
@@ -150,7 +203,7 @@ export const ASRHeader = React.memo(
                 onNavigateView("home");
               }}
               className={cn(
-                "flex items-center gap-1.5 sm:gap-2 min-h-[40px] px-1 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-purple-500 group transition-colors cursor-pointer",
+                "flex items-center gap-1.5 sm:gap-2 min-h-[44px] px-1 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-purple-500 group transition-colors cursor-pointer",
                 useDarkSurface ? "text-white" : "text-zinc-950",
               )}
               aria-label="Apex Skill Run Home"
@@ -163,13 +216,21 @@ export const ASRHeader = React.memo(
 
             <div className="relative">
               <button
+                ref={triggerRef}
                 type="button"
                 onClick={() => setIsNetworkOpen((o) => !o)}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowDown" && !isNetworkOpen) {
+                    e.preventDefault();
+                    focusFirstOnOpenRef.current = true;
+                    setIsNetworkOpen(true);
+                  }
+                }}
                 aria-expanded={isNetworkOpen}
                 aria-haspopup="menu"
-                aria-label="Switch Apex Network app"
+                aria-label="Switch Apex Ecosystem app"
                 className={cn(
-                  "min-h-[34px] sm:min-h-[36px] px-2 sm:px-2.5 rounded-lg border text-[10px] font-black uppercase tracking-widest inline-flex items-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                  "min-h-[44px] min-w-[44px] px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-widest inline-flex items-center justify-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                   isOverDarkHero
                     ? "border-white/20 bg-black/35 text-zinc-100 hover:text-white hover:bg-black/55 hover:border-white/35"
                     : theme === "dark"
@@ -179,44 +240,49 @@ export const ASRHeader = React.memo(
               >
                 <span className="hidden sm:inline">Apps</span>
                 <ChevronDown
-                  size={13}
+                  size={14}
                   className={cn("transition-transform duration-200", isNetworkOpen && "rotate-180")}
                 />
               </button>
 
               {isNetworkOpen && (
                 <div
+                  ref={menuRef}
                   role="menu"
+                  aria-label="Apex Apps"
                   className={cn(
-                    "absolute left-0 top-[calc(100%+8px)] w-72 rounded-2xl border p-1.5 shadow-2xl z-[90]",
+                    "absolute left-0 top-[calc(100%+8px)] w-60 rounded-2xl border p-1.5 shadow-2xl z-[120] asr-dialog-in",
                     theme === "dark"
                       ? "bg-zinc-950/98 border-white/12 text-zinc-100"
                       : "bg-white border-black/10 text-zinc-900",
                   )}
                 >
                   <div className="px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-zinc-500">
-                    Apex Parkour Ecosystem
+                    Apex Apps
                   </div>
 
                   {/* Current App: APEX SKILL RUN */}
-                  <div
+                  <button
+                    type="button"
                     role="menuitem"
+                    aria-current="page"
+                    onClick={() => {
+                      setIsNetworkOpen(false);
+                      triggerRef.current?.focus();
+                    }}
                     className={cn(
-                      "flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl",
-                      theme === "dark" ? "bg-purple-500/15" : "bg-purple-500/10",
+                      "w-full text-left flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                      theme === "dark"
+                        ? "bg-purple-500/15 border-purple-500/30"
+                        : "bg-purple-500/10 border-purple-500/25",
                     )}
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wide">
-                        <span className="w-2 h-2 rounded-full bg-purple-500 shrink-0" />
-                        APEX SKILL RUN
-                      </div>
-                      <div className="text-[11px] opacity-65 mt-0.5">
-                        LVL 1–100 challenge league
-                      </div>
+                    <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wide min-w-0">
+                      <span className="w-2 h-2 rounded-full bg-purple-500 shrink-0" />
+                      <span className="truncate">APEX SKILL RUN</span>
                     </div>
                     <Check size={14} className="text-purple-500 shrink-0" />
-                  </div>
+                  </button>
 
                   {/* Sister App: APEX SPEED RUN */}
                   <a
@@ -226,18 +292,13 @@ export const ASRHeader = React.memo(
                     rel="noopener noreferrer"
                     onClick={() => setIsNetworkOpen(false)}
                     className={cn(
-                      "mt-1 flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl transition-colors",
+                      "mt-1 flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                       theme === "dark" ? "hover:bg-white/5" : "hover:bg-black/5",
                     )}
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wide">
-                        <span className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />
-                        APEX SPEED RUN
-                      </div>
-                      <div className="text-[11px] opacity-65 mt-0.5">
-                        {entitySlug ? "View athlete timed courses" : "Timed speed courses & splits"}
-                      </div>
+                    <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wide min-w-0">
+                      <span className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />
+                      <span className="truncate">APEX SPEED RUN</span>
                     </div>
                     <ArrowUpRight size={14} className="opacity-50 shrink-0" />
                   </a>
@@ -250,18 +311,37 @@ export const ASRHeader = React.memo(
                     rel="noopener noreferrer"
                     onClick={() => setIsNetworkOpen(false)}
                     className={cn(
-                      "mt-1 flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl transition-colors",
+                      "mt-1 flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                       theme === "dark" ? "hover:bg-white/5" : "hover:bg-black/5",
                     )}
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wide">
-                        <span className="w-2 h-2 rounded-full bg-zinc-400 shrink-0" />
-                        APEX PARKOUR WORLD
-                      </div>
-                      <div className="text-[11px] opacity-65 mt-0.5">
-                        {entitySlug ? "View athlete reps & training log" : "Training, coaching & reps hub"}
-                      </div>
+                    <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wide min-w-0">
+                      <span className="w-2 h-2 rounded-full bg-zinc-400 shrink-0" />
+                      <span className="truncate">APEX PARKOUR WORLD</span>
+                    </div>
+                    <ArrowUpRight size={14} className="opacity-50 shrink-0" />
+                  </a>
+
+                  {/* Parent Brand: APEX MOVEMENT (HQ) */}
+                  <a
+                    role="menuitem"
+                    href={hqHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setIsNetworkOpen(false)}
+                    className={cn(
+                      "mt-1 flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                      theme === "dark" ? "hover:bg-white/5" : "hover:bg-black/5",
+                    )}
+                  >
+                    <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wide min-w-0">
+                      <span
+                        className={cn(
+                          "w-2 h-2 rounded-full shrink-0",
+                          theme === "dark" ? "bg-white" : "bg-zinc-900",
+                        )}
+                      />
+                      <span className="truncate">APEX MOVEMENT</span>
                     </div>
                     <ArrowUpRight size={14} className="opacity-50 shrink-0" />
                   </a>
@@ -286,7 +366,7 @@ export const ASRHeader = React.memo(
                   type="button"
                   onClick={() => onNavigateView(item.id)}
                   className={cn(
-                    "min-h-[40px] px-3.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors relative outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    "min-h-[44px] px-3.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors relative outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                     isActive
                       ? useDarkSurface
                         ? "text-white bg-white/[0.12]"
@@ -298,7 +378,7 @@ export const ASRHeader = React.memo(
                 >
                   {item.label}
                   {isActive && (
-                    <span className="absolute bottom-1 left-3.5 right-3.5 h-0.5 rounded-full bg-purple-500" />
+                    <span className="absolute bottom-1.5 left-3.5 right-3.5 h-0.5 rounded-full bg-purple-500" />
                   )}
                 </button>
               );
@@ -312,7 +392,7 @@ export const ASRHeader = React.memo(
               onClick={() => setIsSearchOpen(true)}
               aria-label="Open global search"
               className={cn(
-                "w-9 h-9 sm:w-auto sm:min-h-[40px] sm:px-3 rounded-full border flex items-center justify-center gap-2 text-xs font-bold transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                "min-w-[44px] min-h-[44px] sm:w-auto sm:px-3.5 rounded-full border flex items-center justify-center gap-2 text-xs font-bold transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                 isOverDarkHero
                   ? "bg-black/40 border-white/20 text-white hover:bg-black/60 hover:border-purple-400/70"
                   : theme === "dark"
@@ -320,7 +400,7 @@ export const ASRHeader = React.memo(
                     : "bg-white border-zinc-200 text-zinc-700 hover:text-zinc-950 hover:border-purple-500/40 shadow-xs",
               )}
             >
-              <Search size={14} strokeWidth={2.5} />
+              <Search size={15} strokeWidth={2.5} />
               <span className="hidden lg:inline opacity-70 font-medium">Search</span>
               <kbd
                 className={cn(
@@ -335,7 +415,7 @@ export const ASRHeader = React.memo(
             <button
               type="button"
               onClick={() => setIsSubmitModalOpen(true)}
-              className="hidden md:inline-flex min-h-[40px] px-3.5 rounded-full items-center gap-1.5 text-[11px] font-black uppercase tracking-wider transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 bg-purple-600 hover:bg-purple-500 text-white"
+              className="hidden md:inline-flex min-h-[44px] px-4 rounded-full items-center gap-1.5 text-[11px] font-black uppercase tracking-wider transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 bg-purple-600 hover:bg-purple-500 text-white"
             >
               <Plus size={14} strokeWidth={2.75} />
               <span>Submit</span>
@@ -348,7 +428,7 @@ export const ASRHeader = React.memo(
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
               aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
               className={cn(
-                "w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-full border transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                "w-11 h-11 flex items-center justify-center rounded-full border transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                 isOverDarkHero
                   ? "bg-black/40 border-white/20 text-white hover:bg-black/60"
                   : theme === "dark"

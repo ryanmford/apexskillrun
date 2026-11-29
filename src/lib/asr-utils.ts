@@ -22,7 +22,8 @@ export const CONFIG = {
     UNAFFILIATED: "UNAFFILIATED",
   },
   LINKS: {
-    APW: "https://apexparkourworld.com",
+    HQ: "https://apexmovement.co",
+    APW: "https://ryanmford.github.io/apexparkourworld",
     SPEED_RUN: "https://apexspeedrun.com",
     SKILL_RUN: "https://apexskillrun.com",
   },

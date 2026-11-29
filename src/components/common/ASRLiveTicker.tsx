@@ -5,16 +5,18 @@ import {
   cn,
   formatFlagsWithSpace,
   getCombinedFlags,
+  getSkillTierConfig,
 } from "../../lib/asr-utils";
 import { useDataStore } from "../../store/useDataStore";
 
 interface ASRLiveTickerProps {
   onEntityClick: (type: string, data: any) => void;
   theme: "light" | "dark";
+  className?: string;
 }
 
 const MIN_LOOP_ITEMS = 20;
-const SCROLL_SPEED_PX_PER_SEC = 60;
+const SCROLL_SPEED_PX_PER_SEC = 54;
 
 interface TickerEntry {
   key: string;
@@ -25,10 +27,12 @@ interface TickerEntry {
   skillFlag: string;
   skillName: string;
   skillScore: number | null;
+  badgeDarkCls: string;
+  badgeLightCls: string;
 }
 
 export const ASRLiveTicker = React.memo(
-  ({ onEntityClick, theme }: ASRLiveTickerProps) => {
+  ({ onEntityClick, theme, className }: ASRLiveTickerProps) => {
     const rawFeed = useDataStore((s) => s.recentFeed);
     const cMet = useDataStore((s) => s.cMet);
     const viewportRef = useRef<HTMLDivElement>(null);
@@ -36,7 +40,7 @@ export const ASRLiveTicker = React.memo(
     const posRef = useRef(0);
     const lastIntScrollRef = useRef(-1);
     const loopWidthRef = useRef(0);
-    const isHoveredRef = useRef(false);
+    const isPausedRef = useRef(false);
 
     const entries = useMemo<TickerEntry[]>(() => {
       if (!rawFeed || rawFeed.length === 0) return [];
@@ -71,6 +75,7 @@ export const ASRLiveTicker = React.memo(
           Number.isFinite(rawPoints) && rawPoints > 0
             ? Math.round(rawPoints)
             : null;
+        const tier = getSkillTierConfig(skillScore || 0);
 
         return {
           key: `${item.id}-${idx}`,
@@ -81,6 +86,8 @@ export const ASRLiveTicker = React.memo(
           skillFlag,
           skillName,
           skillScore,
+          badgeDarkCls: tier.badgeDarkCls,
+          badgeLightCls: tier.badgeLightCls,
         };
       });
     }, [rawFeed, cMet]);
@@ -140,7 +147,7 @@ export const ASRLiveTicker = React.memo(
         if (
           isVisible &&
           !prefersReducedMotion &&
-          !isHoveredRef.current &&
+          !isPausedRef.current &&
           loopWidthRef.current > 0
         ) {
           posRef.current += SCROLL_SPEED_PX_PER_SEC * dt;
@@ -168,25 +175,19 @@ export const ASRLiveTicker = React.memo(
       };
     }, [entries]);
 
+    const shellClass = cn(
+      "relative z-20 w-full h-10 flex items-center select-none border-y transition-colors duration-300",
+      theme === "dark"
+        ? "bg-[#08080a] border-white/[0.08] text-zinc-100"
+        : "bg-white border-black/[0.08] text-zinc-900",
+      className,
+    );
+
     if (entries.length === 0) {
       return (
-        <div
-          className={cn(
-            "relative z-[40] w-full h-[calc(2.5rem+var(--safe-top))] sm:h-[calc(3rem+var(--safe-top))] pt-[var(--safe-top)] flex items-center justify-center select-none transition-colors duration-500",
-            theme === "dark" ? "text-zinc-100" : "text-slate-800",
-          )}
-        >
-          <div
-            aria-hidden="true"
-            className={cn(
-              "absolute inset-x-0 top-0 -bottom-px pointer-events-none backdrop-blur-md border-b transition-colors duration-500",
-              theme === "dark"
-                ? "bg-zinc-950/80 border-white/5 shadow-[0_4px_30px_rgba(0,0,0,0.1)]"
-                : "bg-white/90 border-zinc-200/50 shadow-[0_4px_30px_rgba(0,0,0,0.03)]",
-            )}
-          />
-          <div className="relative z-10 opacity-30 text-[10px] font-black uppercase tracking-[0.2em] animate-pulse ticker-edge-mask px-6">
-            SCANNING LIVE STATS...
+        <div className={cn(shellClass, "justify-center")}>
+          <div className="opacity-40 text-[10px] font-display font-black uppercase tracking-[0.2em] animate-pulse px-6">
+            SCANNING LIVE SENDS...
           </div>
         </div>
       );
@@ -199,104 +200,115 @@ export const ASRLiveTicker = React.memo(
     ) => (
       <div
         key={`${copyPrefix}-${entry.key}`}
-        className="flex items-center font-black tracking-[0.02em] text-[11px] sm:text-[12px] group transition-colors select-none italic"
+        className="flex items-center gap-2 text-[11px] sm:text-xs select-none"
       >
         <span
           className={cn(
-            "shrink-0 tabular-nums transition-colors",
-            theme === "dark" ? "text-white/40" : "text-zinc-400",
+            "shrink-0 font-mono tabular-nums text-[10px] font-bold",
+            theme === "dark" ? "text-zinc-500" : "text-zinc-400",
           )}
         >
           {entry.timeString}
         </span>
-        <span className="whitespace-pre"> </span>
 
-        <div className="flex items-center">
-          <button
-            type="button"
-            tabIndex={isDuplicate ? -1 : undefined}
-            onClick={(e) => {
-              e.stopPropagation();
-              onEntityClick(
-                "player",
-                entry.item.athlete || { name: entry.item.name },
-              );
-            }}
-            className={cn(
-              "transition-all cursor-pointer flex items-center outline-none focus-visible:ring-1 focus-visible:ring-blue-500 rounded-[2px] active:scale-95",
-              theme === "dark"
-                ? "text-white hover:text-blue-500"
-                : "text-zinc-900 hover:text-blue-500",
-            )}
-          >
-            {entry.athleteFlag && (
-              <span className="shrink-0 whitespace-pre">
-                {entry.athleteFlag}{" "}
-              </span>
-            )}
-            <span className="shrink-0 font-bold">{entry.playerName}</span>
-          </button>
-          <span className="whitespace-pre"> </span>
-          <button
-            type="button"
-            tabIndex={isDuplicate ? -1 : undefined}
-            onClick={(e) => {
-              e.stopPropagation();
-              onEntityClick(
-                "challenge",
-                entry.item.challenge || { name: entry.item.skillName },
-              );
-            }}
-            className={cn(
-              "transition-all cursor-pointer flex items-center outline-none focus-visible:ring-1 focus-visible:ring-blue-500 rounded-[2px] active:scale-95",
-              theme === "dark"
-                ? "text-white hover:text-blue-500"
-                : "text-zinc-900 hover:text-blue-500",
-            )}
-          >
-            {entry.skillFlag && (
-              <span className="shrink-0 whitespace-pre">
-                {entry.skillFlag}{" "}
-              </span>
-            )}
-            <span className="shrink-0 font-bold tabular-nums">
-              {entry.skillName}
-              {entry.skillScore !== null ? ` (${entry.skillScore})` : ""}
-            </span>
-          </button>
-          <span className="shrink-0 inline-block animate-[bounce_1s_ease-in-out_infinite] ml-1">
-            ✅
+        <button
+          type="button"
+          tabIndex={isDuplicate ? -1 : undefined}
+          onClick={(e) => {
+            e.stopPropagation();
+            onEntityClick(
+              "player",
+              entry.item.athlete || { name: entry.item.name },
+            );
+          }}
+          className={cn(
+            "transition-colors cursor-pointer inline-flex items-center gap-1 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded px-0.5 active:scale-95",
+            theme === "dark"
+              ? "text-white hover:text-purple-400"
+              : "text-zinc-950 hover:text-purple-600",
+          )}
+        >
+          {entry.athleteFlag && (
+            <span className="shrink-0">{entry.athleteFlag}</span>
+          )}
+          <span className="shrink-0 font-display font-black uppercase tracking-tight">
+            {entry.playerName}
           </span>
-        </div>
+        </button>
+
+        <span
+          aria-hidden="true"
+          className={cn(
+            "text-[10px] font-mono",
+            theme === "dark" ? "text-zinc-600" : "text-zinc-300",
+          )}
+        >
+          /
+        </span>
+
+        <button
+          type="button"
+          tabIndex={isDuplicate ? -1 : undefined}
+          onClick={(e) => {
+            e.stopPropagation();
+            onEntityClick(
+              "challenge",
+              entry.item.challenge || { name: entry.item.skillName },
+            );
+          }}
+          className={cn(
+            "transition-colors cursor-pointer inline-flex items-center gap-1.5 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded px-0.5 active:scale-95",
+            theme === "dark"
+              ? "text-zinc-300 hover:text-purple-300"
+              : "text-zinc-700 hover:text-purple-600",
+          )}
+        >
+          {entry.skillFlag && (
+            <span className="shrink-0">{entry.skillFlag}</span>
+          )}
+          <span className="shrink-0 font-display font-bold uppercase tracking-tight">
+            {entry.skillName}
+          </span>
+          {entry.skillScore !== null && (
+            <span
+              className={cn(
+                "shrink-0 font-mono tabular-nums text-[10px] font-black px-1.5 py-0.5 rounded-md border",
+                theme === "dark" ? entry.badgeDarkCls : entry.badgeLightCls,
+              )}
+            >
+              LVL {entry.skillScore}
+            </span>
+          )}
+        </button>
       </div>
     );
 
     return (
       <div
-        className="relative z-[40] w-full h-[calc(2.5rem+var(--safe-top))] sm:h-[calc(3rem+var(--safe-top))] pt-[var(--safe-top)] flex items-center select-none transition-colors duration-500"
+        role="region"
+        aria-label="Recent verified sends"
+        className={shellClass}
         onPointerEnter={(e) => {
           if (e.pointerType === "mouse") {
-            isHoveredRef.current = true;
+            isPausedRef.current = true;
           }
         }}
         onPointerLeave={(e) => {
           if (e.pointerType === "mouse") {
-            isHoveredRef.current = false;
+            isPausedRef.current = false;
+          }
+        }}
+        onFocusCapture={() => {
+          isPausedRef.current = true;
+        }}
+        onBlurCapture={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            isPausedRef.current = false;
           }
         }}
       >
-        {/* Isolated frosted backdrop extending 1px below to seal any subpixel seam above ASRHeader */}
-        <div
-          aria-hidden="true"
-          className={cn(
-            "absolute inset-x-0 top-0 -bottom-px pointer-events-none backdrop-blur-md border-b transition-colors duration-500",
-            theme === "dark"
-              ? "bg-zinc-950/80 border-white/5 shadow-[0_4px_30px_rgba(0,0,0,0.1)]"
-              : "bg-white/90 border-zinc-200/50 shadow-[0_4px_30px_rgba(0,0,0,0.03)]",
-          )}
-        />
         {/* Viewport-sized edge fade mask (never applied to the wide scrolling track) */}
-        <div className="relative z-10 w-full h-full overflow-hidden ticker-edge-mask flex items-center">
+        <div className="relative z-10 flex-1 min-w-0 h-full overflow-hidden ticker-edge-mask flex items-center">
           <div
             ref={viewportRef}
             className="w-full overflow-x-hidden overflow-y-hidden no-scrollbar flex items-center touch-pan-y"
@@ -304,13 +316,13 @@ export const ASRLiveTicker = React.memo(
             <div className="flex items-center w-max whitespace-nowrap">
               <div
                 ref={firstSetRef}
-                className="flex items-center shrink-0 gap-12 sm:gap-20 pr-12 sm:pr-20"
+                className="flex items-center shrink-0 gap-10 sm:gap-14 pr-10 sm:pr-14"
               >
                 {entries.map((entry) => renderEntry(entry, "a", false))}
               </div>
               <div
                 aria-hidden="true"
-                className="flex items-center shrink-0 gap-12 sm:gap-20 pr-12 sm:pr-20"
+                className="flex items-center shrink-0 gap-10 sm:gap-14 pr-10 sm:pr-14"
               >
                 {entries.map((entry) => renderEntry(entry, "b", true))}
               </div>

@@ -12,7 +12,6 @@ import { useLocation, useNavigate, useParams, Routes, Route, Navigate } from "re
 import { AlertCircle, Pin, ArrowLeftRight } from "lucide-react";
 import { ASRHeader } from "./components/common/ASRHeader";
 import { ASRNavDock } from "./components/common/ASRNavDock";
-import { ASRLiveTicker } from "./components/common/ASRLiveTicker";
 import { ASRBaseModal } from "./components/common/ASRBaseModal";
 import { ASRFooter } from "./components/common/ASRFooter";
 import { ASRGlobalSearch } from "./components/common/ASRGlobalSearch";
@@ -178,16 +177,30 @@ function MainAppContent({
       console.warn("Could not write theme to localStorage:", e);
     }
 
-    if (theme === "dark") {
-      document.documentElement.classList.add("dark");
-      document.documentElement.style.backgroundColor = "#030303";
-      document.body.style.backgroundColor = "#030303";
-    } else {
-      document.documentElement.classList.remove("dark");
-      document.documentElement.style.backgroundColor = "#FAFAFA";
-      document.body.style.backgroundColor = "#FAFAFA";
-    }
+    const bg = theme === "dark" ? "#030303" : "#FAFAFA";
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    document.documentElement.style.backgroundColor = bg;
+    document.body.style.backgroundColor = bg;
+    const themeMeta = document.getElementById("asr-theme-color");
+    if (themeMeta) themeMeta.setAttribute("content", bg);
   }, [theme]);
+
+  // Cross-tab theme synchronization via storage event
+  useEffect(() => {
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key !== CONFIG.PREFS_KEY || !e.newValue) return;
+      try {
+        const parsed = JSON.parse(e.newValue);
+        if (parsed.theme === "light" || parsed.theme === "dark") {
+          setTheme(parsed.theme);
+        }
+      } catch {
+        // ignore malformed storage payloads
+      }
+    };
+    window.addEventListener("storage", handleStorage);
+    return () => window.removeEventListener("storage", handleStorage);
+  }, [setTheme]);
 
   const activeLocation = useLocation();
   const navigate = useNavigate();
@@ -224,6 +237,27 @@ function MainAppContent({
   }, [isChallengeInspectorOpen, setActiveSkillId]);
 
   const view = backgroundLocation.pathname.split("/")[1] || "rankings";
+
+  const [isHeroScrolled, setIsHeroScrolled] = useState(false);
+  useEffect(() => {
+    if (view !== "home") {
+      setIsHeroScrolled(false);
+      return;
+    }
+    const handleScroll = () => {
+      const threshold = Math.max(40, window.innerHeight - 120);
+      setIsHeroScrolled(window.scrollY > threshold);
+    };
+    handleScroll();
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    window.addEventListener("resize", handleScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", handleScroll);
+      window.removeEventListener("resize", handleScroll);
+    };
+  }, [view]);
+
+  const overDarkHero = view === "home" && !isHeroScrolled;
 
   const handleViewChange = useCallback(
     (v: string) => {
@@ -282,7 +316,7 @@ function MainAppContent({
         title={isCurrentPinned ? "Unpin player" : "Pin my record"}
         aria-label={isCurrentPinned ? "Unpin player" : "Pin my record"}
         className={cn(
-          "p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+          "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
           isCurrentPinned
             ? "text-purple-500 bg-purple-500/15"
             : theme === "dark"
@@ -298,7 +332,7 @@ function MainAppContent({
         title="Compare head-to-head"
         aria-label="Compare head-to-head"
         className={cn(
-          "p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+          "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
           new URLSearchParams(activeLocation.search).has("compare")
             ? "text-purple-500 bg-purple-500/15"
             : theme === "dark"
@@ -339,6 +373,13 @@ function MainAppContent({
         )}
       />
 
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[200] focus:px-4 focus:py-2.5 focus:rounded-xl focus:bg-purple-600 focus:text-white focus:font-bold focus:text-xs focus:uppercase focus:tracking-widest focus:shadow-xl outline-none"
+      >
+        Skip to content
+      </a>
+
       <RouteScrollRestoration />
 
       {showOnboarding && (
@@ -351,9 +392,6 @@ function MainAppContent({
       )}
 
       <div className="w-full flex flex-col pointer-events-auto transition-all duration-300 sticky top-0 z-[70]">
-        {view === "home" && !isLoading && (
-          <ASRLiveTicker theme={theme} onEntityClick={navigateToEntity} />
-        )}
         <ASRHeader
           theme={theme as "light" | "dark"}
           setTheme={setTheme}
@@ -364,17 +402,19 @@ function MainAppContent({
           activeEntity={inspectorData}
           hideTabs={view === "hof" || view === "setters" || view === "home"}
           isTransparent={view === "home"}
+          overDarkHero={overDarkHero}
         />
       </div>
 
       <main
+        id="main-content"
         className={cn(
           "flex-1 w-full mx-auto flex flex-col relative",
           view === "challenges" || view === "admin"
             ? "max-w-none pt-0"
             : "max-w-7xl pt-0 sm:pt-4",
           view === "home"
-            ? "pt-0 -mt-[calc(112px+var(--pwa-top-clear))] sm:-mt-[calc(126px+var(--pwa-top-clear))]"
+            ? "pt-0 sm:pt-0 -mt-[calc(64px+var(--pwa-top-clear))] sm:-mt-[calc(72px+var(--pwa-top-clear))]"
             : "",
         )}
       >
@@ -541,7 +581,7 @@ function MainAppContent({
                         </p>
                         <button
                           type="button"
-                          onClick={() => navigate("/rankings", { replace: false })}
+                          onClick={() => navigate("/home", { replace: false })}
                           className="mt-6 px-6 py-2.5 rounded-full border border-current text-[10px] font-black uppercase tracking-widest hover:bg-current/5 transition-all outline-none focus-visible:ring-2 focus-visible:ring-purple-500 active:scale-95"
                         >
                           RETURN HOME

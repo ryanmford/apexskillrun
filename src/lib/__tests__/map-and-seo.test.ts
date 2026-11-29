@@ -15,7 +15,10 @@ import {
   buildWebAppJsonLd,
   buildPersonJsonLd,
   buildChallengeJsonLd,
+  buildRobotsTxt,
+  buildSitemapXml,
 } from "../asr-seo";
+import { buildOgSvgNode, toCodePoint } from "../asr-og";
 import type { SkillData } from "../../types";
 
 const makeSkill = (overrides: Partial<SkillData>): SkillData =>
@@ -193,6 +196,43 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
       ogImageUrl: "https://apexskillrun.com/asr.png",
     });
     expect(indexedHtml).not.toContain('content="noindex, nofollow"');
+    expect(indexedHtml).toContain(
+      '<meta property="og:image:alt" content="Valid | Apex Skill Run">',
+    );
+    expect(indexedHtml).toContain(
+      '<meta name="twitter:image:alt" content="Valid | Apex Skill Run">',
+    );
+  });
+
+  it("generates robots.txt, deduplicated escaped sitemap.xml, and Mapbox-attributed OG SVG nodes", () => {
+    const robots = buildRobotsTxt("https://apexskillrun.com/");
+    expect(robots).toContain("User-agent: *");
+    expect(robots).toContain("Disallow: /api/");
+    expect(robots).toContain("Sitemap: https://apexskillrun.com/sitemap.xml");
+
+    const sitemap = buildSitemapXml([
+      "https://apexskillrun.com/",
+      "https://apexskillrun.com/",
+      "https://apexskillrun.com/challenges/a&b",
+    ]);
+    expect(sitemap.match(/<url>/g)?.length).toBe(2);
+    expect(sitemap).toContain("<loc>https://apexskillrun.com/challenges/a&amp;b</loc>");
+
+    const nodeWithMap = buildOgSvgNode(
+      "BOULDER WALL",
+      "LVL 82",
+      [{ value: "82", label: "LEVEL" }],
+      "data:image/png;base64,AAAA",
+    );
+    const serialized = JSON.stringify(nodeWithMap);
+    expect(serialized).toContain("APEX SKILL RUN");
+    expect(serialized).toContain("#a855f7");
+    expect(serialized).toContain("© Mapbox © OpenStreetMap");
+
+    const nodeNoMap = buildOgSvgNode("APEX SKILL RUN", "GLOBAL");
+    expect(JSON.stringify(nodeNoMap)).not.toContain("© Mapbox © OpenStreetMap");
+
+    expect(toCodePoint("🇺🇸")).toBe("1f1fa-1f1f8");
   });
 });
 

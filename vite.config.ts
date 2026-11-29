@@ -39,6 +39,7 @@ export default defineConfig(({ mode }) => {
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
           globIgnores: [
+            '**/assets/aistudio/**',
             '**/og/**',
             '**/data/**',
             '**/mapbox-vendor-*.js',
@@ -58,6 +59,27 @@ export default defineConfig(({ mode }) => {
             /\/data\/.*\.json$/,
           ],
           runtimeCaching: [
+            {
+              urlPattern: ({ url }) =>
+                url.pathname === '/api/snapshot' ||
+                url.pathname.endsWith('/snapshot.json') ||
+                url.pathname.endsWith('/snapshot-directory.json'),
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'asr-snapshot-cache',
+                expiration: { maxEntries: 4, maxAgeSeconds: 60 * 60 * 24 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/api\.mapbox\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'asr-map-tiles-cache',
+                expiration: { maxEntries: 300, maxAgeSeconds: 60 * 60 * 24 * 7 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
@@ -93,10 +115,27 @@ export default defineConfig(({ mode }) => {
         },
       },
     },
+    optimizeDeps: {
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
+        'react-router-dom',
+        'lucide-react',
+        'motion/react',
+        'zustand',
+        'localforage',
+        '@tanstack/react-virtual',
+        'mapbox-gl',
+      ],
+    },
     define: {
       'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
     },
     resolve: {
+      dedupe: ['react', 'react-dom', 'react-router-dom'],
       alias: {
         '@': path.resolve(__dirname, '.'),
       },

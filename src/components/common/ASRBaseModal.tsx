@@ -314,7 +314,7 @@ export const ASRBaseModal = React.memo(
                   type="button"
                   onClick={handleShare}
                   className={cn(
-                    "p-2 min-w-[42px] min-h-[42px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                     theme === "dark"
                       ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
                       : "text-zinc-500 hover:text-black hover:bg-slate-100",
@@ -332,7 +332,7 @@ export const ASRBaseModal = React.memo(
                   type="button"
                   onClick={onClose}
                   className={cn(
-                    "p-2 min-w-[42px] min-h-[42px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                     theme === "dark"
                       ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
                       : "text-zinc-500 hover:text-black hover:bg-slate-100",

@@ -4,22 +4,22 @@ import path from "path";
 import fs from "fs/promises";
 import zlib from "zlib";
 import crypto from "crypto";
-import satori from "satori";
-import { Resvg } from "@resvg/resvg-js";
 import {
   getPageMeta,
   getServerSnapshot,
   getSnapshotHealth,
 } from "./src/meta-injector.ts";
-import { getMapboxStaticImageUrl } from "./src/lib/mapbox.ts";
+import { renderOgPngBuffer } from "./src/lib/asr-og.ts";
 import {
   injectMetaTags,
   buildWebAppJsonLd,
   buildPersonJsonLd,
   buildChallengeJsonLd,
+  buildRobotsTxt,
+  buildSitemapXml,
   normalizeOrigin,
 } from "./src/lib/asr-seo.ts";
-import { CONFIG } from "./src/lib/asr-utils.ts";
+import { CONFIG, normalizeName } from "./src/lib/asr-utils.ts";
 import {
   buildPlayerDetailPayload,
   buildChallengeDetailPayload,
@@ -240,357 +240,7 @@ function buildProductionCsp(scriptHashes: string[]): string {
   ].join("; ");
 }
 
-function toCodePoint(unicodeSurrogates: string) {
-  const r: string[] = [];
-  let c = 0;
-  let p = 0;
-  let i = 0;
-  while (i < unicodeSurrogates.length) {
-    c = unicodeSurrogates.charCodeAt(i++);
-    if (p) {
-      r.push((65536 + ((p - 55296) << 10) + (c - 56320)).toString(16));
-      p = 0;
-    } else if (55296 <= c && c <= 56319) {
-      p = c;
-    } else {
-      r.push(c.toString(16));
-    }
-  }
-  return r.filter((cp) => cp !== "fe0f").join("-");
-}
 
-const MAX_MAP_IMAGE_CACHE_KEYS = 400;
-const mapImageCache = new Map<string, string>();
-
-const MAX_EMOJI_CACHE_KEYS = 200;
-const emojiCache = new Map<string, string>();
-
-let cachedFontData: Buffer | null = null;
-async function getInterFontData(): Promise<Buffer> {
-  if (cachedFontData) return cachedFontData;
-  cachedFontData = await fs.readFile(
-    path.join(
-      process.cwd(),
-      "node_modules",
-      "@fontsource",
-      "inter",
-      "files",
-      "inter-latin-700-normal.woff",
-    ),
-  );
-  return cachedFontData;
-}
-
-async function getMapboxStaticImage(
-  coords: [number, number] | null,
-): Promise<string | null> {
-  if (!coords || coords.length !== 2) return null;
-  const [lat, lon] = coords;
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-
-  const zoom = 13;
-  const cacheKey = `${lat.toFixed(5)},${lon.toFixed(5)},${zoom}`;
-  if (mapImageCache.has(cacheKey)) {
-    const existing = mapImageCache.get(cacheKey)!;
-    mapImageCache.delete(cacheKey);
-    mapImageCache.set(cacheKey, existing);
-    return existing;
-  }
-
-  try {
-    const url = getMapboxStaticImageUrl(lat, lon, zoom, 1200, 630, true);
-    const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
-    if (!res.ok) return null;
-    const arrayBuffer = await res.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-    const dataUri = `data:image/png;base64,${buffer.toString("base64")}`;
-    if (mapImageCache.size >= MAX_MAP_IMAGE_CACHE_KEYS) {
-      const oldestKey = mapImageCache.keys().next().value;
-      if (oldestKey !== undefined) {
-        mapImageCache.delete(oldestKey);
-      }
-    }
-    mapImageCache.set(cacheKey, dataUri);
-    return dataUri;
-  } catch {
-    return null;
-  }
-}
-
-function getOgImageSvg(
-  title: string,
-  desc: string,
-  _type?: string,
-  stats?: { value: string; label: string }[],
-  mapImageDataUri?: string | null,
-) {
-  const hasStats = Boolean(stats && stats.length > 0);
-  const statCount = stats ? stats.length : 0;
-  const isSingleStat = statCount === 1;
-  const isGridStats = statCount > 2;
-
-  return {
-    type: "div",
-    props: {
-      style: {
-        display: "flex",
-        height: "100%",
-        width: "100%",
-        flexDirection: "column",
-        backgroundColor: "#09090b",
-        color: "#ffffff",
-        fontFamily: "Inter",
-        padding: "60px 80px",
-        position: "relative",
-        overflow: "hidden",
-      },
-      children: [
-        ...(mapImageDataUri
-          ? [
-              {
-                type: "img",
-                props: {
-                  src: mapImageDataUri,
-                  width: 1200,
-                  height: 630,
-                  style: {
-                    position: "absolute",
-                    top: 0,
-                    left: 0,
-                    width: 1200,
-                    height: 630,
-                    objectFit: "cover",
-                    opacity: 0.55,
-                  },
-                },
-              },
-              {
-                type: "div",
-                props: {
-                  style: {
-                    position: "absolute",
-                    top: 0,
-                    left: 0,
-                    width: 1200,
-                    height: 630,
-                    backgroundImage:
-                      "linear-gradient(to right, rgba(9, 9, 11, 0.82) 0%, rgba(9, 9, 11, 0.45) 45%, rgba(9, 9, 11, 0.18) 100%)",
-                  },
-                },
-              },
-              {
-                type: "div",
-                props: {
-                  style: {
-                    position: "absolute",
-                    right: 22,
-                    bottom: 14,
-                    fontSize: 15,
-                    fontWeight: 700,
-                    color: "rgba(255, 255, 255, 0.42)",
-                    letterSpacing: "0.01em",
-                  },
-                  children: "© Mapbox © OpenStreetMap",
-                },
-              },
-            ]
-          : []),
-        {
-          type: "div",
-          props: {
-            style: {
-              position: "relative",
-              display: "flex",
-              flexDirection: "column",
-              justifyContent: "space-between",
-              height: "100%",
-              width: "100%",
-            },
-            children: [
-              {
-                type: "div",
-                props: {
-                  style: {
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "14px",
-                  },
-                  children: [
-                    {
-                      type: "div",
-                      props: {
-                        style: {
-                          width: 16,
-                          height: 16,
-                          borderRadius: 9999,
-                          backgroundColor: "#a855f7",
-                        },
-                      },
-                    },
-                    {
-                      type: "div",
-                      props: {
-                        style: {
-                          fontSize: 36,
-                          fontWeight: 700,
-                          color: "#ffffff",
-                          letterSpacing: "0.05em",
-                          textTransform: "uppercase",
-                        },
-                        children: "APEX SKILL RUN",
-                      },
-                    },
-                  ],
-                },
-              },
-              {
-                type: "div",
-                props: {
-                  style: {
-                    display: "flex",
-                    flexDirection: "row",
-                    justifyContent: "space-between",
-                    alignItems: "flex-end",
-                    width: "100%",
-                  },
-                  children: [
-                    {
-                      type: "div",
-                      props: {
-                        style: {
-                          display: "flex",
-                          flexDirection: "column",
-                          maxWidth: hasStats
-                            ? isSingleStat
-                              ? "830px"
-                              : "660px"
-                            : "1040px",
-                        },
-                        children: [
-                          {
-                            type: "div",
-                            props: {
-                              style: {
-                                fontSize: hasStats
-                                  ? title.length > 26
-                                    ? 58
-                                    : title.length > 20
-                                      ? 64
-                                      : 72
-                                  : 96,
-                                fontWeight: 700,
-                                marginBottom: "22px",
-                                lineHeight: 1.08,
-                                color: "#ffffff",
-                                letterSpacing: "-0.04em",
-                                textTransform: "uppercase",
-                              },
-                              children: title,
-                            },
-                          },
-                          {
-                            type: "div",
-                            props: {
-                              style: {
-                                display: "flex",
-                                alignItems: "center",
-                              },
-                              children: [
-                                {
-                                  type: "div",
-                                  props: {
-                                    style: {
-                                      fontSize: hasStats ? 34 : 40,
-                                      color: "#f4f4f5",
-                                      lineHeight: 1.25,
-                                      letterSpacing: "-0.02em",
-                                      fontWeight: 700,
-                                    },
-                                    children: desc,
-                                  },
-                                },
-                              ],
-                            },
-                          },
-                        ],
-                      },
-                    },
-                    hasStats && stats
-                      ? {
-                          type: "div",
-                          props: {
-                            style: {
-                              display: "flex",
-                              flexDirection: isGridStats ? "row" : "column",
-                              flexWrap: isGridStats ? "wrap" : "nowrap",
-                              alignItems: "flex-end",
-                              justifyContent: "flex-end",
-                              gap: isGridStats ? "0px" : "36px",
-                              width: isGridStats ? "400px" : "auto",
-                            },
-                            children: stats.map((stat, i) => ({
-                              type: "div",
-                              props: {
-                                style: {
-                                  display: "flex",
-                                  flexDirection: "column",
-                                  alignItems: isGridStats ? "flex-start" : "flex-end",
-                                  textAlign: isGridStats ? "left" : "right",
-                                  width: isGridStats ? "50%" : "auto",
-                                  marginBottom: isGridStats && i < 2 ? "32px" : "0px",
-                                },
-                                children: [
-                                  {
-                                    type: "div",
-                                    props: {
-                                      style: {
-                                        fontSize: isGridStats
-                                          ? 64
-                                          : isSingleStat
-                                            ? 128
-                                            : 100,
-                                        fontWeight: 700,
-                                        color: "#ffffff",
-                                        lineHeight: 0.95,
-                                        letterSpacing: "-0.05em",
-                                      },
-                                      children: stat.value,
-                                    },
-                                  },
-                                  {
-                                    type: "div",
-                                    props: {
-                                      style: {
-                                        fontSize: isGridStats
-                                          ? 20
-                                          : isSingleStat
-                                            ? 26
-                                            : 24,
-                                        fontWeight: 700,
-                                        color: "#e4e4e7",
-                                        textTransform: "uppercase",
-                                        letterSpacing: "0.06em",
-                                        marginTop: isGridStats ? "8px" : "14px",
-                                      },
-                                      children: stat.label,
-                                    },
-                                  },
-                                ],
-                              },
-                            })),
-                          },
-                        }
-                      : null,
-                  ].filter(Boolean),
-                },
-              },
-            ],
-          },
-        },
-      ],
-    },
-  } as any;
-}
 
 const COMPRESSIBLE_EXT_MIME: Record<string, string> = {
   ".js": "application/javascript; charset=utf-8",
@@ -864,7 +514,6 @@ async function startServer() {
       const reqQuery =
         typeof req.query.query === "string" ? req.query.query.slice(0, 200) : "";
 
-      let type: any;
       let stats: { value: string; label: string }[] | undefined;
       let mapCoords: [number, number] | null = null;
 
@@ -873,7 +522,6 @@ async function startServer() {
         const meta = await getPageMeta(reqPath, searchParams, false);
         title = meta.title?.toUpperCase() || title;
         desc = meta.description || desc;
-        type = meta.ogType;
         stats = meta.ogStats?.map((s) => ({
           value: s.value?.toUpperCase(),
           label: s.label?.toUpperCase(),
@@ -890,62 +538,12 @@ async function startServer() {
         return res.send(cachedBuffer);
       }
 
-      const [fontData, mapImageDataUri] = await Promise.all([
-        getInterFontData(),
-        mapCoords ? getMapboxStaticImage(mapCoords) : Promise.resolve(null),
-      ]);
-
-      const svg = await satori(
-        getOgImageSvg(title, desc, type, stats, mapImageDataUri),
-        {
-          width: 1200,
-          height: 630,
-          fonts: [
-            {
-              name: "Inter",
-              data: fontData,
-              weight: 700,
-              style: "normal",
-            },
-          ],
-          loadAdditionalAsset: async (code, segment) => {
-            if (code === "emoji") {
-              const cp = toCodePoint(segment);
-              if (emojiCache.has(cp)) {
-                return emojiCache.get(cp)!;
-              }
-              const url = `https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/svg/${cp}.svg`;
-              try {
-                const emojiRes = await fetch(url, {
-                  signal: AbortSignal.timeout(3000),
-                });
-                if (emojiRes.ok) {
-                  const text = await emojiRes.text();
-                  const dataUri = `data:image/svg+xml;base64,${Buffer.from(text).toString("base64")}`;
-                  if (emojiCache.size >= MAX_EMOJI_CACHE_KEYS) {
-                    const oldestKey = emojiCache.keys().next().value;
-                    if (oldestKey !== undefined) {
-                      emojiCache.delete(oldestKey);
-                    }
-                  }
-                  emojiCache.set(cp, dataUri);
-                  return dataUri;
-                }
-              } catch {
-                // ignore
-              }
-            }
-            return "";
-          },
-        },
-      );
-
-      const resvg = new Resvg(svg, {
-        background: "#09090b",
-        fitTo: { mode: "width", value: 1200 },
+      const pngBuffer = await renderOgPngBuffer({
+        title,
+        desc,
+        stats,
+        coords: mapCoords,
       });
-
-      const pngBuffer = resvg.render().asPng();
       ogCache.set(title, cacheDescKey, pngBuffer);
 
       res.setHeader("Content-Type", "image/png");
@@ -1043,6 +641,62 @@ async function startServer() {
       jsonLd: meta.notFound ? null : buildRouteJsonLd(req.path, baseUrl, meta),
     });
   };
+
+  app.get("/robots.txt", (req, res) => {
+    const baseUrl = resolveBaseUrl(req);
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.send(buildRobotsTxt(baseUrl));
+  });
+
+  app.get("/sitemap.xml", async (req, res) => {
+    try {
+      const baseUrl = resolveBaseUrl(req);
+      const urls: string[] = [
+        `${baseUrl}/`,
+        `${baseUrl}/home`,
+        `${baseUrl}/challenges`,
+        `${baseUrl}/rankings`,
+        `${baseUrl}/hof`,
+      ];
+
+      const bundle = await getServerSnapshot().catch(() => null);
+      if (bundle?.full) {
+        for (const player of (bundle.full.data || []) as any[]) {
+          const slug = normalizeName(player?.name || "");
+          if (slug) urls.push(`${baseUrl}/players/${encodeURIComponent(slug)}`);
+        }
+        for (const skill of (bundle.full.masterSkillList || []) as any[]) {
+          const slug = normalizeName(skill?.name || "");
+          if (slug) urls.push(`${baseUrl}/challenges/${encodeURIComponent(slug)}`);
+        }
+        for (const setter of (bundle.full.settersWithImpact || []) as any[]) {
+          const slug = normalizeName(setter?.name || "");
+          if (slug) urls.push(`${baseUrl}/setters/${encodeURIComponent(slug)}`);
+        }
+        for (const cat of ["gyms", "teams"] as const) {
+          for (const entity of ((bundle.full.teamsAggregated as any)?.[cat]?.allTime || [])) {
+            const slug = normalizeName(entity?.name || "");
+            if (slug) urls.push(`${baseUrl}/${cat}/${encodeURIComponent(slug)}`);
+          }
+        }
+      }
+
+      const xml = buildSitemapXml(urls);
+      const rawTag = (bundle?.etag || "base").replace(/"/g, "");
+      sendCompressedPayload(
+        req,
+        res,
+        xml,
+        "application/xml; charset=utf-8",
+        `"${rawTag}-sitemap"`,
+        "public, max-age=3600, stale-while-revalidate=86400",
+      );
+    } catch (error) {
+      console.error("Sitemap XML Error:", error);
+      res.status(500).send("Failed to generate sitemap");
+    }
+  });
 
   if (!isProd) {
     const vite = await createViteServer({

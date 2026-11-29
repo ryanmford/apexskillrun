@@ -2,6 +2,9 @@ import React, { useContext, useCallback } from "react";
 import { motion } from "motion/react";
 import { ThemeContext } from "../../theme-context";
 import { useAppStore } from "../../store/useAppStore";
+import { useDataStore } from "../../store/useDataStore";
+import { useAppNavigation } from "../../hooks/useDerivedData";
+import { ASRLiveTicker } from "../common/ASRLiveTicker";
 import { HomeHero } from "./home/HomeHero";
 import { HomePinnedCard } from "./home/HomePinnedCard";
 import { HomeSpotlights } from "./home/HomeSpotlights";
@@ -24,6 +27,8 @@ const itemVariants = {
 export const HomeView = React.memo(() => {
   const theme = useContext(ThemeContext) as "light" | "dark";
   const setShowOnboarding = useAppStore((s) => s.setShowOnboarding);
+  const isLoading = useDataStore((s) => s.isLoading);
+  const { navigateToEntity } = useAppNavigation();
 
   const handleGetStarted = useCallback(() => {
     setShowOnboarding(true);
@@ -43,14 +48,23 @@ export const HomeView = React.memo(() => {
       initial="hidden"
       animate="show"
       variants={containerVariants}
-      className="flex-1 flex flex-col w-full max-w-7xl mx-auto px-4 pt-0 sm:pt-1 pb-24 gap-2 sm:gap-4"
+      className="flex-1 flex flex-col w-full max-w-7xl mx-auto px-4 pt-0 pb-24 gap-2 sm:gap-4"
     >
-      <HomeHero
-        theme={theme}
-        onGetStarted={handleGetStarted}
-        onJumpToContent={handleJumpToContent}
-        itemVariants={itemVariants}
-      />
+      {/* Full-bleed Hero + Broadcast Lower-Third Live Ticker Seam */}
+      <div className="flex flex-col w-[100vw] ml-[calc(50%-50vw)] mr-[calc(50%-50vw)]">
+        <HomeHero
+          theme={theme}
+          onGetStarted={handleGetStarted}
+          onJumpToContent={handleJumpToContent}
+          itemVariants={itemVariants}
+        />
+        {!isLoading && (
+          <ASRLiveTicker
+            theme={theme}
+            onEntityClick={navigateToEntity}
+          />
+        )}
+      </div>
 
       <div id="home-content" className="scroll-mt-20 sm:scroll-mt-24" />
 
