@@ -71,38 +71,40 @@ export const useFetchASRData = () => {
             }
           }
 
-          // Stage 3: Prebuilt static snapshot.json fast-path (GitHub Pages / cold load)
-          try {
-            const baseUrl =
-              (import.meta as unknown as { env?: { BASE_URL?: string } })?.env?.BASE_URL || "/";
-            const snapRes = await fetch(`${baseUrl}snapshot.json`, {
-              cache: forceRefresh ? "no-store" : "no-cache",
-            });
-            if (snapRes.ok) {
-              const ct = (snapRes.headers.get("content-type") || "").toLowerCase();
-              if (ct.includes("application/json")) {
-                const prebuilt = (await snapRes.json()) as ASRDataContext;
-                if (prebuilt && Array.isArray(prebuilt.data) && prebuilt.data.length > 0) {
-                  const currentTs = Number(useDataStore.getState().lastUpdated || 0);
-                  const prebuiltTs = Number(prebuilt.lastUpdated || 0);
-                  if (!restored || prebuiltTs > currentTs) {
-                    setData({ ...prebuilt, isLoading: false });
-                    restored = true;
-                    localforage.setItem(CONFIG.SNAPSHOT_KEY, prebuilt).catch(() => {});
-                  }
-                  if (
-                    !forceRefresh &&
-                    prebuiltTs > 0 &&
-                    Date.now() - prebuiltTs < STATIC_SNAPSHOT_FRESH_MS
-                  ) {
-                    setFetchStatus({ isLoading: false, isSyncing: false, hasError: false });
-                    return;
+          // Stage 3: Prebuilt static snapshot.json fast-path (production GitHub Pages / cold load)
+          if (import.meta.env.PROD) {
+            try {
+              const baseUrl =
+                (import.meta as unknown as { env?: { BASE_URL?: string } })?.env?.BASE_URL || "/";
+              const snapRes = await fetch(`${baseUrl}snapshot.json`, {
+                cache: forceRefresh ? "no-store" : "no-cache",
+              });
+              if (snapRes.ok) {
+                const ct = (snapRes.headers.get("content-type") || "").toLowerCase();
+                if (ct.includes("application/json")) {
+                  const prebuilt = (await snapRes.json()) as ASRDataContext;
+                  if (prebuilt && Array.isArray(prebuilt.data) && prebuilt.data.length > 0) {
+                    const currentTs = Number(useDataStore.getState().lastUpdated || 0);
+                    const prebuiltTs = Number(prebuilt.lastUpdated || 0);
+                    if (!restored || prebuiltTs > currentTs) {
+                      setData({ ...prebuilt, isLoading: false });
+                      restored = true;
+                      localforage.setItem(CONFIG.SNAPSHOT_KEY, prebuilt).catch(() => {});
+                    }
+                    if (
+                      !forceRefresh &&
+                      prebuiltTs > 0 &&
+                      Date.now() - prebuiltTs < STATIC_SNAPSHOT_FRESH_MS
+                    ) {
+                      setFetchStatus({ isLoading: false, isSyncing: false, hasError: false });
+                      return;
+                    }
                   }
                 }
               }
+            } catch {
+              // Static snapshot absent — proceed to cached raw CSVs / live sync
             }
-          } catch {
-            // Static snapshot absent in dev mode — proceed to cached raw CSVs / live sync
           }
 
           // Stage 4: Cached raw CSVs processed off-thread

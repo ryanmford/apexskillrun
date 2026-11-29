@@ -133,6 +133,10 @@ export function normalizeOrigin(origin: string): string {
 export function buildWebAppJsonLd(
   origin: string,
   kpi?: {
+    players?: number;
+    challenges?: number;
+    sends?: number;
+    countries?: number;
     totalAthletes?: number;
     totalSkills?: number;
     totalRuns?: number;
@@ -140,6 +144,8 @@ export function buildWebAppJsonLd(
   },
 ): Record<string, unknown> {
   const base = normalizeOrigin(origin);
+  const playersCount = Number(kpi?.players ?? kpi?.totalAthletes ?? 0);
+  const sendsCount = Number(kpi?.sends ?? kpi?.totalRuns ?? 0);
   return {
     "@context": "https://schema.org",
     "@type": "WebApplication",
@@ -156,24 +162,24 @@ export function buildWebAppJsonLd(
       sport: "Parkour",
       url: `${base}/`,
     },
-    ...(kpi && (kpi.totalAthletes || kpi.totalSkills)
+    ...(playersCount > 0 || sendsCount > 0
       ? {
           interactionStatistic: [
-            ...(kpi.totalAthletes
+            ...(playersCount > 0
               ? [
                   {
                     "@type": "InteractionCounter",
                     interactionType: "https://schema.org/JoinAction",
-                    userInteractionCount: Math.round(kpi.totalAthletes),
+                    userInteractionCount: Math.round(playersCount),
                   },
                 ]
               : []),
-            ...(kpi.totalRuns
+            ...(sendsCount > 0
               ? [
                   {
                     "@type": "InteractionCounter",
                     interactionType: "https://schema.org/AchieveAction",
-                    userInteractionCount: Math.round(kpi.totalRuns),
+                    userInteractionCount: Math.round(sendsCount),
                   },
                 ]
               : []),

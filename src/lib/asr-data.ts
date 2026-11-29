@@ -1044,12 +1044,12 @@ export const validateMinimumFeedIntegrity = (
   computed: {
     data?: unknown[];
     masterSkillList?: unknown[];
-    kpiStats?: { totalRuns?: number; totalSkills?: number; totalAthletes?: number } | null;
+    kpiStats?: { sends?: number; totalRuns?: number; totalSkills?: number; totalAthletes?: number } | null;
   },
   previous?: {
     data?: unknown[];
     masterSkillList?: unknown[];
-    kpiStats?: { totalRuns?: number; totalSkills?: number; totalAthletes?: number } | null;
+    kpiStats?: { sends?: number; totalRuns?: number; totalSkills?: number; totalAthletes?: number } | null;
   } | null,
 ): FeedIntegrityResult => {
   const liveText = String(raw.rLive || "");
@@ -1063,7 +1063,7 @@ export const validateMinimumFeedIntegrity = (
 
   const nextPlayers = Array.isArray(computed.data) ? computed.data.length : 0;
   const nextSkills = Array.isArray(computed.masterSkillList) ? computed.masterSkillList.length : 0;
-  const nextRuns = Number(computed.kpiStats?.totalRuns || 0);
+  const nextRuns = Number(computed.kpiStats?.sends ?? computed.kpiStats?.totalRuns ?? 0);
 
   if (nextPlayers === 0 && nextSkills === 0) {
     return { ok: false, reason: "Computed state produced 0 players and 0 challenges" };
@@ -1072,7 +1072,7 @@ export const validateMinimumFeedIntegrity = (
   if (previous) {
     const prevPlayers = Array.isArray(previous.data) ? previous.data.length : 0;
     const prevSkills = Array.isArray(previous.masterSkillList) ? previous.masterSkillList.length : 0;
-    const prevRuns = Number(previous.kpiStats?.totalRuns || 0);
+    const prevRuns = Number(previous.kpiStats?.sends ?? previous.kpiStats?.totalRuns ?? 0);
 
     if (prevPlayers >= 20 && nextPlayers < Math.floor(prevPlayers * 0.5)) {
       return { ok: false, reason: `Player count dropped sharply (${prevPlayers} -> ${nextPlayers})` };

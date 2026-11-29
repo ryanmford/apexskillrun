@@ -547,7 +547,7 @@ async function startServer() {
   });
 
 
-  const STATIC_ASSET_REGEX = /\.(png|jpe?g|gif|webp|avif|svg|ico|css|js|mjs|map|woff2?|ttf|eot|mp4|webm|mov|m4v|mp3|wav|pdf|txt|xml|webmanifest)$/i;
+  const STATIC_ASSET_REGEX = /\.(png|jpe?g|gif|webp|avif|svg|ico|css|js|mjs|map|woff2?|ttf|eot|mp4|webm|mov|m4v|mp3|wav|pdf|txt|xml|json|webmanifest)$/i;
 
   const buildRouteJsonLd = (
     reqPath: string,

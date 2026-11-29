@@ -15,7 +15,7 @@ import {
   validateMinimumFeedIntegrity,
 } from "../src/lib/asr-data.ts";
 import { computeAllState } from "../src/lib/asr-data-compute.ts";
-import { getMapboxStaticImageUrl, getMapboxToken } from "../src/lib/mapbox.ts";
+import { getMapboxStaticImageUrl, getMapboxAccessToken } from "../src/lib/mapbox.ts";
 import {
   injectMetaTags,
   buildWebAppJsonLd,
@@ -83,7 +83,7 @@ async function fetchMapboxBackdrop(
   coords: [number, number] | null | undefined,
 ): Promise<string | null> {
   if (SKIP_MAPBOX_OG || !coords || coords.length !== 2) return null;
-  if (!getMapboxToken()) return null;
+  if (!getMapboxAccessToken()) return null;
   const [lat, lon] = coords;
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
 
@@ -492,26 +492,45 @@ async function main() {
     JSON.stringify(snapshotPayload),
     "utf-8",
   );
+  const kpi = (computed.kpiStats || {}) as {
+    players?: number;
+    challenges?: number;
+    sends?: number;
+    countries?: number;
+    totalAthletes?: number;
+    totalSkills?: number;
+    totalRuns?: number;
+    totalCountries?: number;
+  };
+  const totalPlayers = Number(kpi.players ?? kpi.totalAthletes ?? computed.data.length ?? 0);
+  const totalChallenges = Number(kpi.challenges ?? kpi.totalSkills ?? computed.masterSkillList.length ?? 0);
+  const totalSends = Number(kpi.sends ?? kpi.totalRuns ?? 0);
+  const totalCountries = Number(kpi.countries ?? kpi.totalCountries ?? 0);
+
   console.log(
-    `[prerender] Wrote dist/snapshot.json (${computed.data.length} players, ${computed.masterSkillList.length} challenges, ${computed.kpiStats.totalRuns} sends)`,
+    `[prerender] Wrote dist/snapshot.json (${totalPlayers} players, ${totalChallenges} challenges, ${totalSends} sends, ${totalCountries} countries)`,
   );
 
-  const kpi = computed.kpiStats;
   const globalStats = [
-    { value: String(kpi.totalSkills || 0), label: "CHALLENGES" },
-    { value: String(kpi.totalAthletes || 0), label: "PLAYERS" },
-    { value: String(kpi.totalRuns || 0), label: "SENDS" },
-    { value: String(kpi.totalCountries || 0), label: "COUNTRIES" },
+    { value: String(totalChallenges), label: "CHALLENGES" },
+    { value: String(totalPlayers), label: "PLAYERS" },
+    { value: String(totalSends), label: "SENDS" },
+    { value: String(totalCountries), label: "COUNTRIES" },
   ];
 
-  const webAppJsonLd = buildWebAppJsonLd(SITE_ORIGIN, kpi);
+  const webAppJsonLd = buildWebAppJsonLd(SITE_ORIGIN, {
+    totalAthletes: totalPlayers,
+    totalSkills: totalChallenges,
+    totalRuns: totalSends,
+    totalCountries,
+  });
 
   const jobs: RouteJob[] = [
     {
       routePath: "/home",
       ogFileName: "home.png",
       title: "APEX SKILL RUN",
-      description: `PLAYERS: ${kpi.totalAthletes} | CHALLENGES: ${kpi.totalSkills} | SENDS: ${kpi.totalRuns} | COUNTRIES: ${kpi.totalCountries}`,
+      description: `PLAYERS: ${totalPlayers} | CHALLENGES: ${totalChallenges} | SENDS: ${totalSends} | COUNTRIES: ${totalCountries}`,
       stats: globalStats,
       jsonLd: webAppJsonLd,
     },
@@ -519,7 +538,7 @@ async function main() {
       routePath: "/challenges",
       ogFileName: "challenges.png",
       title: "CHALLENGE MAP — APEX SKILL RUN",
-      description: `CHALLENGES: ${kpi.totalSkills} | SENDS: ${kpi.totalRuns} | COUNTRIES: ${kpi.totalCountries}`,
+      description: `CHALLENGES: ${totalChallenges} | SENDS: ${totalSends} | COUNTRIES: ${totalCountries}`,
       stats: globalStats,
       jsonLd: webAppJsonLd,
     },
@@ -527,7 +546,7 @@ async function main() {
       routePath: "/rankings",
       ogFileName: "rankings.png",
       title: "GLOBAL RANKINGS — APEX SKILL RUN",
-      description: `PLAYERS: ${kpi.totalAthletes} | CHALLENGES: ${kpi.totalSkills} | SENDS: ${kpi.totalRuns}`,
+      description: `PLAYERS: ${totalPlayers} | CHALLENGES: ${totalChallenges} | SENDS: ${totalSends}`,
       stats: globalStats,
       jsonLd: webAppJsonLd,
     },
@@ -535,7 +554,7 @@ async function main() {
       routePath: "/hof",
       ogFileName: "hof.png",
       title: "HALL OF FAME — APEX SKILL RUN",
-      description: `ALL-TIME CHAMPIONS & WORLD RECORDS | PLAYERS: ${kpi.totalAthletes} | SENDS: ${kpi.totalRuns}`,
+      description: `ALL-TIME CHAMPIONS & WORLD RECORDS | PLAYERS: ${totalPlayers} | SENDS: ${totalSends}`,
       stats: globalStats,
       jsonLd: webAppJsonLd,
     },
@@ -725,7 +744,7 @@ async function main() {
   const homeOgUrl = `${SITE_ORIGIN}/og/home.png`;
   const rootHtml = injectMetaTags(baseHtml, {
     title: "Apex Skill Run",
-    description: `Global skill parkour leaderboards, ${kpi.totalSkills} verified challenges, and ${kpi.totalAthletes} players across ${kpi.totalCountries} countries.`,
+    description: `Global skill parkour leaderboards, ${totalChallenges} verified challenges, and ${totalPlayers} players across ${totalCountries} countries.`,
     canonicalUrl: `${SITE_ORIGIN}/`,
     ogImageUrl: homeOgUrl,
     jsonLd: webAppJsonLd,
