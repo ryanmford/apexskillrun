@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import zlib from "zlib";
 import {
   normalizeName,
   CONFIG,
@@ -10,6 +11,7 @@ import {
 import { computeAllState } from "./lib/asr-data-compute.ts";
 import { validateMinimumFeedIntegrity } from "./lib/asr-data.ts";
 import {
+  dehydrateSnapshot,
   serializeDirectorySnapshot,
   isDegradedSnapshotUpdate,
   filterChallengesByLocationAndSetter,
@@ -74,15 +76,61 @@ export interface ServerSnapshotBundle {
   full: ASRDataContext;
   directory: DirectorySnapshot;
   etag: string;
+  fullEtag: string;
+  directoryEtag: string;
+  fullJson: string;
+  fullGzipBuffer: Buffer;
+  fullBrotliBuffer: Buffer;
+  directoryJson: string;
+  directoryGzipBuffer: Buffer;
+  directoryBrotliBuffer: Buffer;
   fetchedAt: number;
 }
 
+let cachedBundle: ServerSnapshotBundle | null = null;
 let cachedData: ASRDataContext | null = null;
-let cachedDirectory: DirectorySnapshot | null = null;
 let cachedEtag = "";
 let lastRawPayloadHash = "";
 let lastFetchTime = 0;
 let inflightFetch: Promise<ServerSnapshotBundle | null> | null = null;
+
+function buildSnapshotBundle(
+  fullState: ASRDataContext,
+  rawHash: string,
+  fetchedAt: number,
+): ServerSnapshotBundle {
+  const directoryState = serializeDirectorySnapshot(fullState);
+  const fullJson = JSON.stringify(dehydrateSnapshot(fullState));
+  const fullBuf = Buffer.from(fullJson, "utf8");
+  const fullGzipBuffer = zlib.gzipSync(fullBuf, { level: 6 });
+  const fullBrotliBuffer = zlib.brotliCompressSync(fullBuf, {
+    params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 },
+  });
+
+  const directoryJson = JSON.stringify(directoryState);
+  const dirBuf = Buffer.from(directoryJson, "utf8");
+  const directoryGzipBuffer = zlib.gzipSync(dirBuf, { level: 6 });
+  const directoryBrotliBuffer = zlib.brotliCompressSync(dirBuf, {
+    params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 },
+  });
+
+  const tagCore = rawHash.slice(0, 16);
+  const etag = `"${tagCore}"`;
+  return {
+    full: fullState,
+    directory: directoryState,
+    etag,
+    fullEtag: `"${tagCore}-full"`,
+    directoryEtag: `"${tagCore}-dir"`,
+    fullJson,
+    fullGzipBuffer,
+    fullBrotliBuffer,
+    directoryJson,
+    directoryGzipBuffer,
+    directoryBrotliBuffer,
+    fetchedAt,
+  };
+}
 
 const lastGoodCsvs: {
   mens: string;
@@ -138,14 +186,7 @@ async function fetchSheets(): Promise<ServerSnapshotBundle | null> {
 
   const hasTotalError = !mensCsv && !womensCsv && !liveCsv;
   if (hasTotalError) {
-    return cachedData && cachedDirectory
-      ? {
-          full: cachedData,
-          directory: cachedDirectory,
-          etag: cachedEtag,
-          fetchedAt: lastFetchTime,
-        }
-      : null;
+    return cachedBundle;
   }
 
   // Raw CSV byte-hash skip: avoid full recomputation when upstream sheets haven't changed
@@ -160,14 +201,10 @@ async function fetchSheets(): Promise<ServerSnapshotBundle | null> {
     .update(setsCsv)
     .digest("hex");
 
-  if (rawHash === lastRawPayloadHash && cachedData && cachedDirectory) {
+  if (rawHash === lastRawPayloadHash && cachedBundle) {
     lastFetchTime = Date.now();
-    return {
-      full: cachedData,
-      directory: cachedDirectory,
-      etag: cachedEtag,
-      fetchedAt: lastFetchTime,
-    };
+    cachedBundle = { ...cachedBundle, fetchedAt: lastFetchTime };
+    return cachedBundle;
   }
 
   const hasPartialError = !mensCsv || !womensCsv || !liveCsv || !setsCsv;
@@ -188,17 +225,12 @@ async function fetchSheets(): Promise<ServerSnapshotBundle | null> {
   );
   const degradation = isDegradedSnapshotUpdate(cachedData, parsedState);
 
-  if ((!integrity.ok || degradation.degraded) && cachedData && cachedDirectory) {
+  if ((!integrity.ok || degradation.degraded) && cachedBundle) {
     console.warn(
       `[snapshot] Rejected degraded update: ${degradation.reason || integrity.reason}`,
     );
     lastFetchTime = Date.now();
-    return {
-      full: cachedData,
-      directory: cachedDirectory,
-      etag: cachedEtag,
-      fetchedAt: lastFetchTime,
-    };
+    return cachedBundle;
   }
 
   if (rawM) lastGoodCsvs.mens = rawM;
@@ -211,21 +243,15 @@ async function fetchSheets(): Promise<ServerSnapshotBundle | null> {
     ...parsedState,
     lastUpdated: now,
   };
-  const directoryState = serializeDirectorySnapshot(fullState);
-  const nextEtag = `"${rawHash.slice(0, 16)}"`;
+  const bundle = buildSnapshotBundle(fullState, rawHash, now);
 
+  cachedBundle = bundle;
   cachedData = fullState;
-  cachedDirectory = directoryState;
-  cachedEtag = nextEtag;
+  cachedEtag = bundle.etag;
   lastRawPayloadHash = rawHash;
   lastFetchTime = now;
 
-  return {
-    full: fullState,
-    directory: directoryState,
-    etag: nextEtag,
-    fetchedAt: now,
-  };
+  return bundle;
 }
 
 export async function getServerSnapshot(options?: {
@@ -234,14 +260,9 @@ export async function getServerSnapshot(options?: {
   const forceRefresh = Boolean(options?.forceRefresh);
   const ageMs = Date.now() - lastFetchTime;
 
-  if (!forceRefresh && cachedData && cachedDirectory) {
+  if (!forceRefresh && cachedBundle) {
     if (ageMs <= SNAPSHOT_TTL_MS) {
-      return {
-        full: cachedData,
-        directory: cachedDirectory,
-        etag: cachedEtag,
-        fetchedAt: lastFetchTime,
-      };
+      return cachedBundle;
     }
     // Stale-while-revalidate: serve warm cache immediately and trigger background refresh
     if (!inflightFetch) {
@@ -249,12 +270,7 @@ export async function getServerSnapshot(options?: {
         inflightFetch = null;
       });
     }
-    return {
-      full: cachedData,
-      directory: cachedDirectory,
-      etag: cachedEtag,
-      fetchedAt: lastFetchTime,
-    };
+    return cachedBundle;
   }
 
   if (!inflightFetch) {

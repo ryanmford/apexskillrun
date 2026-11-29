@@ -1,8 +1,74 @@
+import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
 import satori from "satori";
 import { Resvg } from "@resvg/resvg-js";
 import { getMapboxStaticImageUrl, getMapboxAccessToken } from "./mapbox.ts";
+
+export class OgImageCache {
+  private cache = new Map<string, Buffer>();
+  private totalBytes = 0;
+  private readonly maxKeys: number;
+  private readonly maxBytes: number;
+
+  constructor(maxKeys = 400, maxBytes = 25 * 1024 * 1024) {
+    this.maxKeys = maxKeys;
+    this.maxBytes = maxBytes;
+  }
+
+  get(title: string, desc: string): Buffer | null {
+    const key = this.hash(title, desc);
+    const buffer = this.cache.get(key);
+    if (buffer) {
+      this.cache.delete(key);
+      this.cache.set(key, buffer);
+      return buffer;
+    }
+    return null;
+  }
+
+  set(title: string, desc: string, buffer: Buffer): void {
+    const size = buffer.byteLength;
+    if (size > this.maxBytes) return;
+
+    const key = this.hash(title, desc);
+    const existing = this.cache.get(key);
+    if (existing) {
+      this.totalBytes -= existing.byteLength;
+      this.cache.delete(key);
+    }
+
+    while (
+      this.cache.size >= this.maxKeys ||
+      this.totalBytes + size > this.maxBytes
+    ) {
+      const oldestKey = this.cache.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldestBuf = this.cache.get(oldestKey);
+      if (oldestBuf) this.totalBytes -= oldestBuf.byteLength;
+      this.cache.delete(oldestKey);
+    }
+
+    this.cache.set(key, buffer);
+    this.totalBytes += size;
+  }
+
+  stats() {
+    return {
+      keys: this.cache.size,
+      bytes: this.totalBytes,
+      maxKeys: this.maxKeys,
+      maxBytes: this.maxBytes,
+    };
+  }
+
+  private hash(title: string, desc: string): string {
+    return crypto
+      .createHash("sha256")
+      .update(`${title}||${desc}`)
+      .digest("hex");
+  }
+}
 
 export interface OgStat {
   value: string;
@@ -110,7 +176,7 @@ export function buildOgSvgNode(
   desc: string,
   stats?: OgStat[],
   mapImageDataUri?: string | null,
-): any {
+): Parameters<typeof satori>[0] {
   const hasStats = Boolean(stats && stats.length > 0);
   const statCount = stats ? stats.length : 0;
   const isSingleStat = statCount === 1;
@@ -365,7 +431,7 @@ export function buildOgSvgNode(
         },
       ],
     },
-  };
+  } as unknown as Parameters<typeof satori>[0];
 }
 
 export async function renderOgPngBuffer(opts: RenderOgOptions): Promise<Buffer> {

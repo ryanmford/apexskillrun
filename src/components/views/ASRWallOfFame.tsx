@@ -1,23 +1,79 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 import React, { useMemo, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, ArrowUpDown } from "lucide-react";
 import { useDataStore } from "../../store/useDataStore";
 import { useSettersDerived } from "../../hooks/useDerivedData";
 import { calculateWofStats } from "../../lib/asr-data";
 import {
   cn,
+  fixCountryEntity,
   getCombinedFlags,
   THEME,
 } from "../../lib/asr-utils";
 import { ASRSectionHeading } from "../common/ASRSectionHeading";
 import { ASRRankBadge } from "../ASRListItems";
-import { ASRPromotionBanner } from "../common/ASRPromotionBanner";
+import { ASRPromotionBanner, PromoType } from "../common/ASRPromotionBanner";
 import { WallOfFameSkeleton } from "../common/Skeletons";
 
 interface ASRWallOfFameProps {
-  onEntityClick: (type: string, data: any, options?: any) => void;
+  onEntityClick: (
+    type: string,
+    data: Record<string, unknown>,
+    options?: Record<string, unknown>,
+  ) => void;
   theme: "light" | "dark";
+}
+
+interface HofEntry extends Record<string, unknown> {
+  id?: string;
+  pKey?: string;
+  name: string;
+  country?: string;
+  flag?: string;
+  location?: string;
+  rating?: number;
+  pts?: number;
+  contributionScore?: number;
+  impact?: number;
+  sets?: number;
+  cities?: number;
+  countries?: number;
+  sends?: number;
+  firstSends?: number;
+}
+
+interface CountryMedalRow {
+  name: string;
+  flag: string;
+  gold: number;
+  silver: number;
+  bronze: number;
+  total: number;
+}
+
+type MedalSortKey = "gold" | "silver" | "bronze" | "total";
+
+const HOF_SECTIONS = [
+  { l: "TOP RATED", subtitle: "AVERAGE POINTS OF TOP 10 SENDS", k: "rating" },
+  { l: "MOST POINTS", subtitle: "TOTAL POINTS FROM ALL VERIFIED SENDS", k: "pts" },
+  { l: "MOST SENDS", subtitle: "TOTAL VERIFIED SENDS", k: "sends" },
+  { l: "MOST FIRST SENDS", subtitle: "FIRST TO SEND A CHALLENGE", k: "firstSends" },
+  { l: "MOST CITIES", subtitle: "TOTAL CITIES SENT IN", k: "cities" },
+  { l: "MOST COUNTRIES", subtitle: "TOTAL COUNTRIES SENT IN", k: "countries" },
+  { l: "MOST 🪙", subtitle: "COINS EARNED FROM SENDS, LEADS, & ASSISTS", k: "contributionScore" },
+  { l: "MOST IMPACT", subtitle: "TOTAL SENDS ON ALL CHALLENGES SET", k: "impact" },
+  { l: "MOST SETS", subtitle: "TOTAL SETS", k: "sets" },
+] as const;
+
+function formatHofVal(secKey: string, a: HofEntry): string | number {
+  if (secKey === "rating") return Number(a.rating || 0).toFixed(2);
+  if (secKey === "pts") return Number(a.pts || 0).toFixed(2);
+  if (secKey === "contributionScore") return Number(a.contributionScore || 0).toFixed(2);
+  if (secKey === "impact") return Number(a.impact || 0);
+  if (secKey === "sets") return Number(a.sets || 0);
+  if (secKey === "cities") return Number(a.cities || 0);
+  if (secKey === "countries") return Number(a.countries || 0);
+  const raw = a[secKey];
+  return typeof raw === "number" ? raw : 0;
 }
 
 export const ASRWallOfFame = React.memo(
@@ -27,8 +83,15 @@ export const ASRWallOfFame = React.memo(
     const lbAT = useDataStore((s) => s.lbAT);
     const atMet = useDataStore((s) => s.atMet);
     const cMet = useDataStore((s) => s.cMet);
+    const hasError = useDataStore((s) => s.hasError);
     const { settersWithImpact } = useSettersDerived();
     const [visibleCounts, setVisibleCounts] = useState<Record<string, number>>({});
+    const [medalSort, setMedalSort] = useState<MedalSortKey>("gold");
+
+    const promoType = useMemo<PromoType>(
+      () => (Math.random() < 0.5 ? "skool" : "setter"),
+      [],
+    );
 
     const stats = useMemo(() => {
       if (!data || data.length === 0) return null;
@@ -42,7 +105,116 @@ export const ASRWallOfFame = React.memo(
       );
     }, [data, lbAT, atMet, atPerfs, settersWithImpact, cMet]);
 
-    const hasError = useDataStore((s) => s.hasError);
+    const countryMedals = useMemo(() => {
+      if (!stats) return [];
+      const topStats = stats.topStats as Record<string, HofEntry[]>;
+      const tally = new Map<string, CountryMedalRow>();
+
+      for (const sec of HOF_SECTIONS) {
+        const items = topStats[sec.k] || [];
+        let currentRank = 1;
+        let prevValKey: string | null = null;
+
+        for (let i = 0; i < items.length; i++) {
+          const entry = items[i];
+          const valKey = String(formatHofVal(sec.k, entry));
+          if (i > 0 && valKey !== prevValKey) {
+            currentRank = i + 1;
+          }
+          prevValKey = valKey;
+          if (currentRank > 3) break;
+
+          const metaFallback =
+            (entry.pKey && atMet?.[entry.pKey]) ||
+            (entry.name && atMet?.[entry.name.toLowerCase()]);
+          const rawCountry = String(
+            entry.country || metaFallback?.country || "",
+          ).trim();
+          const rawFlag = String(
+            entry.flag || metaFallback?.flag || getCombinedFlags(entry) || "",
+          ).trim();
+
+          const resolved = fixCountryEntity(rawCountry, rawFlag);
+          const countryName = (resolved.name || "").trim();
+          if (!countryName || countryName === "UNKNOWN" || countryName === "UNAFFILIATED") {
+            continue;
+          }
+
+          const key = countryName.toUpperCase();
+          let row = tally.get(key);
+          if (!row) {
+            row = {
+              name: countryName,
+              flag: resolved.flag && resolved.flag !== "🏳️" ? resolved.flag : rawFlag || "🌍",
+              gold: 0,
+              silver: 0,
+              bronze: 0,
+              total: 0,
+            };
+            tally.set(key, row);
+          }
+
+          if (currentRank === 1) row.gold += 1;
+          else if (currentRank === 2) row.silver += 1;
+          else if (currentRank === 3) row.bronze += 1;
+          row.total += 1;
+        }
+      }
+
+      const sorted = Array.from(tally.values()).sort((a, b) => {
+        if (medalSort === "total") {
+          return (
+            b.total - a.total ||
+            b.gold - a.gold ||
+            b.silver - a.silver ||
+            b.bronze - a.bronze ||
+            a.name.localeCompare(b.name)
+          );
+        }
+        if (medalSort === "silver") {
+          return (
+            b.silver - a.silver ||
+            b.gold - a.gold ||
+            b.total - a.total ||
+            a.name.localeCompare(b.name)
+          );
+        }
+        if (medalSort === "bronze") {
+          return (
+            b.bronze - a.bronze ||
+            b.gold - a.gold ||
+            b.total - a.total ||
+            a.name.localeCompare(b.name)
+          );
+        }
+        return (
+          b.gold - a.gold ||
+          b.silver - a.silver ||
+          b.bronze - a.bronze ||
+          b.total - a.total ||
+          a.name.localeCompare(b.name)
+        );
+      });
+
+      let currentRank = 1;
+      return sorted.map((row, idx) => {
+        if (idx > 0) {
+          const prev = sorted[idx - 1];
+          const tied =
+            medalSort === "total"
+              ? row.total === prev.total && row.gold === prev.gold
+              : medalSort === "silver"
+                ? row.silver === prev.silver && row.gold === prev.gold
+                : medalSort === "bronze"
+                  ? row.bronze === prev.bronze && row.gold === prev.gold
+                  : row.gold === prev.gold &&
+                    row.silver === prev.silver &&
+                    row.bronze === prev.bronze;
+          if (!tied) currentRank = idx + 1;
+        }
+        return { ...row, rank: currentRank };
+      });
+    }, [atMet, medalSort, stats]);
 
     if (!stats) {
       if (hasError) {
@@ -61,19 +233,12 @@ export const ASRWallOfFame = React.memo(
       return <WallOfFameSkeleton />;
     }
 
-    const sections = [
-      { l: "TOP RATED", subtitle: "AVERAGE POINTS OF TOP 10 SENDS", k: "rating" },
-      { l: "MOST POINTS", subtitle: "TOTAL POINTS FROM ALL VERIFIED SENDS", k: "pts" },
-      { l: "MOST SENDS", subtitle: "TOTAL VERIFIED SENDS", k: "sends" },
-      { l: "MOST FIRST SENDS", subtitle: "FIRST TO SEND A CHALLENGE", k: "firstSends" },
-      { l: "MOST CITIES", subtitle: "TOTAL CITIES SENT IN", k: "cities" },
-      { l: "MOST COUNTRIES", subtitle: "TOTAL COUNTRIES SENT IN", k: "countries" },
-      { l: "MOST 🪙", subtitle: "COINS EARNED FROM SENDS, LEADS, & ASSISTS", k: "contributionScore" },
-      { l: "MOST IMPACT", subtitle: "TOTAL SENDS ON ALL CHALLENGES SET", k: "impact" },
-      { l: "MOST SETS", subtitle: "TOTAL SETS", k: "sets" },
+    const tocItems = [
+      ...HOF_SECTIONS.map((sec) => ({ l: sec.l, id: `hof-${sec.k}` })),
+      ...(countryMedals.length > 0
+        ? [{ l: "COUNTRY MEDALS", id: "hof-countries-medals" }]
+        : []),
     ];
-
-    const tocItems = sections.map((sec) => ({ l: sec.l, id: `hof-${sec.k}` }));
 
     const scrollToSection = (id: string) => {
       const el = document.getElementById(id);
@@ -121,11 +286,11 @@ export const ASRWallOfFame = React.memo(
                   type="button"
                   onClick={() => scrollToSection(item.id)}
                   className={cn(
-                    "rounded-2xl px-2.5 py-1.5 xs:px-3 xs:py-2 flex items-center justify-center text-center transition-all duration-150 select-none cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 active:scale-[0.97] border min-h-[38px] xs:min-h-[42px] max-h-[46px]",
+                    "rounded-2xl px-2.5 py-1.5 xs:px-3 xs:py-2 flex items-center justify-center text-center transition-all duration-150 select-none cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 active:scale-[0.97] border min-h-[38px] xs:min-h-[42px] max-h-[46px]",
                     isLastOdd ? "col-span-2 min-h-[40px] xs:min-h-[44px] max-h-[48px] py-2" : "",
                     theme === "dark"
-                      ? "bg-zinc-900/60 hover:bg-zinc-800/80 active:bg-blue-500/20 text-zinc-100 hover:text-white border-white/10 hover:border-blue-500/40 shadow-sm"
-                      : "bg-white hover:bg-zinc-50 active:bg-blue-500/10 text-zinc-800 hover:text-black border-zinc-200/90 hover:border-blue-500/40 shadow-xs"
+                      ? "bg-zinc-900/60 hover:bg-zinc-800/80 active:bg-purple-500/20 text-zinc-100 hover:text-white border-white/10 hover:border-purple-500/40 shadow-sm"
+                      : "bg-white hover:bg-zinc-50 active:bg-purple-500/10 text-zinc-800 hover:text-black border-zinc-200/90 hover:border-purple-500/40 shadow-xs",
                   )}
                 >
                   <span
@@ -133,7 +298,7 @@ export const ASRWallOfFame = React.memo(
                       "font-black uppercase tracking-wider",
                       isLastOdd
                         ? "text-[11.5px] xs:text-[12.5px] flex items-center justify-center gap-1.5"
-                        : "text-[10.5px] xs:text-[11.5px] leading-tight"
+                        : "text-[10.5px] xs:text-[11.5px] leading-tight",
                     )}
                   >
                     {item.l}
@@ -149,7 +314,7 @@ export const ASRWallOfFame = React.memo(
               type="button"
               onClick={() => scrollToSection(tocItems[0]?.id || "hof-rating")}
               aria-label="Jump to first top 20 rankings"
-              className="flex items-center justify-center w-10 h-10 text-zinc-400 hover:text-zinc-200 dark:text-zinc-500 dark:hover:text-zinc-200 active:scale-90 transition-all duration-200 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-full"
+              className="flex items-center justify-center w-10 h-10 text-zinc-400 hover:text-zinc-200 dark:text-zinc-500 dark:hover:text-zinc-200 active:scale-90 transition-all duration-200 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-full"
             >
               <ChevronDown size={22} strokeWidth={2.25} className="animate-bounce" />
             </button>
@@ -162,7 +327,7 @@ export const ASRWallOfFame = React.memo(
               "hidden sm:block p-2.5 sm:p-3.5 rounded-[1.6rem] border transition-all duration-300",
               theme === "dark"
                 ? "bg-zinc-900/40 border-white/5"
-                : "bg-zinc-50/90 border-zinc-200/80 shadow-sm"
+                : "bg-zinc-50/90 border-zinc-200/80 shadow-sm",
             )}
           >
             <div className="flex flex-wrap gap-1.5 sm:gap-2">
@@ -172,10 +337,10 @@ export const ASRWallOfFame = React.memo(
                   type="button"
                   onClick={() => scrollToSection(item.id)}
                   className={cn(
-                    "px-2.5 sm:px-3 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black uppercase tracking-wider transition-all duration-150 select-none cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    "px-2.5 sm:px-3 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black uppercase tracking-wider transition-all duration-150 select-none cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                     theme === "dark"
-                      ? "bg-white/[0.04] hover:bg-white/[0.08] active:bg-blue-500/20 text-zinc-300 hover:text-white border border-white/5 hover:border-blue-500/40 active:scale-95"
-                      : "bg-white hover:bg-zinc-100 active:bg-blue-500/10 text-zinc-700 hover:text-black border border-zinc-200/90 hover:border-blue-500/40 shadow-xs active:scale-95"
+                      ? "bg-white/[0.04] hover:bg-white/[0.08] active:bg-purple-500/20 text-zinc-300 hover:text-white border border-white/5 hover:border-purple-500/40 active:scale-95"
+                      : "bg-white hover:bg-zinc-100 active:bg-purple-500/10 text-zinc-700 hover:text-black border border-zinc-200/90 hover:border-purple-500/40 shadow-xs active:scale-95",
                   )}
                 >
                   {item.l}
@@ -187,7 +352,7 @@ export const ASRWallOfFame = React.memo(
 
         {/* Leaderboard Grids */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 md:gap-8 px-4 sm:px-6">
-          {sections.map((sec) => (
+          {HOF_SECTIONS.map((sec) => (
             <div
               key={sec.k}
               id={`hof-${sec.k}`}
@@ -208,23 +373,13 @@ export const ASRWallOfFame = React.memo(
                 <div className="flex flex-col divide-y divide-zinc-800/10">
                   {(() => {
                     const limit = visibleCounts[sec.k] || 10;
-                    const items = (stats.topStats as Record<string, any[]>)[sec.k] || [];
-                    const isSetterBoard = ["impact", "sets"].includes(sec.k);
-                    const formatDisplayVal = (a: any) => {
-                      if (sec.k === "rating") return (a.rating || 0).toFixed(2);
-                      if (sec.k === "pts") return (a.pts || 0).toFixed(2);
-                      if (sec.k === "contributionScore") return (a.contributionScore || 0).toFixed(2);
-                      if (sec.k === "impact") return a.impact || 0;
-                      if (sec.k === "sets") return a.sets || 0;
-                      if (sec.k === "cities") return a.cities || 0;
-                      if (sec.k === "countries") return a.countries || 0;
-                      return a[sec.k] || 0;
-                    };
+                    const items = (stats.topStats as Record<string, HofEntry[]>)[sec.k] || [];
+                    const isSetterBoard = sec.k === "impact" || sec.k === "sets";
 
                     let currentRank = 1;
                     let prevValKey: string | null = null;
-                    const rankedVisibleItems = items.slice(0, limit).map((a: any, i: number) => {
-                      const displayVal = formatDisplayVal(a);
+                    const rankedVisibleItems = items.slice(0, limit).map((a, i) => {
+                      const displayVal = formatHofVal(sec.k, a);
                       const valKey = String(displayVal);
                       if (i > 0 && valKey !== prevValKey) {
                         currentRank = i + 1;
@@ -235,18 +390,19 @@ export const ASRWallOfFame = React.memo(
 
                     return (
                       <>
-                        {rankedVisibleItems.map(({ a, displayVal, rank }, i: number) => {
+                        {rankedVisibleItems.map(({ a, displayVal, rank }, i) => {
                           const isTop3 = rank <= 3;
                           const isFirst = rank === 1;
                           const flags = getCombinedFlags(a);
                           const hoverClass =
                             theme === "dark"
-                              ? "hover:bg-blue-500/10"
-                              : "hover:bg-blue-500/5";
+                              ? "hover:bg-purple-500/10"
+                              : "hover:bg-purple-500/5";
 
                           return (
                             <button
                               key={a.id || a.pKey || i}
+                              type="button"
                               onClick={() =>
                                 onEntityClick(
                                   isSetterBoard ? "setter" : "player",
@@ -255,9 +411,9 @@ export const ASRWallOfFame = React.memo(
                                 )
                               }
                               className={cn(
-                                "flex items-center justify-between py-1.5 xs:py-2 sm:py-5 px-3.5 sm:px-6 transition-colors duration-150 group relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-inset select-none",
+                                "flex items-center justify-between py-1.5 xs:py-2 sm:py-5 px-3.5 sm:px-6 transition-colors duration-150 group relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-inset select-none",
                                 hoverClass,
-                                isFirst && (theme === "dark" ? "bg-white/[0.02]" : "bg-black/[0.02]")
+                                isFirst && (theme === "dark" ? "bg-white/[0.02]" : "bg-black/[0.02]"),
                               )}
                             >
                               <div className="flex items-center gap-2.5 sm:gap-4 min-w-0 z-10 relative flex-1 pr-2 sm:pr-4">
@@ -269,7 +425,9 @@ export const ASRWallOfFame = React.memo(
                                       theme === "dark"
                                         ? "text-zinc-100"
                                         : "text-zinc-900",
-                                      isFirst ? "text-zinc-900 dark:text-white group-hover:text-blue-500" : "group-hover:text-blue-500"
+                                      isFirst
+                                        ? "text-zinc-900 dark:text-white group-hover:text-purple-500"
+                                        : "group-hover:text-purple-500",
                                     )}
                                   >
                                     {flags} {a.name}
@@ -279,7 +437,7 @@ export const ASRWallOfFame = React.memo(
                               <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0 text-right z-10 relative">
                                 <span
                                   className={cn(
-                                    "text-[13px] xs:text-[14px] sm:text-[24px] lg:text-[28px] font-mono font-black tracking-tight whitespace-nowrap transition-all tabular-nums text-right group-hover:text-blue-500",
+                                    "text-[13px] xs:text-[14px] sm:text-[24px] lg:text-[28px] font-mono font-black tracking-tight whitespace-nowrap transition-all tabular-nums text-right group-hover:text-purple-500",
                                     theme === "dark" ? "text-white" : "text-zinc-900",
                                     isTop3 ? "scale-105 sm:scale-110" : "opacity-100",
                                   )}
@@ -300,7 +458,7 @@ export const ASRWallOfFame = React.memo(
                           <div className="flex justify-center p-2.5 sm:p-4">
                             <button
                               type="button"
-                              className="group flex flex-col items-center gap-0.5 px-6 py-1.5 sm:py-3 bg-transparent hover:bg-black/5 dark:hover:bg-white/5 active:bg-black/10 dark:active:bg-white/10 active:scale-[0.98] text-[9.5px] sm:text-[10px] font-black tracking-widest uppercase text-zinc-400 hover:text-blue-500 active:text-blue-500 transition-all duration-300 rounded-2xl cursor-pointer"
+                              className="group flex flex-col items-center gap-0.5 px-6 py-1.5 sm:py-3 bg-transparent hover:bg-black/5 dark:hover:bg-white/5 active:bg-black/10 dark:active:bg-white/10 active:scale-[0.98] text-[9.5px] sm:text-[10px] font-black tracking-widest uppercase text-zinc-400 hover:text-purple-500 active:text-purple-500 transition-all duration-300 rounded-2xl cursor-pointer"
                               onClick={() =>
                                 setVisibleCounts((prev) => ({
                                   ...prev,
@@ -323,15 +481,106 @@ export const ASRWallOfFame = React.memo(
           ))}
         </div>
 
+        {/* Country Podium / Medal Tally */}
+        {countryMedals.length > 0 && (
+          <div
+            id="hof-countries-medals"
+            className="scroll-mt-[calc(var(--safe-top)+5.5rem)] sm:scroll-mt-28 px-4 sm:px-6 flex flex-col gap-3 sm:gap-5"
+          >
+            <ASRSectionHeading
+              title="COUNTRY MEDAL TABLE"
+              subtitle="HALL OF FAME TOP-3 PODIUMS ACROSS ALL 9 BOARDS"
+              theme={theme}
+              className="pt-2 sm:pt-4 pb-0.5"
+            />
+            <div
+              className={cn(
+                "rounded-2xl sm:rounded-[2.5rem] overflow-hidden shadow-xl",
+                THEME.BENTO_CARD(theme),
+              )}
+            >
+              {/* Sortable Header Row */}
+              <div
+                className={cn(
+                  "grid grid-cols-[1fr_repeat(4,54px)] sm:grid-cols-[1fr_repeat(4,82px)] items-center px-3.5 sm:px-6 py-3 border-b text-[10px] font-black uppercase tracking-widest",
+                  theme === "dark"
+                    ? "border-white/10 text-zinc-400 bg-white/[0.02]"
+                    : "border-black/8 text-zinc-500 bg-black/[0.02]",
+                )}
+              >
+                <span>COUNTRY</span>
+                {(
+                  [
+                    { key: "gold", label: "🥇" },
+                    { key: "silver", label: "🥈" },
+                    { key: "bronze", label: "🥉" },
+                    { key: "total", label: "TOTAL" },
+                  ] as const
+                ).map((col) => {
+                  const active = medalSort === col.key;
+                  return (
+                    <button
+                      key={col.key}
+                      type="button"
+                      onClick={() => setMedalSort(col.key)}
+                      className={cn(
+                        "flex items-center justify-end gap-1 cursor-pointer transition-colors",
+                        active ? "text-purple-500" : "hover:text-current",
+                      )}
+                    >
+                      <span>{col.label}</span>
+                      <ArrowUpDown size={10} className={active ? "opacity-100" : "opacity-35"} />
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="divide-y divide-zinc-800/10">
+                {countryMedals.map((c) => (
+                  <button
+                    key={c.name}
+                    type="button"
+                    onClick={() =>
+                      onEntityClick("region", {
+                        name: c.name,
+                        flag: c.flag,
+                        country: c.name,
+                        type: "country",
+                      })
+                    }
+                    className={cn(
+                      "w-full grid grid-cols-[1fr_repeat(4,54px)] sm:grid-cols-[1fr_repeat(4,82px)] items-center px-3.5 sm:px-6 py-2.5 sm:py-3.5 text-left transition-colors group",
+                      theme === "dark" ? "hover:bg-purple-500/10" : "hover:bg-purple-500/5",
+                    )}
+                  >
+                    <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0 pr-2">
+                      <ASRRankBadge rank={c.rank} />
+                      <span className="text-base leading-none shrink-0">{c.flag}</span>
+                      <span className="font-display font-black text-xs sm:text-base uppercase truncate group-hover:text-purple-500 transition-colors">
+                        {c.name}
+                      </span>
+                    </div>
+                    <span className="font-mono tabular-nums text-xs sm:text-base font-black text-right">
+                      {c.gold}
+                    </span>
+                    <span className="font-mono tabular-nums text-xs sm:text-base font-black text-right opacity-80">
+                      {c.silver}
+                    </span>
+                    <span className="font-mono tabular-nums text-xs sm:text-base font-black text-right opacity-70">
+                      {c.bronze}
+                    </span>
+                    <span className="font-mono tabular-nums text-xs sm:text-base font-black text-right text-purple-500">
+                      {c.total}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
         <div className="px-4 sm:px-6 mt-8">
-          <ASRPromotionBanner
-            type={
-              ["skool", "setter"][
-                Math.floor(Math.random() * 2)
-              ] as any
-            }
-            theme={theme}
-          />
+          <ASRPromotionBanner type={promoType} theme={theme} />
         </div>
       </div>
     );

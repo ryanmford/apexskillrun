@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { useState, useMemo, useEffect, useRef, useDeferredValue, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -21,6 +20,8 @@ import { useAppStore, RecentSearchItem } from "../../store/useAppStore";
 import { useAppNavigation } from "../../hooks/useDerivedData";
 import { useModalBehavior, hasBlockingModalForSearch } from "../../hooks/useModalBehavior";
 import { cn, normalizeForSearch, getSkillRating, getSkillTierConfig } from "../../lib/asr-utils";
+import { buildSearchLocations } from "../../lib/asr-snapshot";
+import { PlayerProfile, SearchLocationItem } from "../../types";
 import { ASREmptyState } from "./ASREmptyState";
 
 interface CommandItem {
@@ -46,7 +47,9 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
   const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
   const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
   const settersList = useDataStore((s) => s.settersList);
-  const teamsAggregated = useDataStore((s) => s.teamsAggregated);
+  const teamList_gyms_AT = useDataStore((s) => s.teamList_gyms_AT);
+  const teamList_teams_AT = useDataStore((s) => s.teamList_teams_AT);
+  const precomputedLocations = useDataStore((s) => s.searchLocations);
 
   const { navigateToEntity } = useAppNavigation();
   const navigate = useNavigate();
@@ -111,9 +114,9 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
     }
   }, [isOpen]);
 
-  const allPlayers = useMemo(() => {
+  const allPlayers = useMemo<PlayerProfile[]>(() => {
     const seen = new Set<string>();
-    const out: any[] = [];
+    const out: PlayerProfile[] = [];
     for (const p of [...playerList_M_AT, ...playerList_F_AT]) {
       if (!p || p.isDivider) continue;
       const key = p.pKey || p.name;
@@ -129,42 +132,24 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
     if (!pinnedPlayerKey) return null;
     return (
       allPlayers.find(
-        (p) => p.pKey === pinnedPlayerKey || normalizeForSearch(p.name) === normalizeForSearch(pinnedPlayerKey),
+        (p) =>
+          p.pKey === pinnedPlayerKey ||
+          normalizeForSearch(p.name) === normalizeForSearch(pinnedPlayerKey),
       ) || null
     );
   }, [pinnedPlayerKey, allPlayers]);
 
-  const locationsList = useMemo(() => {
-    const locationMap = new Map<string, any>();
-    masterSkillList.forEach((c: any) => {
-      if (!c.isDivider && (c.city || c.stateProv || c.country)) {
-        const city = c.city || "";
-        const stateProv = c.stateProv || "";
-        const country = c.country || "";
-        const locKey = normalizeForSearch(`${city}, ${stateProv}, ${country}`);
-        if (!locationMap.has(locKey)) {
-          const locName = [city, stateProv, country].filter(Boolean).join(", ");
-          locationMap.set(locKey, {
-            name: locName,
-            city,
-            stateProv,
-            country,
-            flag: c.flag || "📍",
-            skillCount: 1,
-            searchKey: normalizeForSearch(locName),
-          });
-        } else {
-          locationMap.get(locKey).skillCount++;
-        }
-      }
-    });
-    return Array.from(locationMap.values());
-  }, [masterSkillList]);
+  const locationsList = useMemo<SearchLocationItem[]>(() => {
+    if (precomputedLocations && precomputedLocations.length > 0) {
+      return precomputedLocations;
+    }
+    return buildSearchLocations(masterSkillList);
+  }, [masterSkillList, precomputedLocations]);
 
   const selectEntity = useCallback(
     (
       type: "player" | "challenge" | "setter" | "gym" | "team" | "location",
-      data: any,
+      data: Record<string, unknown>,
       recentMeta?: RecentSearchItem,
     ) => {
       if (recentMeta) {
@@ -190,12 +175,16 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
           meta: `${pinnedPlayer.rating ? Number(pinnedPlayer.rating).toFixed(2) : "0.00"} Rating · ${pinnedPlayer.challenges || 0} Challenges`,
           icon: <Pin size={15} className="text-purple-500" />,
           onSelect: () =>
-            selectEntity("player", pinnedPlayer, {
-              type: "player",
-              name: pinnedPlayer.name,
-              pKey: pinnedPlayer.pKey,
-              flag: pinnedPlayer.flag,
-            }),
+            selectEntity(
+              "player",
+              pinnedPlayer as unknown as Record<string, unknown>,
+              {
+                type: "player",
+                name: pinnedPlayer.name,
+                pKey: pinnedPlayer.pKey,
+                flag: pinnedPlayer.flag,
+              },
+            ),
         });
       }
 
@@ -212,20 +201,38 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
               const found = allPlayers.find(
                 (p) => (recent.pKey && p.pKey === recent.pKey) || p.name === recent.name,
               );
-              selectEntity("player", found || { name: recent.name, pKey: recent.pKey });
+              selectEntity(
+                "player",
+                (found as unknown as Record<string, unknown>) || {
+                  name: recent.name,
+                  pKey: recent.pKey,
+                },
+              );
             } else if (recent.type === "challenge") {
-              const found = masterSkillList.find((c: any) => c.name === recent.name);
-              selectEntity("challenge", found || { name: recent.name });
+              const found = masterSkillList.find((c) => c.name === recent.name);
+              selectEntity(
+                "challenge",
+                (found as unknown as Record<string, unknown>) || { name: recent.name },
+              );
             } else if (recent.type === "setter") {
-              const found = settersList.find((s: any) => s.name === recent.name);
-              selectEntity("setter", found || { name: recent.name });
+              const found = settersList.find((s) => s.name === recent.name);
+              selectEntity(
+                "setter",
+                (found as unknown as Record<string, unknown>) || { name: recent.name },
+              );
             } else if (recent.type === "gym") {
               selectEntity("gym", { name: recent.name, category: "gyms" });
             } else if (recent.type === "team") {
               selectEntity("team", { name: recent.name, category: "teams" });
             } else if (recent.type === "region") {
               const found = locationsList.find((l) => l.name === recent.name);
-              selectEntity("location", found || { name: recent.name, flag: recent.flag || "📍" });
+              selectEntity(
+                "location",
+                (found as unknown as Record<string, unknown>) || {
+                  name: recent.name,
+                  flag: recent.flag || "📍",
+                },
+              );
             }
           },
         });
@@ -248,7 +255,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
           id: "jump-challenges",
           section: "Quick Jumps",
           label: "Challenge Map",
-          meta: `${masterSkillList.filter((c: any) => !c.isDivider).length} outdoor challenges`,
+          meta: `${masterSkillList.filter((c) => !c.isDivider).length} outdoor challenges`,
           icon: <Compass size={15} className="opacity-65" />,
           onSelect: () => {
             handleClose();
@@ -298,15 +305,17 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
 
     // 1. Challenges
     const matchedChallenges = masterSkillList
-      .filter((c: any) => {
+      .filter((c) => {
         if (!c || c.isDivider) return false;
-        const key = c.searchKey || normalizeForSearch(`${c.name} ${c.city} ${c.stateProv} ${c.country}`);
+        const key =
+          c.searchKey ||
+          normalizeForSearch(`${c.name} ${c.city} ${c.stateProv} ${c.country}`);
         return terms.every((t) => key.includes(t));
       })
-      .sort((a: any, b: any) => (b.totalAllTimeRuns || 0) - (a.totalAllTimeRuns || 0))
+      .sort((a, b) => (b.totalAllTimeRuns || 0) - (a.totalAllTimeRuns || 0))
       .slice(0, 8);
 
-    matchedChallenges.forEach((c: any) => {
+    matchedChallenges.forEach((c) => {
       const rating = getSkillRating(c);
       const tier = getSkillTierConfig(rating);
       const loc = [c.city, c.country].filter(Boolean).join(", ");
@@ -318,7 +327,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         icon: <MapPin size={15} style={{ color: tier.pinHex }} />,
         accentHex: tier.pinHex,
         onSelect: () =>
-          selectEntity("challenge", c, {
+          selectEntity("challenge", c as unknown as Record<string, unknown>, {
             type: "challenge",
             name: c.name,
             flag: c.flag,
@@ -328,18 +337,23 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
 
     // 2. Players
     const matchedPlayers = allPlayers
-      .filter((p: any) => {
+      .filter((p) => {
+        const teamNames = Array.isArray(p.teams)
+          ? p.teams
+              .map((t) => (typeof t === "string" ? t : (t as { name?: string })?.name || ""))
+              .join(" ")
+          : "";
         const key =
           p.searchKey ||
           normalizeForSearch(
-            `${p.name} ${p.igHandle} ${p.teams?.map((t: any) => t.name).join(" ")} ${p.location} ${p.homeGym}`,
+            `${p.name} ${p.igHandle || ""} ${teamNames} ${p.location || ""} ${p.homeGym || ""}`,
           );
         return terms.every((t) => key.includes(t));
       })
-      .sort((a: any, b: any) => (b.rating || 0) - (a.rating || 0))
+      .sort((a, b) => (b.rating || 0) - (a.rating || 0))
       .slice(0, 8);
 
-    matchedPlayers.forEach((p: any) => {
+    matchedPlayers.forEach((p) => {
       out.push({
         id: `player-${p.pKey || p.name}`,
         section: "Players",
@@ -347,7 +361,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         meta: `${Number(p.rating || 0).toFixed(2)} Rating · ${p.sends || 0} sends`,
         icon: <User size={15} className="opacity-65" />,
         onSelect: () =>
-          selectEntity("player", p, {
+          selectEntity("player", p as unknown as Record<string, unknown>, {
             type: "player",
             name: p.name,
             pKey: p.pKey,
@@ -358,15 +372,15 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
 
     // 3. Setters
     const matchedSetters = (settersList || [])
-      .filter((s: any) => {
+      .filter((s) => {
         if (!s || s.isDivider) return false;
         const key = normalizeForSearch(`${s.name} ${s.location || ""}`);
         return terms.every((t) => key.includes(t));
       })
-      .sort((a: any, b: any) => (b.impact || 0) - (a.impact || 0))
+      .sort((a, b) => (b.impact || 0) - (a.impact || 0))
       .slice(0, 5);
 
-    matchedSetters.forEach((s: any) => {
+    matchedSetters.forEach((s) => {
       out.push({
         id: `setter-${s.name}`,
         section: "Setters",
@@ -374,7 +388,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         meta: `${s.sets || 0} sets · ${s.impact || 0} impact`,
         icon: <Wrench size={15} className="opacity-65" />,
         onSelect: () =>
-          selectEntity("setter", s, {
+          selectEntity("setter", s as unknown as Record<string, unknown>, {
             type: "setter",
             name: s.name,
           }),
@@ -382,14 +396,14 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
     });
 
     // 4. Gyms & Teams
-    const gymsArr = (teamsAggregated as any)?.gyms?.allTime || [];
-    const teamsArr = (teamsAggregated as any)?.teams?.allTime || [];
+    const gymsArr = teamList_gyms_AT || [];
+    const teamsArr = teamList_teams_AT || [];
 
     gymsArr
-      .filter((g: any) => terms.every((t) => (g.searchKey || normalizeForSearch(g.name)).includes(t)))
-      .sort((a: any, b: any) => (b.pts || 0) - (a.pts || 0))
+      .filter((g) => terms.every((t) => (g.searchKey || normalizeForSearch(g.name)).includes(t)))
+      .sort((a, b) => (b.pts || 0) - (a.pts || 0))
       .slice(0, 5)
-      .forEach((g: any) => {
+      .forEach((g) => {
         out.push({
           id: `gym-${g.name}`,
           section: "Gyms",
@@ -397,15 +411,21 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
           meta: `${Number(g.pts || 0).toFixed(2)} pts`,
           icon: <Users size={15} className="opacity-65" />,
           onSelect: () =>
-            selectEntity("gym", { ...g, category: "gyms" }, { type: "gym", name: g.name }),
+            selectEntity(
+              "gym",
+              { ...(g as unknown as Record<string, unknown>), category: "gyms" },
+              { type: "gym", name: g.name },
+            ),
         });
       });
 
     teamsArr
-      .filter((t: any) => terms.every((term) => (t.searchKey || normalizeForSearch(t.name)).includes(term)))
-      .sort((a: any, b: any) => (b.pts || 0) - (a.pts || 0))
+      .filter((t) =>
+        terms.every((term) => (t.searchKey || normalizeForSearch(t.name)).includes(term)),
+      )
+      .sort((a, b) => (b.pts || 0) - (a.pts || 0))
       .slice(0, 5)
-      .forEach((t: any) => {
+      .forEach((t) => {
         out.push({
           id: `team-${t.name}`,
           section: "Teams",
@@ -413,24 +433,32 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
           meta: `${Number(t.pts || 0).toFixed(2)} pts`,
           icon: <Users size={15} className="opacity-65" />,
           onSelect: () =>
-            selectEntity("team", { ...t, category: "teams" }, { type: "team", name: t.name }),
+            selectEntity(
+              "team",
+              { ...(t as unknown as Record<string, unknown>), category: "teams" },
+              { type: "team", name: t.name },
+            ),
         });
       });
 
     // 5. Regions
     locationsList
-      .filter((l) => terms.every((t) => l.searchKey.includes(t)))
-      .sort((a, b) => (b.skillCount || 0) - (a.skillCount || 0))
+      .filter((l) => terms.every((t) => (l.normName || normalizeForSearch(l.name)).includes(t)))
+      .sort((a, b) => (b.count || 0) - (a.count || 0))
       .slice(0, 5)
       .forEach((l) => {
         out.push({
           id: `loc-${l.name}`,
           section: "Regions",
           label: l.name,
-          meta: `${l.skillCount} challenges`,
+          meta: `${l.count} challenges`,
           icon: <span className="text-sm leading-none">{l.flag}</span>,
           onSelect: () =>
-            selectEntity("location", l, { type: "region", name: l.name, flag: l.flag }),
+            selectEntity("location", l as unknown as Record<string, unknown>, {
+              type: "region",
+              name: l.name,
+              flag: l.flag,
+            }),
         });
       });
 
@@ -442,7 +470,8 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
     allPlayers,
     masterSkillList,
     settersList,
-    teamsAggregated,
+    teamList_gyms_AT,
+    teamList_teams_AT,
     locationsList,
     selectEntity,
     handleClose,

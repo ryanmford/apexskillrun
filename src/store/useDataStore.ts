@@ -4,6 +4,7 @@ import type {
   SkillData,
   SetterProfile,
   TeamProfile,
+  SearchLocationItem,
 } from "../types";
 import type {
   ChallengeDetailPayload,
@@ -35,6 +36,7 @@ interface ASRDataState {
 
   // Computed Data
   masterSkillList: SkillData[];
+  searchLocations: SearchLocationItem[];
   kpiStats: Record<string, any> | null;
   kpiTrends: Record<string, { value: number }[]> | null;
   settersWithImpact: SetterProfile[];
@@ -132,6 +134,7 @@ export const useDataStore = create<ASRDataState>((set) => {
     weeklySendActivity: [],
 
     masterSkillList: [],
+    searchLocations: [],
     kpiStats: null,
     kpiTrends: null,
     settersWithImpact: [],
@@ -188,6 +191,15 @@ export const useDataStore = create<ASRDataState>((set) => {
           (payload.atPerfs && Object.keys(payload.atPerfs).length > 0
             ? "full"
             : state.snapshotKind);
+
+        // Never downgrade an already-hydrated full snapshot back to a directory snapshot
+        if (state.snapshotKind === "full" && nextKind === "directory" && state.data.length > 0) {
+          return {
+            ...state,
+            lastUpdated: payload.lastUpdated ?? state.lastUpdated,
+            hasPartialError: payload.hasPartialError ?? state.hasPartialError,
+          };
+        }
 
         // When refreshing a directory snapshot, preserve any already-hydrated per-entity slices
         if (nextKind === "directory" && state.snapshotKind === "directory") {

@@ -9,6 +9,7 @@ import {
   sortAnnotationsByTime,
   formatAnnotatorTimer,
   stepFrameTime,
+  buildHdRenderNodeScript,
 } from "../annotator-utils";
 
 const sampleAnnotations: Annotation[] = [
@@ -117,5 +118,15 @@ describe("ASR Video Annotator Utilities", () => {
     expect(stepFrameTime(1.0, 1, 30, 10)).toBeCloseTo(1 + 1 / 30, 5);
     expect(stepFrameTime(0.01, -5, 30, 10)).toBe(0);
     expect(stepFrameTime(9.99, 5, 30, 10)).toBe(10);
+  });
+
+  it("generates a real standalone Node.js HD render script using execFileSync and @resvg/resvg-js", () => {
+    const script = buildHdRenderNodeScript(sampleAnnotations, "clip_raw.mov", 60);
+    expect(script).toContain('import { execFileSync } from "node:child_process"');
+    expect(script).toContain('import { Resvg } from "@resvg/resvg-js"');
+    expect(script).toContain('const INPUT_VIDEO = process.argv[2] || "clip_raw.mov"');
+    expect(script).toContain("const TARGET_FPS = 60");
+    // Ensure annotations are sorted chronologically in output (a1 before a2)
+    expect(script.indexOf('"id": "a1"')).toBeLessThan(script.indexOf('"id": "a2"'));
   });
 });

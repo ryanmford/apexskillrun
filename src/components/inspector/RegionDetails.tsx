@@ -1,6 +1,13 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { useLocation, useSearchParams } from "react-router-dom";
-import { cn, normalizeName, fixCountryEntity, getCombinedFlags, matchesRegionTarget } from "../../lib/asr-utils";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { MapPin } from "lucide-react";
+import {
+  cn,
+  normalizeName,
+  fixCountryEntity,
+  getCombinedFlags,
+  matchesRegionTarget,
+} from "../../lib/asr-utils";
 import { ASRStatCard } from "../common/ASRStatCard";
 import { FallbackAvatar } from "../common/FallbackAvatar";
 import { ProfileHeader, InspectorTabContainer } from "./InspectorComponents";
@@ -11,13 +18,28 @@ import { ModalScrollContext } from "../common/ASRBaseModal";
 import { ASREmptyState } from "../common/ASREmptyState";
 import { useDataStore } from "../../store/useDataStore";
 
-import { ASRDataContext } from "../../types";
+import { ASRDataContext, PlayerProfile, SkillData } from "../../types";
 
 interface RegionDetailsProps {
-  region: { name: string; flag?: string };
+  region: { name: string; flag?: string; city?: string; country?: string; type?: string };
   dataContext: ASRDataContext;
-  onEntityClick: (type: string, data: Record<string, unknown> | string | { name?: string; pKey?: string }) => void;
+  onEntityClick: (
+    type: string,
+    data: Record<string, unknown> | string | { name?: string; pKey?: string },
+  ) => void;
   theme: "light" | "dark";
+}
+
+interface RankedRegionalSkill extends SkillData {
+  sends: number;
+  pKey: string;
+  rank: number;
+}
+
+interface RankedRegionalPlayer extends PlayerProfile {
+  sends: number;
+  pts: number;
+  rank: number;
 }
 
 export const RegionDetails = React.memo(
@@ -25,14 +47,15 @@ export const RegionDetails = React.memo(
     const { atMet = {} } = dataContext || {};
     const [searchParams, setSearchParams] = useSearchParams();
     const location = useLocation();
+    const navigate = useNavigate();
 
     const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
     const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
 
     const allTimeRankedPKeys = useMemo(() => {
       const pKeys = new Set<string>();
-      [...(playerList_M_AT || []), ...(playerList_F_AT || [])].forEach((p: any) => {
-        if (p.currentRank !== "UR" && !p.isDivider) {
+      [...(playerList_M_AT || []), ...(playerList_F_AT || [])].forEach((p) => {
+        if (p && p.currentRank !== "UR" && !p.isDivider) {
           pKeys.add(p.pKey || normalizeName(p.name));
         }
       });
@@ -41,7 +64,7 @@ export const RegionDetails = React.memo(
 
     const urlTab = searchParams.get("tab");
     const validTabs = ["players", "challenges"];
-    const initialTabSafe = validTabs.includes(urlTab as string) ? (urlTab as string) : "players";
+    const initialTabSafe = validTabs.includes(urlTab || "") ? (urlTab as string) : "players";
     const [uiTab, setUiTab] = useState(initialTabSafe);
     const [contentTab, setContentTab] = useState(initialTabSafe);
 
@@ -62,24 +85,32 @@ export const RegionDetails = React.memo(
       }
     };
 
-    const regionNameUpper = region.name.toUpperCase().replace(/[\uD83C][\uDDE6-\uDDFF]|\p{Extended_Pictographic}/gu, '').trim();
-    const parts = regionNameUpper.split(",");
-    const potentialCountry = parts[parts.length - 1]?.trim() || "";
+    const regionNameUpper = region.name
+      .toUpperCase()
+      .replace(/[\uD83C][\uDDE6-\uDDFF]|\p{Extended_Pictographic}/gu, "")
+      .trim();
+    const parts = regionNameUpper.split(",").map((s) => s.trim()).filter(Boolean);
+    const potentialCountry = parts[parts.length - 1] || "";
     const computedFlagInfo = fixCountryEntity(potentialCountry, region.flag || "");
-    const finalFlag = (computedFlagInfo.flag && computedFlagInfo.flag !== "🏳️")
-      ? computedFlagInfo.flag
-      : getCombinedFlags(region.name);
+    const finalFlag =
+      computedFlagInfo.flag && computedFlagInfo.flag !== "🏳️"
+        ? computedFlagInfo.flag
+        : getCombinedFlags(region.name);
 
-    const matchRegion = (obj: any): boolean => matchesRegionTarget(region, obj);
+    const matchRegion = React.useCallback(
+      (obj: Record<string, unknown>): boolean => matchesRegionTarget(region, obj),
+      [region],
+    );
 
-    const regionalSkills = useMemo(() => {
-      const allSkills = (dataContext.masterSkillList || []) as any[];
+    const regionalSkills = useMemo<RankedRegionalSkill[]>(() => {
+      const allSkills = dataContext.masterSkillList || [];
       const sorted = allSkills
-        .filter(matchRegion)
+        .filter((c) => !c.isDivider && matchRegion(c as unknown as Record<string, unknown>))
         .map((c) => ({
           ...c,
-          sends: c.totalAllTimeRuns || c.totalRuns || 0,
+          sends: Number(c.totalAllTimeRuns || c.totalRuns || 0),
           pKey: normalizeName(c.name),
+          rank: 1,
         }))
         .sort((a, b) => b.sends - a.sends);
 
@@ -90,9 +121,27 @@ export const RegionDetails = React.memo(
         }
         return { ...c, rank: currentRank };
       });
-    }, [dataContext.masterSkillList, region]);
+    }, [dataContext.masterSkillList, matchRegion]);
 
-    const regionalPlayers = useMemo(() => {
+    const handleViewOnMap = React.useCallback(() => {
+      const params = new URLSearchParams();
+      if (region.city) {
+        params.set("city", region.city.toUpperCase());
+      } else if (parts.length >= 2) {
+        params.set("city", parts[0]);
+      }
+      if (region.country) {
+        params.set("country", fixCountryEntity(region.country, region.flag || "").name.toUpperCase());
+      } else if (computedFlagInfo.name) {
+        params.set("country", computedFlagInfo.name.toUpperCase());
+      } else if (potentialCountry) {
+        params.set("country", potentialCountry);
+      }
+      const qs = params.toString();
+      navigate(qs ? `/challenges?${qs}` : "/challenges");
+    }, [computedFlagInfo.name, navigate, parts, potentialCountry, region.city, region.country, region.flag]);
+
+    const regionalPlayers = useMemo<RankedRegionalPlayer[]>(() => {
       const regionStats: Record<string, { sends: number; pts: number }> = {};
 
       regionalSkills.forEach((c) => {
@@ -101,58 +150,59 @@ export const RegionDetails = React.memo(
 
         const mMAll = c.allTimeAthletesM || c.athletesMAll;
         if (Array.isArray(mMAll) && mRecord) {
-          mMAll.forEach((a: any) => {
+          mMAll.forEach((a) => {
             if (a && a[0]) {
               const pKey = normalizeName(a[0]);
               if (!regionStats[pKey]) regionStats[pKey] = { sends: 0, pts: 0 };
               regionStats[pKey].sends += 1;
-              regionStats[pKey].pts += c.points || 0;
+              regionStats[pKey].pts += Number(c.points || 0);
             }
           });
         }
 
         const fFAll = c.allTimeAthletesF || c.athletesFAll;
         if (Array.isArray(fFAll) && fRecord) {
-          fFAll.forEach((a: any) => {
+          fFAll.forEach((a) => {
             if (a && a[0]) {
               const pKey = normalizeName(a[0]);
               if (!regionStats[pKey]) regionStats[pKey] = { sends: 0, pts: 0 };
               regionStats[pKey].sends += 1;
-              regionStats[pKey].pts += c.points || 0;
+              regionStats[pKey].pts += Number(c.points || 0);
             }
           });
         }
       });
 
-      const atPlayersMap = new Map<string, any>();
-      (dataContext.data || []).forEach((p: any) => {
+      const atPlayersMap = new Map<string, PlayerProfile>();
+      (dataContext.data || []).forEach((p) => {
         const k = p.pKey || normalizeName(p.name);
         if (k) atPlayersMap.set(k, p);
       });
 
       const sorted = Object.values(atMet)
-        .filter((p: any) => {
+        .filter((p) => {
           const pKey = p.pKey || normalizeName(p.name);
           if (!allTimeRankedPKeys.has(pKey)) return false;
-          const isFromRegion = matchRegion(p);
-          const competedHere = !!regionStats[pKey];
+          const isFromRegion = matchRegion(p as unknown as Record<string, unknown>);
+          const competedHere = Boolean(regionStats[pKey]);
           return isFromRegion || competedHere;
         })
-        .map((p: any) => {
+        .map((p) => {
           const pKey = p.pKey || normalizeName(p.name);
           const liveP = atPlayersMap.get(pKey);
           const stats = regionStats[pKey] || { sends: 0, pts: 0 };
-          const effectivePts = stats.sends > 0 ? stats.pts : (liveP?.pts ?? p.pts ?? 0);
+          const effectivePts = stats.sends > 0 ? stats.pts : Number(liveP?.pts ?? p.pts ?? 0);
           return {
             ...p,
             sends: stats.sends,
             pts: effectivePts,
+            rank: 1,
           };
         })
-        .sort((a: any, b: any) => (b.pts || 0) - (a.pts || 0) || (b.sends || 0) - (a.sends || 0));
+        .sort((a, b) => (b.pts || 0) - (a.pts || 0) || (b.sends || 0) - (a.sends || 0));
 
       let currentRank = 1;
-      return sorted.map((p: any, i: number) => {
+      return sorted.map((p, i) => {
         if (i > 0) {
           const prev = sorted[i - 1];
           const samePts = Math.round((p.pts || 0) * 100) === Math.round((prev.pts || 0) * 100);
@@ -163,7 +213,7 @@ export const RegionDetails = React.memo(
         }
         return { ...p, rank: currentRank };
       });
-    }, [atMet, dataContext.data, region, regionalSkills, allTimeRankedPKeys]);
+    }, [atMet, dataContext.data, matchRegion, regionalSkills, allTimeRankedPKeys]);
 
     return (
       <div
@@ -180,6 +230,25 @@ export const RegionDetails = React.memo(
               <span className="shrink-0 leading-none">{finalFlag}</span>
               <span className="truncate">{region.name}</span>
             </span>
+          }
+          subtitle={
+            regionalSkills.length > 0 ? (
+              <div className="mt-2">
+                <button
+                  type="button"
+                  onClick={handleViewOnMap}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[10px] font-black uppercase tracking-widest transition-all active:scale-95",
+                    theme === "dark"
+                      ? "bg-purple-500/15 border-purple-500/40 text-purple-300 hover:bg-purple-500/25"
+                      : "bg-purple-50 border-purple-500/35 text-purple-700 hover:bg-purple-100",
+                  )}
+                >
+                  <MapPin size={11} strokeWidth={2.5} />
+                  <span>VIEW ON MAP ({regionalSkills.length})</span>
+                </button>
+              </div>
+            ) : undefined
           }
         />
 
@@ -230,16 +299,16 @@ export const RegionDetails = React.memo(
             <InspectorTabContainer>
               <div className="grid grid-cols-2 gap-4">
                 <ASRStatCard label="PLAYERS" value={regionalPlayers.length} />
-                <ASRStatCard 
-                  label="SENDS" 
-                  value={regionalPlayers.reduce((sum, p: any) => sum + (p.sends || 0), 0)} 
+                <ASRStatCard
+                  label="SENDS"
+                  value={regionalPlayers.reduce((sum, p) => sum + (p.sends || 0), 0)}
                 />
               </div>
 
               {regionalPlayers.length > 0 ? (
                 <div className="mt-4">
                   <ASRRankList
-                    athletes={regionalPlayers.map((p: any) => [
+                    athletes={regionalPlayers.map((p) => [
                       p.pKey || normalizeName(p.name),
                       p.pts || 0,
                       undefined,
@@ -254,7 +323,7 @@ export const RegionDetails = React.memo(
                 </div>
               ) : (
                 <div className="mt-4">
-                  <ASREmptyState 
+                  <ASREmptyState
                     theme={theme}
                     title="NO REGIONAL PLAYERS"
                     message="THERE ARE NO ALL-TIME RANKED PLAYERS REGISTERED IN THIS LOCATION YET."
@@ -268,9 +337,9 @@ export const RegionDetails = React.memo(
             <InspectorTabContainer>
               <div className="grid grid-cols-2 gap-4">
                 <ASRStatCard label="CHALLENGES" value={regionalSkills.length} />
-                <ASRStatCard 
-                  label="SENDS" 
-                  value={regionalSkills.reduce((sum, c: any) => sum + (c.sends || 0), 0)} 
+                <ASRStatCard
+                  label="SENDS"
+                  value={regionalSkills.reduce((sum, c) => sum + (c.sends || 0), 0)}
                 />
               </div>
 
@@ -285,7 +354,7 @@ export const RegionDetails = React.memo(
                     entityType="challenge"
                   />
                 ) : (
-                  <ASREmptyState 
+                  <ASREmptyState
                     theme={theme}
                     title="NO REGIONAL CHALLENGES"
                     message="THERE ARE NO OFFICIAL CHALLENGES REGISTERED IN THIS LOCATION YET."

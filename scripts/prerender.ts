@@ -15,6 +15,7 @@ import {
 } from "../src/lib/asr-data.ts";
 import { computeAllState } from "../src/lib/asr-data-compute.ts";
 import {
+  dehydrateSnapshot,
   serializeDirectorySnapshot,
   buildPlayerDetailPayload,
   buildChallengeDetailPayload,
@@ -144,12 +145,13 @@ async function main() {
     snapshotKind: "full",
     lastUpdated: Date.now(),
   };
+  const compactSnapshot = dehydrateSnapshot(snapshotPayload);
   const directoryPayload = serializeDirectorySnapshot(snapshotPayload);
 
   await Promise.all([
     fs.writeFile(
       path.join(DIST_DIR, "snapshot.json"),
-      JSON.stringify(snapshotPayload),
+      JSON.stringify(compactSnapshot),
       "utf-8",
     ),
     fs.writeFile(

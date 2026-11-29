@@ -40,6 +40,8 @@ export default defineConfig(({ mode }) => {
           globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
           globIgnores: [
             '**/assets/aistudio/**',
+            '**/posters/**',
+            '**/*.mp4',
             '**/og/**',
             '**/data/**',
             '**/mapbox-vendor-*.js',
@@ -130,9 +132,6 @@ export default defineConfig(({ mode }) => {
         '@tanstack/react-virtual',
         'mapbox-gl',
       ],
-    },
-    define: {
-      'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
     },
     resolve: {
       dedupe: ['react', 'react-dom', 'react-router-dom'],

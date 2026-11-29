@@ -1,60 +1,130 @@
 import React, { useMemo } from "react";
 import { ChevronRight, ChevronDown } from "lucide-react";
-import { motion } from "motion/react";
+import { motion, type Variants } from "motion/react";
 import { cn } from "../../../lib/asr-utils";
 
-const HERO_VIDEOS = [
-  "https://raw.githubusercontent.com/ryanmford/apexskillrun-old/main/public/jason-bergeron-UMC-1.mp4",
-  "https://raw.githubusercontent.com/ryanmford/apexskillrun-old/main/public/olof-wood-tac-stride-plyo-stick.mp4",
+const ALL_HERO_VIDEOS = [
+  "/jason-bergeron-UMC-1.mp4",
+  "/olof-wood-tac-stride-plyo-stick.mp4",
 ];
 
 interface HomeHeroProps {
   theme: "light" | "dark";
   onGetStarted: () => void;
   onJumpToContent: () => void;
-  itemVariants: any;
+  itemVariants: Variants;
 }
 
 export const HomeHero = React.memo(
   ({ theme, onGetStarted, onJumpToContent, itemVariants }: HomeHeroProps) => {
     const [failedVideos, setFailedVideos] = React.useState<string[]>([]);
-    const [activeVideoIndex, setActiveVideoIndex] = React.useState(() =>
-      Math.floor(Math.random() * HERO_VIDEOS.length),
-    );
 
     const availableVideos = useMemo(() => {
-      const working = HERO_VIDEOS.filter((v) => !failedVideos.includes(v));
-      return working.length > 0 ? working : HERO_VIDEOS;
+      const working = ALL_HERO_VIDEOS.filter((v) => !failedVideos.includes(v));
+      return working.length > 0 ? working : [ALL_HERO_VIDEOS[0]];
     }, [failedVideos]);
 
-    const currentVideoSrc = useMemo(() => {
-      const preferred = HERO_VIDEOS[activeVideoIndex] || HERO_VIDEOS[0];
-      if (failedVideos.includes(preferred)) {
-        return availableVideos[0];
+    const [activeVideoIndex, setActiveVideoIndex] = React.useState(() => {
+      const key = "asr_skill_hero_video_index";
+      let nextIndex = Math.floor(Math.random() * ALL_HERO_VIDEOS.length);
+      try {
+        const saved = sessionStorage.getItem(key);
+        if (saved !== null) {
+          const parsed = parseInt(saved, 10);
+          if (!Number.isNaN(parsed) && parsed >= 0 && parsed < ALL_HERO_VIDEOS.length) {
+            nextIndex = (parsed + 1) % ALL_HERO_VIDEOS.length;
+          }
+        }
+        sessionStorage.setItem(key, String(nextIndex));
+      } catch {
+        // safe fallback if sessionStorage is unavailable
       }
-      return preferred;
+      return nextIndex;
+    });
+
+    const currentVideoSrc = useMemo(() => {
+      const preferred = ALL_HERO_VIDEOS[activeVideoIndex] || ALL_HERO_VIDEOS[0];
+      return failedVideos.includes(preferred) ? availableVideos[0] : preferred;
     }, [activeVideoIndex, failedVideos, availableVideos]);
 
+    const currentPosterSrc = useMemo(() => {
+      const base = currentVideoSrc.replace(/^\//, "").replace(/\.mp4$/i, "");
+      return `/posters/${base}.webp`;
+    }, [currentVideoSrc]);
+
     const videoRef = React.useRef<HTMLVideoElement>(null);
+    const heroContainerRef = React.useRef<HTMLDivElement>(null);
+    const isHeroVisibleRef = React.useRef(true);
+    const reducedMotionRef = React.useRef(false);
 
     React.useEffect(() => {
+      const mq =
+        typeof window !== "undefined" && window.matchMedia
+          ? window.matchMedia("(prefers-reduced-motion: reduce)")
+          : null;
+      reducedMotionRef.current = Boolean(mq?.matches);
+
       const video = videoRef.current;
       if (!video) return;
-      const prefersReducedMotion =
-        typeof window !== "undefined" &&
-        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
       video.load();
-      if (prefersReducedMotion) {
+      if (reducedMotionRef.current) {
         video.pause();
         return;
       }
-      const playPromise = video.play();
-      if (playPromise !== undefined) {
-        playPromise.catch(() => {
+      if (isHeroVisibleRef.current && document.visibilityState === "visible") {
+        video.play()?.catch(() => {
           // Safe catch for autoplay restrictions
         });
       }
     }, [currentVideoSrc]);
+
+    React.useEffect(() => {
+      const container = heroContainerRef.current;
+      const mq =
+        typeof window !== "undefined" && window.matchMedia
+          ? window.matchMedia("(prefers-reduced-motion: reduce)")
+          : null;
+      reducedMotionRef.current = Boolean(mq?.matches);
+
+      const syncPlayback = () => {
+        const video = videoRef.current;
+        if (!video) return;
+        const shouldPlay =
+          !reducedMotionRef.current &&
+          isHeroVisibleRef.current &&
+          (typeof document === "undefined" || document.visibilityState === "visible");
+        if (shouldPlay) {
+          if (video.paused) video.play()?.catch(() => {});
+        } else if (!video.paused) {
+          video.pause();
+        }
+      };
+
+      const onMotionChange = (e: MediaQueryListEvent) => {
+        reducedMotionRef.current = e.matches;
+        syncPlayback();
+      };
+      mq?.addEventListener?.("change", onMotionChange);
+
+      let observer: IntersectionObserver | null = null;
+      if (container && typeof IntersectionObserver !== "undefined") {
+        observer = new IntersectionObserver(
+          (entries) => {
+            isHeroVisibleRef.current = Boolean(entries[0]?.isIntersecting);
+            syncPlayback();
+          },
+          { threshold: 0.05 },
+        );
+        observer.observe(container);
+      }
+
+      document.addEventListener("visibilitychange", syncPlayback);
+      return () => {
+        observer?.disconnect();
+        mq?.removeEventListener?.("change", onMotionChange);
+        document.removeEventListener("visibilitychange", syncPlayback);
+      };
+    }, []);
 
     const handleVideoError = React.useCallback(() => {
       setFailedVideos((prev) =>
@@ -62,8 +132,11 @@ export const HomeHero = React.memo(
       );
     }, [currentVideoSrc]);
 
+    const allFailed = failedVideos.length >= ALL_HERO_VIDEOS.length;
+
     return (
       <motion.div
+        ref={heroContainerRef}
         variants={itemVariants}
         className={cn(
           "relative h-[100dvh] md:h-[calc(100dvh-40px)] w-full flex flex-col justify-start overflow-hidden transition-colors duration-500 group z-10",
@@ -71,17 +144,18 @@ export const HomeHero = React.memo(
         )}
       >
         <div className="absolute inset-0 z-0 bg-black">
-          {availableVideos.length > 0 &&
-          !failedVideos.includes(currentVideoSrc) ? (
+          {!allFailed ? (
             <video
               ref={videoRef}
               src={currentVideoSrc}
+              poster={currentPosterSrc}
+              preload="metadata"
               autoPlay
               playsInline
               muted
               onEnded={() => {
                 setActiveVideoIndex(
-                  (prev) => (prev + 1) % availableVideos.length,
+                  (prev) => (prev + 1) % ALL_HERO_VIDEOS.length,
                 );
               }}
               onError={handleVideoError}

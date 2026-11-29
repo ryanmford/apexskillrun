@@ -1,7 +1,6 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { useMemo } from "react";
 import { Activity, User, MapPin, ChevronRight } from "lucide-react";
-import { motion } from "motion/react";
+import { motion, type Variants } from "motion/react";
 import { useDataStore } from "../../../store/useDataStore";
 import { useAppStore } from "../../../store/useAppStore";
 import { useAppNavigation } from "../../../hooks/useDerivedData";
@@ -14,9 +13,43 @@ import {
   getCombinedFlags,
   isPlaceholderPlayer,
 } from "../../../lib/asr-utils";
+import { PlayerProfile, SkillData } from "../../../types";
+import { FEATURED_DATE_OVERRIDES } from "./featuredOverrides";
 
 interface HomeSpotlightsProps {
-  itemVariants: any;
+  itemVariants: Variants;
+}
+
+type SendTuple = [string, number, string?, string?, string?];
+
+interface FeaturedPlayer extends PlayerProfile {
+  _gRank?: number | string;
+}
+
+interface FeaturedSend {
+  athleteName: string;
+  playerObj: PlayerProfile | { name: string; pKey: string };
+  time: string;
+  lvl: number;
+  pts: string;
+  videoUrl: string;
+  skillName: string;
+  challenge: SkillData;
+}
+
+interface SpotlightCard {
+  type: "video" | "player" | "challenge";
+  data: Record<string, unknown> & { fallbackType?: string; videoUrl?: string };
+  displayName: string;
+  onTitleClick?: () => void;
+  onPrefetch?: () => void;
+  label: string;
+  icon: React.ReactNode;
+  color: string;
+  bg: string;
+  hoverBg: string;
+  hoverText: string;
+  metrics: Array<{ label: string; value: React.ReactNode }>;
 }
 
 export const HomeSpotlights = React.memo(({ itemVariants }: HomeSpotlightsProps) => {
@@ -38,6 +71,7 @@ export const HomeSpotlights = React.memo(({ itemVariants }: HomeSpotlightsProps)
       day: "numeric",
     });
     const seedStr = formatter.format(new Date());
+    const dateOverride = FEATURED_DATE_OVERRIDES[seedStr];
 
     const sRandom = (str: string, max: number) => {
       let hash = 0;
@@ -54,63 +88,62 @@ export const HomeSpotlights = React.memo(({ itemVariants }: HomeSpotlightsProps)
       ...(playerList_M_OP || []),
       ...(playerList_F_OP || []),
     ].filter(
-      (p: any) => p && !p.isDivider && (p.isQualified || p.currentRank !== "UR"),
+      (p) => p && !p.isDivider && (p.isQualified || p.currentRank !== "UR"),
     );
 
-    const uniquePlayersMap = new Map();
-    combinedP.forEach((p: any) => {
+    const uniquePlayersMap = new Map<string, PlayerProfile>();
+    combinedP.forEach((p) => {
       if (p && p.pKey && !uniquePlayersMap.has(p.pKey)) {
         uniquePlayersMap.set(p.pKey, p);
       }
     });
     const uniquePlayers = Array.from(uniquePlayersMap.values());
 
-    let pOfDay: Record<string, unknown> | null = null;
+    let pOfDay: FeaturedPlayer | null = null;
     if (uniquePlayers.length > 0) {
-      let chosenPlayer;
-      if (seedStr === "5/26/2026") {
-        const forcedPlayer = uniquePlayers.find((p: any) =>
-          p.name?.toLowerCase().includes("matt jang"),
+      let chosenPlayer: PlayerProfile;
+      if (dateOverride?.playerMatch) {
+        const needle = dateOverride.playerMatch.toLowerCase();
+        const forcedPlayer = uniquePlayers.find((p) =>
+          p.name?.toLowerCase().includes(needle),
         );
         chosenPlayer =
           forcedPlayer ||
           uniquePlayers[sRandom(seedStr + "feature_player", uniquePlayers.length)];
       } else {
         chosenPlayer =
-          uniquePlayers[sRandom(seedStr + "feature_player", uniquePlayers.length)] as any;
+          uniquePlayers[sRandom(seedStr + "feature_player", uniquePlayers.length)];
       }
       pOfDay = { ...chosenPlayer };
 
-      if (pOfDay) {
-        const atPool = pOfDay.gender === "F" ? playerList_F_AT : playerList_M_AT;
-        const opPool = pOfDay.gender === "F" ? playerList_F_OP : playerList_M_OP;
-        const atMatch = atPool?.find((p: any) => !p.isDivider && p.pKey === pOfDay?.pKey);
-        const opMatch = opPool?.find((p: any) => !p.isDivider && p.pKey === pOfDay?.pKey);
-        pOfDay._gRank =
-          (atMatch && atMatch.currentRank !== "UR" ? atMatch.currentRank : undefined) ??
-          (opMatch && opMatch.currentRank !== "UR" ? opMatch.currentRank : undefined) ??
-          pOfDay.currentRank ??
-          "UR";
-      }
+      const atPool = pOfDay.gender === "F" ? playerList_F_AT : playerList_M_AT;
+      const opPool = pOfDay.gender === "F" ? playerList_F_OP : playerList_M_OP;
+      const atMatch = atPool?.find((p) => !p.isDivider && p.pKey === pOfDay?.pKey);
+      const opMatch = opPool?.find((p) => !p.isDivider && p.pKey === pOfDay?.pKey);
+      pOfDay._gRank =
+        (atMatch && atMatch.currentRank !== "UR" ? atMatch.currentRank : undefined) ??
+        (opMatch && opMatch.currentRank !== "UR" ? opMatch.currentRank : undefined) ??
+        pOfDay.currentRank ??
+        "UR";
     }
 
-    let cOfDay: Record<string, unknown> | null = null;
+    let cOfDay: SkillData | null = null;
     const sortedSkills = [...(skillList_AT || [])].sort(
-      (a: any, b: any) =>
+      (a, b) =>
         (b.totalAllTimeRuns || b.totalRuns || 0) -
         (a.totalAllTimeRuns || a.totalRuns || 0),
     );
 
-    const validSkillsForDay = sortedSkills.filter((c: any) => {
-      const atM = c.allTimeAthletesM || [];
-      const atF = c.allTimeAthletesF || [];
-      const hasRealM = atM.some((send: any) => {
+    const validSkillsForDay = sortedSkills.filter((c) => {
+      const atM = (c.allTimeAthletesM || []) as SendTuple[];
+      const atF = (c.allTimeAthletesF || []) as SendTuple[];
+      const hasRealM = atM.some((send) => {
         if (!send || !send[0]) return false;
         const pKey = send[0];
         const name = (dnMap && dnMap[pKey]) || pKey;
         return !isPlaceholderPlayer(name);
       });
-      const hasRealF = atF.some((send: any) => {
+      const hasRealF = atF.some((send) => {
         if (!send || !send[0]) return false;
         const pKey = send[0];
         const name = (dnMap && dnMap[pKey]) || pKey;
@@ -120,12 +153,11 @@ export const HomeSpotlights = React.memo(({ itemVariants }: HomeSpotlightsProps)
     });
 
     if (validSkillsForDay.length > 0) {
-      if (seedStr === "5/26/2026") {
-        const forcedSkill = sortedSkills.find(
-          (c: any) =>
-            c.name?.toLowerCase().includes("funda") &&
-            c.name?.toLowerCase().includes("mexico"),
-        );
+      if (dateOverride?.challengeTerms && dateOverride.challengeTerms.length > 0) {
+        const forcedSkill = sortedSkills.find((c) => {
+          const lower = (c.name || "").toLowerCase();
+          return dateOverride.challengeTerms!.every((t) => lower.includes(t.toLowerCase()));
+        });
         cOfDay =
           forcedSkill ||
           validSkillsForDay[
@@ -139,19 +171,19 @@ export const HomeSpotlights = React.memo(({ itemVariants }: HomeSpotlightsProps)
       }
     }
 
-    let rOfDay: Record<string, unknown> | null = null;
-    const allValidRuns: any[] = [];
+    let rOfDay: FeaturedSend | null = null;
+    const allValidRuns: Array<{ send: SendTuple; challenge: SkillData; gender: "M" | "F" }> = [];
 
-    sortedSkills.forEach((c: any) => {
-      const atM = c.allTimeAthletesM || [];
-      const atF = c.allTimeAthletesF || [];
+    sortedSkills.forEach((c) => {
+      const atM = (c.allTimeAthletesM || []) as SendTuple[];
+      const atF = (c.allTimeAthletesF || []) as SendTuple[];
 
-      atM.forEach((send: any) => {
+      atM.forEach((send) => {
         if (send && send[2] && uniquePlayersMap.has(send[0])) {
           allValidRuns.push({ send, challenge: c, gender: "M" });
         }
       });
-      atF.forEach((send: any) => {
+      atF.forEach((send) => {
         if (send && send[2] && uniquePlayersMap.has(send[0])) {
           allValidRuns.push({ send, challenge: c, gender: "F" });
         }
@@ -160,13 +192,15 @@ export const HomeSpotlights = React.memo(({ itemVariants }: HomeSpotlightsProps)
 
     if (allValidRuns.length > 0) {
       let selected;
-      if (seedStr === "5/26/2026") {
-        const forcedRun = allValidRuns.find((item: any) => {
+      if (dateOverride?.sendMatch) {
+        const cTerm = dateOverride.sendMatch.challengeTerm.toLowerCase();
+        const pTerm = dateOverride.sendMatch.playerTerm.toLowerCase();
+        const forcedRun = allValidRuns.find((item) => {
           const playerName =
             uniquePlayersMap.get(item.send[0])?.name || item.send[0];
           return Boolean(
-            item.challenge?.name?.toLowerCase().includes("confluence") &&
-              playerName.toLowerCase().includes("joey"),
+            item.challenge?.name?.toLowerCase().includes(cTerm) &&
+              playerName.toLowerCase().includes(pTerm),
           );
         });
         selected =
@@ -191,10 +225,10 @@ export const HomeSpotlights = React.memo(({ itemVariants }: HomeSpotlightsProps)
       rOfDay = {
         athleteName: `${pFlagFmt}${athleteName}`,
         playerObj: pObj || { name: athleteName, pKey: bestRun[0] },
-        time: bestRun[1].toFixed(2),
+        time: Number(bestRun[1] || 0).toFixed(2),
         lvl,
         pts: Number(lvl).toFixed(2),
-        videoUrl: bestRun[2],
+        videoUrl: String(bestRun[2] || ""),
         skillName: `${cFlagFmt}${targetSkill.name}`,
         challenge: targetSkill,
       };
@@ -212,27 +246,29 @@ export const HomeSpotlights = React.memo(({ itemVariants }: HomeSpotlightsProps)
 
   if (!topPlayer && !topSkill && !dailyRecord) return null;
 
-  const cards = [
-    dailyRecord && {
+  const cards: SpotlightCard[] = [];
+
+  if (dailyRecord) {
+    cards.push({
       type: "video",
       data: {
-        name: (dailyRecord.challenge as any)?.name || dailyRecord.skillName,
+        name: dailyRecord.challenge.name || dailyRecord.skillName,
         fallbackType: "challenge",
         videoUrl: dailyRecord.videoUrl,
       },
       displayName: dailyRecord.athleteName,
-      onTitleClick: dailyRecord.playerObj
-        ? () =>
-            navigateToEntity(
-              "player",
-              dailyRecord.playerObj as Record<string, unknown>,
-            )
-        : undefined,
+      onTitleClick: () =>
+        navigateToEntity(
+          "player",
+          dailyRecord.playerObj as unknown as Record<string, unknown>,
+        ),
       onPrefetch: () => {
-        const cName = (dailyRecord.challenge as any)?.name;
-        if (cName) prefetchChallengeDetail(String(cName));
-        const pKey = (dailyRecord.playerObj as any)?.pKey;
-        if (pKey) prefetchPlayerDetail(String(pKey));
+        if (dailyRecord.challenge.name) {
+          prefetchChallengeDetail(dailyRecord.challenge.name);
+        }
+        if (dailyRecord.playerObj.pKey) {
+          prefetchPlayerDetail(dailyRecord.playerObj.pKey);
+        }
       },
       label: "Send of the Day",
       icon: <Activity className="w-4 h-4" />,
@@ -250,32 +286,30 @@ export const HomeSpotlights = React.memo(({ itemVariants }: HomeSpotlightsProps)
                 e.stopPropagation();
                 navigateToEntity(
                   "challenge",
-                  (dailyRecord.challenge as Record<string, unknown>) || {
-                    name: dailyRecord.skillName,
-                  },
+                  dailyRecord.challenge as unknown as Record<string, unknown>,
                 );
               }}
               className="hover:underline text-left uppercase cursor-pointer"
             >
-              {String(dailyRecord.skillName)}
+              {dailyRecord.skillName}
             </button>
           ),
         },
         {
           label: "LEVEL",
           value:
-            Number(dailyRecord.lvl || 0) > 0
-              ? `LVL ${Math.round(Number(dailyRecord.lvl))}`
-              : "UNRATED",
+            dailyRecord.lvl > 0 ? `LVL ${Math.round(dailyRecord.lvl)}` : "UNRATED",
         },
       ],
-    },
-    topPlayer && {
+    });
+  }
+
+  if (topPlayer) {
+    const flags = getCombinedFlags(topPlayer);
+    cards.push({
       type: "player",
-      data: topPlayer,
-      displayName: getCombinedFlags(topPlayer)
-        ? `${getCombinedFlags(topPlayer).trim()} ${topPlayer.name}`
-        : topPlayer.name,
+      data: topPlayer as unknown as Record<string, unknown>,
+      displayName: flags ? `${flags.trim()} ${topPlayer.name}` : topPlayer.name,
       onPrefetch: () =>
         prefetchPlayerDetail(String(topPlayer.pKey || topPlayer.name || "")),
       label: "Player of the Day",
@@ -289,13 +323,15 @@ export const HomeSpotlights = React.memo(({ itemVariants }: HomeSpotlightsProps)
         { label: "SENDS", value: Number(topPlayer.sends || 0).toFixed(0) },
         { label: "PTS", value: Number(topPlayer.pts || 0).toFixed(2) },
       ],
-    },
-    topSkill && {
+    });
+  }
+
+  if (topSkill) {
+    const flags = getCombinedFlags(topSkill);
+    cards.push({
       type: "challenge",
-      data: topSkill,
-      displayName: getCombinedFlags(topSkill)
-        ? `${getCombinedFlags(topSkill).trim()} ${topSkill.name}`
-        : topSkill.name,
+      data: topSkill as unknown as Record<string, unknown>,
+      displayName: flags ? `${flags.trim()} ${topSkill.name}` : topSkill.name,
       onPrefetch: () => prefetchChallengeDetail(String(topSkill.name || "")),
       label: "Challenge of the Day",
       icon: <MapPin className="w-4 h-4" />,
@@ -310,8 +346,8 @@ export const HomeSpotlights = React.memo(({ itemVariants }: HomeSpotlightsProps)
           value: topSkill.totalAllTimeRuns || topSkill.totalRuns || 0,
         },
       ],
-    },
-  ].filter(Boolean);
+    });
+  }
 
   return (
     <motion.div
@@ -319,8 +355,8 @@ export const HomeSpotlights = React.memo(({ itemVariants }: HomeSpotlightsProps)
       className="flex flex-col gap-3 mt-4 sm:mt-8 mb-4 sm:mb-8 w-full max-w-4xl mx-auto"
     >
       <div className="flex flex-col gap-4 px-2">
-        {cards.map((feat: any, idx: number) => {
-          const hasVideo = feat.type === "video" && !!feat.data.videoUrl;
+        {cards.map((feat, idx) => {
+          const hasVideo = feat.type === "video" && Boolean(feat.data.videoUrl);
           return (
             <div
               key={idx}
@@ -329,7 +365,7 @@ export const HomeSpotlights = React.memo(({ itemVariants }: HomeSpotlightsProps)
               style={{ containerType: "inline-size" }}
               onMouseEnter={() => feat.onPrefetch?.()}
               onClick={() => {
-                if (hasVideo) {
+                if (hasVideo && feat.data.videoUrl) {
                   setPlayingVideoUrl(feat.data.videoUrl);
                 } else {
                   navigateToEntity(
@@ -341,7 +377,7 @@ export const HomeSpotlights = React.memo(({ itemVariants }: HomeSpotlightsProps)
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
-                  if (hasVideo) {
+                  if (hasVideo && feat.data.videoUrl) {
                     setPlayingVideoUrl(feat.data.videoUrl);
                   } else {
                     navigateToEntity(
@@ -380,7 +416,7 @@ export const HomeSpotlights = React.memo(({ itemVariants }: HomeSpotlightsProps)
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        feat.onTitleClick();
+                        feat.onTitleClick?.();
                       }}
                       className="text-left uppercase hover:underline cursor-pointer"
                     >
@@ -394,34 +430,32 @@ export const HomeSpotlights = React.memo(({ itemVariants }: HomeSpotlightsProps)
 
               <div className="w-full relative z-30 flex items-end justify-between mt-6 sm:mt-8">
                 <div className="flex items-center flex-wrap gap-4 sm:gap-6 shrink-0">
-                  {feat.metrics.map(
-                    (m: { label: string; value: React.ReactNode }, i: number) => {
-                      const valStr =
-                        typeof m.value === "string" || typeof m.value === "number"
-                          ? String(m.value)
-                          : "";
-                      const len = valStr.length || 5;
-                      return (
-                        <div key={i} className="flex flex-col min-w-0 flex-shrink">
-                          <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-widest break-words w-full text-zinc-500">
-                            {m.label}
-                          </span>
-                          <span
-                            className={cn(
-                              "font-black font-mono tabular-nums flex flex-wrap items-center mt-0.5 leading-none break-words w-full max-w-[120px] sm:max-w-[180px] text-zinc-900 dark:text-white",
-                              len > 15
-                                ? "text-xs sm:text-sm md:text-base leading-tight"
-                                : len > 10
-                                  ? "text-sm sm:text-base md:text-lg leading-tight"
-                                  : "text-base sm:text-lg md:text-xl",
-                            )}
-                          >
-                            {m.value}
-                          </span>
-                        </div>
-                      );
-                    },
-                  )}
+                  {feat.metrics.map((m, i) => {
+                    const valStr =
+                      typeof m.value === "string" || typeof m.value === "number"
+                        ? String(m.value)
+                        : "";
+                    const len = valStr.length || 5;
+                    return (
+                      <div key={i} className="flex flex-col min-w-0 flex-shrink">
+                        <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-widest break-words w-full text-zinc-500">
+                          {m.label}
+                        </span>
+                        <span
+                          className={cn(
+                            "font-black font-mono tabular-nums flex flex-wrap items-center mt-0.5 leading-none break-words w-full max-w-[120px] sm:max-w-[180px] text-zinc-900 dark:text-white",
+                            len > 15
+                              ? "text-xs sm:text-sm md:text-base leading-tight"
+                              : len > 10
+                                ? "text-sm sm:text-base md:text-lg leading-tight"
+                                : "text-base sm:text-lg md:text-xl",
+                          )}
+                        >
+                          {m.value}
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
 
                 <div

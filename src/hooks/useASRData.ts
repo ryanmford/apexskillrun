@@ -4,7 +4,9 @@ import { CONFIG, normalizeName, slugify, trackEvent } from "../lib/asr-utils";
 import { useDataStore } from "../store/useDataStore";
 import { fetchGoogleSheetCSV, validateMinimumFeedIntegrity } from "../lib/asr-data";
 import {
+  dehydrateSnapshot,
   extractWeeklySendActivity,
+  hydrateSnapshot,
   type PlayerDetailPayload,
   type ChallengeDetailPayload,
 } from "../lib/asr-snapshot";
@@ -324,9 +326,10 @@ export const useFetchASRData = () => {
               (window as unknown as { __INITIAL_DATA__?: ASRDataContext })
                 .__INITIAL_DATA__
             ) {
-              const ssrData = (
-                window as unknown as { __INITIAL_DATA__?: ASRDataContext }
-              ).__INITIAL_DATA__!;
+              const ssrData = hydrateSnapshot(
+                (window as unknown as { __INITIAL_DATA__?: ASRDataContext })
+                  .__INITIAL_DATA__!,
+              );
               setData({ ...ssrData, isLoading: false });
               initialDataConsumed.current = true;
               restored = true;
@@ -335,7 +338,7 @@ export const useFetchASRData = () => {
                 Date.now() - Number(ssrData.lastUpdated) < 60000
               ) {
                 setFetchStatus({ isLoading: false, isSyncing: false });
-                localforage.setItem(CONFIG.SNAPSHOT_KEY, ssrData).catch(() => {});
+                localforage.setItem(CONFIG.SNAPSHOT_KEY, dehydrateSnapshot(ssrData)).catch(() => {});
                 return;
               }
             }
@@ -352,7 +355,7 @@ export const useFetchASRData = () => {
                 Array.isArray(cachedSnap.data) &&
                 cachedSnap.data.length > 0
               ) {
-                setData({ ...cachedSnap, isLoading: false });
+                setData({ ...hydrateSnapshot(cachedSnap), isLoading: false });
                 restored = true;
               }
             } catch (e) {
@@ -410,8 +413,9 @@ export const useFetchASRData = () => {
             if (res.ok) {
               const ct = (res.headers.get("content-type") || "").toLowerCase();
               if (ct.includes("application/json")) {
-                const snap = (await res.json()) as ASRDataContext;
-                if (snap && Array.isArray(snap.data) && snap.data.length > 0) {
+                const rawSnap = (await res.json()) as ASRDataContext;
+                if (rawSnap && Array.isArray(rawSnap.data) && rawSnap.data.length > 0) {
+                  const snap = hydrateSnapshot(rawSnap);
                   const newEtag = res.headers.get("etag");
                   setData({ ...snap, isLoading: false });
                   setFetchStatus({
@@ -420,7 +424,7 @@ export const useFetchASRData = () => {
                     hasError: false,
                     hasPartialError: Boolean(snap.hasPartialError),
                   });
-                  localforage.setItem(CONFIG.SNAPSHOT_KEY, snap).catch(() => {});
+                  localforage.setItem(CONFIG.SNAPSHOT_KEY, rawSnap).catch(() => {});
                   if (newEtag) {
                     localforage
                       .setItem(SNAPSHOT_ETAG_KEY, newEtag)
@@ -447,19 +451,20 @@ export const useFetchASRData = () => {
               const ct = (snapRes.headers.get("content-type") || "").toLowerCase();
               if (!ct.includes("application/json")) continue;
 
-              const prebuilt = (await snapRes.json()) as ASRDataContext;
+              const rawPrebuilt = (await snapRes.json()) as ASRDataContext;
               if (
-                prebuilt &&
-                Array.isArray(prebuilt.data) &&
-                prebuilt.data.length > 0
+                rawPrebuilt &&
+                Array.isArray(rawPrebuilt.data) &&
+                rawPrebuilt.data.length > 0
               ) {
+                const prebuilt = hydrateSnapshot(rawPrebuilt);
                 const currentTs = Number(useDataStore.getState().lastUpdated || 0);
                 const prebuiltTs = Number(prebuilt.lastUpdated || 0);
                 if (!restored || prebuiltTs > currentTs) {
                   setData({ ...prebuilt, isLoading: false });
                   restored = true;
                   localforage
-                    .setItem(CONFIG.SNAPSHOT_KEY, prebuilt)
+                    .setItem(CONFIG.SNAPSHOT_KEY, rawPrebuilt)
                     .catch(() => {});
                 }
                 if (
@@ -662,7 +667,10 @@ export const useFetchASRData = () => {
                 try {
                   await Promise.all([
                     localforage.setItem(RAW_CSV_KEY, { rM, rF, rLive, rSet }),
-                    localforage.setItem(CONFIG.SNAPSHOT_KEY, enrichedData),
+                    localforage.setItem(
+                      CONFIG.SNAPSHOT_KEY,
+                      dehydrateSnapshot(enrichedData),
+                    ),
                   ]);
                 } catch (storageError) {
                   console.warn(

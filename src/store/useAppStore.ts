@@ -7,7 +7,7 @@ export interface RecentSearchItem {
   flag?: string;
 }
 
-export type MapFilterMode = "all" | "unsent" | "upgrades";
+export type MapFilterMode = "all" | "unsent" | "upgrades" | "sent";
 
 export interface AppState {
   gen: "M" | "F";

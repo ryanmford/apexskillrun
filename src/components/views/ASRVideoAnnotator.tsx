@@ -1,5 +1,5 @@
 import React, { useRef, useState, useEffect, useCallback } from "react";
-import { Play, Pause, Square, Download, Video, Trash2 } from "lucide-react";
+import { Play, Pause, Square, Download, Video, Trash2, SkipBack, SkipForward } from "lucide-react";
 import { cn } from "../../lib/asr-utils";
 import {
   type Annotation,
@@ -11,6 +11,8 @@ import {
   isAnnotationVisibleOnFrame,
   sortAnnotationsByTime,
   formatAnnotatorTimer,
+  stepFrameTime,
+  buildHdRenderNodeScript,
 } from "../../lib/annotator-utils";
 
 interface CapturableVideoElement extends HTMLVideoElement {
@@ -82,6 +84,8 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [videoSrc, setVideoSrc] = useState<string | null>(null);
+  const [videoFilename, setVideoFilename] = useState<string>("video.mp4");
+  const [fps, setFps] = useState<30 | 60>(60);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -105,7 +109,15 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
   );
 
   const lastFrozenIdRef = useRef<string | null>(null);
+  const freezeTimerRef = useRef<number | null>(null);
   const isPlayingRef = useRef<boolean>(isPlaying);
+
+  const clearFreezeTimer = useCallback(() => {
+    if (freezeTimerRef.current !== null) {
+      window.clearTimeout(freezeTimerRef.current);
+      freezeTimerRef.current = null;
+    }
+  }, []);
 
   // Recording
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -119,6 +131,12 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
   useEffect(() => {
     isPlayingRef.current = isPlaying;
   }, [isPlaying]);
+
+  useEffect(() => {
+    return () => {
+      clearFreezeTimer();
+    };
+  }, [clearFreezeTimer]);
 
   // Prevent memory leak on videoSrc upload/cleanup
   useEffect(() => {
@@ -149,10 +167,13 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      clearFreezeTimer();
       const url = URL.createObjectURL(file);
       setVideoSrc(url);
+      setVideoFilename(file.name || "video.mp4");
       setAnnotations([]);
       setRecordingUrl(null);
+      setIsPlaying(false);
       lastFrozenIdRef.current = null;
     }
   };
@@ -272,8 +293,10 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
         if (toFreeze) {
           video.pause();
           lastFrozenIdRef.current = toFreeze.id;
+          clearFreezeTimer();
 
-          setTimeout(() => {
+          freezeTimerRef.current = window.setTimeout(() => {
+            freezeTimerRef.current = null;
             if (isPlayingRef.current && videoRef.current) {
               videoRef.current.play();
             }
@@ -311,7 +334,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
 
     setCurrentTime(video.currentTime);
     requestRef.current = requestAnimationFrame(drawFrame);
-  }, [annotations, drawingState]);
+  }, [annotations, clearFreezeTimer, drawingState]);
 
   useEffect(() => {
     if (videoSrc) {
@@ -325,11 +348,23 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
   const handlePlayPause = () => {
     if (!videoRef.current) return;
     if (isPlaying) {
+      clearFreezeTimer();
       videoRef.current.pause();
     } else {
       videoRef.current.play();
     }
     setIsPlaying(!isPlaying);
+  };
+
+  const handleStepFrame = (deltaFrames: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    clearFreezeTimer();
+    video.pause();
+    setIsPlaying(false);
+    const next = stepFrameTime(video.currentTime, deltaFrames, fps, duration);
+    video.currentTime = next;
+    setCurrentTime(next);
   };
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -391,10 +426,11 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     const canvas = canvasRef.current;
 
     // Reset to beginning
+    clearFreezeTimer();
     videoRef.current.currentTime = 0;
     lastFrozenIdRef.current = null;
 
-    const stream = canvas.captureStream(30); // 30fps is stable and smooth without dropping too many canvas frames
+    const stream = canvas.captureStream(fps);
 
     // Add audio track if video has one
     const capturableVid = videoRef.current as CapturableVideoElement;
@@ -411,11 +447,11 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
     try {
       mediaRecorderRef.current = new MediaRecorder(stream, {
         mimeType: "video/webm; codecs=vp9",
-        videoBitsPerSecond: 8000000,
+        videoBitsPerSecond: fps === 60 ? 12000000 : 8000000,
       });
     } catch {
       mediaRecorderRef.current = new MediaRecorder(stream, {
-        videoBitsPerSecond: 8000000,
+        videoBitsPerSecond: fps === 60 ? 12000000 : 8000000,
       });
     }
     mediaRecorderRef.current.ondataavailable = (e) => {
@@ -439,6 +475,7 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
   };
 
   const handleStopRecording = () => {
+    clearFreezeTimer();
     if (mediaRecorderRef.current && isRecording) {
       mediaRecorderRef.current.stop();
       setIsRecording(false);
@@ -450,20 +487,12 @@ export function ASRVideoAnnotator({ theme }: { theme: "light" | "dark" }) {
   };
 
   const handleNodescriptGen = () => {
-    const scriptContent = `
-// ASR HD Node.js Export Script
-// Save next to your raw video: "\${videoSrc ? 'video.mp4' : 'video.mov'}"
-// Usage: \`npm init -y && npm install fluent-ffmpeg canvas\` then \`node render.js\`
-
-// NOTE: This is a placeholder indicating a feature. Pro backend rendering is recommended.
-// This requires a robust pipeline. Stay tuned!
-console.log("HD Export capability unlocked in version 2.0. Join ASR Discord.");
-`;
+    const scriptContent = buildHdRenderNodeScript(annotations, videoFilename, fps);
     const blob = new Blob([scriptContent], { type: "text/javascript" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "asr_hd_render.js";
+    a.download = "asr_hd_render.mjs";
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -547,19 +576,46 @@ console.log("HD Export capability unlocked in version 2.0. Join ASR Discord.");
           {/* Transport Controls permanently beneath the video */}
           {videoSrc && (
             <div className="bg-zinc-950 border-t border-white/5 p-4 flex-shrink-0 z-10">
-              <div className="flex items-center gap-4">
+              <div className="flex items-center gap-3 sm:gap-4">
                 <button
                   type="button"
                   onClick={handlePlayPause}
-                  className="w-12 h-12 flex items-center justify-center bg-white text-black hover:bg-white/80 rounded-full transition-colors flex-shrink-0 shadow-lg"
+                  aria-label={isPlaying ? "Pause video" : "Play video"}
+                  className="w-11 h-11 sm:w-12 sm:h-12 flex items-center justify-center bg-white text-black hover:bg-white/80 rounded-full transition-colors flex-shrink-0 shadow-lg"
                 >
                   {isPlaying ? (
-                    <Pause size={24} />
+                    <Pause size={22} />
                   ) : (
-                    <Play size={24} className="ml-1" />
+                    <Play size={22} className="ml-0.5" />
                   )}
                 </button>
-                <div className="flex flex-col flex-1 gap-1">
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleStepFrame(-1)}
+                    title={`Step back 1 frame (${fps}fps)`}
+                    className="w-9 h-9 flex items-center justify-center border border-white/15 text-white/80 hover:text-white hover:bg-white/10 transition-colors"
+                  >
+                    <SkipBack size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleStepFrame(1)}
+                    title={`Step forward 1 frame (${fps}fps)`}
+                    className="w-9 h-9 flex items-center justify-center border border-white/15 text-white/80 hover:text-white hover:bg-white/10 transition-colors"
+                  >
+                    <SkipForward size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFps((prev) => (prev === 60 ? 30 : 60))}
+                    title="Toggle timeline and export frame rate"
+                    className="h-9 px-2.5 border border-purple-500/40 bg-purple-500/15 text-purple-300 hover:bg-purple-500/25 font-mono font-black text-[10px] tracking-wider uppercase transition-colors"
+                  >
+                    {fps} FPS
+                  </button>
+                </div>
+                <div className="flex flex-col flex-1 gap-1 min-w-0">
                   <div className="flex justify-between text-[10px] font-mono tracking-widest uppercase opacity-80 text-white">
                     <span>{formatAnnotatorTimer(currentTime)}</span>
                     <span>{formatAnnotatorTimer(duration)}</span>
@@ -571,6 +627,7 @@ console.log("HD Export capability unlocked in version 2.0. Join ASR Discord.");
                     step={0.01}
                     value={currentTime}
                     onChange={(e) => {
+                      clearFreezeTimer();
                       if (videoRef.current) {
                         videoRef.current.currentTime = parseFloat(
                           e.target.value,
@@ -929,12 +986,11 @@ console.log("HD Export capability unlocked in version 2.0. Join ASR Discord.");
                     <h3 className="font-black whitespace-nowrap uppercase text-sm tracking-widest flex items-center gap-3">
                       HD Node Render{" "}
                       <span className="text-[8px] bg-purple-500/20 text-purple-400 px-1.5 py-0.5 border border-purple-500/30 tracking-widest">
-                        EXPERIMENTAL
+                        {fps} FPS MP4
                       </span>
                     </h3>
                     <p className="text-[10px] text-white/50 leading-tight mt-1 font-medium tracking-wide uppercase">
-                      Downloads an FFMPEG pipeline script + JSON. Generates 4K
-                      60fps MP4 offline. Perfect for YouTube/IG.
+                      Downloads a ready-to-run Node.js + FFmpeg + Resvg script targeting {videoFilename}. Renders native-resolution MP4 offline.
                     </p>
                   </div>
                 </div>
@@ -943,7 +999,7 @@ console.log("HD Export capability unlocked in version 2.0. Join ASR Discord.");
                   onClick={handleNodescriptGen}
                   className="flex items-center justify-center gap-2 w-full px-4 py-4 bg-purple-600 text-white font-black text-[10px] tracking-widest uppercase hover:bg-purple-500 transition-colors shadow-lg"
                 >
-                  <Download size={14} /> DOWNLOAD RENDER PIPELINE
+                  <Download size={14} /> DOWNLOAD RENDER PIPELINE (.MJS)
                 </button>
               </div>
 

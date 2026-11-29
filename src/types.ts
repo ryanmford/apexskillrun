@@ -105,6 +105,16 @@ export interface TeamProfile {
   searchKey?: string;
 }
 
+export interface SearchLocationItem {
+  name: string;
+  city: string;
+  stateProv: string;
+  country: string;
+  flag: string;
+  count: number;
+  normName: string;
+}
+
 export interface ASRDataContext {
   [key: string]: any;
   lbAT?: { M: Record<string, any>; F: Record<string, any> };
@@ -120,6 +130,7 @@ export interface ASRDataContext {
   lbAT_Skills?: { M?: Record<string, any>; F?: Record<string, any> };
   lbOP_Skills?: { M?: Record<string, any>; F?: Record<string, any> };
   masterSkillList?: any[];
+  searchLocations?: SearchLocationItem[];
   skillRecords_M_AT?: Record<string, any>;
   skillRecords_F_AT?: Record<string, any>;
   skillRecords_M_OP?: Record<string, any>;

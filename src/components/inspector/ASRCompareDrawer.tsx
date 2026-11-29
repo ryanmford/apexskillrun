@@ -1,5 +1,4 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState, useCallback } from "react";
 import {
   Search,
   X,
@@ -33,6 +32,11 @@ interface ASRCompareDrawerProps {
 
 type MatrixTab = "shared" | "onlyBase" | "onlyOpp";
 
+interface SuggestedCandidate {
+  player: PlayerProfile;
+  sharedCount: number;
+}
+
 export const ASRCompareDrawer = React.memo(
   ({
     basePlayer,
@@ -52,11 +56,11 @@ export const ASRCompareDrawer = React.memo(
     const [matrixTab, setMatrixTab] = useState<MatrixTab>("shared");
     const [copiedLink, setCopiedLink] = useState(false);
 
-    const allPlayers = useMemo(() => {
+    const allPlayers = useMemo<PlayerProfile[]>(() => {
       const seen = new Set<string>();
-      const out: any[] = [];
+      const out: PlayerProfile[] = [];
       for (const p of [...(playerList_M_AT || []), ...(playerList_F_AT || [])]) {
-        if (!p || (p as any).isDivider) continue;
+        if (!p || p.isDivider) continue;
         const key = p.pKey || p.name;
         if (key && !seen.has(key)) {
           seen.add(key);
@@ -67,15 +71,17 @@ export const ASRCompareDrawer = React.memo(
     }, [playerList_M_AT, playerList_F_AT]);
 
     const baseKey = basePlayer.pKey || basePlayer.name;
-    const baseRecord = useMemo(() => {
+    const baseRecord = useMemo<PlayerProfile>(() => {
       return (
         allPlayers.find(
-          (p) => p.pKey === baseKey || normalizeForSearch(p.name) === normalizeForSearch(basePlayer.name),
+          (p) =>
+            p.pKey === baseKey ||
+            normalizeForSearch(p.name) === normalizeForSearch(basePlayer.name),
         ) || basePlayer
       );
     }, [allPlayers, baseKey, basePlayer]);
 
-    const opponent = useMemo(() => {
+    const opponent = useMemo<PlayerProfile | null>(() => {
       if (!opponentSlug || opponentSlug === "open") return null;
       const target = opponentSlug.toLowerCase();
       return (
@@ -88,48 +94,78 @@ export const ASRCompareDrawer = React.memo(
       );
     }, [allPlayers, opponentSlug]);
 
-    // Suggest 6 closest-rated peers when search is empty
-    const candidates = useMemo(() => {
+    const getPlayerChallengeMap = useCallback(
+      (p: PlayerProfile): Map<string, number> => {
+        const map = new Map<string, number>();
+        const perfs = (atPerfs?.[p.pKey] || {}) as Record<string, { pts?: number }>;
+        Object.keys(perfs).forEach((skillName) => {
+          const upper = skillName.toUpperCase();
+          const meta = cMet?.[upper] || dataContext?.cMet?.[upper];
+          const lvl = getSkillRating(meta || { points: perfs[skillName]?.pts });
+          map.set(upper, lvl);
+        });
+        return map;
+      },
+      [atPerfs, cMet, dataContext?.cMet],
+    );
+
+    const baseChallengeKeys = useMemo(() => {
+      const perfs = (atPerfs?.[baseRecord.pKey] || {}) as Record<string, unknown>;
+      return new Set(Object.keys(perfs).map((k) => k.toUpperCase()));
+    }, [atPerfs, baseRecord.pKey]);
+
+    // Overlap-aware rival suggestions when search is empty (rating proximity + same-gender + shared challenges)
+    const candidates = useMemo<SuggestedCandidate[]>(() => {
       const pool = allPlayers.filter(
         (p) => p.pKey !== baseRecord.pKey && p.name !== baseRecord.name,
       );
+
+      const countShared = (p: PlayerProfile): number => {
+        if (baseChallengeKeys.size === 0) return 0;
+        const perfs = (atPerfs?.[p.pKey] || {}) as Record<string, unknown>;
+        let count = 0;
+        for (const k of Object.keys(perfs)) {
+          if (baseChallengeKeys.has(k.toUpperCase())) count++;
+        }
+        return count;
+      };
+
       const q = normalizeForSearch(searchQuery);
       if (q.length >= 1) {
         return pool
           .filter((p) => normalizeForSearch(`${p.name} ${p.location || ""}`).includes(q))
           .sort((a, b) => (b.rating || 0) - (a.rating || 0))
-          .slice(0, 10);
+          .slice(0, 10)
+          .map((player) => ({ player, sharedCount: countShared(player) }));
       }
-      const baseRating = Number(baseRecord.rating || 0);
-      return [...pool]
-        .filter((p) => (p.challenges || 0) >= 3)
-        .sort(
-          (a, b) =>
-            Math.abs(Number(a.rating || 0) - baseRating) -
-            Math.abs(Number(b.rating || 0) - baseRating),
-        )
-        .slice(0, 6);
-    }, [allPlayers, baseRecord, searchQuery]);
 
-    const getPlayerChallengeMap = (p: any): Map<string, number> => {
-      const map = new Map<string, number>();
-      const perfs = (atPerfs?.[p?.pKey] || {}) as Record<string, any>;
-      Object.keys(perfs).forEach((skillName) => {
-        const upper = skillName.toUpperCase();
-        const meta = cMet?.[upper] || dataContext?.cMet?.[upper];
-        const lvl = getSkillRating(meta || { points: perfs[skillName]?.pts });
-        map.set(upper, lvl);
-      });
-      return map;
-    };
+      const baseRating = Number(baseRecord.rating || 0);
+      const baseGender = baseRecord.gender;
+
+      return pool
+        .filter((p) => (p.challenges || 0) >= 3)
+        .map((player) => {
+          const sharedCount = countShared(player);
+          const ratingDiff = Math.abs(Number(player.rating || 0) - baseRating);
+          const genderPenalty = baseGender && player.gender && player.gender !== baseGender ? 12 : 0;
+          const overlapBonus = Math.min(sharedCount, 5) * 1.5;
+          const score = ratingDiff + genderPenalty - overlapBonus;
+          return { player, sharedCount, score };
+        })
+        .sort((a, b) => a.score - b.score)
+        .slice(0, 6)
+        .map(({ player, sharedCount }) => ({ player, sharedCount }));
+    }, [allPlayers, atPerfs, baseChallengeKeys, baseRecord, searchQuery]);
 
     const comparison = useMemo(() => {
       if (!opponent) return null;
       const baseMap = getPlayerChallengeMap(baseRecord);
       const oppMap = getPlayerChallengeMap(opponent);
 
-      const baseScores = Array.from(baseMap.values());
-      const oppScores = Array.from(oppMap.values());
+      const baseScores: number[] = [];
+      baseMap.forEach((v) => baseScores.push(v));
+      const oppScores: number[] = [];
+      oppMap.forEach((v) => oppScores.push(v));
 
       const baseMaxLvl = baseScores.length > 0 ? Math.max(...baseScores) : 0;
       const oppMaxLvl = oppScores.length > 0 ? Math.max(...oppScores) : 0;
@@ -165,7 +201,6 @@ export const ASRCompareDrawer = React.memo(
       const oppRating = Number(opponent.rating || 0);
       const ratingGap = oppRating - baseRating;
 
-      // Calculate minimum single new challenge LVL needed for basePlayer to pass opponent (if possible in 1 send)
       let oneSendTargetLvl: number | null = null;
       if (ratingGap > 0) {
         for (let lvl = 1; lvl <= 100; lvl++) {
@@ -232,7 +267,7 @@ export const ASRCompareDrawer = React.memo(
         oneSendTargetLvl,
         maxOneSendGain,
       };
-    }, [opponent, baseRecord, atPerfs, cMet, dataContext?.cMet, setterMet]);
+    }, [opponent, baseRecord, getPlayerChallengeMap, setterMet]);
 
     const handleCopyMatchup = async () => {
       const ok = await copyTextWithFallback(window.location.href);
@@ -332,10 +367,10 @@ export const ASRCompareDrawer = React.memo(
 
             <div>
               <div className="text-[10px] font-black uppercase tracking-widest opacity-50 mb-1.5">
-                {searchQuery ? "Matches" : "Closest-Rated Peers"}
+                {searchQuery ? "Matches" : "Suggested Rivals"}
               </div>
               <div className="space-y-1">
-                {candidates.map((cand) => (
+                {candidates.map(({ player: cand, sharedCount }) => (
                   <button
                     key={cand.pKey || cand.name}
                     type="button"
@@ -353,6 +388,11 @@ export const ASRCompareDrawer = React.memo(
                         {getCombinedFlags(cand).trim()}
                       </span>
                       <span className="text-xs font-bold uppercase truncate">{cand.name}</span>
+                      {sharedCount > 0 && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-purple-500/15 text-purple-500 font-mono text-[9px] font-black uppercase shrink-0">
+                          {sharedCount} SHARED
+                        </span>
+                      )}
                     </div>
                     <span className="font-mono tabular-nums text-xs font-bold text-purple-500 shrink-0">
                       {Number(cand.rating || 0).toFixed(2)}
@@ -393,7 +433,9 @@ export const ASRCompareDrawer = React.memo(
                   </button>
                   <button
                     type="button"
-                    onClick={() => onEntityClick("player", opponent)}
+                    onClick={() =>
+                      onEntityClick("player", opponent as unknown as Record<string, unknown>)
+                    }
                     className="block w-full text-right text-xs font-black uppercase truncate mt-0.5 hover:text-purple-500 transition-colors"
                   >
                     {opponent.name}
@@ -520,7 +562,7 @@ export const ASRCompareDrawer = React.memo(
                   <div className="max-h-52 overflow-y-auto overscroll-contain space-y-1 pr-0.5">
                     {activeMatrixRows.map((row) => {
                       const tier = getSkillTierConfig(row.lvl);
-                      const skillObj = cMet?.[row.name] || { name: row.name };
+                      const skillObj = (cMet?.[row.name] || { name: row.name }) as unknown as Record<string, unknown>;
                       return (
                         <button
                           key={row.name}

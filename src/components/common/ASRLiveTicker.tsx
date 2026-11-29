@@ -1,5 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 import React, { useEffect, useMemo, useRef } from "react";
 import {
   cn,
@@ -8,9 +6,19 @@ import {
   getSkillTierConfig,
 } from "../../lib/asr-utils";
 import { useDataStore } from "../../store/useDataStore";
+import type { PlayerProfile, SkillData } from "../../types";
+
+interface LiveFeedItem {
+  id?: string;
+  name?: string;
+  skillName?: string;
+  timeString?: string;
+  athlete?: PlayerProfile;
+  challenge?: SkillData;
+}
 
 interface ASRLiveTickerProps {
-  onEntityClick: (type: string, data: any) => void;
+  onEntityClick: (type: string, data: Record<string, unknown>) => void;
   theme: "light" | "dark";
   className?: string;
 }
@@ -20,7 +28,7 @@ const SCROLL_SPEED_PX_PER_SEC = 54;
 
 interface TickerEntry {
   key: string;
-  item: any;
+  item: LiveFeedItem;
   timeString: string;
   athleteFlag: string;
   playerName: string;
@@ -51,10 +59,10 @@ export const ASRLiveTicker = React.memo(
         extendedFeed = [...extendedFeed, ...rawFeed];
       }
 
-      return extendedFeed.map((item: any, idx: number) => {
+      return extendedFeed.map((item, idx: number) => {
         const athleteFlag = getCombinedFlags(item.athlete).trim();
         const skillFlag = formatFlagsWithSpace(
-          item.challenge?.flag || "",
+          String(item.challenge?.flag || ""),
         ).trim();
         const playerName = String(item.name || "")
           .trim()
@@ -218,7 +226,9 @@ export const ASRLiveTicker = React.memo(
             e.stopPropagation();
             onEntityClick(
               "player",
-              entry.item.athlete || { name: entry.item.name },
+              (entry.item.athlete as unknown as Record<string, unknown>) || {
+                name: entry.item.name,
+              },
             );
           }}
           className={cn(
@@ -253,7 +263,9 @@ export const ASRLiveTicker = React.memo(
             e.stopPropagation();
             onEntityClick(
               "challenge",
-              entry.item.challenge || { name: entry.item.skillName },
+              (entry.item.challenge as unknown as Record<string, unknown>) || {
+                name: entry.item.skillName,
+              },
             );
           }}
           className={cn(

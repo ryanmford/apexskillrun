@@ -9,7 +9,7 @@ import {
   getServerSnapshot,
   getSnapshotHealth,
 } from "./src/meta-injector.ts";
-import { renderOgPngBuffer } from "./src/lib/asr-og.ts";
+import { OgImageCache, renderOgPngBuffer } from "./src/lib/asr-og.ts";
 import {
   injectMetaTags,
   buildWebAppJsonLd,
@@ -24,64 +24,10 @@ import {
   buildPlayerDetailPayload,
   buildChallengeDetailPayload,
 } from "./src/lib/asr-snapshot.ts";
-
-class OgImageCache {
-  private cache = new Map<string, Buffer>();
-  private totalBytes = 0;
-  private readonly maxKeys = 400;
-  private readonly maxBytes = 25 * 1024 * 1024; // 25 MB hard cap
-
-  get(title: string, desc: string): Buffer | null {
-    const key = this.hash(title, desc);
-    const buffer = this.cache.get(key);
-    if (buffer) {
-      this.cache.delete(key);
-      this.cache.set(key, buffer);
-      return buffer;
-    }
-    return null;
-  }
-
-  set(title: string, desc: string, buffer: Buffer): void {
-    const size = buffer.byteLength;
-    if (size > this.maxBytes) return;
-
-    const key = this.hash(title, desc);
-    const existing = this.cache.get(key);
-    if (existing) {
-      this.totalBytes -= existing.byteLength;
-      this.cache.delete(key);
-    }
-
-    while (
-      this.cache.size >= this.maxKeys ||
-      this.totalBytes + size > this.maxBytes
-    ) {
-      const oldestKey = this.cache.keys().next().value;
-      if (oldestKey === undefined) break;
-      const oldestBuf = this.cache.get(oldestKey);
-      if (oldestBuf) this.totalBytes -= oldestBuf.byteLength;
-      this.cache.delete(oldestKey);
-    }
-
-    this.cache.set(key, buffer);
-    this.totalBytes += size;
-  }
-
-  stats() {
-    return {
-      keys: this.cache.size,
-      bytes: this.totalBytes,
-    };
-  }
-
-  private hash(title: string, desc: string): string {
-    return crypto
-      .createHash("sha256")
-      .update(`${title}||${desc}`)
-      .digest("hex");
-  }
-}
+import {
+  getSafeHostFromHeaders,
+  isValidSheetGid,
+} from "./src/lib/server-utils.ts";
 
 class SlidingWindowRateLimiter {
   private hits = new Map<string, number[]>();
@@ -164,6 +110,7 @@ function sendCompressedPayload(
   contentType: string,
   etag: string,
   cacheControl: string,
+  precompressed?: { gzip?: Buffer; brotli?: Buffer },
 ): void {
   res.setHeader("Vary", "Accept-Encoding");
   res.setHeader("Cache-Control", cacheControl);
@@ -175,10 +122,21 @@ function sendCompressedPayload(
     }
   }
 
-  const rawBuf = Buffer.isBuffer(payload) ? payload : Buffer.from(payload, "utf-8");
   const acceptEncoding = String(req.headers["accept-encoding"] || "").toLowerCase();
-
   res.setHeader("Content-Type", contentType);
+
+  if (acceptEncoding.includes("br") && precompressed?.brotli) {
+    res.setHeader("Content-Encoding", "br");
+    res.status(200).send(precompressed.brotli);
+    return;
+  }
+  if (acceptEncoding.includes("gzip") && precompressed?.gzip) {
+    res.setHeader("Content-Encoding", "gzip");
+    res.status(200).send(precompressed.gzip);
+    return;
+  }
+
+  const rawBuf = Buffer.isBuffer(payload) ? payload : Buffer.from(payload, "utf-8");
   if (rawBuf.byteLength >= 1024) {
     if (acceptEncoding.includes("br")) {
       const compressed = zlib.brotliCompressSync(rawBuf, {
@@ -348,16 +306,20 @@ async function startServer() {
         return res.status(503).json({ error: "Snapshot temporarily unavailable" });
       }
 
-      const rawTag = bundle.etag.replace(/"/g, "");
-      const variantEtag = `"${rawTag}-${wantFull ? "full" : "dir"}"`;
-      const payload = JSON.stringify(wantFull ? bundle.full : bundle.directory);
+      const variantEtag = wantFull ? bundle.fullEtag : bundle.directoryEtag;
       sendCompressedPayload(
         req,
         res,
-        payload,
+        wantFull ? bundle.fullJson : bundle.directoryJson,
         "application/json; charset=utf-8",
         variantEtag,
         "public, max-age=60, stale-while-revalidate=300",
+        {
+          gzip: wantFull ? bundle.fullGzipBuffer : bundle.directoryGzipBuffer,
+          brotli: wantFull
+            ? bundle.fullBrotliBuffer
+            : bundle.directoryBrotliBuffer,
+        },
       );
     } catch (error) {
       console.error("Snapshot API Error:", error);
@@ -452,7 +414,7 @@ async function startServer() {
     }
 
     const gid = typeof req.query.gid === "string" ? req.query.gid.trim() : "";
-    if (!gid || !ALLOWED_SHEET_GIDS.has(gid)) {
+    if (!isValidSheetGid(gid) || !ALLOWED_SHEET_GIDS.has(gid)) {
       return res.status(400).send("Invalid gid");
     }
 
@@ -562,14 +524,11 @@ async function startServer() {
     if (process.env.SITE_ORIGIN) {
       return normalizeOrigin(process.env.SITE_ORIGIN);
     }
-    const rawHost = String(
-      req.headers["x-forwarded-host"] || req.headers.host || "apexskillrun.com",
-    )
-      .split(",")[0]
-      .trim();
-    const safeHost = /^[a-z0-9.-]+(:\d{1,5})?$/i.test(rawHost)
-      ? rawHost
-      : "apexskillrun.com";
+    const safeHost = getSafeHostFromHeaders(
+      req.headers["x-forwarded-host"],
+      req.headers.host,
+      "apexskillrun.com",
+    );
     if (safeHost.startsWith("localhost") || safeHost.startsWith("127.0.0.1")) {
       return `http://${safeHost}`;
     }
@@ -753,9 +712,6 @@ async function startServer() {
       }
 
       try {
-        const stat = await fs.stat(resolved);
-        if (!stat.isFile()) return next();
-        const fileBuf = await fs.readFile(resolved);
         const isImmutableAsset = req.path.startsWith("/assets/");
         const isNoStore =
           req.path.endsWith("sw.js") ||
@@ -766,6 +722,38 @@ async function startServer() {
           : isImmutableAsset
             ? "public, max-age=31536000, immutable"
             : "public, max-age=300";
+
+        // Serve pre-compressed .br/.gz sidecar files directly when available
+        const acceptEncoding = String(
+          req.headers["accept-encoding"] || "",
+        ).toLowerCase();
+        const sidecars: Array<{ suffix: string; encoding: string }> = [];
+        if (acceptEncoding.includes("br")) {
+          sidecars.push({ suffix: ".br", encoding: "br" });
+        }
+        if (acceptEncoding.includes("gzip")) {
+          sidecars.push({ suffix: ".gz", encoding: "gzip" });
+        }
+        for (const sidecar of sidecars) {
+          const encodedPath = `${resolved}${sidecar.suffix}`;
+          if (!encodedPath.startsWith(distPath + path.sep)) continue;
+          try {
+            const sidecarStat = await fs.stat(encodedPath);
+            if (sidecarStat.isFile()) {
+              res.setHeader("Vary", "Accept-Encoding");
+              res.setHeader("Content-Encoding", sidecar.encoding);
+              res.setHeader("Content-Type", mime);
+              res.setHeader("Cache-Control", cacheControl);
+              return res.sendFile(encodedPath);
+            }
+          } catch {
+            // sidecar not present, fall through
+          }
+        }
+
+        const stat = await fs.stat(resolved);
+        if (!stat.isFile()) return next();
+        const fileBuf = await fs.readFile(resolved);
         const etag = `"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
         sendCompressedPayload(req, res, fileBuf, mime, etag, cacheControl);
       } catch {

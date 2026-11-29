@@ -809,9 +809,49 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
     skillRecords_F_2026[name] = computeRecords(lbSeason26?.F, season26RawBest, name);
   });
 
+  const locationMap = new Map<
+    string,
+    {
+      name: string;
+      city: string;
+      stateProv: string;
+      country: string;
+      flag: string;
+      count: number;
+      normName: string;
+    }
+  >();
+  masterSkillList.forEach((c) => {
+    if (!c) return;
+    const city = String(c.city || "").trim();
+    const stateProv = String(c.stateProv || "").trim();
+    const country = String(c.country || "").trim();
+    const locKey = normalizeForSearch(`${city}, ${stateProv}, ${country}`);
+    if (!locKey) return;
+    const existing = locationMap.get(locKey);
+    if (!existing) {
+      const locName = [city, stateProv, country].filter(Boolean).join(", ");
+      locationMap.set(locKey, {
+        name: locName,
+        city,
+        stateProv,
+        country,
+        flag: String(c.flag || "").trim(),
+        count: 1,
+        normName: normalizeForSearch(locName),
+      });
+    } else {
+      existing.count += 1;
+    }
+  });
+  const searchLocations = Array.from(locationMap.values()).sort(
+    (a, b) => b.count - a.count,
+  );
+
   return {
     ...nextState,
     masterSkillList, 
+    searchLocations,
     kpiStats, 
     kpiTrends,
     settersWithImpact, 

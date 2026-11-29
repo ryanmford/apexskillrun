@@ -51,6 +51,7 @@ import { ModalScrollContext } from "../common/ASRBaseModal";
 import { PlayerProfile, ASRDataContext } from "../../types";
 import { usePlayerDetailsData } from "../../hooks/useInspectorFormatting";
 import { ASRCompareDrawer } from "./ASRCompareDrawer";
+import { ASRRatingSimulator } from "./ASRRatingSimulator";
 
 interface PlayerDetailsProps {
   player: PlayerProfile & Record<string, unknown>;
@@ -487,9 +488,17 @@ export const PlayerDetails = React.memo(
               </div>
 
               {contentMode === "all-time" && (
-                <div className="px-6 pb-2">
-                  <ASRWeeklyActivityChart sends={allRuns} themeColor="pink" />
-                </div>
+                <>
+                  <ASRRatingSimulator
+                    player={player}
+                    playerNormKey={playerNormKey}
+                    onEntityClick={onEntityClick}
+                    theme={theme}
+                  />
+                  <div className="px-6 pb-2 pt-2">
+                    <ASRWeeklyActivityChart sends={allRuns} themeColor="pink" />
+                  </div>
+                </>
               )}
 
               {rankListRuns.length > 0 && (
@@ -651,8 +660,31 @@ export const PlayerDetails = React.memo(
               )}
 
               <div className="p-6 flex flex-col gap-6 pt-6 relative min-h-[300px]">
-                <div className="flex items-center justify-between">
-                  <SectionTitle noPadding>VERIFIED SETS</SectionTitle>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <SectionTitle noPadding>VERIFIED SETS</SectionTitle>
+                    {skillsSet.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleOpenLocationsOnMap(
+                            "sets",
+                            locationFilter.country,
+                            locationFilter.city,
+                          )
+                        }
+                        className={cn(
+                          "inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[9px] font-black uppercase tracking-widest transition-all active:scale-95",
+                          theme === "dark"
+                            ? "bg-purple-500/15 border-purple-500/35 text-purple-300 hover:bg-purple-500/25"
+                            : "bg-purple-50 border-purple-500/35 text-purple-700 hover:bg-purple-100",
+                        )}
+                      >
+                        <MapPin size={10} strokeWidth={2.5} />
+                        <span>VIEW ON MAP ({sortedRankListSets.length})</span>
+                      </button>
+                    )}
+                  </div>
                   <div
                     className={cn(
                       "flex items-center rounded-full border text-[10px] font-black uppercase tracking-widest",

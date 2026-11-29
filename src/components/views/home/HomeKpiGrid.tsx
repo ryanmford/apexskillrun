@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -10,7 +9,7 @@ import {
   Globe,
   Target,
 } from "lucide-react";
-import { motion } from "motion/react";
+import { motion, type Variants } from "motion/react";
 import { useDataStore } from "../../../store/useDataStore";
 import { useAppStore } from "../../../store/useAppStore";
 import { CountUp } from "../../common/CountUp";
@@ -19,7 +18,7 @@ import { cn } from "../../../lib/asr-utils";
 
 interface HomeKpiGridProps {
   theme: "light" | "dark";
-  itemVariants: any;
+  itemVariants: Variants;
 }
 
 const MISSION_TARGETS = {
@@ -52,7 +51,7 @@ export const HomeKpiGrid = React.memo(
       countriesTrendData,
       skillsTrendData,
     } = useMemo(() => {
-      const kpiData = (kpiStats as Record<string, any>) || {};
+      const kpiData = (kpiStats as Record<string, number>) || {};
       const tGyms = Math.max(teamList_gyms_AT?.length || 0, 1);
       const tTeams = Math.max(teamList_teams_AT?.length || 0, 1);
 
@@ -60,18 +59,20 @@ export const HomeKpiGrid = React.memo(
 
       const pFlags = new Set<string>();
       [...(playerList_M_AT || []), ...(playerList_F_AT || [])].forEach(
-        (p: any) => {
+        (p) => {
           if (!p || p.isDivider) return;
-          [p.gymFlag, p.townFlag, p.region].forEach((f) => {
+          const pRec = p as unknown as Record<string, unknown>;
+          [pRec.gymFlag, pRec.townFlag, pRec.region].forEach((f) => {
             if (f) {
               const matches = String(f).match(flagRegex);
               if (matches) matches.forEach((m) => pFlags.add(m));
             }
           });
-          if (p.teams && Array.isArray(p.teams)) {
-            p.teams.forEach((t: any) => {
-              if (t.flag) {
-                const matches = String(t.flag).match(flagRegex);
+          if (Array.isArray(p.teams)) {
+            p.teams.forEach((t) => {
+              const tFlag = typeof t === "object" && t ? (t as { flag?: string }).flag : undefined;
+              if (tFlag) {
+                const matches = String(tFlag).match(flagRegex);
                 if (matches) matches.forEach((m) => pFlags.add(m));
               }
             });
@@ -81,9 +82,10 @@ export const HomeKpiGrid = React.memo(
 
       const tFlags = new Set<string>();
       [...(teamList_teams_AT || []), ...(teamList_gyms_AT || [])].forEach(
-        (t: any) => {
-          if (t.flag) {
-            const matches = String(t.flag).match(flagRegex);
+        (t) => {
+          const tFlag = (t as unknown as { flag?: string })?.flag;
+          if (tFlag) {
+            const matches = String(tFlag).match(flagRegex);
             if (matches) matches.forEach((m) => tFlags.add(m));
           }
         },
@@ -91,7 +93,7 @@ export const HomeKpiGrid = React.memo(
 
       let tCoins = 0;
       if (atMet) {
-        Object.values(atMet).forEach((p: any) => {
+        Object.values(atMet).forEach((p) => {
           tCoins += Number(p?.contributionScore || 0);
         });
       }

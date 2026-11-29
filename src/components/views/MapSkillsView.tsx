@@ -553,6 +553,9 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
         if (mapFilterMode === "unsent") {
           return !clearedSet?.has(upper);
         }
+        if (mapFilterMode === "sent") {
+          return Boolean(clearedSet?.has(upper));
+        }
         if (mapFilterMode === "upgrades") {
           return (upgradeDeltaMap?.get(upper) || 0) > 0;
         }
@@ -843,12 +846,13 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
 
         {/* Pinned Player Rating Upgrade Radar Filters */}
         {pinnedPlayerName && (
-          <div className="grid grid-cols-3 gap-1.5 w-full">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 w-full">
             {(
               [
                 { id: "all", label: "ALL" },
                 { id: "unsent", label: "UNSENT" },
                 { id: "upgrades", label: "RAISES RATING" },
+                { id: "sent", label: `SENT (${clearedSet?.size || 0})` },
               ] as const
             ).map((opt) => {
               const active = mapFilterMode === opt.id;
@@ -860,7 +864,9 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
                   className={cn(
                     "py-1.5 px-2 rounded-full border text-[10px] font-black uppercase tracking-wider flex items-center justify-center gap-1 transition-all active:scale-95 outline-none",
                     active
-                      ? "bg-purple-600 border-purple-500 text-white shadow-[0_0_12px_rgba(168,85,247,0.35)]"
+                      ? opt.id === "sent"
+                        ? "bg-emerald-600 border-emerald-500 text-white shadow-[0_0_12px_rgba(16,185,129,0.35)]"
+                        : "bg-purple-600 border-purple-500 text-white shadow-[0_0_12px_rgba(168,85,247,0.35)]"
                       : isDark
                         ? "bg-zinc-900/70 border-white/10 text-zinc-400 hover:text-white"
                         : "bg-zinc-100/80 border-black/10 text-zinc-600 hover:text-black",

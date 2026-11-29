@@ -1,0 +1,787 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { animate } from "motion/react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Plus,
+  RotateCcw,
+  Sliders,
+  Target,
+  Trash2,
+} from "lucide-react";
+import { useDataStore } from "../../store/useDataStore";
+import {
+  cn,
+  computeRatingUpgradeMetrics,
+  getSkillRating,
+  getSkillTierConfig,
+  THEME,
+} from "../../lib/asr-utils";
+import { PlayerProfile, SkillData } from "../../types";
+
+export interface MultiSendSimulationResult {
+  currentRating: number;
+  projectedRating: number;
+  ratingDelta: number;
+  currentUniqueCount: number;
+  projectedUniqueCount: number;
+  isQualifiedNow: boolean;
+  isQualifiedAfter: boolean;
+  projectedTop10: number[];
+  displacedScores: number[];
+  addedPointsTotal: number;
+}
+
+/**
+ * Pure simulation helper: computes projected Top-10 Rating, delta, qualification
+ * gate (3+ unique challenges), and displaced Top-10 scores after adding 1..N new sends.
+ */
+export function simulateMultiSendRating(
+  existingUniqueScores: number[],
+  addedLvls: number[],
+): MultiSendSimulationResult {
+  const cleanExisting = existingUniqueScores
+    .filter((v) => Number.isFinite(v) && v > 0)
+    .sort((a, b) => b - a);
+  const currentTop10 = cleanExisting.slice(0, 10);
+  const currentRating =
+    currentTop10.length > 0
+      ? currentTop10.reduce((sum, v) => sum + v, 0) / currentTop10.length
+      : 0;
+
+  const cleanAdded = addedLvls
+    .map((v) => Math.max(1, Math.min(100, Math.round(Number(v)))))
+    .filter((v) => Number.isFinite(v) && v > 0);
+
+  const combined = [...cleanExisting, ...cleanAdded].sort((a, b) => b - a);
+  const projectedTop10 = combined.slice(0, 10);
+  const projectedRating =
+    projectedTop10.length > 0
+      ? projectedTop10.reduce((sum, v) => sum + v, 0) / projectedTop10.length
+      : 0;
+
+  // Identify scores from currentTop10 that were pushed outside the new Top 10
+  const remainingFromCurrent = [...projectedTop10];
+  const addedPool = [...cleanAdded];
+  for (const a of addedPool) {
+    const idx = remainingFromCurrent.indexOf(a);
+    if (idx !== -1) remainingFromCurrent.splice(idx, 1);
+  }
+  const displacedScores: number[] = [];
+  const keptCopy = [...remainingFromCurrent];
+  for (const score of currentTop10) {
+    const idx = keptCopy.indexOf(score);
+    if (idx !== -1) {
+      keptCopy.splice(idx, 1);
+    } else {
+      displacedScores.push(score);
+    }
+  }
+
+  return {
+    currentRating,
+    projectedRating,
+    ratingDelta: Number((projectedRating - currentRating).toFixed(4)),
+    currentUniqueCount: cleanExisting.length,
+    projectedUniqueCount: cleanExisting.length + cleanAdded.length,
+    isQualifiedNow: cleanExisting.length >= 3,
+    isQualifiedAfter: cleanExisting.length + cleanAdded.length >= 3,
+    projectedTop10,
+    displacedScores,
+    addedPointsTotal: cleanAdded.reduce((sum, v) => sum + v, 0),
+  };
+}
+
+export interface TargetRatingPlan {
+  achievableInOneSend: boolean;
+  minSingleSendLvl: number | null;
+  minSendsAtMaxLvl: number | null;
+  targetRating: number;
+  currentRating: number;
+  gap: number;
+}
+
+/**
+ * Calculates the minimum single-send Challenge LVL (1–100) needed to reach or exceed
+ * `targetRating`, or the minimum number of LVL 100 sends if 1 send is mathematically insufficient.
+ */
+export function computeRequiredSendsForTargetRating(
+  existingUniqueScores: number[],
+  targetRating: number,
+): TargetRatingPlan {
+  const safeTarget = Math.max(0, Math.min(100, Number(targetRating) || 0));
+  const metrics = computeRatingUpgradeMetrics(existingUniqueScores);
+  const currentRating = metrics.currentRating;
+  const gap = Math.max(0, safeTarget - currentRating);
+
+  if (gap <= 1e-6) {
+    return {
+      achievableInOneSend: true,
+      minSingleSendLvl: null,
+      minSendsAtMaxLvl: 0,
+      targetRating: safeTarget,
+      currentRating,
+      gap: 0,
+    };
+  }
+
+  for (let lvl = 1; lvl <= 100; lvl++) {
+    const sim = simulateMultiSendRating(existingUniqueScores, [lvl]);
+    if (sim.projectedRating + 1e-6 >= safeTarget) {
+      return {
+        achievableInOneSend: true,
+        minSingleSendLvl: lvl,
+        minSendsAtMaxLvl: 1,
+        targetRating: safeTarget,
+        currentRating,
+        gap,
+      };
+    }
+  }
+
+  // Try up to 10 sends at LVL 100
+  for (let count = 2; count <= 10; count++) {
+    const sim = simulateMultiSendRating(
+      existingUniqueScores,
+      Array.from({ length: count }, () => 100),
+    );
+    if (sim.projectedRating + 1e-6 >= safeTarget) {
+      return {
+        achievableInOneSend: false,
+        minSingleSendLvl: null,
+        minSendsAtMaxLvl: count,
+        targetRating: safeTarget,
+        currentRating,
+        gap,
+      };
+    }
+  }
+
+  return {
+    achievableInOneSend: false,
+    minSingleSendLvl: null,
+    minSendsAtMaxLvl: null,
+    targetRating: safeTarget,
+    currentRating,
+    gap,
+  };
+}
+
+function RollingNumber({
+  value,
+  decimals = 2,
+  prefix = "",
+  suffix = "",
+  className,
+}: {
+  value: number;
+  decimals?: number;
+  prefix?: string;
+  suffix?: string;
+  className?: string;
+}) {
+  const [display, setDisplay] = useState(value);
+  const prevRef = useRef(value);
+
+  useEffect(() => {
+    const from = prevRef.current;
+    prevRef.current = value;
+    if (Math.abs(from - value) < 1e-6) {
+      setDisplay(value);
+      return;
+    }
+    const controls = animate(from, value, {
+      duration: 0.35,
+      ease: [0.22, 1, 0.36, 1],
+      onUpdate: (latest) => setDisplay(latest),
+    });
+    return () => controls.stop();
+  }, [value]);
+
+  return (
+    <span className={cn("font-mono tabular-nums", className)}>
+      {prefix}
+      {display.toFixed(decimals)}
+      {suffix}
+    </span>
+  );
+}
+
+interface ASRRatingSimulatorProps {
+  player: PlayerProfile & Record<string, unknown>;
+  playerNormKey: string;
+  onEntityClick: (type: string, data: Record<string, unknown>) => void;
+  theme: "light" | "dark";
+}
+
+interface HypotheticalSend {
+  id: string;
+  lvl: number;
+}
+
+export const ASRRatingSimulator = React.memo(
+  ({ player, playerNormKey, onEntityClick, theme }: ASRRatingSimulatorProps) => {
+    const atPerfs = useDataStore((s) => s.atPerfs);
+    const cMet = useDataStore((s) => s.cMet);
+    const masterSkillList = useDataStore((s) => s.masterSkillList);
+    const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
+    const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
+
+    const [isOpen, setIsOpen] = useState(false);
+    const [tab, setTab] = useState<"sandbox" | "goal">("sandbox");
+
+    // Extract player's unique sent challenge LVLs & cleared set
+    const { existingScores, clearedUpperSet, existingPts, existingSends } = useMemo(() => {
+      const perfs = (atPerfs?.[player.pKey || playerNormKey] ||
+        atPerfs?.[playerNormKey] ||
+        {}) as Record<string, { pts?: number }>;
+      const scores: number[] = [];
+      const cleared = new Set<string>();
+      Object.keys(perfs).forEach((skillName) => {
+        const upper = skillName.toUpperCase();
+        cleared.add(upper);
+        const meta = cMet?.[upper];
+        const lvl = getSkillRating(meta || { points: perfs[skillName]?.pts });
+        if (lvl > 0) scores.push(lvl);
+      });
+      return {
+        existingScores: scores,
+        clearedUpperSet: cleared,
+        existingPts: Number(player.pts || 0),
+        existingSends: Number(player.sends || 0),
+      };
+    }, [atPerfs, cMet, player.pKey, player.pts, player.sends, playerNormKey]);
+
+    const upgradeMetrics = useMemo(
+      () => computeRatingUpgradeMetrics(existingScores),
+      [existingScores],
+    );
+
+    const defaultSandboxLvl = Math.min(100, Math.max(10, upgradeMetrics.minLvlToRaiseRating));
+    const [hypotheticals, setHypotheticals] = useState<HypotheticalSend[]>([
+      { id: "h-1", lvl: defaultSandboxLvl },
+    ]);
+
+    // Keep default sandbox level synced when switching player
+    useEffect(() => {
+      setHypotheticals([{ id: "h-1", lvl: Math.min(100, Math.max(10, upgradeMetrics.minLvlToRaiseRating)) }]);
+    }, [playerNormKey, upgradeMetrics.minLvlToRaiseRating]);
+
+    const defaultGoalRating = Math.min(
+      100,
+      Number((upgradeMetrics.currentRating + 2).toFixed(2)),
+    );
+    const [targetRating, setTargetRating] = useState<number>(defaultGoalRating);
+    useEffect(() => {
+      setTargetRating(Math.min(100, Number((upgradeMetrics.currentRating + 2).toFixed(2))));
+    }, [playerNormKey, upgradeMetrics.currentRating]);
+
+    const divisionRoster = useMemo(() => {
+      const pool = player.gender === "F" ? playerList_F_AT : playerList_M_AT;
+      return (pool || []).filter(
+        (p) => p && !p.isDivider && p.currentRank !== "UR" && (p.challenges || 0) >= 3,
+      );
+    }, [player.gender, playerList_F_AT, playerList_M_AT]);
+
+    const currentNumericRank = useMemo(() => {
+      const match = divisionRoster.find(
+        (p) => (p.pKey || "").toLowerCase() === (player.pKey || playerNormKey).toLowerCase(),
+      );
+      if (match && typeof match.currentRank === "number") return match.currentRank;
+      return null;
+    }, [divisionRoster, player.pKey, playerNormKey]);
+
+    const simulation = useMemo(
+      () =>
+        simulateMultiSendRating(
+          existingScores,
+          hypotheticals.map((h) => h.lvl),
+        ),
+      [existingScores, hypotheticals],
+    );
+
+    const projectedRank = useMemo(() => {
+      if (!simulation.isQualifiedAfter) return "UR" as const;
+      const selfKey = (player.pKey || playerNormKey).toLowerCase();
+      const projectedPts = existingPts + simulation.addedPointsTotal;
+      const projectedSends = existingSends + hypotheticals.length;
+
+      let betterCount = 0;
+      for (const peer of divisionRoster) {
+        if ((peer.pKey || "").toLowerCase() === selfKey) continue;
+        const peerRating = Number(peer.rating || 0);
+        if (peerRating > simulation.projectedRating + 1e-6) {
+          betterCount++;
+        } else if (Math.abs(peerRating - simulation.projectedRating) <= 1e-6) {
+          const peerPts = Number(peer.pts || 0);
+          if (peerPts > projectedPts + 1e-6) {
+            betterCount++;
+          } else if (
+            Math.abs(peerPts - projectedPts) <= 1e-6 &&
+            Number(peer.sends || 0) > projectedSends
+          ) {
+            betterCount++;
+          }
+        }
+      }
+      return betterCount + 1;
+    }, [
+      divisionRoster,
+      existingPts,
+      existingSends,
+      hypotheticals.length,
+      player.pKey,
+      playerNormKey,
+      simulation,
+    ]);
+
+    const goalPlan = useMemo(
+      () => computeRequiredSendsForTargetRating(existingScores, targetRating),
+      [existingScores, targetRating],
+    );
+
+    // Quick rank-jump presets for the Goal tab
+    const rankGoalPresets = useMemo(() => {
+      const targets = [50, 25, 10, 5, 1];
+      const out: Array<{ label: string; rating: number }> = [];
+      for (const targetRank of targets) {
+        if (currentNumericRank !== null && targetRank >= currentNumericRank) continue;
+        const targetPlayer = divisionRoster[targetRank - 1];
+        if (!targetPlayer) continue;
+        const neededRating = Math.min(100, Number((Number(targetPlayer.rating || 0) + 0.01).toFixed(2)));
+        if (neededRating > upgradeMetrics.currentRating) {
+          out.push({ label: `#${targetRank}`, rating: neededRating });
+        }
+      }
+      return out.slice(0, 4);
+    }, [currentNumericRank, divisionRoster, upgradeMetrics.currentRating]);
+
+    // Real unsent challenges that satisfy the goal LVL (or minimum upgrade LVL)
+    const suggestedChallenges = useMemo<SkillData[]>(() => {
+      const minLvl =
+        tab === "goal"
+          ? goalPlan.minSingleSendLvl ?? 80
+          : upgradeMetrics.minLvlToRaiseRating;
+      return (masterSkillList || [])
+        .filter((c) => {
+          if (!c || c.isDivider) return false;
+          const upper = (c.name || "").toUpperCase();
+          if (clearedUpperSet.has(upper)) return false;
+          const lvl = Math.round(getSkillRating(c));
+          return lvl >= minLvl;
+        })
+        .sort((a, b) => {
+          const diffA = Math.round(getSkillRating(a)) - minLvl;
+          const diffB = Math.round(getSkillRating(b)) - minLvl;
+          if (diffA !== diffB) return diffA - diffB;
+          return Number(b.totalAllTimeRuns || 0) - Number(a.totalAllTimeRuns || 0);
+        })
+        .slice(0, 5);
+    }, [clearedUpperSet, goalPlan.minSingleSendLvl, masterSkillList, tab, upgradeMetrics.minLvlToRaiseRating]);
+
+    const isDark = theme === "dark";
+
+    return (
+      <div className="px-4 sm:px-6 pt-4">
+        <div
+          className={cn(
+            "rounded-2xl sm:rounded-3xl border overflow-hidden transition-colors",
+            THEME.BENTO_CARD(theme),
+          )}
+        >
+          {/* Collapsible Header */}
+          <button
+            type="button"
+            onClick={() => setIsOpen((v) => !v)}
+            className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left transition-colors hover:bg-current/[0.03]"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-purple-500/15 text-purple-500 flex items-center justify-center shrink-0">
+                <Sliders size={15} strokeWidth={2.5} />
+              </div>
+              <div className="min-w-0">
+                <div className="font-display font-black text-xs uppercase tracking-widest truncate">
+                  RATING & RANK SIMULATOR
+                </div>
+                <div className="text-[10px] font-mono opacity-60 truncate">
+                  {upgradeMetrics.slotsRemainingInTop10 > 0
+                    ? `${upgradeMetrics.slotsRemainingInTop10} OPEN TOP-10 SLOTS · LVL ${upgradeMetrics.minLvlToRaiseRating}+ RAISES RATING`
+                    : `TOP-10 FLOOR LVL ${Math.round(upgradeMetrics.lowestTop10Score)} · LVL ${upgradeMetrics.minLvlToRaiseRating}+ RAISES RATING`}
+                </div>
+              </div>
+            </div>
+            <ChevronDown
+              size={16}
+              className={cn(
+                "opacity-50 transition-transform duration-200 shrink-0",
+                isOpen && "rotate-180",
+              )}
+            />
+          </button>
+
+          {isOpen && (
+            <div
+              className={cn(
+                "px-4 sm:px-5 pb-5 pt-3 border-t space-y-4",
+                isDark ? "border-white/10" : "border-black/8",
+              )}
+            >
+              {/* Mode Tabs */}
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-current/[0.05]">
+                <button
+                  type="button"
+                  onClick={() => setTab("sandbox")}
+                  className={cn(
+                    "py-1.5 px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5",
+                    tab === "sandbox"
+                      ? isDark
+                        ? "bg-zinc-800 text-white"
+                        : "bg-white text-zinc-950 shadow-xs"
+                      : "opacity-60 hover:opacity-100",
+                  )}
+                >
+                  <Sliders size={11} />
+                  <span>WHAT-IF SANDBOX</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab("goal")}
+                  className={cn(
+                    "py-1.5 px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5",
+                    tab === "goal"
+                      ? isDark
+                        ? "bg-zinc-800 text-white"
+                        : "bg-white text-zinc-950 shadow-xs"
+                      : "opacity-60 hover:opacity-100",
+                  )}
+                >
+                  <Target size={11} />
+                  <span>TARGET GOAL</span>
+                </button>
+              </div>
+
+              {tab === "sandbox" ? (
+                <div className="space-y-4">
+                  {/* Projected Readout Cards */}
+                  <div className="grid grid-cols-3 gap-2">
+                    <div
+                      className={cn(
+                        "p-3 rounded-xl border",
+                        isDark ? "bg-zinc-900/70 border-white/10" : "bg-zinc-50 border-black/8",
+                      )}
+                    >
+                      <div className="text-[9px] font-black uppercase tracking-widest opacity-55">
+                        NEW RATING
+                      </div>
+                      <div className="text-lg sm:text-xl font-black mt-0.5">
+                        <RollingNumber value={simulation.projectedRating} decimals={2} />
+                      </div>
+                      <div
+                        className={cn(
+                          "text-[10px] font-mono font-bold",
+                          simulation.ratingDelta > 0
+                            ? "text-emerald-500"
+                            : "opacity-50",
+                        )}
+                      >
+                        {simulation.ratingDelta > 0
+                          ? `+${simulation.ratingDelta.toFixed(2)}`
+                          : "0.00"}
+                      </div>
+                    </div>
+
+                    <div
+                      className={cn(
+                        "p-3 rounded-xl border",
+                        isDark ? "bg-zinc-900/70 border-white/10" : "bg-zinc-50 border-black/8",
+                      )}
+                    >
+                      <div className="text-[9px] font-black uppercase tracking-widest opacity-55">
+                        PROJ. RANK
+                      </div>
+                      <div className="text-lg sm:text-xl font-mono font-black mt-0.5 text-purple-500">
+                        {projectedRank === "UR" ? "UR" : `#${projectedRank}`}
+                      </div>
+                      <div className="text-[10px] font-mono opacity-60">
+                        {projectedRank === "UR"
+                          ? `NEED ${Math.max(0, 3 - simulation.projectedUniqueCount)} MORE`
+                          : currentNumericRank !== null
+                            ? currentNumericRank - projectedRank > 0
+                              ? `▲ ${currentNumericRank - projectedRank} SPOTS`
+                              : "NO CHANGE"
+                            : "RANKED"}
+                      </div>
+                    </div>
+
+                    <div
+                      className={cn(
+                        "p-3 rounded-xl border",
+                        isDark ? "bg-zinc-900/70 border-white/10" : "bg-zinc-50 border-black/8",
+                      )}
+                    >
+                      <div className="text-[9px] font-black uppercase tracking-widest opacity-55">
+                        NEW POINTS
+                      </div>
+                      <div className="text-lg sm:text-xl font-black mt-0.5">
+                        <RollingNumber
+                          value={existingPts + simulation.addedPointsTotal}
+                          decimals={2}
+                        />
+                      </div>
+                      <div className="text-[10px] font-mono text-emerald-500 font-bold">
+                        +{simulation.addedPointsTotal.toFixed(2)}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Hypothetical Send Sliders (1-5 sends) */}
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-black uppercase tracking-widest opacity-60">
+                        SIMULATED NEW SENDS ({hypotheticals.length}/5)
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {hypotheticals.length < 5 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setHypotheticals((prev) => [
+                                ...prev,
+                                {
+                                  id: `h-${Date.now()}-${prev.length}`,
+                                  lvl: Math.min(100, Math.max(10, upgradeMetrics.minLvlToRaiseRating)),
+                                },
+                              ])
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-purple-600 text-white text-[9px] font-black uppercase tracking-wider hover:bg-purple-500 active:scale-95 transition-all"
+                          >
+                            <Plus size={10} strokeWidth={3} />
+                            <span>ADD SEND</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setHypotheticals([
+                              {
+                                id: "h-1",
+                                lvl: Math.min(100, Math.max(10, upgradeMetrics.minLvlToRaiseRating)),
+                              },
+                            ])
+                          }
+                          aria-label="Reset simulated sends"
+                          className="p-1.5 rounded-lg opacity-60 hover:opacity-100 hover:bg-current/10 transition-colors"
+                        >
+                          <RotateCcw size={12} />
+                        </button>
+                      </div>
+                    </div>
+
+                    {hypotheticals.map((item, idx) => {
+                      const tier = getSkillTierConfig(item.lvl);
+                      return (
+                        <div
+                          key={item.id}
+                          className={cn(
+                            "p-3 rounded-xl border flex flex-col gap-2",
+                            isDark ? "bg-zinc-900/50 border-white/8" : "bg-zinc-50 border-black/8",
+                          )}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className="text-[10px] font-mono font-black opacity-55">
+                                SEND #{idx + 1}
+                              </span>
+                              <span
+                                className="px-1.5 py-0.5 rounded text-[9px] font-mono font-black text-white uppercase"
+                                style={{ backgroundColor: tier.pinHex }}
+                              >
+                                LVL {item.lvl} · {tier.tierName}
+                              </span>
+                            </div>
+                            {hypotheticals.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setHypotheticals((prev) => prev.filter((x) => x.id !== item.id))
+                                }
+                                aria-label={`Remove simulated send ${idx + 1}`}
+                                className="text-rose-500 opacity-70 hover:opacity-100 p-1"
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            )}
+                          </div>
+                          <input
+                            type="range"
+                            min={1}
+                            max={100}
+                            step={1}
+                            value={item.lvl}
+                            onChange={(e) => {
+                              const nextLvl = Number(e.target.value);
+                              setHypotheticals((prev) =>
+                                prev.map((x) => (x.id === item.id ? { ...x, lvl: nextLvl } : x)),
+                              );
+                            }}
+                            className="w-full accent-purple-500 cursor-pointer"
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {simulation.displacedScores.length > 0 && (
+                    <div className="text-[10px] font-mono opacity-65">
+                      REPLACES TOP-10 SCORES:{" "}
+                      {simulation.displacedScores.map((s) => `LVL ${Math.round(s)}`).join(", ")}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {/* Target Rating Slider & Rank Presets */}
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-black uppercase tracking-widest opacity-60">
+                        TARGET RATING
+                      </span>
+                      <span className="font-mono font-black text-base text-purple-500 tabular-nums">
+                        {targetRating.toFixed(2)}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={Math.min(99, Math.floor(upgradeMetrics.currentRating))}
+                      max={100}
+                      step={0.25}
+                      value={targetRating}
+                      onChange={(e) => setTargetRating(Number(e.target.value))}
+                      className="w-full accent-purple-500 cursor-pointer"
+                    />
+                    {rankGoalPresets.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[9px] font-black uppercase tracking-widest opacity-50 mr-1">
+                          JUMP TO:
+                        </span>
+                        {rankGoalPresets.map((preset) => (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            onClick={() => setTargetRating(preset.rating)}
+                            className={cn(
+                              "px-2.5 py-1 rounded-full border text-[10px] font-mono font-black uppercase transition-colors",
+                              Math.abs(targetRating - preset.rating) < 0.05
+                                ? "bg-purple-600 border-purple-500 text-white"
+                                : isDark
+                                  ? "border-white/15 hover:bg-white/10"
+                                  : "border-black/15 hover:bg-black/5",
+                            )}
+                          >
+                            {preset.label} ({preset.rating.toFixed(2)})
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Goal Math Readout */}
+                  <div
+                    className={cn(
+                      "p-3.5 rounded-xl border text-xs leading-relaxed",
+                      isDark
+                        ? "bg-purple-500/10 border-purple-500/25 text-zinc-200"
+                        : "bg-purple-50 border-purple-500/25 text-zinc-800",
+                    )}
+                  >
+                    {goalPlan.gap <= 1e-6 ? (
+                      <span>
+                        Already at{" "}
+                        <strong className="font-mono">
+                          {upgradeMetrics.currentRating.toFixed(2)}
+                        </strong>
+                        . Raise the target slider to plan your next milestone.
+                      </span>
+                    ) : goalPlan.achievableInOneSend && goalPlan.minSingleSendLvl !== null ? (
+                      <span>
+                        Send one unsent{" "}
+                        <strong className="font-mono text-purple-500">
+                          LVL {goalPlan.minSingleSendLvl}+
+                        </strong>{" "}
+                        challenge to reach{" "}
+                        <strong className="font-mono">{targetRating.toFixed(2)}</strong> Rating.
+                      </span>
+                    ) : goalPlan.minSendsAtMaxLvl !== null ? (
+                      <span>
+                        Requires at least{" "}
+                        <strong className="font-mono text-purple-500">
+                          {goalPlan.minSendsAtMaxLvl}
+                        </strong>{" "}
+                        new LVL 100 sends to reach{" "}
+                        <strong className="font-mono">{targetRating.toFixed(2)}</strong> Rating.
+                      </span>
+                    ) : (
+                      <span>
+                        Exceeds maximum possible Top-10 Rating gain. Lower your target slightly.
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Clickable Unsent Real Challenges */}
+              {suggestedChallenges.length > 0 && (
+                <div className="space-y-1.5 pt-1">
+                  <div className="text-[10px] font-black uppercase tracking-widest opacity-55">
+                    UNSENT TARGET CHALLENGES
+                  </div>
+                  <div className="space-y-1">
+                    {suggestedChallenges.map((c) => {
+                      const lvl = Math.round(getSkillRating(c));
+                      const tier = getSkillTierConfig(lvl);
+                      const delta = upgradeMetrics.simulateNewSendDelta(lvl);
+                      return (
+                        <button
+                          key={c.name}
+                          type="button"
+                          onClick={() =>
+                            onEntityClick("challenge", c as unknown as Record<string, unknown>)
+                          }
+                          className={cn(
+                            "w-full min-h-[40px] px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left transition-colors",
+                            isDark ? "hover:bg-white/6" : "hover:bg-black/5",
+                          )}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: tier.pinHex }}
+                            />
+                            <span className="text-xs font-bold uppercase truncate">
+                              {c.name}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="font-mono text-[11px] font-black opacity-80">
+                              LVL {lvl}
+                            </span>
+                            {delta > 0 && (
+                              <span className="font-mono text-[10px] font-black text-emerald-500">
+                                +{delta.toFixed(2)}
+                              </span>
+                            )}
+                            <ChevronRight size={13} className="opacity-40" />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  },
+);

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import React, {
   useEffect,
   useRef,
@@ -22,7 +21,8 @@ import {
 import { SkillData } from "../types";
 import { useAppStore } from "../store/useAppStore";
 import { useUserLocation } from "../hooks/useUserLocation";
-import { cn } from "../lib/asr-utils";
+import { cn, getSkillTierConfig } from "../lib/asr-utils";
+import { computeDistanceKm } from "../lib/geo-utils";
 import { getMapboxAccessToken, getMapboxGlStyleUrl } from "../lib/mapbox";
 import {
   DEFAULT_WORLD_CENTER,
@@ -138,6 +138,15 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
 
     const [cameraBearing, setCameraBearing] = useState(0);
     const [cameraPitch, setCameraPitch] = useState(0);
+    const [hoverTooltip, setHoverTooltip] = useState<{
+      x: number;
+      y: number;
+      name: string;
+      rating: number;
+      stackCount: number;
+      lat: number;
+      lng: number;
+    } | null>(null);
 
     const activeSkillId = useAppStore((s) => s.activeSkillId);
     const setIsMapReady = useAppStore((s) => s.setIsMapReady);
@@ -255,7 +264,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         const isSat = mapLayerMode === "satellite";
         try {
           map.setProjection("globe");
-          map.setFog(getAtmosphereFog(theme, isSat) as any);
+          map.setFog(getAtmosphereFog(theme, isSat) as mapboxgl.FogSpecification);
         } catch {
           // ignore if fog/globe unsupported in headless renderer
         }
@@ -603,17 +612,43 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         }
       });
 
-      // Pointer cursor feedback
+      // Pointer cursor feedback & desktop hover tooltip
       const setPointer = () => {
         map.getCanvas().style.cursor = "pointer";
       };
       const resetPointer = () => {
         map.getCanvas().style.cursor = "";
       };
+      const updatePinHover = (e: mapboxgl.MapLayerMouseEvent) => {
+        map.getCanvas().style.cursor = "pointer";
+        const feature = e.features?.[0];
+        if (!feature || feature.geometry.type !== "Point") {
+          setHoverTooltip(null);
+          return;
+        }
+        const [lng, lat] = feature.geometry.coordinates as [number, number];
+        const props = feature.properties || {};
+        setHoverTooltip({
+          x: e.point.x,
+          y: e.point.y,
+          name: String(props.name || ""),
+          rating: Number(props.rating || 0),
+          stackCount: Number(props.stackCount || 1),
+          lat,
+          lng,
+        });
+      };
+      const clearPinHover = () => {
+        map.getCanvas().style.cursor = "";
+        setHoverTooltip(null);
+      };
       map.on("mouseenter", LAYER_CLUSTERS, setPointer);
       map.on("mouseleave", LAYER_CLUSTERS, resetPointer);
-      map.on("mouseenter", LAYER_UNCLUSTERED_PIN, setPointer);
-      map.on("mouseleave", LAYER_UNCLUSTERED_PIN, resetPointer);
+      map.on("mouseenter", LAYER_UNCLUSTERED_PIN, updatePinHover);
+      map.on("mousemove", LAYER_UNCLUSTERED_PIN, updatePinHover);
+      map.on("mouseleave", LAYER_UNCLUSTERED_PIN, clearPinHover);
+      map.on("movestart", () => setHoverTooltip(null));
+      map.on("zoomstart", () => setHoverTooltip(null));
 
       return () => {
         styleLoadedRef.current = false;
@@ -870,6 +905,54 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         className={cn("relative w-full h-full overflow-hidden", className)}
       >
         <div ref={containerRef} className="w-full h-full" />
+
+        {/* Desktop Pin Hover Tooltip */}
+        {hoverTooltip && hoverTooltip.name && (
+          <div
+            className="hidden sm:block pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-full pb-3"
+            style={{
+              left: hoverTooltip.x,
+              top: hoverTooltip.y,
+            }}
+          >
+            {(() => {
+              const tier = getSkillTierConfig(hoverTooltip.rating);
+              const distKm = userLocation
+                ? computeDistanceKm(userLocation, [hoverTooltip.lat, hoverTooltip.lng])
+                : null;
+              return (
+                <div
+                  className={cn(
+                    "px-2.5 py-1.5 rounded-xl border shadow-xl flex items-center gap-2 whitespace-nowrap max-w-[260px]",
+                    isDarkControl
+                      ? "bg-zinc-950/95 border-white/15 text-white"
+                      : "bg-white/95 border-black/10 text-zinc-900",
+                  )}
+                >
+                  <span
+                    className="px-1.5 py-0.5 rounded text-[9px] font-mono font-black uppercase text-white shrink-0"
+                    style={{ backgroundColor: tier.pinHex }}
+                  >
+                    {hoverTooltip.rating > 0 ? `LVL ${Math.round(hoverTooltip.rating)}` : "UNRATED"}
+                  </span>
+                  <span className="font-display font-black uppercase text-[11px] tracking-tight truncate">
+                    {hoverTooltip.name}
+                  </span>
+                  {hoverTooltip.stackCount > 1 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-purple-600 text-white text-[9px] font-mono font-black shrink-0">
+                      +{hoverTooltip.stackCount - 1}
+                    </span>
+                  )}
+                  {distKm !== null && Number.isFinite(distKm) && (
+                    <span className="font-mono tabular-nums text-[10px] font-bold opacity-65 shrink-0">
+                      {distKm.toFixed(2)} KM
+                    </span>
+                  )}
+                </div>
+              );
+            })()}
+          </div>
+        )}
 
         {/* Non-blocking Geolocation Error Toast */}
         {geoError && (

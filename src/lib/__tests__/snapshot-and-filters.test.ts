@@ -7,6 +7,9 @@ import {
   isDegradedSnapshotUpdate,
   extractPlayerClearedSkills,
   filterChallengesByLocationAndSetter,
+  buildSearchLocations,
+  dehydrateSnapshot,
+  hydrateSnapshot,
 } from "../asr-snapshot";
 import type { ASRDataContext, SkillData } from "../../types";
 
@@ -265,5 +268,36 @@ describe("extractPlayerClearedSkills & Location/Setter Filtering", () => {
       city: "Boulder",
     });
     expect(combined.map((s) => s.name)).toEqual(["BOULDER WALL"]);
+  });
+
+  it("precomputes deduplicated searchLocations and round-trips dehydrateSnapshot/hydrateSnapshot", () => {
+    const full = makeFullState();
+    full.recentFeed = [
+      {
+        id: "feed-1",
+        name: "Ryan Ford",
+        skillName: "BOULDER WALL",
+        timeString: "2026-04-01",
+        videoUrl: "https://example.com/v1",
+        athlete: full.data[0],
+        challenge: full.masterSkillList[0],
+      },
+    ];
+
+    const locs = buildSearchLocations(full.masterSkillList);
+    expect(locs.length).toBe(3);
+    expect(locs.some((l) => l.city === "Boulder" && l.count === 1)).toBe(true);
+
+    const wire = dehydrateSnapshot(full);
+    expect(wire.__compact).toBe(1);
+    expect(wire.recentFeed[0].pKey).toBe("ryanford");
+    expect((wire.recentFeed[0] as unknown as Record<string, unknown>).athlete).toBeUndefined();
+    expect(wire.searchLocations?.length).toBe(3);
+
+    const hydrated = hydrateSnapshot(wire);
+    expect(hydrated.__compact).toBeUndefined();
+    expect((hydrated.recentFeed[0].athlete as { name?: string } | undefined)?.name).toBe("Ryan Ford");
+    expect((hydrated.recentFeed[0].challenge as { name?: string } | undefined)?.name).toBe("BOULDER WALL");
+    expect(hydrated.searchLocations?.length).toBe(3);
   });
 });

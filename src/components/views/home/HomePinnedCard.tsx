@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { Pin, ArrowLeftRight, Radar, ArrowUpRight, X } from "lucide-react";
@@ -31,7 +30,7 @@ export const HomePinnedCard = React.memo(({ theme }: { theme: "light" | "dark" }
     if (!pinnedPlayerKey) return null;
     const all = [...(playerList_M_AT || []), ...(playerList_F_AT || [])];
     const player = all.find(
-      (p: any) => p && !p.isDivider && (p.pKey === pinnedPlayerKey || p.name === pinnedPlayerKey),
+      (p) => p && !p.isDivider && (p.pKey === pinnedPlayerKey || p.name === pinnedPlayerKey),
     );
     if (!player) return null;
 
@@ -94,7 +93,7 @@ export const HomePinnedCard = React.memo(({ theme }: { theme: "light" | "dark" }
             </div>
             <button
               type="button"
-              onClick={() => navigateToEntity("player", player as any)}
+              onClick={() => navigateToEntity("player", player as unknown as Record<string, unknown>)}
               className="mt-1 flex items-center gap-2 text-left group outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-lg"
             >
               {flag && <span className="text-lg leading-none">{flag}</span>}
@@ -195,7 +194,7 @@ export const HomePinnedCard = React.memo(({ theme }: { theme: "light" | "dark" }
             </button>
             <button
               type="button"
-              onClick={() => navigateToEntity("player", player as any)}
+              onClick={() => navigateToEntity("player", player as unknown as Record<string, unknown>)}
               className={cn(
                 "min-h-[38px] px-3 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                 theme === "dark"
