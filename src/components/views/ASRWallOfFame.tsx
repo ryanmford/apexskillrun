@@ -7,6 +7,7 @@ import {
   cn,
   fixCountryEntity,
   getCombinedFlags,
+  scrollToTopSmooth,
   THEME,
 } from "../../lib/asr-utils";
 import { ASRSectionHeading } from "../common/ASRSectionHeading";
@@ -257,14 +258,7 @@ export const ASRWallOfFame = React.memo(
           0);
       const targetScrollY = Math.max(0, elementTop - headerHeight - extraPadding);
 
-      try {
-        window.scrollTo({
-          top: targetScrollY,
-          behavior: "smooth",
-        });
-      } catch {
-        window.scrollTo(0, targetScrollY);
-      }
+      scrollToTopSmooth(window, targetScrollY);
     };
 
     return (

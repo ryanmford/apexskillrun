@@ -1,7 +1,7 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { MapPin, Trophy, Plus, Home, Users } from "lucide-react";
-import { motion } from "motion/react";
-import { cn } from "../../lib/asr-utils";
+import { cn, scrollToTopSmooth } from "../../lib/asr-utils";
+import { preloadRouteChunk } from "../../lib/route-preload";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
 
@@ -9,6 +9,31 @@ interface ASRNavDockProps {
   currentView: string;
   setView: (view: string) => void;
   theme: "light" | "dark";
+}
+
+const NAV_ITEMS = [
+  { id: "home", icon: Home, label: "HOME" },
+  { id: "challenges", icon: MapPin, label: "CHALLENGES" },
+  { id: "submit", icon: Plus, label: "SUBMIT" },
+  { id: "rankings", icon: Users, label: "RANKINGS" },
+  { id: "hof", icon: Trophy, label: "HOF" },
+] as const;
+
+function resolveActiveTabId(view: string): string | null {
+  if (view === "home") return "home";
+  if (view === "challenges" || view === "map") return "challenges";
+  if (
+    view === "rankings" ||
+    view === "players" ||
+    view === "teams" ||
+    view === "gyms" ||
+    view === "regions" ||
+    view === "setters"
+  ) {
+    return "rankings";
+  }
+  if (view === "hof") return "hof";
+  return null;
 }
 
 export const ASRNavDock = React.memo(
@@ -19,7 +44,47 @@ export const ASRNavDock = React.memo(
     const setIsKeyboardOpen = useAppStore((s) => s.setIsKeyboardOpen);
     const isMapInspectorOpen = useAppStore((s) => s.isMapInspectorOpen);
     const triggerRefresh = useDataStore((s) => s.triggerRefresh);
-    const setIsSubmitModalOpen = useAppStore((s) => s.setIsSubmitModalOpen);
+    const openSubmitModal = useAppStore((s) => s.openSubmitModal);
+
+    const [optimisticView, setOptimisticView] = useState(currentView);
+    const navRef = useRef<HTMLElement>(null);
+    const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+    const [pillMetrics, setPillMetrics] = useState<{
+      left: number;
+      width: number;
+      ready: boolean;
+    }>({ left: 0, width: 0, ready: false });
+
+    useEffect(() => {
+      setOptimisticView(currentView);
+    }, [currentView]);
+
+    const activeTabId = resolveActiveTabId(optimisticView);
+
+    useLayoutEffect(() => {
+      const updatePill = () => {
+        if (!activeTabId) {
+          setPillMetrics((prev) => (prev.ready ? { ...prev, ready: false } : prev));
+          return;
+        }
+        const activeBtn = tabRefs.current[activeTabId];
+        if (!activeBtn) return;
+        const nextLeft = activeBtn.offsetLeft;
+        const nextWidth = activeBtn.offsetWidth;
+        setPillMetrics((prev) =>
+          prev.left === nextLeft && prev.width === nextWidth && prev.ready
+            ? prev
+            : { left: nextLeft, width: nextWidth, ready: true },
+        );
+      };
+
+      updatePill();
+      const navEl = navRef.current;
+      if (!navEl || typeof ResizeObserver === "undefined") return;
+      const observer = new ResizeObserver(updatePill);
+      observer.observe(navEl);
+      return () => observer.disconnect();
+    }, [activeTabId]);
 
     useEffect(() => {
       const isEditableElement = (el: Element | null): boolean => {
@@ -125,21 +190,12 @@ export const ASRNavDock = React.memo(
       };
     }, [setIsCompact]);
 
-    const navItems = [
-      { id: "home", icon: Home, label: "HOME" },
-      { id: "challenges", icon: MapPin, label: "CHALLENGES" },
-      { id: "submit", icon: Plus, label: "SUBMIT" },
-      { id: "rankings", icon: Users, label: "RANKINGS" },
-      { id: "hof", icon: Trophy, label: "HOF" },
-    ];
-
     const isHidden = isKeyboardOpen || isMapInspectorOpen;
 
     return (
       <div
         className={cn(
-          "md:hidden fixed left-1/2 -translate-x-1/2 z-[100] px-4 w-full pointer-events-none transition-all duration-300 ease-out flex justify-center items-center",
-          isCompact ? "max-w-[332px]" : "max-w-[392px]",
+          "md:hidden fixed left-1/2 -translate-x-1/2 z-[100] px-4 w-full max-w-[392px] pointer-events-none transition-[transform,opacity] duration-300 ease-out flex justify-center items-center",
           isHidden
             ? "translate-y-24 opacity-0 pointer-events-none"
             : "translate-y-0 opacity-100",
@@ -149,115 +205,96 @@ export const ASRNavDock = React.memo(
           height: "58px",
         }}
       >
-        <div className="relative group pointer-events-auto w-full">
+        <div
+          className="relative group pointer-events-auto w-full transition-transform duration-300 ease-out will-change-transform"
+          style={{ transform: isCompact ? "scale(0.92)" : "scale(1)" }}
+        >
           <nav
+            ref={navRef}
             aria-label="Mobile navigation"
             className={cn(
-              "relative flex items-center justify-around rounded-full border backdrop-blur-2xl transition-all duration-300 ease-out p-1",
+              "relative flex items-center justify-around rounded-full border backdrop-blur-2xl p-1",
               theme === "dark"
                 ? "bg-zinc-900/75 border-white/10 shadow-[0_20px_40px_rgba(0,0,0,0.55)]"
                 : "bg-white/85 border-black/[0.06] shadow-[0_20px_40px_rgba(0,0,0,0.12)]",
             )}
           >
-            {navItems.map((item) => {
-              const isActive =
-                currentView === item.id ||
-                (item.id === "challenges" && currentView === "map") ||
-                (item.id === "rankings" &&
-                  ["players", "teams", "gyms", "regions", "setters"].includes(currentView));
+            {/* Native CSS linear() spring pill — zero JS frames */}
+            <div
+              aria-hidden="true"
+              className={cn(
+                "asr-nav-pill pointer-events-none absolute top-1 bottom-1 left-0 rounded-full z-10",
+                theme === "dark" ? "bg-purple-500/15" : "bg-purple-500/10",
+              )}
+              style={{
+                width: `${pillMetrics.width}px`,
+                transform: `translate3d(${pillMetrics.left}px, 0, 0)`,
+                opacity: pillMetrics.ready ? 1 : 0,
+              }}
+            />
+
+            {NAV_ITEMS.map((item) => {
+              const isActive = activeTabId === item.id;
               const Icon = item.icon;
 
               return (
-                <motion.button
+                <button
                   key={item.id}
+                  ref={(el) => {
+                    tabRefs.current[item.id] = el;
+                  }}
                   type="button"
                   aria-label={`View ${item.label}`}
-                  onMouseEnter={() => {
-                    if (item.id === "challenges") import("../views/MapSkillsView");
-                    if (item.id === "rankings") import("../views/RankingsView");
-                    if (item.id === "hof") import("../views/ASRWallOfFame");
-                  }}
-                  onTouchStart={() => {
-                    if (item.id === "challenges") import("../views/MapSkillsView");
-                    if (item.id === "rankings") import("../views/RankingsView");
-                    if (item.id === "hof") import("../views/ASRWallOfFame");
-                  }}
+                  aria-current={isActive ? "page" : undefined}
+                  onPointerEnter={() => preloadRouteChunk(item.id)}
+                  onTouchStart={() => preloadRouteChunk(item.id)}
+                  onFocus={() => preloadRouteChunk(item.id)}
                   onClick={() => {
                     if (item.id === "submit") {
-                      setIsSubmitModalOpen(true);
+                      openSubmitModal();
                       return;
                     }
-                    if (isActive || (item.id === "hof" && currentView === "hof")) {
+                    const currentActiveId = resolveActiveTabId(currentView);
+                    if (currentActiveId === item.id) {
                       if (item.id === "challenges") {
                         setIsCompact(false);
                         triggerRefresh();
                         return;
                       }
-                      window.scrollTo({ top: 0, left: 0, behavior: "smooth" });
+                      scrollToTopSmooth();
                       if (document.scrollingElement) {
-                        document.scrollingElement.scrollTo({ top: 0, left: 0, behavior: "smooth" });
+                        scrollToTopSmooth(document.scrollingElement);
                       }
                       if (window.scrollY < 40) {
                         triggerRefresh();
                       }
                     } else {
-                      setView(item.id);
+                      setOptimisticView(item.id);
+                      React.startTransition(() => {
+                        setView(item.id);
+                      });
                     }
                   }}
-                  whileTap={{ scale: 0.86 }}
                   style={{ WebkitTapHighlightColor: "transparent" }}
                   className={cn(
-                    "relative flex flex-col items-center justify-center flex-1 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500 cursor-pointer overflow-visible transition-[height] duration-300 ease-out",
-                    isCompact ? "h-10" : "h-12",
+                    "relative flex flex-col items-center justify-center flex-1 h-12 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500 cursor-pointer overflow-visible transition-transform duration-150 active:scale-[0.86]",
                     isActive ? "z-20" : "z-10",
                   )}
                 >
-                  {isActive && (
-                    <motion.div
-                      layoutId="active-pill"
-                      className={cn(
-                        "absolute inset-0 rounded-full",
-                        theme === "dark"
-                          ? "bg-purple-500/15"
-                          : "bg-purple-500/10",
-                      )}
-                      transition={{
-                        type: "spring",
-                        stiffness: 500,
-                        damping: 35,
-                        mass: 0.8,
-                      }}
-                    />
-                  )}
-
                   <div className="relative flex flex-col items-center justify-center z-10 w-full h-full pointer-events-none">
-                    <motion.div
-                      initial={false}
-                      animate={{
-                        y: isActive ? -1 : 0,
+                    <div
+                      className="asr-nav-icon"
+                      style={{
+                        transform: isActive ? "translateY(-1px)" : "translateY(0)",
                         color: isActive
                           ? "#a855f7"
                           : theme === "dark"
                             ? "#a1a1aa"
                             : "#71717a",
                       }}
-                      transition={{
-                        type: "spring",
-                        stiffness: 500,
-                        damping: 35,
-                        mass: 0.8,
-                      }}
                     >
                       <Icon
-                        size={
-                          item.id === "submit"
-                            ? isCompact
-                              ? 22
-                              : 25
-                            : isCompact
-                              ? 18
-                              : 22
-                        }
+                        size={item.id === "submit" ? 25 : 22}
                         strokeWidth={
                           item.id === "submit" && !isActive
                             ? 2.5
@@ -272,9 +309,9 @@ export const ASRNavDock = React.memo(
                             : "",
                         )}
                       />
-                    </motion.div>
+                    </div>
                   </div>
-                </motion.button>
+                </button>
               );
             })}
           </nav>

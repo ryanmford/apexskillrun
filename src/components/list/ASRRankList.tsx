@@ -15,6 +15,46 @@ import { ASRListItem } from "../ASRListItems";
 
 import { ASRDataContext } from "../../types";
 
+interface RankListSkillRef {
+  demoVideo?: string;
+  videoUrl?: string;
+  coordinates?: string;
+  mapUrl?: string;
+}
+
+interface RankListRowObject extends Record<string, unknown> {
+  pKey?: string;
+  label?: string;
+  id?: string;
+  name?: string;
+  pts?: number;
+  points?: number;
+  time?: number | string;
+  value?: number | string;
+  num?: number;
+  impact?: number;
+  sends?: number;
+  rank?: number | string;
+  currentRank?: number | string;
+  videoUrl?: string;
+  demoVideo?: string;
+  mapUrl?: string;
+  coordinates?: string;
+  city?: string;
+  location?: string;
+  countryName?: string;
+  date?: string | null;
+  dateSet?: string | null;
+  isUnclaimed?: boolean;
+  isInterim?: boolean;
+  shouldFade?: boolean;
+  skillMeta?: RankListSkillRef;
+  rawSkill?: RankListSkillRef;
+}
+
+type RankListTuple = [string, number | string | undefined, string | undefined, (number | string)?];
+type RankListItem = RankListRowObject | RankListTuple;
+
 interface ASRRankListProps {
   title?: string;
   athletes: unknown[];
@@ -238,30 +278,32 @@ export const ASRRankList = ({
       >
         {finalAthletes && finalAthletes.length > 0 ? (
           <div className="flex flex-col">
-            {finalAthletes.slice(0, visibleCount).map((item, i) => {
+            {finalAthletes.slice(0, visibleCount).map((rawItem, i) => {
+              const item = rawItem as RankListItem;
               const isArray = Array.isArray(item);
+              const obj: RankListRowObject = isArray ? {} : item;
               const pKey = isArray
-                ? item[0]
-                : item.pKey || item.label || item.id || "";
-              const points = isArray ? undefined : (item.pts ?? item.points);
+                ? String(item[0] ?? "")
+                : String(obj.pKey || obj.label || obj.id || "");
+              const points = isArray ? undefined : (obj.pts ?? obj.points);
               const time = isArray
                 ? item[1]
-                : (item.time ?? item.value ?? item.num);
-              const explicitVideoUrl = isArray ? item[2] : item.videoUrl;
+                : (obj.time ?? obj.value ?? obj.num);
+              const explicitVideoUrl = isArray ? item[2] : obj.videoUrl;
 
-              const meta =
-                atMet[pKey] ||
-                cMet[String(pKey).toUpperCase()] ||
-                (isArray ? { name: pKey } : item);
+              const meta: RankListRowObject =
+                (atMet[pKey] as RankListRowObject | undefined) ||
+                (cMet[String(pKey).toUpperCase()] as RankListRowObject | undefined) ||
+                (isArray ? { name: pKey } : obj);
               if (
                 isPlaceholderPlayer(meta.name) &&
                 pKey !== "UNCLAIMED RANK" &&
-                !(item as any).isInterim
+                !obj.isInterim
               )
                 return null;
 
               const stats = [];
-              const isUnclaimedItem = item.isUnclaimed;
+              const isUnclaimedItem = Boolean(obj.isUnclaimed);
 
               if (!hideStats) {
                 const isWholeNumber = [
@@ -296,12 +338,12 @@ export const ASRRankList = ({
                 } else {
                   const value = isArray
                     ? item[1]
-                    : (item.pts ??
-                      item.points ??
-                      item.value ??
-                      item.impact ??
-                      item.sends ??
-                      item.num);
+                    : (obj.pts ??
+                      obj.points ??
+                      obj.value ??
+                      obj.impact ??
+                      obj.sends ??
+                      obj.num);
                   stats.push({
                     value:
                       typeof value === "number"
@@ -317,21 +359,21 @@ export const ASRRankList = ({
                 }
               }
 
-              const skillMeta =
-                cMet[String(pKey).toUpperCase()] ||
-                (item as any).skillMeta ||
-                (item as any).rawSkill ||
+              const skillMeta: RankListSkillRef =
+                (cMet[String(pKey).toUpperCase()] as RankListSkillRef | undefined) ||
+                obj.skillMeta ||
+                obj.rawSkill ||
                 {};
 
               const titleStr = isUnclaimedItem
                 ? "--"
-                : (item as any).isInterim
+                : obj.isInterim
                   ? "INTERIM TOP TIME"
                   : String(
                       isArray
                         ? meta.name || pKey
-                        : item.label ||
-                            item.name ||
+                        : obj.label ||
+                            obj.name ||
                             meta.name ||
                             pKey ||
                             "UNKNOWN",
@@ -342,7 +384,7 @@ export const ASRRankList = ({
                   key={`${pKey}-${i}`}
                   data-index={i}
                   className={
-                    (item as any).isInterim
+                    obj.isInterim
                       ? "opacity-60 grayscale pointer-events-none"
                       : ""
                   }
@@ -356,19 +398,19 @@ export const ASRRankList = ({
                           ? null
                           : isArray
                             ? (item[3] ?? i + 1)
-                            : item.rank ||
-                              item.currentRank ||
+                            : obj.rank ||
+                              obj.currentRank ||
                               (isUnclaimedItem ? i + 1 : "UR")
                       }
                       title={titleStr}
-                      isUnclaimed={isUnclaimedItem || (item as any).isInterim}
-                      shouldFade={isUnclaimedItem || item.shouldFade}
+                      isUnclaimed={isUnclaimedItem || Boolean(obj.isInterim)}
+                      shouldFade={isUnclaimedItem || Boolean(obj.shouldFade)}
                       subtitle={
                         isUnclaimedItem ? (
                           "--"
                         ) : hideSubtitle ? null : showDateSubtitle ? (
                           (() => {
-                            const rawDate = (item as any).date || (item as any).dateSet;
+                            const rawDate = obj.date || obj.dateSet;
                             const parsedDate = rawDate ? parseSafeDate(String(rawDate)) : null;
                             if (!parsedDate) return null;
                             return (
@@ -382,8 +424,8 @@ export const ASRRankList = ({
                           (() => {
                             const locText = isArray
                               ? meta.location || meta.countryName || null
-                              : (item as any).city ||
-                                (item as any).location ||
+                              : obj.city ||
+                                obj.location ||
                                 meta.location ||
                                 meta.city;
                             if (!locText || locText === "UNKNOWN") return null;
@@ -404,18 +446,18 @@ export const ASRRankList = ({
                           })()
                         )
                       }
-                      flag={getCombinedFlags(item, meta)}
+                      flag={getCombinedFlags(isArray ? undefined : obj, meta)}
                       stats={stats}
                       videoUrl={
                         explicitVideoUrl ||
-                        item.videoUrl ||
-                        item.demoVideo ||
+                        obj.videoUrl ||
+                        obj.demoVideo ||
                         skillMeta.demoVideo ||
                         skillMeta.videoUrl
                       }
                       mapUrl={
-                        item.mapUrl ||
-                        item.coordinates ||
+                        obj.mapUrl ||
+                        obj.coordinates ||
                         meta.coordinates ||
                         meta.mapUrl ||
                         skillMeta.coordinates ||
@@ -423,14 +465,14 @@ export const ASRRankList = ({
                       }
                       onClick={() => {
                         if (entityType) onEntityClick(entityType, meta);
-                        else if (!isArray && item.label)
-                          onEntityClick("challenge", { name: item.label });
+                        else if (!isArray && obj.label)
+                          onEntityClick("challenge", { name: obj.label });
                         else if (
                           !isArray &&
-                          item.name &&
+                          obj.name &&
                           valueLabel === "IMPACT"
                         )
-                          onEntityClick("challenge", { name: item.name });
+                          onEntityClick("challenge", { name: obj.name });
                         else if (onPlayerClick) onPlayerClick(meta);
                         else onEntityClick("player", meta);
                       }}

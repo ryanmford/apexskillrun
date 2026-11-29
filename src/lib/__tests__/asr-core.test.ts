@@ -10,8 +10,10 @@ import {
   getSetterLevel,
   getSkillTierConfig,
   isQualifiedAthlete,
+  buildAuditPostTemplate,
+  prefersReducedMotion,
 } from "../asr-utils";
-import { parseSafeDate, validateMinimumFeedIntegrity } from "../asr-data";
+import { parseSafeDate, validateMinimumFeedIntegrity, calculateWofStats } from "../asr-data";
 import { computeAllState } from "../asr-data-compute";
 
 describe("ASR Scoring, Rating & Upgrade Threshold Math", () => {
@@ -136,12 +138,31 @@ describe("ASR End-to-End Pipeline (computeAllState)", () => {
     expect(bob!.firstSends).toBe(0);
 
     // Footwear exclusion: "Vans" and "Strike MVMNT" must not appear in Teams leaderboard
-    const teamNames = (state.teamsAggregated.teams.allTime || []).map((t: any) =>
+    const teamNames = (state.teamsAggregated.teams.allTime || []).map((t) =>
       String(t.name).toLowerCase(),
     );
     expect(teamNames).not.toContain("vans");
     expect(teamNames).not.toContain("strike mvmnt");
     expect(teamNames).toContain("apex squad");
+
+    // Precomputed cities/countries survive directory snapshot stripping (empty atPerfs)
+    expect(alice!.cities).toBe(2); // Boulder, Denver
+    expect(alice!.countries).toBe(1); // USA
+    expect(bob!.cities).toBe(3); // Boulder, Denver, London
+    expect(bob!.countries).toBe(2); // USA, UK
+
+    const wofDirectory = calculateWofStats(
+      state.data,
+      {}, // empty atPerfs simulates lean directory snapshot
+      state.lbAT,
+      state.atMet,
+      state.settersWithImpact,
+      state.cMet,
+    );
+    expect(wofDirectory?.topStats.cities[0]?.name).toBe("Bob Runner");
+    expect(wofDirectory?.topStats.cities[0]?.cities).toBe(3);
+    expect(wofDirectory?.topStats.countries[0]?.name).toBe("Bob Runner");
+    expect(wofDirectory?.topStats.countries[0]?.countries).toBe(2);
   });
 });
 
@@ -256,5 +277,24 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
         { data: new Array(100), masterSkillList: new Array(100), kpiStats: { totalRuns: 200 } },
       ).ok,
     ).toBe(true);
+  });
+
+  it("formats Skool audit post templates with challenge context and handles Node prefersReducedMotion safely", () => {
+    const filled = buildAuditPostTemplate({
+      playerName: "Ryan Ford",
+      challengeName: "boulder wall",
+      challengeLvl: 82.4,
+      location: "Boulder, USA",
+      date: "2026-11-29",
+    });
+    expect(filled).toContain("PLAYER: RYAN FORD");
+    expect(filled).toContain("CHALLENGE: BOULDER WALL — LVL 82 (Boulder, USA)");
+    expect(filled).toContain("DATE: 2026-11-29");
+    expect(filled).toContain("RAW VIDEO: [GOOGLE DRIVE LINK]");
+
+    const fallback = buildAuditPostTemplate();
+    expect(fallback).toContain("PLAYER: [YOUR NAME]");
+    expect(fallback).toContain("CHALLENGE: [CHALLENGE NAME] — LVL [1-100]");
+    expect(prefersReducedMotion()).toBe(false);
   });
 });

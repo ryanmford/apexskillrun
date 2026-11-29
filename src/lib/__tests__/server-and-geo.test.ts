@@ -1,11 +1,21 @@
-import { describe, it, expect } from "vitest";
+import fs from "fs/promises";
+import os from "os";
+import path from "path";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   escapeHtml,
   getSafeHostFromHeaders,
   isValidSheetGid,
 } from "../server-utils";
 import { computeDistanceKm, isSignificantGpsMove } from "../geo-utils";
-import { OgImageCache } from "../asr-og";
+import {
+  OgImageCache,
+  detectValidImageMime,
+  getMapboxBackdropCacheFilename,
+  pruneUnusedBackdropCacheFiles,
+  fetchMapboxBackdropWithMeta,
+  resetMapboxBackdropCircuitBreaker,
+} from "../asr-og";
 import {
   simulateMultiSendRating,
   computeRequiredSendsForTargetRating,
@@ -113,3 +123,80 @@ describe("Top-10 Rating & Rank Simulator Math", () => {
     expect(multiSend.minSendsAtMaxLvl).toBe(2);
   });
 });
+
+describe("OG Mapbox Backdrop Disk Cache, Validation & Circuit Breaker", () => {
+  afterEach(() => {
+    resetMapboxBackdropCircuitBreaker();
+    vi.restoreAllMocks();
+  });
+
+  it("validates PNG and JPEG magic bytes and rejects HTML/corrupt buffers", () => {
+    const pngBuf = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+    ]);
+    const jpgBuf = Buffer.from([
+      0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
+    ]);
+    const htmlBuf = Buffer.from("<!DOCTYPE html><html>401 Unauthorized</html>");
+
+    expect(detectValidImageMime(pngBuf)).toBe("image/png");
+    expect(detectValidImageMime(jpgBuf)).toBe("image/jpeg");
+    expect(detectValidImageMime(htmlBuf)).toBeNull();
+    expect(detectValidImageMime(Buffer.from([0x89, 0x50]))).toBeNull();
+  });
+
+  it("reads persistent disk cache hits without network calls and prunes stale files", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "asr-og-test-"));
+    try {
+      const coords: [number, number] = [40.015, -105.2705];
+      const fileName = getMapboxBackdropCacheFilename(coords[0], coords[1], 13);
+      expect(fileName).toMatch(/^mb-[0-9a-f]{20}\.img$/);
+      expect(getMapboxBackdropCacheFilename(coords[0], coords[1], 13)).toBe(fileName);
+      expect(getMapboxBackdropCacheFilename(51.5072, -0.1276, 13)).not.toBe(fileName);
+
+      const pngBuf = Buffer.from([
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+      ]);
+      await fs.writeFile(path.join(tmpDir, fileName), pngBuf);
+      await fs.writeFile(path.join(tmpDir, "mb-deadbeefdeadbeef0000.img"), pngBuf);
+      await fs.writeFile(path.join(tmpDir, "notes.txt"), "keep");
+
+      const fetchSpy = vi.spyOn(globalThis, "fetch");
+      const first = await fetchMapboxBackdropWithMeta(coords, { cacheDir: tmpDir });
+      expect(first.source).toBe("disk");
+      expect(first.dataUri).toContain("data:image/png;base64,");
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      const second = await fetchMapboxBackdropWithMeta(coords, { cacheDir: tmpDir });
+      expect(second.source).toBe("memory");
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      const pruned = await pruneUnusedBackdropCacheFiles(tmpDir, new Set([fileName]));
+      expect(pruned).toBe(1);
+      const remaining = await fs.readdir(tmpDir);
+      expect(remaining).toContain(fileName);
+      expect(remaining).toContain("notes.txt");
+      expect(remaining).not.toContain("mb-deadbeefdeadbeef0000.img");
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("trips 401/403 auth circuit breaker and skips subsequent Mapbox requests", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response("Unauthorized", { status: 401 }));
+
+    const r1 = await fetchMapboxBackdropWithMeta([40.015, -105.2705]);
+    expect(r1.dataUri).toBeNull();
+    expect(r1.authBlocked).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Different coords must short-circuit without calling fetch again
+    const r2 = await fetchMapboxBackdropWithMeta([51.5072, -0.1276]);
+    expect(r2.dataUri).toBeNull();
+    expect(r2.authBlocked).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+

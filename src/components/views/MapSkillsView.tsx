@@ -1,11 +1,9 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
- 
 import React, { useMemo, startTransition, useRef } from "react";
 import { useSearchParams, useLocation } from "react-router-dom";
 import { ASRDataTable } from "../list/ASRDataTable";
 import { ErrorBoundary } from "../common/ErrorBoundary";
 import { ASRBottomSheet } from "../common/ASRBottomSheet";
-import { SkillData } from "../../types";
+import { PlayerProfile, SkillData } from "../../types";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppNavigation, useSkillList, useURLState } from "../../hooks/useDerivedData";
 import { useDebounce } from "../../hooks/useDataHooks";
@@ -23,14 +21,16 @@ import {
   normalizeForSearch,
   normalizeName,
   computeRatingUpgradeMetrics,
+  scrollToTopSmooth,
 } from "../../lib/asr-utils";
 import {
   extractPlayerClearedSkills,
   filterChallengesByLocationAndSetter,
 } from "../../lib/asr-snapshot";
-import { ChevronLeft, ChevronRight, X, Compass, Navigation, Radar, MapPin, User } from "lucide-react";
+import { ChevronLeft, ChevronRight, X, Compass, Navigation, Radar, MapPin, User, Sliders } from "lucide-react";
 import { ASRSearchInput } from "../common/ASRSearchInput";
 import { StackedSpotPicker } from "./map/StackedSpotPicker";
+import type { ASRMapHandle } from "../ASRMap";
 
 const ASRMap = React.lazy(() => import("../ASRMap").then((m) => ({ default: m.ASRMap })));
 
@@ -89,18 +89,24 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
   const location = useLocation();
   const searchKey = `q_SKILLS`;
   const search = searchParams.get("q") || searchParams.get(searchKey) || "";
-  const ratingParam = searchParams.get("rating") || "all";
+  const ratingParam = searchParams.get("rating") || searchParams.get("tier") || "all";
+  const rawMinLvl = searchParams.get("minLvl");
+  const minLvlParam = useMemo(() => {
+    if (!rawMinLvl) return null;
+    const parsed = parseInt(rawMinLvl, 10);
+    return Number.isFinite(parsed) && parsed >= 1 && parsed <= 100 ? parsed : null;
+  }, [rawMinLvl]);
   const rawSort = searchParams.get("sort");
   const setterParam = searchParams.get("setter") || "";
   const countryParam = searchParams.get("country") || "";
   const cityParam = searchParams.get("city") || "";
 
   const [isSidebarOpen, setIsSidebarOpen] = React.useState(true);
-  const listRefDesktop = useRef<any>(null);
-  const listRefMobile = useRef<any>(null);
+  const listRefDesktop = useRef<HTMLDivElement | null>(null);
+  const listRefMobile = useRef<HTMLDivElement | null>(null);
   const scrollContainerRefDesktop = React.useRef<HTMLDivElement>(null);
   const scrollContainerRefMobile = React.useRef<HTMLDivElement>(null);
-  const mapRef = useRef<any>(null);
+  const mapRef = useRef<ASRMapHandle | null>(null);
   const [visibleBounds, setVisibleBounds] = React.useState<MapBounds | null>(null);
   const [snap, setSnap] = React.useState<number>(DEFAULT_MAP_SHEET_SNAP);
   const [snapResetKey, setSnapResetKey] = React.useState<number>(0);
@@ -135,14 +141,14 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
     if (!setterParam) return "";
     const norm = normalizeName(setterParam);
     return (
-      (setterMet as any)?.[norm]?.name ||
-      (atMet as any)?.[norm]?.name ||
+      setterMet?.[norm]?.name ||
+      atMet?.[norm]?.name ||
       setterParam.replace(/-/g, " ").toUpperCase()
     );
   }, [setterParam, setterMet, atMet]);
 
   const clearUrlParam = React.useCallback(
-    (key: "setter" | "country" | "city") => {
+    (key: "setter" | "country" | "city" | "minLvl") => {
       startTransition(() => {
         setSearchParams(
           (prev) => {
@@ -166,7 +172,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
     }
     const all = [...(playerList_M_AT || []), ...(playerList_F_AT || [])];
     const player = all.find(
-      (p: any) => p && !p.isDivider && (p.pKey === pinnedPlayerKey || p.name === pinnedPlayerKey),
+      (p: PlayerProfile) => p && !p.isDivider && (p.pKey === pinnedPlayerKey || p.name === pinnedPlayerKey),
     );
     if (!player) {
       return {
@@ -183,7 +189,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
     );
     const upgrade = computeRatingUpgradeMetrics(scores);
     const deltaMap = new Map<string, number>();
-    (skillList || []).forEach((c: any) => {
+    (skillList || []).forEach((c: SkillData) => {
       if (!c || c.isDivider) return;
       const upper = (c.name || "").toUpperCase();
       if (cleared.has(upper)) return;
@@ -246,13 +252,13 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
     });
   }, []);
 
-  const validSkillList = useMemo(
-    () => (skillList ? skillList.filter((c: any) => c && !c.isDivider) : []),
+  const validSkillList = useMemo<SkillData[]>(
+    () => (skillList ? (skillList as SkillData[]).filter((c) => c && !c.isDivider) : []),
     [skillList]
   );
 
   const skillsWithDistance = useMemo(() => {
-    return validSkillList.map((item: any) => {
+    return validSkillList.map((item) => {
       if (item?.isDivider) return item;
       const upper = (item.name || "").toUpperCase();
       const isCleared = Boolean(clearedSet?.has(upper));
@@ -331,10 +337,10 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
       setSnap(prevSnap => (prevSnap < 0.5 ? 0.5 : prevSnap));
     }
     if (scrollContainerRefDesktop.current) {
-      scrollContainerRefDesktop.current.scrollTo({ top: 0, behavior: "smooth" });
+      scrollToTopSmooth(scrollContainerRefDesktop.current);
     }
     if (scrollContainerRefMobile.current) {
-      scrollContainerRefMobile.current.scrollTo({ top: 0, behavior: "smooth" });
+      scrollToTopSmooth(scrollContainerRefMobile.current);
     }
   }, [setSearchParams, location.state, setSkillSortMode]);
 
@@ -356,6 +362,8 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
         prev.delete(searchKey);
         prev.delete("q");
         prev.delete("rating");
+        prev.delete("tier");
+        prev.delete("minLvl");
         prev.delete("setter");
         prev.delete("country");
         prev.delete("city");
@@ -435,6 +443,8 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
           prev.delete(searchKey);
           prev.delete("q");
           prev.delete("rating");
+          prev.delete("tier");
+          prev.delete("minLvl");
           prev.delete("sort");
           prev.delete("setter");
           prev.delete("country");
@@ -450,10 +460,10 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
         mapRef.current.resetView();
       }
       if (scrollContainerRefDesktop.current) {
-        scrollContainerRefDesktop.current.scrollTo({ top: 0, behavior: 'smooth' });
+        scrollToTopSmooth(scrollContainerRefDesktop.current);
       }
       if (scrollContainerRefMobile.current) {
-        scrollContainerRefMobile.current.scrollTo({ top: 0, behavior: 'smooth' });
+        scrollToTopSmooth(scrollContainerRefMobile.current);
       }
     }
   }, [refreshTrigger, setActiveSkillId, setIsNavCompact, setSearchParams, location.state, searchKey, setSkillSortMode]);
@@ -492,14 +502,14 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
     const term = normalizeForSearch(textQuery);
     if (!term) return urlScopedData;
     const searchTerms = term.split(/[\s,]+/).filter(Boolean);
-    return urlScopedData.filter((item: any) => {
+    return urlScopedData.filter((item: SkillData) => {
       const key = item?.searchKey || "";
       return searchTerms.every((t: string) => key.includes(t));
     });
   }, [textQuery, urlScopedData]);
 
   // Helper to check if a challenge is inside current map viewport bounds
-  const isWithinBounds = React.useCallback((item: any, bounds: any) => {
+  const isWithinBounds = React.useCallback((item: SkillData, bounds: MapBounds | null) => {
     if (!bounds) return true;
     if (!item?.parsedCoords) return true;
     const [lat, lng] = item.parsedCoords;
@@ -522,7 +532,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
       "61-80": 0,
       "81-100": 0,
     };
-    textFilteredData.forEach((item: any) => {
+    textFilteredData.forEach((item: SkillData) => {
       if (!item || item.isDivider) return;
       if (!isWithinBounds(item, visibleBounds)) return;
       const r = Math.round(getSkillRating(item));
@@ -535,11 +545,17 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
     return counts;
   }, [textFilteredData, visibleBounds, isWithinBounds]);
 
-  // Step 2: Filter by active rating range(s) and pinned player radar filter (used for map pins & list)
+  // Step 2: Filter by active rating range(s), minLvl, and pinned player radar filter
   const searchedData = useMemo(() => {
     let base = textFilteredData;
+    if (minLvlParam !== null) {
+      base = base.filter((item: SkillData) => {
+        if (!item || item.isDivider) return false;
+        return Math.round(getSkillRating(item)) >= minLvlParam;
+      });
+    }
     if (activeRatingRanges.length > 0) {
-      base = base.filter((item: any) => {
+      base = base.filter((item: SkillData) => {
         if (!item || item.isDivider) return false;
         const r = Math.round(getSkillRating(item));
         if (r <= 0) return false;
@@ -547,7 +563,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
       });
     }
     if (pinnedPlayerName && mapFilterMode !== "all") {
-      base = base.filter((item: any) => {
+      base = base.filter((item: SkillData) => {
         if (!item || item.isDivider) return false;
         const upper = (item.name || "").toUpperCase();
         if (mapFilterMode === "unsent") {
@@ -563,14 +579,15 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
       });
     }
     return base;
-  }, [textFilteredData, activeRatingRanges, pinnedPlayerName, mapFilterMode, clearedSet, upgradeDeltaMap]);
+  }, [textFilteredData, minLvlParam, activeRatingRanges, pinnedPlayerName, mapFilterMode, clearedSet, upgradeDeltaMap]);
 
   const nearestOverallSkill = useMemo(() => {
     if (!userLocation) return null;
-    const source = searchedData.filter((c: any) => c && !c.isDivider && c.parsedCoords && typeof c.distanceKm === "number");
-    const pool = source.length > 0
-      ? source
-      : skillsWithDistance.filter((c: any) => c && !c.isDivider && c.parsedCoords && typeof c.distanceKm === "number");
+    type SkillWithDist = SkillData & { distanceKm: number };
+    const isWithDist = (c: SkillData): c is SkillWithDist =>
+      Boolean(c && !c.isDivider && c.parsedCoords && typeof c.distanceKm === "number");
+    const source = searchedData.filter(isWithDist);
+    const pool = source.length > 0 ? source : skillsWithDistance.filter(isWithDist);
     if (pool.length === 0) return null;
     let best = pool[0];
     for (let i = 1; i < pool.length; i++) {
@@ -585,7 +602,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
 
   React.useEffect(() => {
     if (textQuery && textQuery !== lastAutoOpenedQueryRef.current) {
-      const activeSkills = searchedData.filter((c: any) => c && !c.isDivider);
+      const activeSkills = searchedData.filter((c: SkillData) => c && !c.isDivider);
       if (activeSkills.length === 1) {
         lastAutoOpenedQueryRef.current = textQuery;
         setSnap(0.5);
@@ -627,20 +644,20 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
   const visibleData = useMemo(() => {
     const inBounds = !visibleBounds
       ? searchedData
-      : searchedData.filter((item: any) => {
+      : searchedData.filter((item: SkillData) => {
           if (!item || item.isDivider) return false;
           return isWithinBounds(item, visibleBounds);
         });
 
     const sorted = [...inBounds];
     if (userLocation && sortMode === "nearest") {
-      sorted.sort((a: any, b: any) => {
+      sorted.sort((a: SkillData, b: SkillData) => {
         const da = typeof a.distanceKm === "number" ? a.distanceKm : Infinity;
         const db = typeof b.distanceKm === "number" ? b.distanceKm : Infinity;
         return da - db;
       });
     } else if (sortMode === "sends_asc") {
-      sorted.sort((a: any, b: any) => {
+      sorted.sort((a: SkillData, b: SkillData) => {
         const sendsA = Number(a[runKey] || 0);
         const sendsB = Number(b[runKey] || 0);
         if (sendsA !== sendsB) return sendsA - sendsB;
@@ -649,7 +666,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
         return rA - rB;
       });
     } else if (sortMode === "easiest" || sortMode === "hardest") {
-      sorted.sort((a: any, b: any) => {
+      sorted.sort((a: SkillData, b: SkillData) => {
         const rA = Math.round(getSkillRating(a));
         const rB = Math.round(getSkillRating(b));
         // Keep unrated (0) challenges at the bottom when sorting by easiest or hardest
@@ -665,7 +682,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
       });
     }
 
-    return sorted.map((item: any, idx: number) => {
+    return sorted.map((item: SkillData, idx: number) => {
       const nextRank = idx + 1;
       return item.currentRank === nextRank ? item : { ...item, currentRank: nextRank };
     });
@@ -673,7 +690,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
 
   const handleJumpToNearest = React.useCallback(() => {
     if (!nearestOverallSkill) return;
-    if (debouncedSearch || activeRatingRanges.length > 0) {
+    if (debouncedSearch || activeRatingRanges.length > 0 || minLvlParam !== null) {
       clearAllFilters();
     }
     setActiveSkillId(nearestOverallSkill.name || null);
@@ -681,10 +698,10 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
     if (nearestOverallSkill.parsedCoords && mapRef.current?.frameSkillAndUser) {
       mapRef.current.frameSkillAndUser(nearestOverallSkill.parsedCoords);
     }
-  }, [nearestOverallSkill, debouncedSearch, activeRatingRanges.length, clearAllFilters, setActiveSkillId]);
+  }, [nearestOverallSkill, debouncedSearch, activeRatingRanges.length, minLvlParam, clearAllFilters, setActiveSkillId]);
 
   const hasVideosInView = useMemo(
-    () => visibleData.some((c: any) => !!(c?.videoUrl || c?.demoVideo)),
+    () => visibleData.some((c: SkillData) => !!(c?.videoUrl || c?.demoVideo)),
     [visibleData]
   );
 
@@ -711,12 +728,17 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
     }
   }, [setIsNavCompact]);
 
-  const renderListContent = (currentSnap: number, scrollRef: React.RefObject<HTMLDivElement>, dRef: React.RefObject<any>) => {
+  const renderListContent = (
+    currentSnap: number,
+    scrollRef: React.RefObject<HTMLDivElement | null>,
+    dRef: React.RefObject<HTMLDivElement | null>,
+  ) => {
     const skillCount = validSkillList.length;
     const visibleRealSkillsCount = visibleData.length;
     const isDark = theme === "dark";
     const hasActiveFilter =
       activeRatingRanges.length > 0 ||
+      minLvlParam !== null ||
       !!debouncedSearch ||
       !!setterParam ||
       !!countryParam ||
@@ -750,15 +772,26 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
       <div className="px-4 pb-1 pt-2 shrink-0 pointer-events-auto flex flex-col gap-2">
         <ASRSearchInput
           value={search}
-          onChange={(e: any) => setSearch(e.target.value)}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
           theme={theme}
           placeholder={`search ${skillCount} challenges...`}
           enableFocusShortcut="slash"
         />
 
-        {/* Active URL Location / Setter Scope Chips */}
-        {(setterParam || countryParam || cityParam) && (
+        {/* Active URL Location / Setter / Min-LVL Scope Chips */}
+        {(setterParam || countryParam || cityParam || minLvlParam !== null) && (
           <div className="flex flex-wrap items-center gap-1.5">
+            {minLvlParam !== null && (
+              <button
+                type="button"
+                onClick={() => clearUrlParam("minLvl")}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-purple-600 text-white text-[10px] font-mono font-black uppercase tracking-wider active:scale-95 transition-transform"
+              >
+                <Sliders size={11} />
+                <span>LVL {minLvlParam}+</span>
+                <X size={11} strokeWidth={2.8} />
+              </button>
+            )}
             {setterParam && (
               <button
                 type="button"

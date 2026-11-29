@@ -81,10 +81,22 @@ export interface RenderOgOptions {
   stats?: OgStat[];
   coords?: [number, number] | null;
   skipMapbox?: boolean;
+  backdropCacheDir?: string | null;
+}
+
+export interface BackdropFetchMeta {
+  dataUri: string | null;
+  cacheFilename: string | null;
+  source: "memory" | "disk" | "network" | "none";
+  authBlocked?: boolean;
 }
 
 const MAX_MAP_IMAGE_CACHE_KEYS = 400;
 const mapImageCache = new Map<string, string | null>();
+const inFlightBackdropFetches = new Map<string, Promise<BackdropFetchMeta>>();
+
+const AUTH_BLOCK_TTL_MS = 10 * 60 * 1000;
+let mapboxAuthBlockedUntil = 0;
 
 const MAX_EMOJI_CACHE_KEYS = 200;
 const emojiCache = new Map<string, string>();
@@ -92,6 +104,67 @@ const emojiCache = new Map<string, string>();
 const SAFE_CODEPOINT_REGEX = /^[0-9a-f]+(?:-[0-9a-f]+)*$/i;
 
 let cachedInterFontData: Buffer | null = null;
+
+export function resetMapboxBackdropCircuitBreaker(): void {
+  mapboxAuthBlockedUntil = 0;
+  mapImageCache.clear();
+  inFlightBackdropFetches.clear();
+}
+
+export function detectValidImageMime(buf: Buffer): "image/png" | "image/jpeg" | null {
+  if (!buf || buf.length < 12) return null;
+  // PNG signature: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return "image/png";
+  }
+  // JPEG signature: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return "image/jpeg";
+  }
+  return null;
+}
+
+export function getMapboxBackdropCacheFilename(
+  lat: number,
+  lon: number,
+  zoom = 13,
+): string {
+  const hash = crypto
+    .createHash("sha256")
+    .update(`v1|${lat.toFixed(4)},${lon.toFixed(4)},${zoom}|1200x630|sat`)
+    .digest("hex")
+    .slice(0, 20);
+  return `mb-${hash}.img`;
+}
+
+export async function pruneUnusedBackdropCacheFiles(
+  cacheDir: string,
+  activeFilenames: Set<string>,
+): Promise<number> {
+  try {
+    const entries = await fs.readdir(cacheDir);
+    let pruned = 0;
+    for (const entry of entries) {
+      if (!entry.startsWith("mb-") || !entry.endsWith(".img")) continue;
+      if (!activeFilenames.has(entry)) {
+        await fs.unlink(path.join(cacheDir, entry)).catch(() => {});
+        pruned++;
+      }
+    }
+    return pruned;
+  } catch {
+    return 0;
+  }
+}
 
 export function toCodePoint(unicodeSurrogates: string): string {
   const r: string[] = [];
@@ -136,39 +209,115 @@ function setBounded<T>(map: Map<string, T>, maxKeys: number, key: string, value:
   map.set(key, value);
 }
 
-export async function fetchMapboxBackdrop(
+export async function fetchMapboxBackdropWithMeta(
   coords: [number, number] | null | undefined,
-  skipMapbox = false,
-): Promise<string | null> {
-  if (skipMapbox || !coords || coords.length !== 2) return null;
-  if (!getMapboxAccessToken()) return null;
+  opts: { skipMapbox?: boolean; cacheDir?: string | null } = {},
+): Promise<BackdropFetchMeta> {
+  const { skipMapbox = false, cacheDir = null } = opts;
+  if (skipMapbox || !coords || coords.length !== 2) {
+    return { dataUri: null, cacheFilename: null, source: "none" };
+  }
   const [lat, lon] = coords;
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+    return { dataUri: null, cacheFilename: null, source: "none" };
+  }
 
   const zoom = 13;
   const cacheKey = `${lat.toFixed(4)},${lon.toFixed(4)},${zoom}`;
+  const cacheFilename = getMapboxBackdropCacheFilename(lat, lon, zoom);
+
   if (mapImageCache.has(cacheKey)) {
     const existing = mapImageCache.get(cacheKey) ?? null;
     mapImageCache.delete(cacheKey);
     mapImageCache.set(cacheKey, existing);
-    return existing;
+    return {
+      dataUri: existing,
+      cacheFilename,
+      source: existing ? "memory" : "none",
+    };
   }
 
-  try {
-    const url = getMapboxStaticImageUrl(lat, lon, zoom, 1200, 630, true);
-    const res = await fetch(url, { signal: AbortSignal.timeout(4500) });
-    if (!res.ok) {
-      setBounded(mapImageCache, MAX_MAP_IMAGE_CACHE_KEYS, cacheKey, null);
-      return null;
-    }
-    const buf = Buffer.from(await res.arrayBuffer());
-    const dataUri = `data:image/png;base64,${buf.toString("base64")}`;
-    setBounded(mapImageCache, MAX_MAP_IMAGE_CACHE_KEYS, cacheKey, dataUri);
-    return dataUri;
-  } catch {
-    setBounded(mapImageCache, MAX_MAP_IMAGE_CACHE_KEYS, cacheKey, null);
-    return null;
+  const existingInFlight = inFlightBackdropFetches.get(cacheKey);
+  if (existingInFlight) {
+    return existingInFlight;
   }
+
+  const task = (async (): Promise<BackdropFetchMeta> => {
+    // 1. Check persistent binary disk cache first (zero Mapbox API calls on hit)
+    if (cacheDir) {
+      try {
+        const diskPath = path.join(cacheDir, cacheFilename);
+        const diskBuf = await fs.readFile(diskPath);
+        const mime = detectValidImageMime(diskBuf);
+        if (mime) {
+          const dataUri = `data:${mime};base64,${diskBuf.toString("base64")}`;
+          setBounded(mapImageCache, MAX_MAP_IMAGE_CACHE_KEYS, cacheKey, dataUri);
+          return { dataUri, cacheFilename, source: "disk" };
+        }
+      } catch {
+        // Disk miss or unreadable; proceed to network fetch
+      }
+    }
+
+    if (!getMapboxAccessToken()) {
+      return { dataUri: null, cacheFilename, source: "none" };
+    }
+
+    if (Date.now() < mapboxAuthBlockedUntil) {
+      return { dataUri: null, cacheFilename, source: "none", authBlocked: true };
+    }
+
+    try {
+      const url = getMapboxStaticImageUrl(lat, lon, zoom, 1200, 630, true);
+      const res = await fetch(url, { signal: AbortSignal.timeout(4500) });
+      if (res.status === 401 || res.status === 403) {
+        mapboxAuthBlockedUntil = Date.now() + AUTH_BLOCK_TTL_MS;
+        return { dataUri: null, cacheFilename, source: "none", authBlocked: true };
+      }
+      if (!res.ok) {
+        setBounded(mapImageCache, MAX_MAP_IMAGE_CACHE_KEYS, cacheKey, null);
+        return { dataUri: null, cacheFilename, source: "none" };
+      }
+      const buf = Buffer.from(await res.arrayBuffer());
+      const mime = detectValidImageMime(buf);
+      if (!mime) {
+        setBounded(mapImageCache, MAX_MAP_IMAGE_CACHE_KEYS, cacheKey, null);
+        return { dataUri: null, cacheFilename, source: "none" };
+      }
+
+      if (cacheDir) {
+        try {
+          await fs.mkdir(cacheDir, { recursive: true });
+          await fs.writeFile(path.join(cacheDir, cacheFilename), buf);
+        } catch {
+          // Non-fatal disk cache write failure
+        }
+      }
+
+      const dataUri = `data:${mime};base64,${buf.toString("base64")}`;
+      setBounded(mapImageCache, MAX_MAP_IMAGE_CACHE_KEYS, cacheKey, dataUri);
+      return { dataUri, cacheFilename, source: "network" };
+    } catch {
+      setBounded(mapImageCache, MAX_MAP_IMAGE_CACHE_KEYS, cacheKey, null);
+      return { dataUri: null, cacheFilename, source: "none" };
+    }
+  })();
+
+  inFlightBackdropFetches.set(cacheKey, task);
+  try {
+    return await task;
+  } finally {
+    inFlightBackdropFetches.delete(cacheKey);
+  }
+}
+
+export async function fetchMapboxBackdrop(
+  coords: [number, number] | null | undefined,
+  skipMapbox = false,
+  cacheDir: string | null = null,
+): Promise<string | null> {
+  const res = await fetchMapboxBackdropWithMeta(coords, { skipMapbox, cacheDir });
+  return res.dataUri;
 }
 
 export function buildOgSvgNode(
@@ -434,14 +583,19 @@ export function buildOgSvgNode(
   } as unknown as Parameters<typeof satori>[0];
 }
 
-export async function renderOgPngBuffer(opts: RenderOgOptions): Promise<Buffer> {
-  const [fontData, mapDataUri] = await Promise.all([
+export async function renderOgPngBufferWithMeta(
+  opts: RenderOgOptions,
+): Promise<{ png: Buffer; backdropMeta: BackdropFetchMeta }> {
+  const [fontData, backdropMeta] = await Promise.all([
     getInterFontData(),
-    fetchMapboxBackdrop(opts.coords, Boolean(opts.skipMapbox)),
+    fetchMapboxBackdropWithMeta(opts.coords, {
+      skipMapbox: Boolean(opts.skipMapbox),
+      cacheDir: opts.backdropCacheDir ?? null,
+    }),
   ]);
 
   const svg = await satori(
-    buildOgSvgNode(opts.title, opts.desc, opts.stats, mapDataUri),
+    buildOgSvgNode(opts.title, opts.desc, opts.stats, backdropMeta.dataUri),
     {
       width: 1200,
       height: 630,
@@ -481,5 +635,10 @@ export async function renderOgPngBuffer(opts: RenderOgOptions): Promise<Buffer> 
     background: "#09090b",
     fitTo: { mode: "width", value: 1200 },
   });
-  return resvg.render().asPng();
+  return { png: resvg.render().asPng(), backdropMeta };
+}
+
+export async function renderOgPngBuffer(opts: RenderOgOptions): Promise<Buffer> {
+  const { png } = await renderOgPngBufferWithMeta(opts);
+  return png;
 }

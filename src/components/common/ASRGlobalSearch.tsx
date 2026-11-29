@@ -479,7 +479,10 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
     setIsSubmitModalOpen,
   ]);
 
+  const navViaKeyboardRef = useRef(false);
+
   useEffect(() => {
+    navViaKeyboardRef.current = false;
     setActiveIndex(0);
   }, [deferredQuery]);
 
@@ -487,9 +490,11 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
     if (items.length === 0) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
+      navViaKeyboardRef.current = true;
       setActiveIndex((prev) => (prev + 1) % items.length);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
+      navViaKeyboardRef.current = true;
       setActiveIndex((prev) => (prev - 1 + items.length) % items.length);
     } else if (e.key === "Enter") {
       e.preventDefault();
@@ -499,6 +504,8 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
   };
 
   useEffect(() => {
+    if (!navViaKeyboardRef.current) return;
+    navViaKeyboardRef.current = false;
     const activeEl = listRef.current?.querySelector<HTMLElement>(`[data-cmd-idx="${activeIndex}"]`);
     activeEl?.scrollIntoView({ block: "nearest" });
   }, [activeIndex]);
@@ -625,7 +632,10 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
                         key={item.id}
                         type="button"
                         data-cmd-idx={flatIndex}
-                        onMouseEnter={() => setActiveIndex(flatIndex)}
+                        onMouseEnter={() => {
+                          navViaKeyboardRef.current = false;
+                          setActiveIndex(flatIndex);
+                        }}
                         onClick={item.onSelect}
                         className={cn(
                           "w-full min-h-[44px] flex items-center gap-3 px-3 py-2 text-left rounded-xl transition-colors outline-none",

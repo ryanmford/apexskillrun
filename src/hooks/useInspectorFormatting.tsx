@@ -1,8 +1,8 @@
 import { useMemo } from "react";
 import { normalizeName } from "../lib/asr-utils";
 import { parseSafeDate } from "../lib/asr-data";
-import { Zap, Medal, Waypoints } from "lucide-react";
-import { PlayerProfile, TeamProfile, ASRDataContext, SetterProfile } from "../types";
+import { Zap, Waypoints } from "lucide-react";
+import { PlayerProfile, TeamProfile, ASRDataContext, SetterProfile, SkillData, RunHistoryEntry, PerfRecord } from "../types";
 
 const EMPTY_OBJ = {};
 const EMPTY_ARR: unknown[] = [];
@@ -31,9 +31,6 @@ export const usePlayerDetailsData = (
     const lb = (activeMode === "all-time" ? lbAT : activeMode === "2026" ? lbSeason26 : lbOP) || { M: {}, F: {} };
     const allStats = { ...(lb.M || {}), ...(lb.F || {}) };
     const pData = allStats[pKey] || {};
-
-    const allTimeStats = { ...(lbAT?.M || {}), ...(lbAT?.F || {}) };
-    const atData = allTimeStats[pKey] || {};
 
     return {
       rank: pData.rank || "UR",
@@ -95,26 +92,24 @@ export const usePlayerDetailsData = (
   const setterInfo = setterMet?.[pKey];
 
   const skillsSet = useMemo(() => {
+    const splitNames = (val?: string | string[]) =>
+      (Array.isArray(val) ? val : (val || "").split(",")).map((s: string) =>
+        normalizeName(s),
+      );
     return Object.entries(cMet)
-      .filter(([_k, c]: [string, any]) => {
-        const leads = (c.leadSetters || "")
-          .split(",")
-          .map((s: string) => normalizeName(s));
-        const assists = (c.assistantsetters || "")
-          .split(",")
-          .map((s: string) => normalizeName(s));
+      .filter((entry): entry is [string, SkillData] => {
+        const c = entry[1] as SkillData;
+        const leads = splitNames(c.leadSetters);
+        const assists = splitNames(c.assistantsetters);
         return leads.includes(pKey) || assists.includes(pKey);
       })
-      .map(([name, c]: [string, any]) => {
-        const isLead = (c.leadSetters || "")
-          .split(",")
-          .map((s: string) => normalizeName(s))
-          .includes(pKey);
+      .map(([name, c]) => {
+        const isLead = splitNames(c.leadSetters).includes(pKey);
         const normName = String(name).toUpperCase();
-        const mc = masterSkillList.find(
-          (challenge: { name?: string }) => String(challenge.name).toUpperCase() === normName,
-        ) as Record<string, any> | undefined;
-        const historyRuns = (skillRunsHistory[normName] || []) as Record<string, any>[];
+        const mc = (masterSkillList as SkillData[]).find(
+          (challenge) => String(challenge.name).toUpperCase() === normName,
+        );
+        const historyRuns = (skillRunsHistory[normName] || []) as RunHistoryEntry[];
         const skillRuns =
           mc?.totalAllTimeRuns ||
           historyRuns.length ||
@@ -230,14 +225,13 @@ export const usePlayerDetailsData = (
   }, [meta]);
 
   const rankListRuns = useMemo(() => {
-    return sends.map((r: any) => ({
+    return sends.map((r: PerfRecord & { skillMeta?: SkillData }) => ({
       ...r, pts: r.skillPoints,
       pKey: r.pKey || r.label,
     }));
   }, [sends]);
 
   const vaultItems = useMemo(() => {
-    const totalRuns = allRuns.length;
     const allTimeStats = { ...(lbAT?.M || {}), ...(lbAT?.F || {}) };
     const vaultAtData = allTimeStats[pKey] || {};
 
@@ -259,7 +253,7 @@ export const usePlayerDetailsData = (
       },
     ];
 
-    const trophies: any[] = [];
+    const trophies: Record<string, unknown>[] = [];
 
     const cards = [
       {
@@ -303,7 +297,7 @@ export const usePlayerDetailsData = (
     }
 
     return { podium, tokens, trophies, cards };
-  }, [meta, allRuns, setterInfo, pKey, lbAT, allTimeAvgTime]);
+  }, [meta, allRuns, setterInfo, pKey, lbAT]);
 
   return {
     meta,
@@ -333,7 +327,6 @@ export const useTeamDetailsData = (
   const openData = dataContext?.openData || EMPTY_ARR;
   const settersWithImpact = dataContext?.settersWithImpact || EMPTY_ARR;
   const pRaw = dataContext?.pRaw || EMPTY_OBJ;
-  const lbAT = dataContext?.lbAT || EMPTY_LB;
   const teamsAggregated = dataContext?.teamsAggregated || EMPTY_OBJ;
 
   const contextStr = mode === "all-time" ? "allTime" : mode === "2026" ? "season26" : "open";
@@ -490,8 +483,6 @@ export const useTeamDetailsData = (
       silvers += allRuns.filter((r: { rank?: number }) => r.rank === 2).length;
       bronzes += allRuns.filter((r: { rank?: number }) => r.rank === 3).length;
 
-      const allTimeStats = { ...(lbAT?.M || {}), ...(lbAT?.F || {}) };
-      const vaultAtData = allTimeStats[pKey] || {};
       const meta = atMet?.[pKey] || member;
 
       coins += Number(meta.contributionScore || 0);
@@ -509,7 +500,7 @@ export const useTeamDetailsData = (
         },
       ],
     };
-  }, [players, setters, pRaw, lbAT, atMet]);
+  }, [players, setters, pRaw, atMet]);
 
   return {
     tMeta,

@@ -1,8 +1,5 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 import React from "react";
 import { Search, X } from "lucide-react";
-import { motion, AnimatePresence } from "motion/react";
 import { cn } from "../../lib/asr-utils";
 
 interface ASRSearchInputProps {
@@ -136,7 +133,7 @@ export const ASRSearchInput = React.memo(
             onChange={onChange}
             onKeyDown={(e) => {
               if (e.key === "Escape") {
-                onChange({ target: { value: "" } } as any);
+                onChange({ target: { value: "" } });
                 inputRef.current?.blur();
               }
               if (onKeyDown) onKeyDown(e);
@@ -165,28 +162,24 @@ export const ASRSearchInput = React.memo(
             )}
           />
           <div className="absolute right-1 flex items-center gap-1 z-30">
-            <AnimatePresence>
-              {value && (
-                <motion.button
-                  initial={{ opacity: 0, scale: 0.8 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.8 }}
-                  onClick={() => {
-                    onChange({ target: { value: "" } } as any);
-                    inputRef.current?.focus();
-                  }}
-                  aria-label="Clear search"
-                  className={cn(
-                    "w-8 h-8 mr-1 flex flex-shrink-0 items-center justify-center rounded-full opacity-40 hover:opacity-80 transition-all outline-none focus-visible:ring-2 focus-visible:ring-zinc-500 active:scale-95",
-                    theme === "dark"
-                      ? "text-white hover:bg-white/10"
-                      : "text-zinc-900 hover:bg-black/5",
-                  )}
-                >
-                  <X size={14} strokeWidth={2.5} />
-                </motion.button>
-              )}
-            </AnimatePresence>
+            {value && (
+              <button
+                type="button"
+                onClick={() => {
+                  onChange({ target: { value: "" } });
+                  inputRef.current?.focus();
+                }}
+                aria-label="Clear search"
+                className={cn(
+                  "w-8 h-8 mr-1 flex flex-shrink-0 items-center justify-center rounded-full opacity-40 hover:opacity-80 transition-all outline-none focus-visible:ring-2 focus-visible:ring-zinc-500 active:scale-95 asr-fade-in",
+                  theme === "dark"
+                    ? "text-white hover:bg-white/10"
+                    : "text-zinc-900 hover:bg-black/5",
+                )}
+              >
+                <X size={14} strokeWidth={2.5} />
+              </button>
+            )}
             {enableFocusShortcut && !value && !isFocused && (
               <div className="hidden sm:flex items-center justify-center px-1.5 h-6 rounded bg-zinc-100 dark:bg-zinc-800 text-[10px] font-bold text-zinc-500 dark:text-zinc-400 mr-2 border border-b-2 border-black/5 dark:border-white/10 pointer-events-none shadow-sm">
                 {enableFocusShortcut === "cmd-k" ? "⌘K" : "/"}

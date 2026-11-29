@@ -110,7 +110,7 @@ export default defineConfig(({ mode }) => {
         output: {
           manualChunks: {
             'react-vendor': ['react', 'react-dom', 'react-router-dom'],
-            'ui-vendor': ['lucide-react', 'motion'],
+            'ui-vendor': ['lucide-react'],
             'state-vendor': ['zustand'],
             'mapbox-vendor': ['mapbox-gl'],
           },
@@ -126,7 +126,6 @@ export default defineConfig(({ mode }) => {
         'react/jsx-dev-runtime',
         'react-router-dom',
         'lucide-react',
-        'motion/react',
         'zustand',
         'localforage',
         '@tanstack/react-virtual',

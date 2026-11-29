@@ -7,6 +7,7 @@ import {
   fixCountryEntity,
   getCombinedFlags,
   matchesRegionTarget,
+  scrollToTopSmooth,
 } from "../../lib/asr-utils";
 import { ASRStatCard } from "../common/ASRStatCard";
 import { FallbackAvatar } from "../common/FallbackAvatar";
@@ -42,6 +43,8 @@ interface RankedRegionalPlayer extends PlayerProfile {
   rank: number;
 }
 
+const REGION_VALID_TABS = ["players", "challenges"];
+
 export const RegionDetails = React.memo(
   ({ region, dataContext, onEntityClick, theme }: RegionDetailsProps) => {
     const { atMet = {} } = dataContext || {};
@@ -63,13 +66,12 @@ export const RegionDetails = React.memo(
     }, [playerList_M_AT, playerList_F_AT]);
 
     const urlTab = searchParams.get("tab");
-    const validTabs = ["players", "challenges"];
-    const initialTabSafe = validTabs.includes(urlTab || "") ? (urlTab as string) : "players";
+    const initialTabSafe = REGION_VALID_TABS.includes(urlTab || "") ? (urlTab as string) : "players";
     const [uiTab, setUiTab] = useState(initialTabSafe);
     const [contentTab, setContentTab] = useState(initialTabSafe);
 
     useEffect(() => {
-      if (urlTab && validTabs.includes(urlTab)) {
+      if (urlTab && REGION_VALID_TABS.includes(urlTab)) {
         setUiTab(urlTab);
         setContentTab(urlTab);
       }
@@ -80,7 +82,7 @@ export const RegionDetails = React.memo(
     const scrollToTop = () => {
       if (scrollRef?.current) {
         if (scrollRef.current.scrollTop > 150) {
-          scrollRef.current.scrollTo({ top: 0, behavior: "smooth" });
+          scrollToTopSmooth(scrollRef.current);
         }
       }
     };

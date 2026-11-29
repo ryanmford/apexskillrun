@@ -1,6 +1,5 @@
 import React, { useState } from "react";
 import { Info } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
 import { cn } from "../../lib/asr-utils";
 
 interface ASRSectionHeadingProps {
@@ -87,28 +86,20 @@ export const ASRSectionHeading = React.memo(
               )}
             </div>
 
-            <AnimatePresence>
-              {subtitle && showInfo && (
-                <motion.div
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: "auto" }}
-                  exit={{ opacity: 0, height: 0 }}
-                  transition={{ duration: 0.2 }}
-                  className="overflow-hidden"
-                >
-                  <div className="pt-2">
-                    <p
-                      className={cn(
-                        "text-[9px] sm:text-xs font-bold opacity-70 uppercase tracking-tight leading-relaxed",
-                        theme === "dark" ? "text-zinc-400" : "text-zinc-600",
-                      )}
-                    >
-                      {subtitle}
-                    </p>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
+            {subtitle && showInfo && (
+              <div className="overflow-hidden asr-fade-in">
+                <div className="pt-2">
+                  <p
+                    className={cn(
+                      "text-[9px] sm:text-xs font-bold opacity-70 uppercase tracking-tight leading-relaxed",
+                      theme === "dark" ? "text-zinc-400" : "text-zinc-600",
+                    )}
+                  >
+                    {subtitle}
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
         </div>
         {rightElement}

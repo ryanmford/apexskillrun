@@ -6,6 +6,7 @@ import { PlayerProfile, TeamProfile } from "../../types";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
 import { useAppNavigation, usePlayerList, useTeamList, useURLState } from "../../hooks/useDerivedData";
+import { scrollToTopSmooth } from "../../lib/asr-utils";
 
 export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) => {
   const isLoading = useDataStore(s => s.isLoading);
@@ -85,7 +86,7 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
       setGen(nextGen);
     });
     if (window.scrollY > 150) {
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      scrollToTopSmooth();
     }
   }, [setGen]);
 
@@ -103,7 +104,7 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
       );
     });
     if (window.scrollY > 150) {
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      scrollToTopSmooth();
     }
   }, [setSearchParams]);
 
@@ -111,9 +112,7 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
     if (contentMode === "teams" || contentMode === "gyms") return teamList;
     if (eventType === "open") {
       return playerList.map((p) => {
-        // We know 'currentRank' might be typed slightly generically in PlayerProfile,
-        // but it comes through via usePlayerList
-        const rank = (p as any).currentRank;
+        const rank = p.currentRank;
         if (typeof rank === "number" && rank >= 1 && rank <= 6) {
           if (rank <= 3) {
             return { ...p, displayName: `${p.name} * *` };

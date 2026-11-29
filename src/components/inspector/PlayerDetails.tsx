@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useSearchParams, useLocation, useNavigate } from "react-router-dom";
-import { motion, AnimatePresence } from "motion/react";
 import { ASRWeeklyActivityChart } from "./ASRWeeklyActivityChart";
 import {
   Calendar,
@@ -11,10 +10,13 @@ import {
   X,
   MapPin,
   ArrowDown,
+  ArrowUpRight,
   Loader2,
 } from "lucide-react";
 import {
   cn,
+  CONFIG,
+  buildSisterAppUrl,
   formatLocation,
   getCombinedFlags,
   getSetterLevel,
@@ -22,6 +24,7 @@ import {
   normalizeName,
   slugify,
   fixCountryEntity,
+  scrollToTopSmooth,
 } from "../../lib/asr-utils";
 import { parseSafeDate } from "../../lib/asr-data";
 import { useDataStore } from "../../store/useDataStore";
@@ -61,6 +64,9 @@ interface PlayerDetailsProps {
   initialTab?: string;
 }
 
+const PLAYER_VALID_TABS = ["sends", "sets", "vault", "bio"];
+const PLAYER_VALID_MODES = ["open", "all-time", "2026"];
+
 export const PlayerDetails = React.memo(
   ({
     player,
@@ -96,37 +102,33 @@ export const PlayerDetails = React.memo(
     }>({ country: null, city: null });
 
     const urlTab = searchParams.get("tab");
-    const validTabs = ["sends", "sets", "vault", "bio"];
-    
-    // Use local state so modal updates don't trigger global tree re-renders
-    const initialTabSafe = validTabs.includes(urlTab as string) ? (urlTab as string) : initialTab || "sends";
+    const initialTabSafe = PLAYER_VALID_TABS.includes(urlTab as string) ? (urlTab as string) : initialTab || "sends";
     const [uiTab, setUiTab] = useState<string>(initialTabSafe);
     const [contentTab, setContentTab] = useState<string>(initialTabSafe);
 
     const urlMode = searchParams.get("mode");
     const eventTypeMode = searchParams.get("eventType");
-    const validModes = ["open", "all-time", "2026"];
     
     let initialModeSafe: "open" | "all-time" | "2026" = "all-time";
-    if (validModes.includes(urlMode as string)) {
+    if (PLAYER_VALID_MODES.includes(urlMode as string)) {
       initialModeSafe = urlMode as "open" | "all-time" | "2026";
-    } else if (validModes.includes(eventTypeMode as string)) {
+    } else if (PLAYER_VALID_MODES.includes(eventTypeMode as string)) {
       initialModeSafe = eventTypeMode as "open" | "all-time" | "2026";
     }
     const [uiMode, setUiMode] = useState<"open" | "all-time" | "2026">(initialModeSafe);
     const [contentMode, setContentMode] = useState<"open" | "all-time" | "2026">(initialModeSafe);
 
     useEffect(() => {
-      if (urlTab && validTabs.includes(urlTab)) {
+      if (urlTab && PLAYER_VALID_TABS.includes(urlTab)) {
         setUiTab(urlTab);
         setContentTab(urlTab);
       }
     }, [urlTab]);
 
     useEffect(() => {
-      const nextMode = validModes.includes(urlMode as string)
+      const nextMode = PLAYER_VALID_MODES.includes(urlMode as string)
         ? (urlMode as "open" | "all-time" | "2026")
-        : validModes.includes(eventTypeMode as string)
+        : PLAYER_VALID_MODES.includes(eventTypeMode as string)
           ? (eventTypeMode as "open" | "all-time" | "2026")
           : null;
       if (nextMode) {
@@ -180,7 +182,7 @@ export const PlayerDetails = React.memo(
     const scrollToTop = () => {
       if (scrollRef?.current) {
         if (scrollRef.current.scrollTop > 150) {
-          scrollRef.current.scrollTo({ top: 0, behavior: "smooth" });
+          scrollToTopSmooth(scrollRef.current);
         }
       }
     };
@@ -225,10 +227,10 @@ export const PlayerDetails = React.memo(
     }, [assignedShoe.model]);
 
     const matchesLocationFilter = React.useCallback(
-      (item: any) => {
+      (item: Record<string, unknown>) => {
         if (!locationFilter.country && !locationFilter.city) return true;
         const cNameKey = String(item?.challenge || item?.label || item?.name || "").toUpperCase();
-        const metaItem = (cNameKey && dataContext?.cMet?.[cNameKey]) || item || {};
+        const metaItem = ((cNameKey && dataContext?.cMet?.[cNameKey]) || item || {}) as Record<string, unknown>;
         if (locationFilter.country) {
           const itemCountry = fixCountryEntity(
             String(item?.country || metaItem?.country || ""),
@@ -261,11 +263,11 @@ export const PlayerDetails = React.memo(
     );
 
     const sortedRankListRuns = useMemo(() => {
-      const filtered = rankListRuns.filter(matchesLocationFilter);
+      const filtered = rankListRuns.filter((item) => matchesLocationFilter(item as Record<string, unknown>));
       const sorted = [...filtered];
-      sorted.sort((a: any, b: any) => {
-        const aDate = a.date ? (parseSafeDate(a.date)?.getTime() || 0) : 0;
-        const bDate = b.date ? (parseSafeDate(b.date)?.getTime() || 0) : 0;
+      sorted.sort((a: Record<string, unknown>, b: Record<string, unknown>) => {
+        const aDate = a.date ? (parseSafeDate(String(a.date))?.getTime() || 0) : 0;
+        const bDate = b.date ? (parseSafeDate(String(b.date))?.getTime() || 0) : 0;
         const aPts = Number(a.pts ?? a.points ?? 0);
         const bPts = Number(b.pts ?? b.points ?? 0);
 
@@ -283,13 +285,13 @@ export const PlayerDetails = React.memo(
     }, [rankListRuns, matchesLocationFilter, sortCategory, sortDirection]);
 
     const sortedRankListSets = useMemo(() => {
-      const filtered = rankListSets.filter(matchesLocationFilter);
+      const filtered = rankListSets.filter((item) => matchesLocationFilter(item as Record<string, unknown>));
       const sorted = [...filtered];
-      sorted.sort((a: any, b: any) => {
+      sorted.sort((a: Record<string, unknown>, b: Record<string, unknown>) => {
         const rawDateA = a.date || a.dateSet;
         const rawDateB = b.date || b.dateSet;
-        const aDate = rawDateA ? (parseSafeDate(rawDateA)?.getTime() || 0) : 0;
-        const bDate = rawDateB ? (parseSafeDate(rawDateB)?.getTime() || 0) : 0;
+        const aDate = rawDateA ? (parseSafeDate(String(rawDateA))?.getTime() || 0) : 0;
+        const bDate = rawDateB ? (parseSafeDate(String(rawDateB))?.getTime() || 0) : 0;
         const aPts = Number(a.pts ?? a.points ?? 0);
         const bPts = Number(b.pts ?? b.points ?? 0);
 
@@ -354,9 +356,57 @@ export const PlayerDetails = React.memo(
             </span>
           }
           subtitle={
-            <div className="flex items-center gap-1.5 opacity-60 font-black text-[11px] uppercase tracking-widest mt-1 w-full min-w-0">
-              <MapPin size={12} className="shrink-0" />
-              <span className="truncate">{formatLocation(meta || player)}</span>
+            <div className="flex flex-col gap-2 mt-1 w-full min-w-0">
+              <div className="flex items-center gap-1.5 opacity-60 font-black text-[11px] uppercase tracking-widest w-full min-w-0">
+                <MapPin size={12} className="shrink-0" />
+                <span className="truncate">{formatLocation(meta || player)}</span>
+              </div>
+              {(() => {
+                const pSlug = slugify(meta?.name || player.name);
+                if (!pSlug) return null;
+                const apwSeg = uiTab === "sets" ? "setters" : "players";
+                const apwUrl = buildSisterAppUrl(CONFIG.LINKS.APW, {
+                  path: `${apwSeg}/${pSlug}`,
+                  theme,
+                });
+                const speedUrl = buildSisterAppUrl(CONFIG.LINKS.SPEED_RUN, {
+                  path: `players/${pSlug}`,
+                  theme,
+                });
+                return (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <a
+                      href={apwUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={cn(
+                        "inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[10px] font-mono font-black uppercase tracking-wider transition-colors",
+                        theme === "dark"
+                          ? "bg-white/[0.04] border-white/12 text-zinc-200 hover:border-purple-400/50 hover:text-white"
+                          : "bg-black/[0.03] border-black/10 text-zinc-700 hover:border-purple-500/40 hover:text-zinc-950",
+                      )}
+                    >
+                      <span>APW PASSPORT</span>
+                      <ArrowUpRight size={11} />
+                    </a>
+                    <a
+                      href={speedUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={cn(
+                        "inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[10px] font-mono font-black uppercase tracking-wider transition-colors",
+                        theme === "dark"
+                          ? "bg-white/[0.04] border-white/12 text-zinc-200 hover:border-blue-400/50 hover:text-white"
+                          : "bg-black/[0.03] border-black/10 text-zinc-700 hover:border-blue-500/40 hover:text-zinc-950",
+                      )}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
+                      <span>SPEED RUN</span>
+                      <ArrowUpRight size={11} />
+                    </a>
+                  </div>
+                );
+              })()}
             </div>
           }
         />
@@ -910,52 +960,44 @@ export const PlayerDetails = React.memo(
         </div>
 
         {/* Interactive Modal */}
-        <AnimatePresence>
-          {selectedItem && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className={cn(
-                "fixed inset-0 z-[130] flex items-center justify-center p-4 backdrop-blur-xl",
-                theme === "dark" ? "bg-black/90" : "bg-white/80"
-              )}
-            >
-              <div
-                className="absolute inset-0"
+        {selectedItem && (
+          <div
+            className={cn(
+              "fixed inset-0 z-[130] flex items-center justify-center p-4 backdrop-blur-xl asr-backdrop-in",
+              theme === "dark" ? "bg-black/90" : "bg-white/80"
+            )}
+          >
+            <div
+              className="absolute inset-0"
+              onClick={() => setSelectedItem(null)}
+            />
+            <div className="relative z-10 flex flex-col items-center w-full max-w-sm asr-dialog-in">
+              <button
+                type="button"
                 onClick={() => setSelectedItem(null)}
-              />
-              <motion.div
-                initial={{ scale: 0.9, y: 20 }}
-                animate={{ scale: 1, y: 0 }}
-                exit={{ scale: 0.9, y: 20 }}
-                className="relative z-10 flex flex-col items-center w-full max-w-sm"
+                aria-label="Close preview"
+                className={cn(
+                  "absolute -top-12 right-0 p-2 rounded-full transition-all active:scale-95 outline-none focus-visible:ring-2",
+                  theme === "dark"
+                    ? "bg-white/10 hover:bg-white/20 text-white focus-visible:ring-white"
+                    : "bg-black/10 hover:bg-black/20 text-black focus-visible:ring-black"
+                )}
               >
-                <button
-                  onClick={() => setSelectedItem(null)}
-                  className={cn(
-                    "absolute -top-12 right-0 p-2 rounded-full transition-all active:scale-95 outline-none focus-visible:ring-2",
-                    theme === "dark" 
-                      ? "bg-white/10 hover:bg-white/20 text-white focus-visible:ring-white" 
-                      : "bg-black/10 hover:bg-black/20 text-black focus-visible:ring-black"
-                  )}
-                >
-                  <X size={24} />
-                </button>
+                <X size={24} />
+              </button>
 
-                {selectedItem.type === "card" && (
-                  <InteractiveCard card={selectedItem.item} player={meta} theme={theme} />
-                )}
-                {selectedItem.type === "trophy" && (
-                  <InteractiveTrophy trophy={selectedItem.item} player={meta} theme={theme} />
-                )}
-                {selectedItem.type === "token" && (
-                  <InteractiveToken token={selectedItem.item} player={meta} theme={theme} />
-                )}
-              </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+              {selectedItem.type === "card" && (
+                <InteractiveCard card={selectedItem.item} player={meta} theme={theme} />
+              )}
+              {selectedItem.type === "trophy" && (
+                <InteractiveTrophy trophy={selectedItem.item} player={meta} theme={theme} />
+              )}
+              {selectedItem.type === "token" && (
+                <InteractiveToken token={selectedItem.item} player={meta} theme={theme} />
+              )}
+            </div>
+          </div>
+        )}
       </div>
     );
   },

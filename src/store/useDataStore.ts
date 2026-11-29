@@ -4,7 +4,15 @@ import type {
   SkillData,
   SetterProfile,
   TeamProfile,
+  TeamsAggregatedMap,
   SearchLocationItem,
+  PerfRecord,
+  RawBestEntry,
+  RunHistoryEntry,
+  FeedItem,
+  KpiStats,
+  SkillRecordMap,
+  SkillSendRecord,
 } from "../types";
 import type {
   ChallengeDetailPayload,
@@ -17,42 +25,42 @@ interface ASRDataState {
   data: PlayerProfile[];
   openData: PlayerProfile[];
   season26Data: PlayerProfile[];
-  atPerfs: Record<string, any>;
-  opPerfs: Record<string, any>;
-  season26Perfs: Record<string, any>;
-  lbAT: { M: Record<string, any>; F: Record<string, any> };
-  lbOpen: { M: Record<string, any>; F: Record<string, any> };
-  lbSeason26: { M: Record<string, any>; F: Record<string, any> };
-  atMet: Record<string, any>;
+  atPerfs: Record<string, PerfRecord[]>;
+  opPerfs: Record<string, PerfRecord[]>;
+  season26Perfs: Record<string, PerfRecord[]>;
+  lbAT: { M: SkillRecordMap; F: SkillRecordMap };
+  lbOpen: { M: SkillRecordMap; F: SkillRecordMap };
+  lbSeason26: { M: SkillRecordMap; F: SkillRecordMap };
+  atMet: Record<string, PlayerProfile>;
   dnMap: Record<string, string>;
-  cMet: Record<string, any>;
+  cMet: Record<string, SkillData>;
   settersData: SetterProfile[];
-  atRawBest: Record<string, any>;
-  opRawBest: Record<string, any>;
-  season26RawBest: Record<string, any>;
-  recentFeed: any[];
-  skillRunsHistory: Record<string, any[]>;
+  atRawBest: Record<string, Record<string, RawBestEntry>>;
+  opRawBest: Record<string, Record<string, RawBestEntry>>;
+  season26RawBest: Record<string, Record<string, RawBestEntry>>;
+  recentFeed: FeedItem[];
+  skillRunsHistory: Record<string, RunHistoryEntry[]>;
   weeklySendActivity: WeeklyActivityPoint[];
 
   // Computed Data
   masterSkillList: SkillData[];
   searchLocations: SearchLocationItem[];
-  kpiStats: Record<string, any> | null;
+  kpiStats: KpiStats | null;
   kpiTrends: Record<string, { value: number }[]> | null;
   settersWithImpact: SetterProfile[];
-  setterMet: Record<string, any>;
-  teamsAggregated: TeamProfile[];
-  playerLB_AT: { M: PlayerProfile[]; F: PlayerProfile[] };
-  playerLB_OP: { M: PlayerProfile[]; F: PlayerProfile[] };
-  playerLB_2026: { M: PlayerProfile[]; F: PlayerProfile[] };
+  setterMet: Record<string, SetterProfile>;
+  teamsAggregated: TeamsAggregatedMap | TeamProfile[];
+  playerLB_AT: { M: Record<string, PlayerProfile>; F: Record<string, PlayerProfile> };
+  playerLB_OP: { M: Record<string, PlayerProfile>; F: Record<string, PlayerProfile> };
+  playerLB_2026: { M: Record<string, PlayerProfile>; F: Record<string, PlayerProfile> };
 
   // Pre-computed lists
-  skillRecords_M_AT: Record<string, any>;
-  skillRecords_F_AT: Record<string, any>;
-  skillRecords_M_OP: Record<string, any>;
-  skillRecords_F_OP: Record<string, any>;
-  skillRecords_M_2026: Record<string, any>;
-  skillRecords_F_2026: Record<string, any>;
+  skillRecords_M_AT: Record<string, SkillSendRecord[]>;
+  skillRecords_F_AT: Record<string, SkillSendRecord[]>;
+  skillRecords_M_OP: Record<string, SkillSendRecord[]>;
+  skillRecords_F_OP: Record<string, SkillSendRecord[]>;
+  skillRecords_M_2026: Record<string, SkillSendRecord[]>;
+  skillRecords_F_2026: Record<string, SkillSendRecord[]>;
   playerList_M_AT: PlayerProfile[];
   playerList_F_AT: PlayerProfile[];
   playerList_M_OP: PlayerProfile[];
@@ -98,15 +106,15 @@ interface ASRDataState {
 
 export const useDataStore = create<ASRDataState>((set) => {
   // Check if initial data was provided synchronously via SSR
-  let initialData: Record<string, any> = {};
+  let initialData: Partial<ASRDataState> = {};
   let initialIsLoading = true;
 
   if (
     typeof window !== "undefined" &&
     "window" in globalThis &&
-    (window as unknown as { __INITIAL_DATA__?: Record<string, any> }).__INITIAL_DATA__
+    (window as unknown as { __INITIAL_DATA__?: Partial<ASRDataState> }).__INITIAL_DATA__
   ) {
-    initialData = (window as unknown as { __INITIAL_DATA__?: Record<string, any> })
+    initialData = (window as unknown as { __INITIAL_DATA__?: Partial<ASRDataState> })
       .__INITIAL_DATA__!;
     initialIsLoading = false;
   }
@@ -140,9 +148,9 @@ export const useDataStore = create<ASRDataState>((set) => {
     settersWithImpact: [],
     setterMet: {},
     teamsAggregated: [],
-    playerLB_AT: { M: [], F: [] },
-    playerLB_OP: { M: [], F: [] },
-    playerLB_2026: { M: [], F: [] },
+    playerLB_AT: { M: {}, F: {} },
+    playerLB_OP: { M: {}, F: {} },
+    playerLB_2026: { M: {}, F: {} },
 
     skillRecords_M_AT: {},
     skillRecords_F_AT: {},

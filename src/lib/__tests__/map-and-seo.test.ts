@@ -174,7 +174,7 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
       parsedCoords: [40.015, -105.2705],
     });
     expect(challengeLd["@type"]).toBe("SportsActivityLocation");
-    expect((challengeLd.geo as any)?.latitude).toBe(40.015);
+    expect((challengeLd.geo as { latitude?: number } | undefined)?.latitude).toBe(40.015);
   });
 
   it("injects noindex robots meta tag only when noIndex is true", () => {

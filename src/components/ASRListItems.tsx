@@ -49,6 +49,40 @@ export const ASRRankBadge = React.memo(
 
 
 
+interface ASRListItemStat {
+  value?: React.ReactNode;
+  subValue?: React.ReactNode;
+  valueClassName?: string;
+  label?: React.ReactNode;
+}
+
+interface ASRListItemColumn {
+  isRank?: boolean;
+  type?: string;
+  width?: string;
+}
+
+interface ASRListItemProps {
+  rank?: string | number | null;
+  title?: React.ReactNode;
+  subtitle?: React.ReactNode;
+  variant?: "table" | "card" | "hero";
+  stats?: ASRListItemStat[];
+  columns?: ASRListItemColumn[];
+  videoUrl?: string | null;
+  icon?: React.ReactNode;
+  onClick?: (e?: React.MouseEvent | React.KeyboardEvent) => void;
+  badgeContent?: React.ReactNode;
+  shouldFade?: boolean;
+  flag?: string | null;
+  mapUrl?: string | null;
+  showVideoIcon?: boolean;
+  isUnclaimed?: boolean;
+  isCompact?: boolean;
+  onHover?: (isHovering: boolean) => void;
+  isHighlighted?: boolean;
+}
+
 export const ASRListItem = React.memo(
  ({
  rank,
@@ -67,26 +101,7 @@ export const ASRListItem = React.memo(
  showVideoIcon = false,
  isUnclaimed = false,
  isCompact = false, onHover, isHighlighted,
- }: {
-   rank?: string | number | null;
-   title?: React.ReactNode;
-   subtitle?: React.ReactNode;
-   variant?: "table" | "card" | "hero";
-   stats?: { value?: React.ReactNode; subValue?: React.ReactNode; valueClassName?: string; label?: React.ReactNode }[];
-   columns?: { isRank?: boolean; type?: string }[];
-   videoUrl?: string | null;
-   icon?: React.ReactNode;
-   onClick?: (e?: React.MouseEvent | React.KeyboardEvent) => void;
-   badgeContent?: React.ReactNode;
-   shouldFade?: boolean;
-   flag?: string | null;
-   mapUrl?: string | null;
-   showVideoIcon?: boolean;
-   isUnclaimed?: boolean;
-   isCompact?: boolean;
-   onHover?: (isHovering: boolean) => void;
-   isHighlighted?: boolean;
- }) => {
+ }: ASRListItemProps) => {
  const setPlayingVideoUrl = useAppStore((s) => s.setPlayingVideoUrl);
  const theme = useContext(ThemeContext);
  const accentColor = theme === "dark" ? "text-white" : "text-zinc-900";
@@ -208,12 +223,12 @@ export const ASRListItem = React.memo(
  </div>
  {(stats || []).map((s: { value?: React.ReactNode; subValue?: React.ReactNode; valueClassName?: string }, idx: number) => {
  const colDef = columns?.filter(
- (c: { isRank?: boolean; type?: string }) => !c.isRank && c.type !== "profile",
+ (c) => !c.isRank && c.type !== "profile",
  )[idx];
  return (
  <div
  key={idx}
- className={`${(colDef as any)?.width || "w-20 sm:w-24 lg:w-32"} px-1 sm:px-4 lg:px-6 flex items-center justify-end text-right shrink-0 h-full`}
+ className={`${colDef?.width || "w-20 sm:w-24 lg:w-32"} px-1 sm:px-4 lg:px-6 flex items-center justify-end text-right shrink-0 h-full`}
  >
  <span
  className={cn(
@@ -420,10 +435,10 @@ export const ASRListItem = React.memo(
  <div className={cn("flex items-center justify-end text-right h-full", isCompact ? "gap-2" : "gap-2 sm:gap-4")}>
  {(stats || []).map((s: { value?: React.ReactNode; subValue?: React.ReactNode; valueClassName?: string }, idx: number) => {
    const colDef = columns?.filter(
-     (c: { isRank?: boolean; type?: string }) => !c.isRank && c.type !== "profile",
+     (c) => !c.isRank && c.type !== "profile",
    )[idx];
    return (
-   <div key={idx} className={cn("flex flex-col items-end justify-center h-full shrink-0", (colDef as any)?.width || (isCompact ? "min-w-[54px]" : "min-w-[54px] sm:min-w-[80px] lg:min-w-[120px]"))}>
+   <div key={idx} className={cn("flex flex-col items-end justify-center h-full shrink-0", colDef?.width || (isCompact ? "min-w-[54px]" : "min-w-[54px] sm:min-w-[80px] lg:min-w-[120px]"))}>
  <span
  className={cn(
  THEME.VALUE, "tabular-nums",
@@ -499,7 +514,7 @@ export const ASRListItem = React.memo(
  </ItemWrapper>
  );
  },
- (prev: any, next: any) => {
+ (prev: ASRListItemProps, next: ASRListItemProps) => {
  if (prev.rank !== next.rank) return false;
  if (prev.title !== next.title) return false;
  if (prev.subtitle !== next.subtitle) return false;

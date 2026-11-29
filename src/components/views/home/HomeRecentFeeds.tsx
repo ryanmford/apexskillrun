@@ -1,7 +1,5 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { useMemo } from "react";
 import { MapPin, Waypoints, Play, ChevronDown, Activity } from "lucide-react";
-import { motion } from "motion/react";
 import { useDataStore } from "../../../store/useDataStore";
 import { useAppStore } from "../../../store/useAppStore";
 import { useAppNavigation } from "../../../hooks/useDerivedData";
@@ -14,14 +12,31 @@ import {
   getCombinedFlags,
   getSkillRating,
 } from "../../../lib/asr-utils";
+import { PlayerProfile, SkillData } from "../../../types";
 import { ASRWeeklyActivityChart } from "../../inspector/ASRWeeklyActivityChart";
 
-interface HomeRecentFeedsProps {
-  itemVariants: any;
+interface RecentSetItem extends SkillData {
+  timestamp: number;
+  region?: string;
 }
 
-export const HomeRecentFeeds = React.memo(
-  ({ itemVariants }: HomeRecentFeedsProps) => {
+interface RecentFeedEntry {
+  id?: string | number;
+  name?: string;
+  skillName?: string;
+  timeString?: string;
+  videoUrl?: string;
+  demoVideo?: string;
+  athlete?: PlayerProfile;
+  challenge?: SkillData;
+}
+
+interface HistoryRunEntry {
+  date?: string;
+  isInterim?: boolean;
+}
+
+export const HomeRecentFeeds = React.memo(() => {
     const masterSkillList = useDataStore((s) => s.masterSkillList);
     const recentFeed = useDataStore((s) => s.recentFeed);
     const weeklySendActivity = useDataStore((s) => s.weeklySendActivity);
@@ -48,9 +63,9 @@ export const HomeRecentFeeds = React.memo(
         const pts = Math.round(
           getSkillRating(cMet?.[skillKey.toUpperCase()] || cMet?.[skillKey] || {}),
         );
-        return sends
-          .filter((r: any) => r && r.date && !r.isInterim)
-          .map((r: any) => ({
+        return (sends as HistoryRunEntry[])
+          .filter((r): r is HistoryRunEntry & { date: string } => Boolean(r && r.date && !r.isInterim))
+          .map((r) => ({
             date: r.date,
             ...(pts > 0 ? { points: pts } : {}),
           }));
@@ -59,9 +74,9 @@ export const HomeRecentFeeds = React.memo(
 
     const allSetsWithDates = useMemo(() => {
       if (!masterSkillList) return [];
-      return masterSkillList
-        .filter((c: any) => c.dateSet)
-        .map((c: any) => {
+      return (masterSkillList as SkillData[])
+        .filter((c): c is SkillData & { dateSet: string } => Boolean(c.dateSet))
+        .map((c) => {
           const pts = Math.round(getSkillRating(c));
           return {
             date: c.dateSet,
@@ -73,8 +88,8 @@ export const HomeRecentFeeds = React.memo(
     const recentSets = useMemo(() => {
       if (!masterSkillList || !masterSkillList.length) return [];
 
-      return masterSkillList
-        .reduce((acc: any[], c: any) => {
+      return (masterSkillList as SkillData[])
+        .reduce<RecentSetItem[]>((acc, c) => {
           if (c.dateSet) {
             const timestamp = new Date(c.dateSet).getTime();
             if (!isNaN(timestamp)) {
@@ -83,17 +98,14 @@ export const HomeRecentFeeds = React.memo(
           }
           return acc;
         }, [])
-        .sort((a: any, b: any) => b.timestamp - a.timestamp)
+        .sort((a, b) => b.timestamp - a.timestamp)
         .slice(0, 100);
     }, [masterSkillList]);
 
     return (
       <>
         {/* Unified Sets Section */}
-        <motion.div
-          variants={itemVariants}
-          className="mt-8 sm:mt-12 mb-8 sm:mb-12 w-full max-w-4xl mx-auto px-2"
-        >
+        <div className="mt-8 sm:mt-12 mb-8 sm:mb-12 w-full max-w-4xl mx-auto px-2">
           <div className="flex flex-col bg-black/5 dark:bg-white/5 border border-black/5 dark:border-white/5 rounded-[2rem] p-4 sm:p-8 relative overflow-hidden backdrop-blur-md">
             <div className="flex items-center gap-3 mb-6 px-2 sm:px-0">
               <div className="p-2 bg-emerald-500/10 rounded-xl">
@@ -137,7 +149,7 @@ export const HomeRecentFeeds = React.memo(
                           let currentMonth = "";
                           return recentSets
                             .slice(0, homeVisibleSets)
-                            .map((item: any, idx: number) => {
+                            .map((item: RecentSetItem, idx: number) => {
                               const dateObj = new Date(item.timestamp);
                               const dayStr = dateObj.getDate().toString();
                               const monthStr = dateObj.toLocaleString("default", {
@@ -314,9 +326,8 @@ export const HomeRecentFeeds = React.memo(
                                               onClick={(e) => {
                                                 e.preventDefault();
                                                 e.stopPropagation();
-                                                setPlayingVideoUrl(
-                                                  item.videoUrl || item.demoVideo,
-                                                );
+                                                const vid = item.videoUrl || item.demoVideo;
+                                                if (vid) setPlayingVideoUrl(vid);
                                               }}
                                             >
                                               <Play
@@ -362,13 +373,10 @@ export const HomeRecentFeeds = React.memo(
               </div>
             )}
           </div>
-        </motion.div>
+        </div>
 
         {/* Unified Sends Section */}
-        <motion.div
-          variants={itemVariants}
-          className="mt-8 sm:mt-12 mb-8 sm:mb-12 w-full max-w-4xl mx-auto px-2"
-        >
+        <div className="mt-8 sm:mt-12 mb-8 sm:mb-12 w-full max-w-4xl mx-auto px-2">
           <div className="flex flex-col bg-black/5 dark:bg-white/5 border border-black/5 dark:border-white/5 rounded-[2rem] p-4 sm:p-8 relative overflow-hidden backdrop-blur-md">
             <div className="flex items-center gap-3 mb-6 px-2 sm:px-0">
               <div className="p-2 bg-pink-500/10 rounded-xl">
@@ -410,9 +418,9 @@ export const HomeRecentFeeds = React.memo(
                         ))
                       : (() => {
                           let currentMonth = "";
-                          return recentFeed
+                          return (recentFeed as RecentFeedEntry[])
                             .slice(0, homeVisibleRuns)
-                            .map((item: any, idx: number) => {
+                            .map((item, idx) => {
                               const playerName = String(item.name || "").trim();
                               const skillName = String(
                                 item.skillName ||
@@ -553,9 +561,8 @@ export const HomeRecentFeeds = React.memo(
                                               onClick={(e) => {
                                                 e.preventDefault();
                                                 e.stopPropagation();
-                                                setPlayingVideoUrl(
-                                                  item.videoUrl || item.demoVideo,
-                                                );
+                                                const vid = item.videoUrl || item.demoVideo;
+                                                if (vid) setPlayingVideoUrl(vid);
                                               }}
                                             >
                                               <Play
@@ -601,8 +608,7 @@ export const HomeRecentFeeds = React.memo(
               </div>
             )}
           </div>
-        </motion.div>
+        </div>
       </>
     );
-  },
-);
+  });

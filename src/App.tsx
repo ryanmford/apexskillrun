@@ -29,8 +29,8 @@ function isChunkLoadError(err: unknown): boolean {
   );
 }
 
-function lazyWithRetry<T extends React.ComponentType<any>>(
-  importer: () => Promise<{ default: T }>,
+function lazyWithRetry<P extends object = Record<string, never>>(
+  importer: () => Promise<{ default: React.ComponentType<P> }>,
   retries = 2,
 ) {
   return React.lazy(async () => {
@@ -75,11 +75,16 @@ const ASRWallOfFame = lazyWithRetry(() => import("./components/views/ASRWallOfFa
 const ASRVideoAnnotator = lazyWithRetry(() => import("./components/views/ASRVideoAnnotator").then(m => ({ default: m.ASRVideoAnnotator })));
 const InspectorBody = lazyWithRetry(() => import("./components/inspector/InspectorBody").then(m => ({ default: m.InspectorBody })));
 
-import { motion } from "motion/react";
 import { RouteScrollRestoration } from "./components/common/RouteScrollRestoration";
 import { useAppStore } from "./store/useAppStore";
 import { useDataStore } from "./store/useDataStore";
-import { CONFIG, cn, trackPageview } from "./lib/asr-utils";
+import {
+  CONFIG,
+  cn,
+  normalizeName,
+  scrollToTopSmooth,
+  trackPageview,
+} from "./lib/asr-utils";
 import { ThemeContext } from "./theme-context";
 import { GlobalErrorBoundary } from "./components/common/GlobalErrorBoundary";
 import { ErrorBoundary as RouteErrorBoundary } from "./components/common/ErrorBoundary";
@@ -88,7 +93,7 @@ import {
   useAppNavigation,
   useInspectorData,
 } from "./hooks/useDerivedData";
-import { useFetchASRData } from "./hooks/useASRData";
+import { fetchPlayerDetail, useFetchASRData } from "./hooks/useASRData";
 
 function LegacyMapRedirect() {
   const { id } = useParams();
@@ -156,6 +161,8 @@ function MainAppContent({
   setTheme: (theme: "light" | "dark") => void;
 }) {
   const isLoading = useDataStore((s) => s.isLoading);
+  const snapshotKind = useDataStore((s) => s.snapshotKind);
+  const hydratedPlayers = useDataStore((s) => s.hydratedPlayers);
   const showOnboarding = useAppStore((s) => s.showOnboarding);
   const setShowOnboarding = useAppStore((s) => s.setShowOnboarding);
   const playingVideoUrl = useAppStore((s) => s.playingVideoUrl);
@@ -166,6 +173,16 @@ function MainAppContent({
   const { eventType, setEventType } = useURLState();
   const { navigateToEntity, closeModals, goBackOne, canGoForward, goForwardOne } =
     useAppNavigation();
+
+  // Ensure pinned player's full sends are hydrated in lean directory-snapshot mode
+  // so HomePinnedCard, MapSkillsView ("My Unsent"), and SkillDetails stay accurate.
+  useEffect(() => {
+    if (!pinnedPlayerKey || snapshotKind !== "directory") return;
+    const norm = normalizeName(pinnedPlayerKey);
+    if (norm && !hydratedPlayers[norm]) {
+      fetchPlayerDetail(pinnedPlayerKey);
+    }
+  }, [pinnedPlayerKey, snapshotKind, hydratedPlayers]);
 
   useEffect(() => {
     try {
@@ -268,7 +285,7 @@ function MainAppContent({
         !inspectorData;
 
       if (isSameRoot) {
-        window.scrollTo({ top: 0, behavior: "smooth" });
+        scrollToTopSmooth();
         return;
       }
 
@@ -432,144 +449,90 @@ function MainAppContent({
                 <Route
                   path="/rankings"
                   element={
-                    <motion.div
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      transition={{ duration: 0.15 }}
-                      className="flex-1 flex flex-col"
-                    >
+                    <div className="flex-1 flex flex-col asr-fade-in">
                       <RankingsView theme={theme} />
-                    </motion.div>
+                    </div>
                   }
                 />
                 <Route
                   path="/players/:id?"
                   element={
-                    <motion.div
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      transition={{ duration: 0.15 }}
-                      className="flex-1 flex flex-col"
-                    >
+                    <div className="flex-1 flex flex-col asr-fade-in">
                       <RankingsView theme={theme} />
-                    </motion.div>
+                    </div>
                   }
                 />
                 <Route
                   path="/teams/:id?"
                   element={
-                    <motion.div
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      transition={{ duration: 0.15 }}
-                      className="flex-1 flex flex-col"
-                    >
+                    <div className="flex-1 flex flex-col asr-fade-in">
                       <RankingsView theme={theme} />
-                    </motion.div>
+                    </div>
                   }
                 />
                 <Route
                   path="/gyms/:id?"
                   element={
-                    <motion.div
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      transition={{ duration: 0.15 }}
-                      className="flex-1 flex flex-col"
-                    >
+                    <div className="flex-1 flex flex-col asr-fade-in">
                       <RankingsView theme={theme} />
-                    </motion.div>
+                    </div>
                   }
                 />
                 <Route
                   path="/regions/:id?"
                   element={
-                    <motion.div
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      transition={{ duration: 0.15 }}
-                      className="flex-1 flex flex-col"
-                    >
+                    <div className="flex-1 flex flex-col asr-fade-in">
                       <RankingsView theme={theme} />
-                    </motion.div>
+                    </div>
                   }
                 />
                 <Route
                   path="/setters/:id?"
                   element={
-                    <motion.div
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      transition={{ duration: 0.15 }}
-                      className="flex-1 flex flex-col"
-                    >
+                    <div className="flex-1 flex flex-col asr-fade-in">
                       <RankingsView theme={theme} />
-                    </motion.div>
+                    </div>
                   }
                 />
                 <Route
                   path="/home"
                   element={
-                    <motion.div
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      transition={{ duration: 0.15 }}
-                      className="flex-1 flex flex-col"
-                    >
+                    <div className="flex-1 flex flex-col asr-fade-in">
                       <HomeView />
-                    </motion.div>
+                    </div>
                   }
                 />
                 <Route path="/map/:id?" element={<LegacyMapRedirect />} />
                 <Route
                   path="/challenges/:id?"
                   element={
-                    <motion.div
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      transition={{ duration: 0.15 }}
-                      className="flex-1 flex flex-col"
-                    >
+                    <div className="flex-1 flex flex-col asr-fade-in">
                       <MapSkillsView theme={theme} />
-                    </motion.div>
+                    </div>
                   }
                 />
                 <Route path="/wof" element={<Navigate to="/hof" replace />} />
                 <Route
                   path="/hof"
                   element={
-                    <motion.div
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      transition={{ duration: 0.15 }}
-                      className="flex flex-col"
-                    >
+                    <div className="flex flex-col asr-fade-in">
                       <ASRWallOfFame theme={theme} onEntityClick={navigateToEntity} />
-                    </motion.div>
+                    </div>
                   }
                 />
                 <Route
                   path="/admin/annotator"
                   element={
-                    <motion.div
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      transition={{ duration: 0.15 }}
-                      className="flex-1 flex flex-col bg-black min-h-0 z-50 relative"
-                    >
+                    <div className="flex-1 flex flex-col bg-black min-h-0 z-50 relative asr-fade-in">
                       <ASRVideoAnnotator theme={theme} />
-                    </motion.div>
+                    </div>
                   }
                 />
                 <Route
                   path="*"
                   element={
                     !isLoading ? (
-                      <motion.div
-                        initial={{ opacity: 0, scale: 0.95 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        className="flex-1 flex flex-col items-center justify-center p-12 text-center opacity-50"
-                      >
+                      <div className="flex-1 flex flex-col items-center justify-center p-12 text-center opacity-50 asr-fade-in">
                         <div className="w-12 h-12 rounded-2xl border-2 border-dashed border-current mb-4 flex items-center justify-center">
                           <AlertCircle size={24} />
                         </div>
@@ -586,7 +549,7 @@ function MainAppContent({
                         >
                           RETURN HOME
                         </button>
-                      </motion.div>
+                      </div>
                     ) : (
                       <div />
                     )

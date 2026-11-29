@@ -381,56 +381,77 @@ export const useFetchASRData = () => {
           return;
         }
 
-        // Stage 3a: Server Split-Snapshot API fast-path (ETag 304 + Brotli/Gzip)
+        // Stage 3a: Server Split-Snapshot API fast-path (directory cold paint -> full background upgrade + ETag 304)
         if (!IS_STATIC_DEPLOY) {
           try {
-            const savedEtag =
-              !forceRefresh && restored
-                ? ((await localforage.getItem(SNAPSHOT_ETAG_KEY)) as
-                    | string
-                    | null)
-                : null;
-            const headers: Record<string, string> = {
-              Accept: "application/json",
-            };
-            if (savedEtag) {
-              headers["If-None-Match"] = savedEtag;
-            }
-            const res = await fetch("/api/snapshot", {
-              headers,
-              cache: forceRefresh ? "no-store" : "no-cache",
-            });
-
-            if (res.status === 304 && restored) {
-              setFetchStatus({
-                isLoading: false,
-                isSyncing: false,
-                hasError: false,
+            let apiUnavailable = false;
+            if (!restored && isInitialFetch) {
+              const dirRes = await fetch("/api/snapshot", {
+                headers: { Accept: "application/json" },
+                cache: forceRefresh ? "no-store" : "no-cache",
               });
-              return;
+              const dirCt = (dirRes.headers.get("content-type") || "").toLowerCase();
+              if (dirRes.ok && dirCt.includes("application/json")) {
+                const rawDir = (await dirRes.json()) as ASRDataContext;
+                if (rawDir && Array.isArray(rawDir.data) && rawDir.data.length > 0) {
+                  const dirSnap = hydrateSnapshot(rawDir);
+                  setData({ ...dirSnap, snapshotKind: "directory", isLoading: false });
+                  setFetchStatus({ isLoading: false, isSyncing: true, hasError: false });
+                  restored = true;
+                }
+              } else if (dirRes.status === 404 || !dirCt.includes("application/json")) {
+                apiUnavailable = true;
+              }
             }
 
-            if (res.ok) {
-              const ct = (res.headers.get("content-type") || "").toLowerCase();
-              if (ct.includes("application/json")) {
-                const rawSnap = (await res.json()) as ASRDataContext;
-                if (rawSnap && Array.isArray(rawSnap.data) && rawSnap.data.length > 0) {
-                  const snap = hydrateSnapshot(rawSnap);
-                  const newEtag = res.headers.get("etag");
-                  setData({ ...snap, isLoading: false });
-                  setFetchStatus({
-                    isLoading: false,
-                    isSyncing: false,
-                    hasError: false,
-                    hasPartialError: Boolean(snap.hasPartialError),
-                  });
-                  localforage.setItem(CONFIG.SNAPSHOT_KEY, rawSnap).catch(() => {});
-                  if (newEtag) {
-                    localforage
-                      .setItem(SNAPSHOT_ETAG_KEY, newEtag)
-                      .catch(() => {});
+            if (!apiUnavailable) {
+              const hasFullInStore = useDataStore.getState().snapshotKind === "full";
+              const savedEtag =
+                !forceRefresh && restored && hasFullInStore
+                  ? ((await localforage.getItem(SNAPSHOT_ETAG_KEY)) as string | null)
+                  : null;
+              const headers: Record<string, string> = {
+                Accept: "application/json",
+              };
+              if (savedEtag) {
+                headers["If-None-Match"] = savedEtag;
+              }
+              const res = await fetch("/api/snapshot?full=1", {
+                headers,
+                cache: forceRefresh ? "no-store" : "no-cache",
+              });
+
+              if (res.status === 304 && restored && hasFullInStore) {
+                setFetchStatus({
+                  isLoading: false,
+                  isSyncing: false,
+                  hasError: false,
+                });
+                return;
+              }
+
+              if (res.ok) {
+                const ct = (res.headers.get("content-type") || "").toLowerCase();
+                if (ct.includes("application/json")) {
+                  const rawSnap = (await res.json()) as ASRDataContext;
+                  if (rawSnap && Array.isArray(rawSnap.data) && rawSnap.data.length > 0) {
+                    const snap = hydrateSnapshot(rawSnap);
+                    const newEtag = res.headers.get("etag");
+                    setData({ ...snap, snapshotKind: "full", isLoading: false });
+                    setFetchStatus({
+                      isLoading: false,
+                      isSyncing: false,
+                      hasError: false,
+                      hasPartialError: Boolean(snap.hasPartialError),
+                    });
+                    localforage.setItem(CONFIG.SNAPSHOT_KEY, rawSnap).catch(() => {});
+                    if (newEtag) {
+                      localforage
+                        .setItem(SNAPSHOT_ETAG_KEY, newEtag)
+                        .catch(() => {});
+                    }
+                    return;
                   }
-                  return;
                 }
               }
             }
@@ -439,12 +460,20 @@ export const useFetchASRData = () => {
           }
         }
 
-        // Stage 3b: Prebuilt static snapshot-directory.json -> snapshot.json fast-path
+        // Stage 3b: Prebuilt static snapshot-directory.json -> snapshot.json two-phase fast-path
         if (import.meta.env.PROD || IS_STATIC_DEPLOY) {
           const baseUrl = getBaseUrl();
-          for (const filename of ["snapshot-directory.json", "snapshot.json"]) {
+          for (const filename of ["snapshot-directory.json", "snapshot.json"] as const) {
+            const isDirFile = filename === "snapshot-directory.json";
+            if (
+              isDirFile &&
+              (restored || useDataStore.getState().snapshotKind === "full")
+            ) {
+              continue;
+            }
             try {
               const snapRes = await fetch(`${baseUrl}${filename}`, {
+                headers: { Accept: "application/json" },
                 cache: forceRefresh ? "no-store" : "no-cache",
               });
               if (!snapRes.ok) continue;
@@ -458,15 +487,39 @@ export const useFetchASRData = () => {
                 rawPrebuilt.data.length > 0
               ) {
                 const prebuilt = hydrateSnapshot(rawPrebuilt);
-                const currentTs = Number(useDataStore.getState().lastUpdated || 0);
+                const resolvedKind =
+                  isDirFile || rawPrebuilt.snapshotKind === "directory"
+                    ? "directory"
+                    : "full";
+                const currentStore = useDataStore.getState();
+                const currentTs = Number(currentStore.lastUpdated || 0);
                 const prebuiltTs = Number(prebuilt.lastUpdated || 0);
-                if (!restored || prebuiltTs > currentTs) {
-                  setData({ ...prebuilt, isLoading: false });
+                const shouldApply =
+                  !restored ||
+                  (resolvedKind === "full" && currentStore.snapshotKind !== "full") ||
+                  prebuiltTs > currentTs;
+
+                if (shouldApply) {
+                  setData({
+                    ...prebuilt,
+                    snapshotKind: resolvedKind,
+                    isLoading: false,
+                  });
                   restored = true;
-                  localforage
-                    .setItem(CONFIG.SNAPSHOT_KEY, rawPrebuilt)
-                    .catch(() => {});
+                  if (resolvedKind === "full") {
+                    localforage
+                      .setItem(CONFIG.SNAPSHOT_KEY, rawPrebuilt)
+                      .catch(() => {});
+                  }
                 }
+
+                // Directory painted fast; continue loop immediately to upgrade to full snapshot.json
+                if (resolvedKind === "directory") {
+                  setFetchStatus({ isLoading: false, isSyncing: true, hasError: false });
+                  continue;
+                }
+
+                // Full static snapshot applied; return early if fresh enough, otherwise refresh live sheets in background
                 if (
                   !forceRefresh &&
                   prebuiltTs > 0 &&

@@ -9,7 +9,6 @@ import {
   Globe,
   Target,
 } from "lucide-react";
-import { motion, type Variants } from "motion/react";
 import { useDataStore } from "../../../store/useDataStore";
 import { useAppStore } from "../../../store/useAppStore";
 import { CountUp } from "../../common/CountUp";
@@ -18,7 +17,6 @@ import { cn } from "../../../lib/asr-utils";
 
 interface HomeKpiGridProps {
   theme: "light" | "dark";
-  itemVariants: Variants;
 }
 
 const MISSION_TARGETS = {
@@ -27,8 +25,7 @@ const MISSION_TARGETS = {
   players: 10000,
 } as const;
 
-export const HomeKpiGrid = React.memo(
-  ({ theme, itemVariants }: HomeKpiGridProps) => {
+export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
     const navigate = useNavigate();
     const kpiStats = useDataStore((s) => s.kpiStats);
     const kpiTrends = useDataStore((s) => s.kpiTrends);
@@ -157,10 +154,7 @@ export const HomeKpiGrid = React.memo(
 
     if (isLoading) {
       return (
-        <motion.div
-          variants={itemVariants}
-          className="grid grid-cols-12 gap-4 w-full max-w-4xl mx-auto px-2"
-        >
+        <div className="grid grid-cols-12 gap-4 w-full max-w-4xl mx-auto px-2">
           {[...Array(4)].map((_, i) => (
             <div
               key={i}
@@ -172,15 +166,12 @@ export const HomeKpiGrid = React.memo(
               <div className="w-full h-12 bg-black/10 dark:bg-white/10 rounded-xl mt-4" />
             </div>
           ))}
-        </motion.div>
+        </div>
       );
     }
 
     return (
-      <motion.div
-        variants={itemVariants}
-        className="grid grid-cols-12 gap-4 w-full max-w-4xl mx-auto px-2"
-      >
+      <div className="grid grid-cols-12 gap-4 w-full max-w-4xl mx-auto px-2">
         {/* Card 1: PLAYERS & SENDS */}
         <div
           role="button"
@@ -442,7 +433,6 @@ export const HomeKpiGrid = React.memo(
             ))}
           </div>
         </div>
-      </motion.div>
+      </div>
     );
-  },
-);
+  });

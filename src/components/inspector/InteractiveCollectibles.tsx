@@ -1,36 +1,67 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-/* eslint-disable @typescript-eslint/no-unused-vars */
 import React from "react";
-import { motion } from "motion/react";
 import { Trophy } from "lucide-react";
 import { cn } from "../../lib/asr-utils";
 import {
- use3DTilt,
- NoiseOverlay,
- MathOverlay,
- PhysicsOverlay,
- DenseOverlay,
+  use3DTilt,
+  NoiseOverlay,
+  MathOverlay,
+  PhysicsOverlay,
+  DenseOverlay,
 } from "../common/VisualEffects";
 
+interface CollectiblePlayer {
+  name?: string;
+}
+
 interface CollectibleProps {
-  player: any;
+  player: CollectiblePlayer;
   theme?: "light" | "dark";
 }
 
-export const InteractiveCard = React.memo(
- ({ card, player }: { card: any } & CollectibleProps) => {
- const { tilt, handleMouseMove, handleMouseLeave } = use3DTilt(15);
- const isMythic = card.rarity === "mythic";
- const isEpic = card.rarity === "epic";
+interface CollectibleTelemetryItem {
+  label: string;
+  value: React.ReactNode;
+}
 
- return (
- <motion.div
- onMouseMove={handleMouseMove}
- onMouseLeave={handleMouseLeave}
- style={{
- transform: `perspective(1000px) rotateX(${tilt.x}deg) rotateY(${tilt.y}deg)`,
- transition: "transform 0.1s ease-out",
- }}
+interface CollectibleCardData {
+  rarity?: string;
+  title?: string;
+  icon?: React.ReactNode;
+  metricLabel?: string;
+  metric?: React.ReactNode;
+  telemetry?: CollectibleTelemetryItem[];
+  progress: number;
+  nextGoal: number;
+  date?: string;
+}
+
+interface CollectibleTrophyData {
+  tier?: number;
+  title?: string;
+  metric?: React.ReactNode;
+  metricLabel?: string;
+  date?: string;
+}
+
+interface CollectibleTokenData {
+  icon?: React.ReactNode;
+  count?: React.ReactNode;
+}
+
+export const InteractiveCard = React.memo(
+  ({ card, player }: { card: CollectibleCardData } & CollectibleProps) => {
+    const { tilt, handleMouseMove, handleMouseLeave } = use3DTilt(15);
+    const isMythic = card.rarity === "mythic";
+    const isEpic = card.rarity === "epic";
+
+    return (
+      <div
+        onMouseMove={handleMouseMove}
+        onMouseLeave={handleMouseLeave}
+        style={{
+          transform: `perspective(1000px) rotateX(${tilt.x}deg) rotateY(${tilt.y}deg)`,
+          transition: "transform 0.1s ease-out",
+        }}
  className={cn(
  "w-full max-w-[320px] aspect-[5/7] rounded-[2.5rem] relative overflow-hidden shadow-2xl border flex flex-col group",
  isMythic
@@ -114,8 +145,8 @@ export const InteractiveCard = React.memo(
  </span>
  </div>
 
- <div className="grid grid-cols-2 gap-3">
- {card.telemetry?.map((t: any, i: number) => (
+  <div className="grid grid-cols-2 gap-3">
+  {card.telemetry?.map((t: CollectibleTelemetryItem, i: number) => (
  <div
  key={i}
  className="bg-white/5 rounded-2xl p-3 border border-white/5 flex flex-col"
@@ -138,13 +169,12 @@ export const InteractiveCard = React.memo(
  </span>
  </div>
  <div className="h-1.5 bg-white/5 rounded-full overflow-hidden border border-white/5 p-[1px]">
- <motion.div
- initial={{ width: 0 }}
- animate={{
+ <div
+ style={{
  width: `${Math.min(100, (card.progress / card.nextGoal) * 100)}%`,
  }}
  className={cn(
- "h-full rounded-full shadow-[0_0_10px_rgba(255,255,255,0.2)]",
+ "h-full rounded-full shadow-[0_0_10px_rgba(255,255,255,0.2)] transition-[width] duration-500 ease-out",
  isMythic
  ? "bg-amber-500"
  : isEpic
@@ -164,19 +194,19 @@ export const InteractiveCard = React.memo(
  </span>
  </div>
  </div>
- </motion.div>
+ </div>
  );
  },
 );
 
 export const InteractiveTrophy = React.memo(
- ({ trophy, player }: { trophy: any } & CollectibleProps) => {
+ ({ trophy, player }: { trophy: CollectibleTrophyData } & CollectibleProps) => {
  const { tilt, handleMouseMove, handleMouseLeave } = use3DTilt(10);
  const isGold = trophy.tier === 1;
  const isSilver = trophy.tier === 2;
 
  return (
- <motion.div
+ <div
  onMouseMove={handleMouseMove}
  onMouseLeave={handleMouseLeave}
  style={{
@@ -245,7 +275,7 @@ export const InteractiveTrophy = React.memo(
  <span className="w-1 h-1 bg-white/20 rounded-full" />
  <span>ASR GLOBAL NETWORK</span>
  </div>
- </motion.div>
+ </div>
  );
  },
 );
@@ -257,7 +287,7 @@ const TokenDisc = ({
   shadowClass,
   theme
 }: { 
-  item: any; 
+  item: CollectibleTokenData; 
   colorClass: string; 
   borderColorClass: string; 
   shadowClass: string;
@@ -306,7 +336,7 @@ const TokenDisc = ({
           isDark ? "opacity-30 mix-blend-screen" : "opacity-30 mix-blend-multiply"
         )}>
           <span className={cn("text-[110px] font-black leading-[0.65] tracking-[-0.08em] -rotate-12 -translate-x-4", isDark ? "text-white/30" : "text-black/15")}>APEX</span>
-          <span className={cn("text-[110px] font-black leading-[0.65] tracking-[-0.08em] -rotate-12 translate-x-4", isDark ? "text-white/30" : "text-black/15")}>SPEED</span>
+          <span className={cn("text-[110px] font-black leading-[0.65] tracking-[-0.08em] -rotate-12 translate-x-4", isDark ? "text-white/30" : "text-black/15")}>SKILL</span>
           <span className={cn("text-[110px] font-black leading-[0.65] tracking-[-0.08em] -rotate-12 -translate-x-6", isDark ? "text-white/30" : "text-black/15")}>SEND</span>
         </div>
 
@@ -380,7 +410,7 @@ const TokenDisc = ({
   );
 };
 export const InteractiveToken = React.memo(
-  ({ token, player, theme }: { token: any } & CollectibleProps) => {
+  ({ token, theme }: { token: CollectibleTokenData } & CollectibleProps) => {
     const { tilt, handleMouseMove, handleMouseLeave } = use3DTilt(20);
     
     // Choose colors based on token type.
@@ -389,7 +419,7 @@ export const InteractiveToken = React.memo(
     const shadowClass = "drop-shadow-[0_0_15px_rgba(255,255,255,0.8)]";
 
     return (
-      <motion.div
+      <div
         onMouseMove={handleMouseMove}
         onMouseLeave={handleMouseLeave}
         style={{
@@ -399,7 +429,7 @@ export const InteractiveToken = React.memo(
         className="w-full max-w-[260px] aspect-square rounded-full relative shadow-[0_20px_50px_rgba(0,0,0,0.5)] flex flex-col items-center justify-center p-4 group cursor-default mx-auto"
       >
         <TokenDisc item={token} colorClass={colorClass} borderColorClass={borderColorClass} shadowClass={shadowClass} theme={theme} />
-      </motion.div>
+      </div>
     );
   },
 );

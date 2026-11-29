@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { describe, it, expect } from "vitest";
 import {
   serializeDirectorySnapshot,
@@ -11,7 +10,7 @@ import {
   dehydrateSnapshot,
   hydrateSnapshot,
 } from "../asr-snapshot";
-import type { ASRDataContext, SkillData } from "../../types";
+import type { ASRDataContext, PlayerProfile, SkillData } from "../../types";
 
 function makeFullState(): ASRDataContext {
   const skills: SkillData[] = [
@@ -24,7 +23,7 @@ function makeFullState(): ASRDataContext {
       assistantsetters: "Jason Bergeron",
       leadSettersNormalized: ["ryanford"],
       assistantSettersNormalized: ["jasonbergeron"],
-    } as any,
+    },
     {
       name: "DENVER RAIL",
       points: 45,
@@ -34,7 +33,7 @@ function makeFullState(): ASRDataContext {
       assistantsetters: "",
       leadSettersNormalized: ["jasonbergeron"],
       assistantSettersNormalized: [],
-    } as any,
+    },
     {
       name: "LONDON GAP",
       points: 88,
@@ -44,14 +43,14 @@ function makeFullState(): ASRDataContext {
       assistantsetters: "",
       leadSettersNormalized: ["ryanford"],
       assistantSettersNormalized: [],
-    } as any,
+    },
   ];
 
+  const ryan: PlayerProfile = { pKey: "ryanford", name: "Ryan Ford", gender: "M", rating: 80, sends: 2 };
+  const jason: PlayerProfile = { pKey: "jasonbergeron", name: "Jason Bergeron", gender: "M", rating: 45, sends: 1 };
+
   return {
-    data: [
-      { pKey: "ryanford", name: "Ryan Ford", gender: "M" },
-      { pKey: "jasonbergeron", name: "Jason Bergeron", gender: "M" },
-    ] as any,
+    data: [ryan, jason],
     openData: [],
     season26Data: [],
     atPerfs: {
@@ -72,8 +71,8 @@ function makeFullState(): ASRDataContext {
     lbOpen: { M: {}, F: {} },
     lbSeason26: { M: {}, F: {} },
     atMet: {
-      ryanford: { pKey: "ryanford", name: "Ryan Ford" },
-      jasonbergeron: { pKey: "jasonbergeron", name: "Jason Bergeron" },
+      ryanford: ryan,
+      jasonbergeron: jason,
     },
     dnMap: { ryanford: "Ryan Ford", jasonbergeron: "Jason Bergeron" },
     cMet: {
@@ -97,10 +96,12 @@ function makeFullState(): ASRDataContext {
     kpiStats: { players: 20, challenges: 15, sends: 100 },
     kpiTrends: null,
     settersWithImpact: [
-      { name: "Ryan Ford", impact: 20, sets: 2 },
-      { name: "Jason Bergeron", impact: 10, sets: 2 },
-    ] as any,
-    setterMet: { ryanford: { name: "Ryan Ford" } },
+      { name: "Ryan Ford", impact: 20, sets: 2, leads: 2, assists: 0, films: 0, isAthlete: true },
+      { name: "Jason Bergeron", impact: 10, sets: 2, leads: 1, assists: 1, films: 0, isAthlete: true },
+    ],
+    setterMet: {
+      ryanford: { name: "Ryan Ford", leads: 2, assists: 0, sets: 2, films: 0, isAthlete: true },
+    },
     teamsAggregated: [],
     playerLB_AT: { M: {}, F: {} },
     playerLB_OP: { M: {}, F: {} },
@@ -176,10 +177,13 @@ describe("Split-Snapshot Serialization & Lazy Payloads", () => {
     healthyPrev.data = Array.from({ length: 20 }, (_, i) => ({
       pKey: `p${i}`,
       name: `P${i}`,
-    })) as any;
+      gender: "M" as const,
+      rating: 50,
+      sends: 5,
+    }));
     healthyPrev.masterSkillList = Array.from({ length: 20 }, (_, i) => ({
       name: `C${i}`,
-    })) as any;
+    }));
 
     expect(isDegradedSnapshotUpdate(healthyPrev, null).degraded).toBe(true);
 

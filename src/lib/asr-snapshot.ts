@@ -1,9 +1,12 @@
 import type {
   ASRDataContext,
+  PerfRecord,
   PlayerProfile,
+  RunHistoryEntry,
   SearchLocationItem,
   SetterProfile,
   SkillData,
+  SkillSendRecord,
 } from "../types";
 import {
   fixCountryEntity,
@@ -21,22 +24,22 @@ export interface WeeklyActivityPoint {
 export interface PlayerDetailPayload {
   slug: string;
   pKey: string;
-  atPerfs: Record<string, unknown>[];
-  opPerfs: Record<string, unknown>[];
-  season26Perfs: Record<string, unknown>[];
-  authoredSkillRuns?: Record<string, Record<string, unknown>[]>;
+  atPerfs: PerfRecord[];
+  opPerfs: PerfRecord[];
+  season26Perfs: PerfRecord[];
+  authoredSkillRuns?: Record<string, RunHistoryEntry[]>;
 }
 
 export interface ChallengeDetailPayload {
   slug: string;
   cName: string;
-  skillRunsHistory: Record<string, unknown>[];
-  skillRecords_M_AT: unknown[];
-  skillRecords_F_AT: unknown[];
-  skillRecords_M_OP: unknown[];
-  skillRecords_F_OP: unknown[];
-  skillRecords_M_2026: unknown[];
-  skillRecords_F_2026: unknown[];
+  skillRunsHistory: RunHistoryEntry[];
+  skillRecords_M_AT: SkillSendRecord[];
+  skillRecords_F_AT: SkillSendRecord[];
+  skillRecords_M_OP: SkillSendRecord[];
+  skillRecords_F_OP: SkillSendRecord[];
+  skillRecords_M_2026: SkillSendRecord[];
+  skillRecords_F_2026: SkillSendRecord[];
 }
 
 export interface CompactFeedItem {
@@ -398,18 +401,9 @@ export function buildPlayerDetailPayload(
     }
   }
 
-  const atPerfsMap = (state.atPerfs || {}) as Record<
-    string,
-    Record<string, unknown>[]
-  >;
-  const opPerfsMap = (state.opPerfs || {}) as Record<
-    string,
-    Record<string, unknown>[]
-  >;
-  const s26PerfsMap = (state.season26Perfs || {}) as Record<
-    string,
-    Record<string, unknown>[]
-  >;
+  const atPerfsMap = state.atPerfs || {};
+  const opPerfsMap = state.opPerfs || {};
+  const s26PerfsMap = state.season26Perfs || {};
 
   return {
     slug,
@@ -464,15 +458,13 @@ export function buildChallengeDetailPayload(
   return {
     slug: slugify(cName) || normalizeName(rawSlug),
     cName,
-    skillRunsHistory: lookup<Record<string, unknown>>(
-      state.skillRunsHistory as Record<string, Record<string, unknown>[]> | undefined,
-    ),
-    skillRecords_M_AT: lookup(state.skillRecords_M_AT as Record<string, unknown[]> | undefined),
-    skillRecords_F_AT: lookup(state.skillRecords_F_AT as Record<string, unknown[]> | undefined),
-    skillRecords_M_OP: lookup(state.skillRecords_M_OP as Record<string, unknown[]> | undefined),
-    skillRecords_F_OP: lookup(state.skillRecords_F_OP as Record<string, unknown[]> | undefined),
-    skillRecords_M_2026: lookup(state.skillRecords_M_2026 as Record<string, unknown[]> | undefined),
-    skillRecords_F_2026: lookup(state.skillRecords_F_2026 as Record<string, unknown[]> | undefined),
+    skillRunsHistory: lookup<RunHistoryEntry>(state.skillRunsHistory),
+    skillRecords_M_AT: lookup<SkillSendRecord>(state.skillRecords_M_AT),
+    skillRecords_F_AT: lookup<SkillSendRecord>(state.skillRecords_F_AT),
+    skillRecords_M_OP: lookup<SkillSendRecord>(state.skillRecords_M_OP),
+    skillRecords_F_OP: lookup<SkillSendRecord>(state.skillRecords_F_OP),
+    skillRecords_M_2026: lookup<SkillSendRecord>(state.skillRecords_M_2026),
+    skillRecords_F_2026: lookup<SkillSendRecord>(state.skillRecords_F_2026),
   };
 }
 

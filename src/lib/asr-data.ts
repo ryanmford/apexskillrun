@@ -1,4 +1,14 @@
-import { PlayerProfile, SkillData, SetterProfile, TeamProfile } from "../types";
+import type {
+  PlayerProfile,
+  SkillData,
+  SetterProfile,
+  TeamProfile,
+  PerfRecord,
+  RawBestEntry,
+  RunHistoryEntry,
+  FeedItem,
+  SkillRecordMap,
+} from "../types";
 import {
   normalizeName,
   fixCountryEntity,
@@ -109,13 +119,14 @@ const SETTER_MAPPING = {
   gymFlag: ["gym flag", "home gym flag"],
 };
 
+
 const extractTeamsFromRow = (
-  vals: Record<string, any>,
+  vals: { __raw?: string[]; __headers?: string[] },
   shoeField?: string,
 ): TeamProfile[] => {
   const pTeams: TeamProfile[] = [];
-  const raw: string[] | undefined = vals.__raw;
-  const headers: string[] | undefined = vals.__headers;
+  const raw = vals.__raw;
+  const headers = vals.__headers;
   if (!raw) return pTeams;
 
   // Prefer header-located team columns ("team 1", "team 2", "team 3") if present, else fallback to indices 23, 26, 29
@@ -335,12 +346,34 @@ export const processSettersData = (csv: string) => {
     .filter(Boolean);
 };
 
+export interface ProcessedLiveFeedResult {
+  allTimePerformances: Record<string, PerfRecord[]>;
+  openPerformances: Record<string, PerfRecord[]>;
+  season26Performances: Record<string, PerfRecord[]>;
+  allTimeRankings: PlayerProfile[];
+  openRankings: PlayerProfile[];
+  season26Rankings: PlayerProfile[];
+  allTimeLeaderboards: { M: SkillRecordMap; F: SkillRecordMap };
+  openLeaderboards: { M: SkillRecordMap; F: SkillRecordMap };
+  season26Leaderboards: { M: SkillRecordMap; F: SkillRecordMap };
+  athleteMetadata: Record<string, PlayerProfile>;
+  athleteDisplayNameMap: Record<string, string>;
+  skillMetadata: Record<string, SkillData>;
+  atRawBest: Record<string, Record<string, RawBestEntry>>;
+  opRawBest: Record<string, Record<string, RawBestEntry>>;
+  s26RawBest: Record<string, Record<string, RawBestEntry>>;
+  season26RawBest?: Record<string, Record<string, RawBestEntry>>;
+  filmerCredits: Record<string, number>;
+  recentFeed: FeedItem[];
+  skillRunsHistory?: Record<string, RunHistoryEntry[]>;
+}
+
 export const processLiveFeedData = (
   csv: string,
   athleteMetadata: Record<string, PlayerProfile> = {},
   skillSetMap: Record<string, SkillData> = {},
-) => {
-  const result: Record<string, any> = {
+): ProcessedLiveFeedResult => {
+  const result: ProcessedLiveFeedResult = {
     allTimePerformances: {},
     openPerformances: {},
     season26Performances: {},
@@ -376,20 +409,20 @@ export const processLiveFeedData = (
   const dataRows = csvToObjects(csv, LIVE_FEED_MAPPING, hIdx);
   const OPEN_START = new Date(CONFIG.DATES.OPEN_START);
   const OPEN_END = new Date(CONFIG.DATES.OPEN_END);
-  const allTimeAthleteBestTimes: Record<string, { [loc: string]: any }> = {};
-  const allTimeAthleteLeaderboards: { M: Record<string, unknown>; F: Record<string, unknown> } = { M: {}, F: {} };
+  const allTimeAthleteBestTimes: Record<string, Record<string, RawBestEntry>> = {};
+  const allTimeAthleteLeaderboards: { M: SkillRecordMap; F: SkillRecordMap } = { M: {}, F: {} };
   const allTimeAthleteTotalSubmissions: Record<string, number> = {};
-  const openAthleteBestTimes: Record<string, { [loc: string]: any }> = {};
-  const openAthleteLeaderboards: { M: Record<string, unknown>; F: Record<string, unknown> } = { M: {}, F: {} };
+  const openAthleteBestTimes: Record<string, Record<string, RawBestEntry>> = {};
+  const openAthleteLeaderboards: { M: SkillRecordMap; F: SkillRecordMap } = { M: {}, F: {} };
   const openAthleteTotalSubmissions: Record<string, number> = {};
-  const season26AthleteBestTimes: Record<string, Record<string, { label: string; value: string; num: number; videoUrl: string; date: string | null }>> = {};
-  const season26AthleteLeaderboards: Record<string, Record<string, Record<string, number>>> = { M: {}, F: {} };
+  const season26AthleteBestTimes: Record<string, Record<string, RawBestEntry>> = {};
+  const season26AthleteLeaderboards: { M: SkillRecordMap; F: SkillRecordMap } = { M: {}, F: {} };
   const season26AthleteTotalSubmissions: Record<string, number> = {};
   const athleteDisplayNameMap: Record<string, string> = {};
   const filmerCreditsCount: Record<string, number> = {};
-  const skillRunsHistory: Record<string, unknown[]> = {};
-  const openRunsHistory: Record<string, unknown[]> = {};
-  const season26RunsHistory: Record<string, unknown[]> = {};
+  const skillRunsHistory: Record<string, RunHistoryEntry[]> = {};
+  const openRunsHistory: Record<string, RunHistoryEntry[]> = {};
+  const season26RunsHistory: Record<string, RunHistoryEntry[]> = {};
 
   dataRows.forEach((vals) => {
     const pName = (vals.athlete || "").trim();
@@ -570,17 +603,20 @@ export const processLiveFeedData = (
     }
   });
 
-  const buildPerfs = (source: Record<string, { [loc: string]: { label: string, value: string, num: number, videoUrl: string, date: string | null } }>, mode: "all-time" | "open" | "2026" = "all-time") => {
-    const res: Record<string, unknown[]> = {};
+  const buildPerfs = (
+    source: Record<string, Record<string, RawBestEntry>>,
+    mode: "all-time" | "open" | "2026" = "all-time",
+  ): Record<string, PerfRecord[]> => {
+    const res: Record<string, PerfRecord[]> = {};
     const memoizedBoards: Record<
       string,
-      { record: number; rankMap: Map<string, number> }
+      { rankMap: Map<string, number> }
     > = {};
 
     Object.keys(source).forEach((pKey) => {
       const pGender = athleteMetadata[pKey]?.gender || "M";
       res[pKey] = Object.entries(source[pKey]).map(
-        ([normL, data]: [string, { label: string, value: string, num: number, videoUrl: string, date: string | null }]) => {
+        ([normL, data]: [string, RawBestEntry]) => {
           const boardKey = `${pGender}-${normL}-${mode}`;
           if (!memoizedBoards[boardKey]) {
             const allTimeBoard =
@@ -590,14 +626,12 @@ export const processLiveFeedData = (
               : mode === "open"
               ? (openAthleteLeaderboards[pGender] || {})[normL] || {}
               : allTimeBoard;
-            const vals = Object.values(allTimeBoard) as number[];
-            const record = vals.length ? Math.min(...vals) : 0;
             const getEntryDateMs = (athleteKey: string) => {
               const dStr = source[athleteKey]?.[normL]?.date || allTimeAthleteBestTimes[athleteKey]?.[normL]?.date;
               return dStr ? (parseSafeDate(dStr)?.getTime() ?? Infinity) : Infinity;
             };
             const sorted = Object.entries(contextBoard).sort(
-              (a: [string, unknown], b: [string, unknown]) => {
+              (a: [string, number], b: [string, number]) => {
                 const aInterim = isPlaceholderPlayer(a[0]);
                 const bInterim = isPlaceholderPlayer(b[0]);
                 if (aInterim && !bInterim) return -1;
@@ -619,12 +653,12 @@ export const processLiveFeedData = (
               rankMap.set(e[0], currentRank);
             });
 
-            memoizedBoards[boardKey] = { record, rankMap };
+            memoizedBoards[boardKey] = { rankMap };
           }
 
-          const { record, rankMap } = memoizedBoards[boardKey];
+          const { rankMap } = memoizedBoards[boardKey];
           const rank = rankMap.get(pKey) || 0;
-          const skillMeta: any = skillSetMap[normL] || {};
+          const skillMeta: Partial<SkillData> = skillSetMap[normL] || {};
           return {
             label: data.label,
             value: data.value,
@@ -710,27 +744,28 @@ export const processLiveFeedData = (
     };
   });
 
-  const buildFirstSendsMap = (historyMap: Record<string, unknown[]>) => {
+  const buildFirstSendsMap = (historyMap: Record<string, RunHistoryEntry[]>) => {
     const map: Record<string, number> = {};
     Object.keys(historyMap).forEach((normC) => {
       const allRunsForSkill = historyMap[normC] || [];
       if (allRunsForSkill.length === 0) return;
       // If a challenge has undated legacy sends, do not let a later dated send steal "First Send"
-      const hasUndated = allRunsForSkill.some((r) => !parseSafeDate((r as any).date));
+      const hasUndated = allRunsForSkill.some((r) => !parseSafeDate(r.date));
       if (hasUndated) return;
-      const runs = allRunsForSkill.filter((r) => parseSafeDate((r as any).date));
+      const runs = allRunsForSkill.filter((r) => parseSafeDate(r.date));
       if (runs.length > 0) {
         runs.sort(
           (a, b) =>
-            (parseSafeDate((a as any).date)?.getTime() || 0) -
-            (parseSafeDate((b as any).date)?.getTime() || 0),
+            (parseSafeDate(a.date)?.getTime() || 0) -
+            (parseSafeDate(b.date)?.getTime() || 0),
         );
-        const firstDate = parseSafeDate((runs[0] as any).date)?.getTime() || 0;
+        const firstDate = parseSafeDate(runs[0].date)?.getTime() || 0;
         const firstRunners = Array.from(
           new Set(
             runs
-              .filter((r) => (parseSafeDate((r as any).date)?.getTime() || 0) === firstDate)
-              .map((r) => (r as any).pKey),
+              .filter((r) => (parseSafeDate(r.date)?.getTime() || 0) === firstDate)
+              .map((r) => r.pKey)
+              .filter((k): k is string => Boolean(k)),
           ),
         );
         firstRunners.forEach((pKey) => {
@@ -776,7 +811,7 @@ export const processLiveFeedData = (
         sets: meta.sets || 0,
       };
     })
-    .sort((a: any, b: any) => {
+    .sort((a: PlayerProfile, b: PlayerProfile) => {
       if (Math.abs((b.rating || 0) - (a.rating || 0)) > 0.000001) {
         return (b.rating || 0) - (a.rating || 0);
       }
@@ -821,7 +856,7 @@ export const processLiveFeedData = (
         sets: meta.sets || 0,
       };
     })
-    .sort((a: any, b: any) => {
+    .sort((a: PlayerProfile, b: PlayerProfile) => {
       if (Math.abs((b.rating || 0) - (a.rating || 0)) > 0.000001) {
         return (b.rating || 0) - (a.rating || 0);
       }
@@ -867,7 +902,7 @@ export const processLiveFeedData = (
         sets: meta.sets || 0,
       };
     })
-    .sort((a: any, b: any) => {
+    .sort((a: PlayerProfile, b: PlayerProfile) => {
       if (Math.abs((b.rating || 0) - (a.rating || 0)) > 0.000001) {
         return (b.rating || 0) - (a.rating || 0);
       }
@@ -914,15 +949,15 @@ export const calculateWofStats = (
 
         return {
           ...p,
-          cities: uniqueCities.size,
-          countries: uniqueCountries.size,
+          cities: uniqueCities.size || p.cities || 0,
+          countries: uniqueCountries.size || p.countries || 0,
         };
       });
     return {
       topStats: {
         rating: [...qualifiedAthletes]
           .filter((a) => (a.rating || 0) > 0)
-          .sort((a: any, b: any) => {
+          .sort((a, b) => {
             if (Math.abs((b.rating || 0) - (a.rating || 0)) > 0.000001) {
               return (b.rating || 0) - (a.rating || 0);
             }
@@ -937,7 +972,7 @@ export const calculateWofStats = (
           .slice(0, 20),
         pts: [...qualifiedAthletes]
           .filter((a) => (a.pts || 0) > 0)
-          .sort((a: any, b: any) => (b.pts || 0) - (a.pts || 0) || b.sends - a.sends)
+          .sort((a, b) => (b.pts || 0) - (a.pts || 0) || b.sends - a.sends)
           .slice(0, 20),
         sends: [...qualifiedAthletes]
           .filter((a) => (a.sends || 0) > 0)

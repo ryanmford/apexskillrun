@@ -1,6 +1,5 @@
 import React, { useMemo } from "react";
 import { Activity, User, MapPin, ChevronRight } from "lucide-react";
-import { motion, type Variants } from "motion/react";
 import { useDataStore } from "../../../store/useDataStore";
 import { useAppStore } from "../../../store/useAppStore";
 import { useAppNavigation } from "../../../hooks/useDerivedData";
@@ -15,10 +14,6 @@ import {
 } from "../../../lib/asr-utils";
 import { PlayerProfile, SkillData } from "../../../types";
 import { FEATURED_DATE_OVERRIDES } from "./featuredOverrides";
-
-interface HomeSpotlightsProps {
-  itemVariants: Variants;
-}
 
 type SendTuple = [string, number, string?, string?, string?];
 
@@ -52,7 +47,7 @@ interface SpotlightCard {
   metrics: Array<{ label: string; value: React.ReactNode }>;
 }
 
-export const HomeSpotlights = React.memo(({ itemVariants }: HomeSpotlightsProps) => {
+export const HomeSpotlights = React.memo(() => {
   const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
   const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
   const playerList_M_OP = useDataStore((s) => s.playerList_M_OP);
@@ -350,10 +345,7 @@ export const HomeSpotlights = React.memo(({ itemVariants }: HomeSpotlightsProps)
   }
 
   return (
-    <motion.div
-      variants={itemVariants}
-      className="flex flex-col gap-3 mt-4 sm:mt-8 mb-4 sm:mb-8 w-full max-w-4xl mx-auto"
-    >
+    <div className="flex flex-col gap-3 mt-4 sm:mt-8 mb-4 sm:mb-8 w-full max-w-4xl mx-auto">
       <div className="flex flex-col gap-4 px-2">
         {cards.map((feat, idx) => {
           const hasVideo = feat.type === "video" && Boolean(feat.data.videoUrl);
@@ -474,6 +466,6 @@ export const HomeSpotlights = React.memo(({ itemVariants }: HomeSpotlightsProps)
           );
         })}
       </div>
-    </motion.div>
+    </div>
   );
 });

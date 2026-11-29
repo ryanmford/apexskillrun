@@ -416,14 +416,17 @@ export const csvToObjects = (
 
   return validLines.slice(headerRowIndex + 1).map((line) => {
     const vals = parseLine(line);
-    const obj: Record<string, any> = {};
+    const obj: Record<string, string | string[] | undefined> = {};
     Object.keys(mapping).forEach((field) => {
       const idx = colMap[field];
       obj[field] = idx !== -1 ? vals[idx] : undefined;
     });
     obj.__raw = vals;
     obj.__headers = normalizedHeaders;
-    return obj;
+    return obj as unknown as Record<string, string | undefined> & {
+      __raw: string[];
+      __headers: string[];
+    };
   });
 };
 
@@ -759,7 +762,7 @@ declare global {
 export const trackEvent = (eventName: string, params = {}) => {
   if (typeof window !== "undefined" && window.gtag) {
     window.gtag("event", eventName, params);
-  } else {
+  } else if (import.meta.env.DEV) {
     console.log(`[GA4 Event] ${eventName}`, params);
   }
 };
@@ -800,7 +803,7 @@ export const robustSort = (a: Record<string, unknown>, b: Record<string, unknown
   return (aStr === bStr ? 0 : aStr < bStr ? -1 : 1) * dir; // Much faster than localeCompare
 };
 
-export const isQualifiedAthlete = (p: { sends?: number, challenges?: number, gender?: string, name?: string }, mode?: string | boolean) => {
+export const isQualifiedAthlete = (p: { sends?: number, challenges?: number, gender?: string, name?: string }, _mode?: string | boolean) => {
   if (!p || isPlaceholderPlayer(p.name || "")) return false;
   const challenges = p.challenges || 0;
   return challenges >= 3;
@@ -1439,6 +1442,63 @@ export const computeRatingUpgradeMetrics = (
     minLvlToRaiseRating,
     simulateNewSendDelta,
   };
+};
+
+export const prefersReducedMotion = (): boolean => {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false;
+  }
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+};
+
+export const scrollToTopSmooth = (
+  target?: Window | Element | null,
+  top = 0,
+): void => {
+  if (typeof window === "undefined") return;
+  const behavior: ScrollBehavior = prefersReducedMotion() ? "auto" : "smooth";
+  const el = target ?? window;
+  if (el && typeof el.scrollTo === "function") {
+    el.scrollTo({ top, left: 0, behavior });
+  }
+};
+
+export const scrollIntoViewSmooth = (
+  el: HTMLElement | null | undefined,
+  opts?: Omit<ScrollIntoViewOptions, "behavior">,
+): void => {
+  if (!el || typeof el.scrollIntoView !== "function") return;
+  const behavior: ScrollBehavior = prefersReducedMotion() ? "auto" : "smooth";
+  el.scrollIntoView({ ...opts, behavior });
+};
+
+export interface AuditPostTemplateInput {
+  playerName?: string;
+  challengeName?: string;
+  challengeLvl?: number;
+  location?: string;
+  date?: string;
+}
+
+export const buildAuditPostTemplate = (
+  input: AuditPostTemplateInput = {},
+): string => {
+  const player = input.playerName?.trim().toUpperCase() || "[YOUR NAME]";
+  const challenge = input.challengeName?.trim().toUpperCase() || "[CHALLENGE NAME]";
+  const lvl =
+    typeof input.challengeLvl === "number" && input.challengeLvl > 0
+      ? `LVL ${Math.round(input.challengeLvl)}`
+      : "LVL [1-100]";
+  const loc = input.location?.trim() ? ` (${input.location.trim()})` : "";
+  const today = input.date?.trim() || new Date().toISOString().slice(0, 10);
+
+  return [
+    `PLAYER: ${player}`,
+    `CHALLENGE: ${challenge} — ${lvl}${loc}`,
+    `DATE: ${today}`,
+    `FILMER: [FILMER NAME]`,
+    `RAW VIDEO: [GOOGLE DRIVE LINK]`,
+  ].join("\n");
 };
 
 

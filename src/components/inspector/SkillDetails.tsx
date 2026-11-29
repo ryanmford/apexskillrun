@@ -8,7 +8,9 @@ import {
   Dna,
   Calendar,
   MapPin,
+  Navigation,
   Play,
+  Plus,
   ArrowDown,
   Copy,
   Check,
@@ -23,6 +25,8 @@ import {
   getSkillTierConfig,
   isPlaceholderPlayer,
   computeRatingUpgradeMetrics,
+  copyTextWithFallback,
+  scrollToTopSmooth,
   slugify,
 } from "../../lib/asr-utils";
 import { parseSafeDate } from "../../lib/asr-data";
@@ -39,12 +43,13 @@ import { ASRStatCard } from "../common/ASRStatCard";
 import { ASRWeeklyActivityChart } from "./ASRWeeklyActivityChart";
 import { SetterDisplay } from "./SetterDisplay";
 
-import { motion } from "motion/react";
-
 import { ASRNeonToggle } from "../common/ASRNeonToggle";
 import { ModalScrollContext } from "../common/ASRBaseModal";
 
-import { SkillData, ASRDataContext } from "../../types";
+import { PlayerProfile, SkillData, ASRDataContext, SkillSendRecord } from "../../types";
+
+const SKILL_VALID_TABS = ["stats", "men", "women"];
+const SKILL_VALID_MODES = ["open", "all-time", "2026"];
 
 interface SkillDetailsProps {
   challenge: SkillData;
@@ -62,6 +67,7 @@ export const SkillDetails = React.memo(
       skillRunsHistory = {},
     } = dataContext || {};
     const openVideo = useAppStore((s) => s.openVideo);
+    const openSubmitModal = useAppStore((s) => s.openSubmitModal);
     const userLocation = useAppStore((s) => s.userLocation);
     const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
     const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
@@ -72,7 +78,7 @@ export const SkillDetails = React.memo(
     const hydratedChallenges = useDataStore((s) => s.hydratedChallenges);
     const detailLoading = useDataStore((s) => s.detailLoading);
     const cName = (challenge?.name || "").toUpperCase();
-    const meta: any = cMet[cName] || challenge || {};
+    const meta = (cMet[cName] || challenge || {}) as SkillData;
     const cSlug = slugify(cName);
     const isHydratingChallenge = Boolean(detailLoading[`challenge:${cSlug}`]);
     const [coordsCopied, setCoordsCopied] = useState(false);
@@ -92,32 +98,47 @@ export const SkillDetails = React.memo(
     const scrollToTop = () => {
       if (scrollRef?.current) {
         if (scrollRef.current.scrollTop > 150) {
-          scrollRef.current.scrollTo({ top: 0, behavior: "smooth" });
+          scrollToTopSmooth(scrollRef.current);
         }
       }
     };
 
     const allSkillRuns = useMemo(() => {
-      let runList: Record<string, unknown>[] = [];
+      interface SkillRunEntry extends Record<string, unknown> {
+        pKey?: string;
+        athlete?: string;
+        gender?: string;
+        country?: string;
+        flag?: string;
+        date?: string | null;
+        videoUrl?: string;
+        isInterim?: boolean;
+        challenge?: string;
+        label?: string;
+      }
+      let runList: SkillRunEntry[] = [];
       if (skillRunsHistory[cName]) {
-        runList = skillRunsHistory[cName]
-          .filter((r: any) => !r?.isInterim && !isPlaceholderPlayer(String(r?.athlete || r?.pKey || "")))
-          .map((r: any) => ({
-            ...r,
-            athlete: atMet[r.pKey]?.name || r.athlete || r.pKey,
-            gender: atMet[r.pKey]?.gender || r.gender || "M",
-            country:
-              atMet[r.pKey]?.countryName || atMet[r.pKey]?.country || r.country,
-            flag: atMet[r.pKey]?.region || atMet[r.pKey]?.flag || r.flag,
-          }));
+        runList = (skillRunsHistory[cName] as SkillRunEntry[])
+          .filter((r) => !r?.isInterim && !isPlaceholderPlayer(String(r?.athlete || r?.pKey || "")))
+          .map((r) => {
+            const pKey = String(r.pKey || "");
+            return {
+              ...r,
+              athlete: atMet[pKey]?.name || r.athlete || pKey,
+              gender: atMet[pKey]?.gender || r.gender || "M",
+              country:
+                atMet[pKey]?.countryName || atMet[pKey]?.country || r.country,
+              flag: atMet[pKey]?.region || atMet[pKey]?.flag || r.flag,
+            };
+          });
       } else {
         const allTimePlayers = pRaw["all-time"] || {};
         Object.entries(allTimePlayers).forEach(
-          ([pKey, playerRuns]: [string, any]) => {
+          ([pKey, playerRuns]) => {
             if (isPlaceholderPlayer(String(atMet[pKey]?.name || pKey))) return;
             if (Array.isArray(playerRuns)) {
-              const filtered = playerRuns.filter(
-                (r) => (r.challenge || r.label || "").toUpperCase() === cName,
+              const filtered = (playerRuns as SkillRunEntry[]).filter(
+                (r) => String(r.challenge || r.label || "").toUpperCase() === cName,
               );
               filtered.forEach((r) => {
                 runList.push({
@@ -141,9 +162,7 @@ export const SkillDetails = React.memo(
     const location = useLocation();
     const navigate = useNavigate();
     const urlTab = searchParams.get("tab");
-    const validTabs = ["stats", "men", "women"];
-    
-    const initialTabSafe = validTabs.includes(urlTab as string)
+    const initialTabSafe = SKILL_VALID_TABS.includes(urlTab as string)
         ? (urlTab as "stats" | "men" | "women")
         : "stats";
     const [uiTab, setUiTab] = useState<string>(initialTabSafe);
@@ -151,28 +170,27 @@ export const SkillDetails = React.memo(
 
     const urlMode = searchParams.get("mode");
     const eventTypeMode = searchParams.get("eventType");
-    const validModes = ["open", "all-time", "2026"];
     
     let initialModeSafe: "open" | "all-time" | "2026" = "all-time";
-    if (validModes.includes(urlMode as string)) {
+    if (SKILL_VALID_MODES.includes(urlMode as string)) {
       initialModeSafe = urlMode as "open" | "all-time" | "2026";
-    } else if (validModes.includes(eventTypeMode as string)) {
+    } else if (SKILL_VALID_MODES.includes(eventTypeMode as string)) {
       initialModeSafe = eventTypeMode as "open" | "all-time" | "2026";
     }
     const [uiMode, setUiMode] = useState<"open" | "all-time" | "2026">(initialModeSafe);
     const [contentMode, setContentMode] = useState<"open" | "all-time" | "2026">(initialModeSafe);
 
     useEffect(() => {
-      if (urlTab && validTabs.includes(urlTab)) {
+      if (urlTab && SKILL_VALID_TABS.includes(urlTab)) {
         setUiTab(urlTab);
         setContentTab(urlTab);
       }
     }, [urlTab]);
 
     useEffect(() => {
-      const nextMode = validModes.includes(urlMode as string)
+      const nextMode = SKILL_VALID_MODES.includes(urlMode as string)
         ? (urlMode as "open" | "all-time" | "2026")
-        : validModes.includes(eventTypeMode as string)
+        : SKILL_VALID_MODES.includes(eventTypeMode as string)
           ? (eventTypeMode as "open" | "all-time" | "2026")
           : null;
       if (nextMode) {
@@ -195,19 +213,23 @@ export const SkillDetails = React.memo(
       }, { replace: true, state: location.state, preventScrollReset: true });
     };
 
-    const recordsM = contentMode === "all-time" 
-      ? (dataContext.skillRecords_M_AT?.[cName] || [])
-      : contentMode === "2026"
-      ? (dataContext.skillRecords_M_2026?.[cName] || [])
-      : (dataContext.skillRecords_M_OP?.[cName] || []);
+    const recordsM = useMemo<SkillSendRecord[]>(() => (
+      contentMode === "all-time"
+        ? (dataContext.skillRecords_M_AT?.[cName] || [])
+        : contentMode === "2026"
+        ? (dataContext.skillRecords_M_2026?.[cName] || [])
+        : (dataContext.skillRecords_M_OP?.[cName] || [])
+    ), [contentMode, cName, dataContext.skillRecords_M_AT, dataContext.skillRecords_M_2026, dataContext.skillRecords_M_OP]);
 
-    const recordsF = contentMode === "all-time" 
-      ? (dataContext.skillRecords_F_AT?.[cName] || [])
-      : contentMode === "2026"
-      ? (dataContext.skillRecords_F_2026?.[cName] || [])
-      : (dataContext.skillRecords_F_OP?.[cName] || []);
+    const recordsF = useMemo<SkillSendRecord[]>(() => (
+      contentMode === "all-time"
+        ? (dataContext.skillRecords_F_AT?.[cName] || [])
+        : contentMode === "2026"
+        ? (dataContext.skillRecords_F_2026?.[cName] || [])
+        : (dataContext.skillRecords_F_OP?.[cName] || [])
+    ), [contentMode, cName, dataContext.skillRecords_F_AT, dataContext.skillRecords_F_2026, dataContext.skillRecords_F_OP]);
 
-    const sortRecords = (records: any[]) => {
+    const sortRecords = React.useCallback((records: SkillSendRecord[]) => {
       const sorted = [...records];
       sorted.sort((a, b) => {
         if (a.isInterim && !b.isInterim) return -1;
@@ -232,13 +254,19 @@ export const SkillDetails = React.memo(
         return aName.localeCompare(bName);
       });
       return sorted;
-    };
+    }, [sortDirection, atMet]);
 
-    const sortedRecordsM = useMemo(() => sortRecords(recordsM), [recordsM, sortDirection, atMet]);
-    const sortedRecordsF = useMemo(() => sortRecords(recordsF), [recordsF, sortDirection, atMet]);
+    const sortedRecordsM = useMemo(() => sortRecords(recordsM), [recordsM, sortRecords]);
+    const sortedRecordsF = useMemo(() => sortRecords(recordsF), [recordsF, sortRecords]);
 
-    const atRecordsM = dataContext.skillRecords_M_AT?.[cName] || [];
-    const atRecordsF = dataContext.skillRecords_F_AT?.[cName] || [];
+    const atRecordsM = useMemo<SkillSendRecord[]>(
+      () => dataContext.skillRecords_M_AT?.[cName] || [],
+      [dataContext.skillRecords_M_AT, cName],
+    );
+    const atRecordsF = useMemo<SkillSendRecord[]>(
+      () => dataContext.skillRecords_F_AT?.[cName] || [],
+      [dataContext.skillRecords_F_AT, cName],
+    );
 
     const ratingInt = Math.round(getSkillRating(meta));
     const tierCfg = getSkillTierConfig(ratingInt);
@@ -328,33 +356,33 @@ export const SkillDetails = React.memo(
       ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destinationParam)}`
       : null;
     const firstRunVideoUrl = useMemo(() => {
-      const runsWithVideo = allSkillRuns.filter((r: any) => r.videoUrl && r.date);
+      const runsWithVideo = allSkillRuns.filter((r) => Boolean(r.videoUrl && r.date));
       if (runsWithVideo.length === 0) return null;
-      runsWithVideo.sort((a: any, b: any) => {
-        const dateA = parseSafeDate(a.date as string)?.getTime() ?? Infinity;
-        const dateB = parseSafeDate(b.date as string)?.getTime() ?? Infinity;
+      runsWithVideo.sort((a, b) => {
+        const dateA = parseSafeDate(String(a.date || ""))?.getTime() ?? Infinity;
+        const dateB = parseSafeDate(String(b.date || ""))?.getTime() ?? Infinity;
         return dateA - dateB;
       });
-      return runsWithVideo[0].videoUrl;
+      return runsWithVideo[0].videoUrl || null;
     }, [allSkillRuns]);
 
     const rulesUrl = firstRunVideoUrl || meta.demoVideo;
 
     // Empirical Difficulty Calibration & Scientific Telemetry
     const telemetry = useMemo(() => {
-      const realM = atRecordsM.filter((r: any) => !r.isInterim);
-      const realF = atRecordsF.filter((r: any) => !r.isInterim);
+      const realM = atRecordsM.filter((r) => !r.isInterim);
+      const realF = atRecordsF.filter((r) => !r.isInterim);
       const totalSenders = realM.length + realF.length;
 
       const ratingByKey = new Map<string, number>();
-      [...(playerList_M_AT || []), ...(playerList_F_AT || [])].forEach((p: any) => {
+      [...(playerList_M_AT || []), ...(playerList_F_AT || [])].forEach((p: PlayerProfile) => {
         if (p && !p.isDivider && p.pKey && Number(p.rating) > 0) {
           ratingByKey.set(p.pKey, Number(p.rating));
         }
       });
 
       const senderRatings: number[] = [];
-      [...realM, ...realF].forEach((rec: any) => {
+      [...realM, ...realF].forEach((rec) => {
         const r = ratingByKey.get(rec.pKey);
         if (typeof r === "number" && r > 0) senderRatings.push(r);
       });
@@ -389,7 +417,7 @@ export const SkillDetails = React.memo(
       if (!pinnedPlayerKey) return null;
       const all = [...(playerList_M_AT || []), ...(playerList_F_AT || [])];
       const player = all.find(
-        (p: any) => p && !p.isDivider && (p.pKey === pinnedPlayerKey || p.name === pinnedPlayerKey),
+        (p: PlayerProfile) => p && !p.isDivider && (p.pKey === pinnedPlayerKey || p.name === pinnedPlayerKey),
       );
       if (!player) return null;
       const { cleared, scores } = extractPlayerClearedSkills(
@@ -410,12 +438,25 @@ export const SkillDetails = React.memo(
       };
     }, [pinnedPlayerKey, playerList_M_AT, playerList_F_AT, atPerfsStore, lbATStore, cMet, cName, ratingInt]);
 
-    const handleCopyCoords = () => {
-      if (!destinationParam || typeof navigator === "undefined" || !navigator.clipboard) return;
-      navigator.clipboard.writeText(destinationParam).then(() => {
+    const handleCopyCoords = async () => {
+      if (!destinationParam) return;
+      const ok = await copyTextWithFallback(destinationParam);
+      if (ok) {
         setCoordsCopied(true);
         window.setTimeout(() => setCoordsCopied(false), 1800);
-      }).catch(() => {});
+      }
+    };
+
+    const handleViewOnMap = () => {
+      navigate(`/challenges?q=${encodeURIComponent(cName)}`, { replace: false, state: {} });
+    };
+
+    const handleOpenSubmit = () => {
+      openSubmitModal({
+        challengeName: cName,
+        challengeLvl: ratingInt > 0 ? ratingInt : undefined,
+        location: formatLocation(meta),
+      });
     };
 
     return (
@@ -493,64 +534,90 @@ export const SkillDetails = React.memo(
         />
         <div
           className={cn(
-            "flex w-full gap-2 px-4 py-3 pt-4 border-b",
+            "flex flex-col gap-2 px-4 py-3 pt-4 border-b",
             theme === "dark" ? "border-white/[0.05]" : "border-black/[0.05]",
           )}
         >
-          <ASRStandardButton
-            href={directionsUrl || undefined}
-            target="_blank"
-            rel="noopener noreferrer"
-            variant="premium"
-            color="blue"
-            theme={theme}
-            disabled={!directionsUrl}
-            className="flex-1 py-2.5 px-0 justify-center rounded-xl text-[12px]"
-            onClick={(e: React.MouseEvent) =>
-              !directionsUrl && e.preventDefault()
-            }
-          >
-            <MapPin size={16} strokeWidth={2.5} />
-            <span>MAP</span>
-          </ASRStandardButton>
-          <ASRStandardButton
-            href={rulesUrl || undefined}
-            target="_blank"
-            rel="noopener noreferrer"
-            variant="premium"
-            color="red"
-            theme={theme}
-            disabled={!rulesUrl}
-            className="flex-1 py-2.5 px-0 justify-center rounded-xl text-[12px]"
-            onClick={(e: React.MouseEvent) => {
-              e.preventDefault();
-              if (rulesUrl) {
-                openVideo(rulesUrl, `${cName} · DEMO`);
+          <div className="flex w-full gap-2">
+            <ASRStandardButton
+              href={directionsUrl || undefined}
+              target="_blank"
+              rel="noopener noreferrer"
+              variant="premium"
+              color="blue"
+              theme={theme}
+              disabled={!directionsUrl}
+              className="flex-1 py-2.5 px-0 justify-center rounded-xl text-[12px]"
+              onClick={(e: React.MouseEvent) =>
+                !directionsUrl && e.preventDefault()
               }
-            }}
-          >
-            <Play size={16} strokeWidth={2.5} />
-            <span>DEMO</span>
-          </ASRStandardButton>
-          {destinationParam && (
+            >
+              <Navigation size={15} strokeWidth={2.5} />
+              <span>DIRECTIONS</span>
+            </ASRStandardButton>
+            <ASRStandardButton
+              href={rulesUrl || undefined}
+              target="_blank"
+              rel="noopener noreferrer"
+              variant="premium"
+              color="red"
+              theme={theme}
+              disabled={!rulesUrl}
+              className="flex-1 py-2.5 px-0 justify-center rounded-xl text-[12px]"
+              onClick={(e: React.MouseEvent) => {
+                e.preventDefault();
+                if (rulesUrl) {
+                  openVideo(rulesUrl, `${cName} · DEMO`);
+                }
+              }}
+            >
+              <Play size={15} strokeWidth={2.5} />
+              <span>DEMO</span>
+            </ASRStandardButton>
+            {destinationParam && (
+              <button
+                type="button"
+                onClick={handleCopyCoords}
+                title={`Copy GPS coordinates (${destinationParam})`}
+                aria-label="Copy GPS coordinates"
+                className={cn(
+                  "min-h-[44px] px-3 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-mono font-black uppercase transition-all active:scale-95 shrink-0 cursor-pointer",
+                  coordsCopied
+                    ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-500"
+                    : theme === "dark"
+                      ? "bg-zinc-900 border-white/10 text-zinc-300 hover:text-white"
+                      : "bg-zinc-100 border-black/10 text-zinc-700 hover:text-black",
+                )}
+              >
+                {coordsCopied ? <Check size={14} /> : <Copy size={14} />}
+                <span className="hidden sm:inline">{coordsCopied ? "COPIED" : "GPS"}</span>
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              onClick={handleCopyCoords}
-              title={`Copy GPS coordinates (${destinationParam})`}
-              aria-label="Copy GPS coordinates"
+              onClick={handleViewOnMap}
               className={cn(
-                "px-3 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-mono font-black uppercase transition-all active:scale-95 shrink-0",
-                coordsCopied
-                  ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-500"
-                  : theme === "dark"
-                    ? "bg-zinc-900 border-white/10 text-zinc-300 hover:text-white"
-                    : "bg-zinc-100 border-black/10 text-zinc-700 hover:text-black",
+                "min-h-[40px] px-3 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-all active:scale-[0.98] cursor-pointer",
+                theme === "dark"
+                  ? "bg-zinc-900/70 border-white/10 text-zinc-200 hover:bg-zinc-800 hover:text-white"
+                  : "bg-zinc-100/80 border-black/10 text-zinc-800 hover:bg-zinc-200/80",
               )}
             >
-              {coordsCopied ? <Check size={14} /> : <Copy size={14} />}
-              <span className="hidden sm:inline">{coordsCopied ? "COPIED" : "GPS"}</span>
+              <MapPin size={14} strokeWidth={2.4} />
+              <span>VIEW ON MAP</span>
             </button>
-          )}
+            <button
+              type="button"
+              onClick={handleOpenSubmit}
+              className="min-h-[40px] px-3 rounded-xl bg-purple-600 hover:bg-purple-500 text-white flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-all active:scale-[0.98] cursor-pointer"
+            >
+              <Plus size={14} strokeWidth={2.8} />
+              <span>SUBMIT SEND</span>
+            </button>
+          </div>
         </div>
 
         {pinnedStatus && (
@@ -843,18 +910,9 @@ export const SkillDetails = React.memo(
 
                 <div className="grid grid-cols-2 gap-2.5 overflow-visible">
                   {stats.map((s, i) => (
-                    <motion.div
-                      key={i}
-                      initial={{ opacity: 0, scale: 0.9, y: 10 }}
-                      animate={{ opacity: 1, scale: 1, y: 0 }}
-                      transition={{
-                        delay: i * 0.05,
-                        duration: 0.3
-                      }}
-                      className="flex"
-                    >
+                    <div key={i} className="flex asr-fade-in">
                       <ASRStatCard label={s.label} value={s.value} icon={s.icon} />
-                    </motion.div>
+                    </div>
                   ))}
                 </div>
               </div>

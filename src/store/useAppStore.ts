@@ -9,6 +9,12 @@ export interface RecentSearchItem {
 
 export type MapFilterMode = "all" | "unsent" | "upgrades" | "sent";
 
+export interface SubmitModalContext {
+  challengeName?: string;
+  challengeLvl?: number;
+  location?: string;
+}
+
 export interface AppState {
   gen: "M" | "F";
   setGen: (gen: "M" | "F") => void;
@@ -24,7 +30,9 @@ export interface AppState {
   showOnboarding: boolean;
   setShowOnboarding: (show: boolean) => void;
   isSubmitModalOpen: boolean;
+  submitModalContext: SubmitModalContext | null;
   setIsSubmitModalOpen: (val: boolean) => void;
+  openSubmitModal: (context?: SubmitModalContext | null) => void;
   isSearchOpen: boolean;
   setIsSearchOpen: (val: boolean) => void;
   activeSkillId: string | null;
@@ -168,7 +176,14 @@ export const useAppStore = create<AppState>((set) => ({
   showOnboarding: false,
   setShowOnboarding: (showOnboarding) => set({ showOnboarding }),
   isSubmitModalOpen: false,
-  setIsSubmitModalOpen: (isSubmitModalOpen) => set({ isSubmitModalOpen }),
+  submitModalContext: null,
+  setIsSubmitModalOpen: (isSubmitModalOpen) =>
+    set((prev) => ({
+      isSubmitModalOpen,
+      submitModalContext: isSubmitModalOpen ? prev.submitModalContext : null,
+    })),
+  openSubmitModal: (context = null) =>
+    set({ isSubmitModalOpen: true, submitModalContext: context }),
   isSearchOpen: false,
   setIsSearchOpen: (isSearchOpen) => set({ isSearchOpen }),
   activeSkillId: null,

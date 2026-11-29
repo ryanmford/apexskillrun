@@ -144,6 +144,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       name: string;
       rating: number;
       stackCount: number;
+      ratingDelta?: number;
       lat: number;
       lng: number;
     } | null>(null);
@@ -226,6 +227,8 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
 
     const stacksRef = useRef(stacksByCoordKey);
     stacksRef.current = stacksByCoordKey;
+    const upgradeDeltaMapRef = useRef(upgradeDeltaMap);
+    upgradeDeltaMapRef.current = upgradeDeltaMap;
 
     const activeSkill = useMemo(() => {
       if (!activeSkillId) return null;
@@ -474,20 +477,33 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
 
     const setupSourcesAndLayersRef = useRef(setupSourcesAndLayers);
     setupSourcesAndLayersRef.current = setupSourcesAndLayers;
+    const emitBoundsRef = useRef(emitBounds);
+    emitBoundsRef.current = emitBounds;
+    const setMapViewportRef = useRef(setMapViewport);
+    setMapViewportRef.current = setMapViewport;
+    const setIsMapReadyRef = useRef(setIsMapReady);
+    setIsMapReadyRef.current = setIsMapReady;
+    const initialMapConfigRef = useRef({ theme, mapLayerMode, mapViewport });
 
     // Initialize Mapbox GL instance once
     useEffect(() => {
       if (!containerRef.current) return;
 
+      const {
+        theme: initTheme,
+        mapLayerMode: initLayerMode,
+        mapViewport: initViewport,
+      } = initialMapConfigRef.current;
+
       mapboxgl.accessToken = getMapboxAccessToken();
       const initialStyleKey =
-        mapLayerMode === "satellite" ? "satellite" : theme;
+        initLayerMode === "satellite" ? "satellite" : initTheme;
       currentStyleKeyRef.current = initialStyleKey;
 
-      const initialCenter: [number, number] = mapViewport
-        ? [mapViewport.center[1], mapViewport.center[0]]
+      const initialCenter: [number, number] = initViewport
+        ? [initViewport.center[1], initViewport.center[0]]
         : DEFAULT_WORLD_CENTER;
-      const initialZoom = mapViewport ? mapViewport.zoom : DEFAULT_WORLD_ZOOM;
+      const initialZoom = initViewport ? initViewport.zoom : DEFAULT_WORLD_ZOOM;
 
       const map = new mapboxgl.Map({
         container: containerRef.current,
@@ -510,8 +526,8 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       map.on("style.load", () => {
         styleLoadedRef.current = true;
         setupSourcesAndLayersRef.current(map);
-        setIsMapReady(true);
-        emitBounds(map);
+        setIsMapReadyRef.current(true);
+        emitBoundsRef.current(map);
       });
 
       // Break follow/compass tracking cleanly if the user manually pans or rotates
@@ -531,11 +547,11 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
 
       map.on("moveend", () => {
         programmaticCameraRef.current = false;
-        emitBounds(map);
+        emitBoundsRef.current(map);
         setCameraBearing(map.getBearing());
         setCameraPitch(map.getPitch());
         const c = map.getCenter();
-        setMapViewport({
+        setMapViewportRef.current({
           center: [c.lat, c.lng],
           zoom: map.getZoom(),
         });
@@ -628,12 +644,15 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         }
         const [lng, lat] = feature.geometry.coordinates as [number, number];
         const props = feature.properties || {};
+        const name = String(props.name || "");
+        const delta = upgradeDeltaMapRef.current?.get(name.toUpperCase()) || 0;
         setHoverTooltip({
           x: e.point.x,
           y: e.point.y,
-          name: String(props.name || ""),
+          name,
           rating: Number(props.rating || 0),
           stackCount: Number(props.stackCount || 1),
+          ratingDelta: delta > 0 ? delta : undefined,
           lat,
           lng,
         });
@@ -938,6 +957,11 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
                   <span className="font-display font-black uppercase text-[11px] tracking-tight truncate">
                     {hoverTooltip.name}
                   </span>
+                  {typeof hoverTooltip.ratingDelta === "number" && hoverTooltip.ratingDelta > 0 && (
+                    <span className="px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-400 border border-purple-500/35 text-[9px] font-mono font-black tabular-nums shrink-0">
+                      +{hoverTooltip.ratingDelta.toFixed(2)}
+                    </span>
+                  )}
                   {hoverTooltip.stackCount > 1 && (
                     <span className="px-1.5 py-0.5 rounded-full bg-purple-600 text-white text-[9px] font-mono font-black shrink-0">
                       +{hoverTooltip.stackCount - 1}

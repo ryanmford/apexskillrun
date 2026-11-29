@@ -22,13 +22,14 @@ export const CountUp = React.memo(
         { threshold: 0.1 },
       );
 
-      if (nodeRef.current) {
-        observer.observe(nodeRef.current);
+      const el = nodeRef.current;
+      if (el) {
+        observer.observe(el);
       }
 
       return () => {
-        if (nodeRef.current) {
-          observer.unobserve(nodeRef.current);
+        if (el) {
+          observer.unobserve(el);
         }
       };
     }, []);
@@ -79,7 +80,7 @@ export const CountUp = React.memo(
 
       animationFrame = window.requestAnimationFrame(step);
       return () => window.cancelAnimationFrame(animationFrame);
-    }, [end, duration, hasTriggered]);
+    }, [end, duration, decimals, hasTriggered]);
 
     return (
       <span

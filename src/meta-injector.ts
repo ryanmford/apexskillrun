@@ -17,7 +17,16 @@ import {
   filterChallengesByLocationAndSetter,
   type DirectorySnapshot,
 } from "./lib/asr-snapshot.ts";
-import type { ASRDataContext, PlayerProfile } from "./types.ts";
+import type {
+  ASRDataContext,
+  KpiStats,
+  PlayerLeaderboardEntry,
+  PlayerProfile,
+  SetterProfile,
+  SkillData,
+  TeamProfile,
+  TeamsAggregatedMap,
+} from "./types.ts";
 
 const UPPERCASE_LOCATION_TOKENS = new Set(["USA", "UK", "UAE", "DC", "NYC", "CDMX"]);
 const SNAPSHOT_TTL_MS = 5 * 60 * 1000;
@@ -42,7 +51,7 @@ function titleCaseLocationPart(part: string): string {
     .join(" ");
 }
 
-function formatLocationTitleCase(locObj: any): string {
+function formatLocationTitleCase(locObj: Record<string, unknown> | null | undefined): string {
   const formatted = formatLocation(locObj);
   if (!formatted || formatted === CONFIG.FALLBACKS.UNKNOWN_LOCATION) {
     return "Secret Location";
@@ -325,8 +334,8 @@ export async function getPageMeta(
     const parts = urlPath.replace(/^\//, "").split("/").filter(Boolean);
     const eventType = searchParams.get("mode") || searchParams.get("eventType") || "all-time";
 
-    const masterSkillMap = new Map<string, any>();
-    (activeData.masterSkillList || []).forEach((s: any) => {
+    const masterSkillMap = new Map<string, SkillData>();
+    (activeData.masterSkillList || []).forEach((s: SkillData) => {
       if (s?.name) masterSkillMap.set(String(s.name).toUpperCase(), s);
     });
 
@@ -356,7 +365,9 @@ export async function getPageMeta(
             : activeData.playerLB_OP;
         const gender = player.gender || "M";
         const pKey = player.pKey || normalizeName(player.name || "");
-        const lbEntry = (leaderboards as any)?.[gender]?.[pKey];
+        const lbBucket = leaderboards?.[gender];
+        const lbEntry: PlayerLeaderboardEntry | undefined =
+          lbBucket && !Array.isArray(lbBucket) ? lbBucket[pKey] : undefined;
         const rank = lbEntry?.rank || "UR";
         const effectiveRating = lbEntry?.rating ?? player.rating ?? 0;
         const rating = Number(effectiveRating).toFixed(2);
@@ -386,8 +397,8 @@ export async function getPageMeta(
           description = `OPEN STATS: ${rating} RATING | OPEN RANK: ${rank || "UR"} | GYM: ${gym}`.toUpperCase();
         }
 
-        const setterData = (activeData.settersWithImpact as any[])?.find(
-          (s) => normalizeName(s.name) === slug,
+        const setterData = (activeData.settersWithImpact || []).find(
+          (s: SetterProfile) => normalizeName(s.name) === slug,
         );
         const setsCount = setterData?.sets || 0;
         const impactCount = setterData?.impact || 0;
@@ -408,7 +419,7 @@ export async function getPageMeta(
           });
         }
 
-        const completedWithCoords: any[] = [];
+        const completedWithCoords: SkillData[] = [];
         masterSkillMap.forEach((mSkill, upperName) => {
           const hasSent =
             activeData?.lbAT?.M?.[upperName]?.[pKey] ||
@@ -428,7 +439,7 @@ export async function getPageMeta(
         );
         ogMapCoords =
           completedWithCoords.length > 0
-            ? completedWithCoords[0].parsedCoords
+            ? completedWithCoords[0].parsedCoords ?? null
             : null;
       } else {
         notFound = true;
@@ -437,11 +448,11 @@ export async function getPageMeta(
       }
     } else if (parts[0] === "setters" && parts[1]) {
       const slug = normalizeName(decodeURIComponent(parts[1]));
-      const setter: any =
-        (activeData.settersWithImpact as any[])?.find(
-          (s) => normalizeName(s.name || "") === slug,
-        ) || (activeData.setterMet as any)?.[slug];
-      const athleteMeta: any = (activeData.atMet as any)?.[slug];
+      const setter: SetterProfile | undefined =
+        (activeData.settersWithImpact || []).find(
+          (s: SetterProfile) => normalizeName(s.name || "") === slug,
+        ) || activeData.setterMet?.[slug];
+      const athleteMeta: PlayerProfile | undefined = activeData.atMet?.[slug];
 
       if (setter || athleteMeta) {
         const displayName = setter?.name || athleteMeta?.name || decodeURIComponent(parts[1]);
@@ -470,7 +481,7 @@ export async function getPageMeta(
         }
 
         const authoredWithCoords = (activeData.masterSkillList || []).filter(
-          (c: any) => {
+          (c: SkillData) => {
             if (!Array.isArray(c.parsedCoords) || c.parsedCoords.length !== 2)
               return false;
             const leads = String(c.leadSetters || "")
@@ -483,12 +494,12 @@ export async function getPageMeta(
           },
         );
         authoredWithCoords.sort(
-          (a: any, b: any) =>
+          (a: SkillData, b: SkillData) =>
             (Number(b.totalAllTimeRuns) || 0) - (Number(a.totalAllTimeRuns) || 0),
         );
         ogMapCoords =
           authoredWithCoords.length > 0
-            ? (authoredWithCoords[0] as any).parsedCoords
+            ? authoredWithCoords[0].parsedCoords ?? null
             : null;
       } else {
         notFound = true;
@@ -497,8 +508,8 @@ export async function getPageMeta(
       }
     } else if ((parts[0] === "challenges" || parts[0] === "map") && parts[1]) {
       const slug = normalizeName(decodeURIComponent(parts[1]));
-      const masterSkill: any = (activeData.masterSkillList || []).find(
-        (c: any) => normalizeName(c.name || "") === slug,
+      const masterSkill: SkillData | undefined = (activeData.masterSkillList || []).find(
+        (c: SkillData) => normalizeName(c.name || "") === slug,
       );
       const fallbackSkillStr = !masterSkill
         ? Object.keys(activeData.cMet || {}).find((c) => normalizeName(c) === slug)
@@ -507,7 +518,7 @@ export async function getPageMeta(
 
       if (skillStr) {
         const upperSkill = String(skillStr).toUpperCase();
-        const skillInfo: any =
+        const skillInfo: Partial<SkillData> =
           masterSkill ||
           activeData.cMet?.[upperSkill] ||
           activeData.cMet?.[skillStr] ||
@@ -548,7 +559,9 @@ export async function getPageMeta(
             : "allTime";
 
       const findInPool = (cat: "gyms" | "teams", ctx: string) => {
-        const list: any[] = (activeData?.teamsAggregated as any)?.[cat]?.[ctx] || [];
+        const agg = activeData?.teamsAggregated;
+        const aggMap = agg && !Array.isArray(agg) ? (agg as TeamsAggregatedMap) : undefined;
+        const list: TeamProfile[] = aggMap?.[cat]?.[ctx] || [];
         const idx = list.findIndex((t) => normalizeName(t?.name || "") === slug);
         if (idx === -1) return null;
         let tieRank = 1;
@@ -608,7 +621,7 @@ export async function getPageMeta(
           : getCombinedFlags(rawRegion).trim();
       const titlePrefix = flag && flag !== "🏳️" ? `${flag} ` : "";
 
-      const matchingSkills = (activeData.masterSkillList || []).filter((c: any) => {
+      const matchingSkills = (activeData.masterSkillList || []).filter((c: SkillData) => {
         const locStr = formatLocation(c);
         if (!locStr || locStr === "UNKNOWN") return false;
         const stripped = locStr
@@ -630,11 +643,11 @@ export async function getPageMeta(
       });
 
       matchingSkills.sort(
-        (a: any, b: any) =>
+        (a: SkillData, b: SkillData) =>
           (Number(b.totalAllTimeRuns) || 0) - (Number(a.totalAllTimeRuns) || 0),
       );
       const totalRegionSends = matchingSkills.reduce(
-        (sum: number, c: any) => sum + Number(c.totalAllTimeRuns || c.totalRuns || 0),
+        (sum: number, c: SkillData) => sum + Number(c.totalAllTimeRuns || c.totalRuns || 0),
         0,
       );
 
@@ -646,16 +659,16 @@ export async function getPageMeta(
         { value: String(totalRegionSends), label: "SENDS" },
       ];
       const topWithCoords = matchingSkills.find(
-        (c: any) => Array.isArray(c.parsedCoords) && c.parsedCoords.length === 2,
+        (c: SkillData) => Array.isArray(c.parsedCoords) && c.parsedCoords.length === 2,
       );
-      ogMapCoords = topWithCoords ? (topWithCoords as any).parsedCoords : null;
+      ogMapCoords = topWithCoords?.parsedCoords ?? null;
     } else if (
       parts[0] === "rankings" ||
       parts[0] === "challenges" ||
       parts[0] === "map" ||
       parts[0] === "hof"
     ) {
-      const kpi: any = activeData.kpiStats || {};
+      const kpi: KpiStats = activeData.kpiStats || {};
       const totalPlayers = Number(kpi.totalAthletes || kpi.players || (activeData.data || []).length || 0);
       const totalSkills = Number(
         kpi.totalSkills || kpi.challenges || (activeData.masterSkillList || []).length || 0,
@@ -676,14 +689,14 @@ export async function getPageMeta(
           { setter: setterFilter, country: countryFilter, city: cityFilter },
         );
         const filteredSends = filtered.reduce(
-          (sum: number, c: any) => sum + Number(c.totalAllTimeRuns || c.totalRuns || 0),
+          (sum: number, c: SkillData) => sum + Number(c.totalAllTimeRuns || c.totalRuns || 0),
           0,
         );
         const setterNorm = setterFilter ? normalizeName(setterFilter) : "";
         const setterDisplay =
           (setterNorm &&
-            ((activeData.setterMet as any)?.[setterNorm]?.name ||
-              (activeData.atMet as any)?.[setterNorm]?.name)) ||
+            (activeData.setterMet?.[setterNorm]?.name ||
+              activeData.atMet?.[setterNorm]?.name)) ||
           setterFilter;
 
         const scopeParts = [
@@ -700,9 +713,9 @@ export async function getPageMeta(
           { value: String(filteredSends), label: "SENDS" },
         ];
         const firstCoords = filtered.find(
-          (c: any) => Array.isArray(c.parsedCoords) && c.parsedCoords.length === 2,
+          (c: SkillData) => Array.isArray(c.parsedCoords) && c.parsedCoords.length === 2,
         );
-        ogMapCoords = firstCoords ? (firstCoords as any).parsedCoords : null;
+        ogMapCoords = firstCoords?.parsedCoords ?? null;
       } else if (parts[0] === "rankings") {
         title = "GLOBAL RANKINGS — APEX SKILL RUN";
         description = `PLAYERS: ${totalPlayers} | CHALLENGES: ${totalSkills} | SENDS: ${totalRuns} | COUNTRIES: ${totalCountries}`;

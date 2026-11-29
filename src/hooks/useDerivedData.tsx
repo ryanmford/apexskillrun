@@ -1,5 +1,3 @@
- 
-/* eslint-disable @typescript-eslint/no-unused-vars */
 import { useMemo, useCallback, startTransition } from "react";
 import { useDataStore } from "../store/useDataStore";
 import { useAppStore } from "../store/useAppStore";
@@ -9,12 +7,7 @@ import {
   useSearchParams,
   useNavigationType,
 } from "react-router-dom";
-import {
-  isQualifiedAthlete,
-  isPlaceholderPlayer,
-  normalizeName,
-  createSlug,
-} from "../lib/asr-utils";
+import { createSlug } from "../lib/asr-utils";
 import { SkillData, SetterProfile, TeamProfile, PlayerProfile } from "../types";
 
 let hasPrefetchedInspector = false;
@@ -232,7 +225,7 @@ const getInspectorDataForPath = (
     if (!found) {
       for (const k in atMet) {
         const a = atMet[k];
-        if (a.name?.toLowerCase() === searchKey || (a as any).pKey === normalizedKey) {
+        if (a.name?.toLowerCase() === searchKey || a.pKey === normalizedKey) {
           found = a;
           break;
         }
@@ -253,7 +246,7 @@ const getInspectorDataForPath = (
       const c = masterSkillList[i];
       const cNameUpper = c.name?.toUpperCase();
       const cNameNormalized = cNameUpper?.replace(/[^A-Z0-9]/g, "");
-      if ((c as any).pKey === normalizedKeyUpper || cNameUpper === searchKeyUpper || cNameNormalized === normalizedKeyUpper) {
+      if (c.pKey === normalizedKeyUpper || cNameUpper === searchKeyUpper || cNameNormalized === normalizedKeyUpper) {
         found = c;
         break;
       }
@@ -270,7 +263,7 @@ const getInspectorDataForPath = (
     if (!found) {
       for (let i = 0; i < settersWithImpact.length; i++) {
         const s = settersWithImpact[i];
-        if (s.name?.toLowerCase() === searchKey || (s as any).pKey === normalizedKey) {
+        if (s.name?.toLowerCase() === searchKey || s.pKey === normalizedKey) {
           found = s;
           break;
         }
@@ -394,7 +387,7 @@ export const useSkillList = () => {
 export const useTeamList = () => {
   const teamCategory = useAppStore((s) => s.teamCategory);
   const { isAllTimeContext, eventType } = useURLState();
-  return useDataStore((s: any) => {
+  return useDataStore((s) => {
     if (isAllTimeContext) {
       if (teamCategory === 'gyms') return s.teamList_gyms_AT;
       if (teamCategory === 'teams') return s.teamList_teams_AT;

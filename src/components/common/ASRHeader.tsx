@@ -1,5 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 import React, { useState, useRef, useEffect } from "react";
 import {
   Moon,
@@ -17,6 +15,7 @@ import {
   getSearchShortcutLabel,
   slugify,
 } from "../../lib/asr-utils";
+import { preloadRouteChunk } from "../../lib/route-preload";
 import { ASRNeonToggle } from "./ASRNeonToggle";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { useAppStore } from "../../store/useAppStore";
@@ -28,7 +27,7 @@ interface ASRHeaderProps {
   setEventType: (type: "all-time" | "2026") => void;
   currentView: string;
   onNavigateView: (view: string) => void;
-  activeEntity?: { type?: string; data?: any } | null;
+  activeEntity?: { type?: string; data?: { name?: string } & Record<string, unknown> } | null;
   hideTabs?: boolean;
   centerSlot?: React.ReactNode;
   leftSlot?: React.ReactNode;
@@ -108,7 +107,7 @@ export const ASRHeader = React.memo(
         });
       }
 
-      const onPointerDown = (e: MouseEvent) => {
+      const onPointerDown = (e: PointerEvent) => {
         if (networkRef.current && !networkRef.current.contains(e.target as Node)) {
           setIsNetworkOpen(false);
         }
@@ -144,10 +143,10 @@ export const ASRHeader = React.memo(
         }
       };
 
-      window.addEventListener("mousedown", onPointerDown);
+      window.addEventListener("pointerdown", onPointerDown);
       window.addEventListener("keydown", onKeyDown);
       return () => {
-        window.removeEventListener("mousedown", onPointerDown);
+        window.removeEventListener("pointerdown", onPointerDown);
         window.removeEventListener("keydown", onKeyDown);
       };
     }, [isNetworkOpen]);
@@ -364,6 +363,8 @@ export const ASRHeader = React.memo(
                 <button
                   key={item.id}
                   type="button"
+                  onPointerEnter={() => preloadRouteChunk(item.id)}
+                  onFocus={() => preloadRouteChunk(item.id)}
                   onClick={() => onNavigateView(item.id)}
                   className={cn(
                     "min-h-[44px] px-3.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors relative outline-none focus-visible:ring-2 focus-visible:ring-purple-500",

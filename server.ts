@@ -28,6 +28,19 @@ import {
   getSafeHostFromHeaders,
   isValidSheetGid,
 } from "./src/lib/server-utils.ts";
+import type { TeamsAggregatedMap } from "./src/types.ts";
+
+function requestQueryToSearchParams(query: express.Request["query"]): URLSearchParams {
+  const params = new URLSearchParams();
+  for (const [key, val] of Object.entries(query || {})) {
+    if (typeof val === "string") {
+      params.set(key, val);
+    } else if (Array.isArray(val) && typeof val[0] === "string") {
+      params.set(key, val[0]);
+    }
+  }
+  return params;
+}
 
 class SlidingWindowRateLimiter {
   private hits = new Map<string, number[]>();
@@ -621,20 +634,22 @@ async function startServer() {
 
       const bundle = await getServerSnapshot().catch(() => null);
       if (bundle?.full) {
-        for (const player of (bundle.full.data || []) as any[]) {
+        for (const player of bundle.full.data || []) {
           const slug = normalizeName(player?.name || "");
           if (slug) urls.push(`${baseUrl}/players/${encodeURIComponent(slug)}`);
         }
-        for (const skill of (bundle.full.masterSkillList || []) as any[]) {
+        for (const skill of bundle.full.masterSkillList || []) {
           const slug = normalizeName(skill?.name || "");
           if (slug) urls.push(`${baseUrl}/challenges/${encodeURIComponent(slug)}`);
         }
-        for (const setter of (bundle.full.settersWithImpact || []) as any[]) {
+        for (const setter of bundle.full.settersWithImpact || []) {
           const slug = normalizeName(setter?.name || "");
           if (slug) urls.push(`${baseUrl}/setters/${encodeURIComponent(slug)}`);
         }
+        const agg = bundle.full.teamsAggregated;
+        const aggMap = agg && !Array.isArray(agg) ? (agg as TeamsAggregatedMap) : undefined;
         for (const cat of ["gyms", "teams"] as const) {
-          for (const entity of ((bundle.full.teamsAggregated as any)?.[cat]?.allTime || [])) {
+          for (const entity of aggMap?.[cat]?.allTime || []) {
             const slug = normalizeName(entity?.name || "");
             if (slug) urls.push(`${baseUrl}/${cat}/${encodeURIComponent(slug)}`);
           }
@@ -676,7 +691,7 @@ async function startServer() {
         );
         template = await vite.transformIndexHtml(url, template);
 
-        const searchParams = new URLSearchParams(req.query as any);
+        const searchParams = requestQueryToSearchParams(req.query);
         const meta = await getPageMeta(req.path, searchParams, false);
         template = applySsrMeta(template, req, searchParams, meta);
 
@@ -685,8 +700,8 @@ async function startServer() {
           .status(statusCode)
           .set({ "Content-Type": "text/html; charset=utf-8" })
           .end(template);
-      } catch (e: any) {
-        vite.ssrFixStacktrace(e);
+      } catch (e: unknown) {
+        if (e instanceof Error) vite.ssrFixStacktrace(e);
         next(e);
       }
     });
@@ -781,7 +796,7 @@ async function startServer() {
         const templateBase =
           prodIndexHtml ||
           (await fs.readFile(path.join(distPath, "index.html"), "utf-8"));
-        const searchParams = new URLSearchParams(req.query as any);
+        const searchParams = requestQueryToSearchParams(req.query);
         const meta = await getPageMeta(req.path, searchParams, false);
         const html = applySsrMeta(templateBase, req, searchParams, meta);
 

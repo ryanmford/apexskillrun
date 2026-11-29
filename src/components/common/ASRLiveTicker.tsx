@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   cn,
   formatFlagsWithSpace,
   getCombinedFlags,
   getSkillTierConfig,
+  prefersReducedMotion,
 } from "../../lib/asr-utils";
 import { useDataStore } from "../../store/useDataStore";
 import type { PlayerProfile, SkillData } from "../../types";
@@ -39,152 +40,120 @@ interface TickerEntry {
   badgeLightCls: string;
 }
 
+function mapRawToEntry(
+  item: LiveFeedItem,
+  idx: number,
+  cMet: Record<string, SkillData> | undefined,
+): TickerEntry {
+  const athleteFlag = getCombinedFlags(item.athlete).trim();
+  const skillFlag = formatFlagsWithSpace(
+    String(item.challenge?.flag || ""),
+  ).trim();
+  const playerName = String(item.name || "")
+    .trim()
+    .toUpperCase();
+  const skillName = String(
+    item.skillName || item.challenge?.name || "UNKNOWN CHALLENGE",
+  )
+    .trim()
+    .toUpperCase();
+  const rawPoints = Number(
+    item.challenge?.points ??
+      cMet?.[skillName]?.points ??
+      item.challenge?.difficulty ??
+      cMet?.[skillName]?.difficulty ??
+      0,
+  );
+  const skillScore =
+    Number.isFinite(rawPoints) && rawPoints > 0 ? Math.round(rawPoints) : null;
+  const tier = getSkillTierConfig(skillScore || 0);
+
+  return {
+    key: `${item.id || "send"}-${idx}`,
+    item,
+    timeString: item.timeString || "00:00",
+    athleteFlag,
+    playerName,
+    skillFlag,
+    skillName,
+    skillScore,
+    badgeDarkCls: tier.badgeDarkCls,
+    badgeLightCls: tier.badgeLightCls,
+  };
+}
+
 export const ASRLiveTicker = React.memo(
   ({ onEntityClick, theme, className }: ASRLiveTickerProps) => {
-    const rawFeed = useDataStore((s) => s.recentFeed);
-    const cMet = useDataStore((s) => s.cMet);
-    const viewportRef = useRef<HTMLDivElement>(null);
+    const rawFeed = useDataStore((s) => s.recentFeed) as LiveFeedItem[];
+    const cMet = useDataStore((s) => s.cMet) as Record<string, SkillData>;
     const firstSetRef = useRef<HTMLDivElement>(null);
-    const posRef = useRef(0);
-    const lastIntScrollRef = useRef(-1);
-    const loopWidthRef = useRef(0);
-    const isPausedRef = useRef(false);
+    const [durationSec, setDurationSec] = useState(45);
+    const [isReducedMotion, setIsReducedMotion] = useState(() =>
+      prefersReducedMotion(),
+    );
 
+    useEffect(() => {
+      if (typeof window === "undefined" || !window.matchMedia) return;
+      const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+      const update = () => setIsReducedMotion(mq.matches);
+      update();
+      mq.addEventListener?.("change", update);
+      return () => mq.removeEventListener?.("change", update);
+    }, []);
+
+    // Single deduplicated set for reduced-motion horizontal scrolling
+    const singleEntries = useMemo<TickerEntry[]>(() => {
+      if (!rawFeed || rawFeed.length === 0) return [];
+      return rawFeed.map((item, idx) => mapRawToEntry(item, idx, cMet));
+    }, [rawFeed, cMet]);
+
+    // Extended set for seamless GPU marquee looping when motion is allowed
     const entries = useMemo<TickerEntry[]>(() => {
       if (!rawFeed || rawFeed.length === 0) return [];
-
-      // Extend feed to ensure it's wider than any screen for seamless looping
       let extendedFeed = [...rawFeed];
       while (extendedFeed.length > 0 && extendedFeed.length < MIN_LOOP_ITEMS) {
         extendedFeed = [...extendedFeed, ...rawFeed];
       }
-
-      return extendedFeed.map((item, idx: number) => {
-        const athleteFlag = getCombinedFlags(item.athlete).trim();
-        const skillFlag = formatFlagsWithSpace(
-          String(item.challenge?.flag || ""),
-        ).trim();
-        const playerName = String(item.name || "")
-          .trim()
-          .toUpperCase();
-        const skillName = String(
-          item.skillName || item.challenge?.name || "UNKNOWN CHALLENGE",
-        )
-          .trim()
-          .toUpperCase();
-        const rawPoints = Number(
-          item.challenge?.points ??
-            cMet?.[skillName]?.points ??
-            item.challenge?.difficulty ??
-            cMet?.[skillName]?.difficulty ??
-            0,
-        );
-        const skillScore =
-          Number.isFinite(rawPoints) && rawPoints > 0
-            ? Math.round(rawPoints)
-            : null;
-        const tier = getSkillTierConfig(skillScore || 0);
-
-        return {
-          key: `${item.id}-${idx}`,
-          item,
-          timeString: item.timeString || "00:00",
-          athleteFlag,
-          playerName,
-          skillFlag,
-          skillName,
-          skillScore,
-          badgeDarkCls: tier.badgeDarkCls,
-          badgeLightCls: tier.badgeLightCls,
-        };
-      });
+      return extendedFeed.map((item, idx) => mapRawToEntry(item, idx, cMet));
     }, [rawFeed, cMet]);
 
+    // Measure first set width once (and on resize/font load) to compute constant px/sec CSS duration
     useEffect(() => {
-      if (entries.length === 0) return;
-      const viewport = viewportRef.current;
+      if (isReducedMotion || entries.length === 0) return;
       const firstSet = firstSetRef.current;
-      if (!viewport || !firstSet) return;
+      if (!firstSet) return;
 
-      const measureLoopWidth = () => {
+      const updateDuration = () => {
         const width = firstSet.offsetWidth;
         if (width > 0) {
-          loopWidthRef.current = width;
-          if (posRef.current >= width) {
-            posRef.current = posRef.current % width;
-          }
+          const next = Math.max(12, Math.round((width / SCROLL_SPEED_PX_PER_SEC) * 10) / 10);
+          setDurationSec(next);
         }
       };
 
-      measureLoopWidth();
+      updateDuration();
 
-      let resizeObserver: ResizeObserver | null = null;
+      let ro: ResizeObserver | null = null;
       if (typeof ResizeObserver !== "undefined") {
-        resizeObserver = new ResizeObserver(measureLoopWidth);
-        resizeObserver.observe(firstSet);
+        ro = new ResizeObserver(updateDuration);
+        ro.observe(firstSet);
       }
 
       let cancelled = false;
       if (typeof document !== "undefined" && document.fonts?.ready) {
-        document.fonts.ready.then(() => {
-          if (!cancelled) measureLoopWidth();
+        void document.fonts.ready.then(() => {
+          if (!cancelled) updateDuration();
         });
       }
 
-      const reducedMotionQuery =
-        typeof window !== "undefined" && window.matchMedia
-          ? window.matchMedia("(prefers-reduced-motion: reduce)")
-          : null;
-      let prefersReducedMotion = Boolean(reducedMotionQuery?.matches);
-      const handleMotionChange = (e: MediaQueryListEvent) => {
-        prefersReducedMotion = e.matches;
-      };
-      reducedMotionQuery?.addEventListener?.("change", handleMotionChange);
-
-      let rafId = 0;
-      let lastTimestamp = performance.now();
-
-      const tick = (now: number) => {
-        const dt = Math.min(Math.max((now - lastTimestamp) / 1000, 0), 0.05);
-        lastTimestamp = now;
-
-        const isVisible =
-          typeof document === "undefined" ||
-          document.visibilityState === "visible";
-
-        if (
-          isVisible &&
-          !prefersReducedMotion &&
-          !isPausedRef.current &&
-          loopWidthRef.current > 0
-        ) {
-          posRef.current += SCROLL_SPEED_PX_PER_SEC * dt;
-          if (posRef.current >= loopWidthRef.current) {
-            posRef.current -= loopWidthRef.current;
-          }
-
-          const nextScroll = Math.floor(posRef.current);
-          if (nextScroll !== lastIntScrollRef.current) {
-            lastIntScrollRef.current = nextScroll;
-            viewport.scrollLeft = nextScroll;
-          }
-        }
-
-        rafId = window.requestAnimationFrame(tick);
-      };
-
-      rafId = window.requestAnimationFrame(tick);
-
       return () => {
         cancelled = true;
-        window.cancelAnimationFrame(rafId);
-        resizeObserver?.disconnect();
-        reducedMotionQuery?.removeEventListener?.("change", handleMotionChange);
+        ro?.disconnect();
       };
-    }, [entries]);
+    }, [entries, isReducedMotion]);
 
     const shellClass = cn(
-      "relative z-20 w-full h-10 flex items-center select-none border-y transition-colors duration-300",
+      "relative z-20 w-full h-10 flex items-center select-none border-y transition-colors duration-300 asr-marquee-region",
       theme === "dark"
         ? "bg-[#08080a] border-white/[0.08] text-zinc-100"
         : "bg-white border-black/[0.08] text-zinc-900",
@@ -295,49 +264,49 @@ export const ASRLiveTicker = React.memo(
       </div>
     );
 
+    if (isReducedMotion) {
+      return (
+        <div
+          role="region"
+          aria-label="Recent verified sends"
+          className={shellClass}
+        >
+          <div className="relative z-10 flex-1 min-w-0 h-full overflow-x-auto overflow-y-hidden no-scrollbar flex items-center px-4">
+            <div className="flex items-center shrink-0 gap-10 sm:gap-14 whitespace-nowrap">
+              {singleEntries.map((entry) => renderEntry(entry, "rm", false))}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div
         role="region"
         aria-label="Recent verified sends"
         className={shellClass}
-        onPointerEnter={(e) => {
-          if (e.pointerType === "mouse") {
-            isPausedRef.current = true;
-          }
-        }}
-        onPointerLeave={(e) => {
-          if (e.pointerType === "mouse") {
-            isPausedRef.current = false;
-          }
-        }}
-        onFocusCapture={() => {
-          isPausedRef.current = true;
-        }}
-        onBlurCapture={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-            isPausedRef.current = false;
-          }
-        }}
       >
         {/* Viewport-sized edge fade mask (never applied to the wide scrolling track) */}
         <div className="relative z-10 flex-1 min-w-0 h-full overflow-hidden ticker-edge-mask flex items-center">
           <div
-            ref={viewportRef}
-            className="w-full overflow-x-hidden overflow-y-hidden no-scrollbar flex items-center touch-pan-y"
+            className="asr-marquee-track"
+            style={
+              {
+                "--asr-marquee-duration": `${durationSec}s`,
+              } as React.CSSProperties
+            }
           >
-            <div className="flex items-center w-max whitespace-nowrap">
-              <div
-                ref={firstSetRef}
-                className="flex items-center shrink-0 gap-10 sm:gap-14 pr-10 sm:pr-14"
-              >
-                {entries.map((entry) => renderEntry(entry, "a", false))}
-              </div>
-              <div
-                aria-hidden="true"
-                className="flex items-center shrink-0 gap-10 sm:gap-14 pr-10 sm:pr-14"
-              >
-                {entries.map((entry) => renderEntry(entry, "b", true))}
-              </div>
+            <div
+              ref={firstSetRef}
+              className="flex items-center shrink-0 gap-10 sm:gap-14 pr-10 sm:pr-14"
+            >
+              {entries.map((entry) => renderEntry(entry, "a", false))}
+            </div>
+            <div
+              aria-hidden="true"
+              className="flex items-center shrink-0 gap-10 sm:gap-14 pr-10 sm:pr-14"
+            >
+              {entries.map((entry) => renderEntry(entry, "b", true))}
             </div>
           </div>
         </div>

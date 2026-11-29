@@ -20,7 +20,11 @@ import {
   buildPlayerDetailPayload,
   buildChallengeDetailPayload,
 } from "../src/lib/asr-snapshot.ts";
-import { renderOgPngBuffer } from "../src/lib/asr-og.ts";
+import {
+  renderOgPngBufferWithMeta,
+  pruneUnusedBackdropCacheFiles,
+  type BackdropFetchMeta,
+} from "../src/lib/asr-og.ts";
 import {
   injectMetaTags,
   buildWebAppJsonLd,
@@ -30,9 +34,22 @@ import {
   buildSitemapXml,
   normalizeOrigin,
 } from "../src/lib/asr-seo.ts";
-import type { ASRDataContext, PlayerProfile, SkillData } from "../src/types.ts";
+import type {
+  ASRDataContext,
+  PlayerProfile,
+  SetterProfile,
+  SkillData,
+  TeamProfile,
+} from "../src/types.ts";
 
 const DIST_DIR = path.join(process.cwd(), "dist");
+const BACKDROP_CACHE_DIR =
+  process.env.OG_BACKDROP_CACHE_DIR ||
+  path.join(process.cwd(), ".cache", "og-backdrops");
+const BACKDROP_DIRTY_MARKER = path.join(
+  path.dirname(BACKDROP_CACHE_DIR),
+  "og-backdrops.dirty",
+);
 const SITE_ORIGIN = normalizeOrigin(
   process.env.SITE_ORIGIN || "https://apexskillrun.com",
 );
@@ -54,16 +71,18 @@ async function renderOgPng(
   desc: string,
   stats?: { value: string; label: string }[],
   coords?: [number, number] | null,
-): Promise<void> {
-  const png = await renderOgPngBuffer({
+): Promise<BackdropFetchMeta> {
+  const { png, backdropMeta } = await renderOgPngBufferWithMeta({
     title,
     desc,
     stats,
     coords,
     skipMapbox: SKIP_MAPBOX_OG,
+    backdropCacheDir: BACKDROP_CACHE_DIR,
   });
   await fs.mkdir(path.dirname(outPath), { recursive: true });
   await fs.writeFile(outPath, png);
+  return backdropMeta;
 }
 
 interface RouteJob {
@@ -98,8 +117,15 @@ async function main() {
   const baseHtmlPath = path.join(DIST_DIR, "index.html");
   const baseHtml = await fs.readFile(baseHtmlPath, "utf-8");
 
-  // Preserve clean SPA fallback for GitHub Pages 404 handling
-  await fs.writeFile(path.join(DIST_DIR, "404.html"), baseHtml, "utf-8");
+  // Preserve clean SPA fallback for GitHub Pages 404 handling (with noindex guard)
+  const notFoundHtml = injectMetaTags(baseHtml, {
+    title: "Page Not Found — APEX SKILL RUN",
+    description: "The requested Apex Skill Run page could not be found.",
+    canonicalUrl: `${SITE_ORIGIN}/404.html`,
+    ogImageUrl: `${SITE_ORIGIN}/og/home.png`,
+    noIndex: true,
+  });
+  await fs.writeFile(path.join(DIST_DIR, "404.html"), notFoundHtml, "utf-8");
   await fs.writeFile(path.join(DIST_DIR, ".nojekyll"), "", "utf-8");
 
   const [rM, rF, rLive, rSet] = await Promise.all([
@@ -174,7 +200,7 @@ async function main() {
     const slug = slugify(player?.name || "") || normalizeName(player?.name || "");
     if (slug) playerDetailSlugs.add(slug);
   }
-  for (const setter of (computed.settersWithImpact || []) as any[]) {
+  for (const setter of (computed.settersWithImpact || []) as SetterProfile[]) {
     const slug = slugify(setter?.name || "") || normalizeName(setter?.name || "");
     if (slug) playerDetailSlugs.add(slug);
   }
@@ -286,7 +312,7 @@ async function main() {
 
     const gender = player.gender || "M";
     const pKey = player.pKey || slug;
-    const lbEntry = (computed.playerLB_AT as any)?.[gender]?.[pKey];
+    const lbEntry = computed.playerLB_AT?.[gender]?.[pKey];
     const rank = lbEntry?.rank || "UR";
     const rating = Number(lbEntry?.rating ?? player.rating ?? 0).toFixed(2);
     const challenges = lbEntry?.challenges ?? player.challenges ?? 0;
@@ -362,7 +388,7 @@ async function main() {
 
   // Setters
   const seenSetterSlugs = new Set<string>();
-  for (const setter of (computed.settersWithImpact || []) as any[]) {
+  for (const setter of (computed.settersWithImpact || []) as SetterProfile[]) {
     const slug = normalizeName(setter.name || "");
     if (!slug || seenSetterSlugs.has(slug)) continue;
     seenSetterSlugs.add(slug);
@@ -398,15 +424,22 @@ async function main() {
 
   // Gyms & Teams
   for (const cat of ["gyms", "teams"] as const) {
-    const list: any[] = (computed.teamsAggregated as any)?.[cat]?.allTime || [];
+    const teamsAgg = computed.teamsAggregated as
+      | Record<string, { allTime?: TeamProfile[] }>
+      | undefined;
+    const list: TeamProfile[] = teamsAgg?.[cat]?.allTime || [];
     const seen = new Set<string>();
     list.forEach((entity, idx) => {
       const slug = normalizeName(entity.name || "");
       if (!slug || seen.has(slug)) return;
       seen.add(slug);
       const pts = Number(entity.pts || 0).toFixed(2);
-      const playersCount = Math.round(Number(entity.playersCount || entity.players?.length || 0));
-      const sendsCount = Math.round(Number(entity.runsCount || 0));
+      const playersCount = Math.round(
+        Number(entity.playersCount || entity.players?.length || 0),
+      );
+      const sendsCount = Math.round(
+        Number((entity as unknown as { runsCount?: number }).runsCount || entity.sends || 0),
+      );
       const label = cat === "gyms" ? "GYM" : "TEAM";
       const title = `${String(entity.name).toUpperCase()} — ${label}`;
       const desc = `${label} | POINTS: ${pts} | PLAYERS: ${playersCount} | SENDS: ${sendsCount}`;
@@ -471,12 +504,36 @@ async function main() {
   // Render static OG cards & HTML files in a controlled pool
   let renderedOgCount = 0;
   let renderedHtmlCount = 0;
+  const activeBackdropFilenames = new Set<string>();
+  const backdropStats = {
+    diskHits: 0,
+    memoryHits: 0,
+    fetched: 0,
+    failed: 0,
+    authBlocked: 0,
+  };
 
   await runPool(jobs, OG_CONCURRENCY, async (job) => {
     const ogOutPath = path.join(DIST_DIR, "og", job.ogFileName);
     const ogUrl = `${SITE_ORIGIN}/og/${job.ogFileName}`;
     try {
-      await renderOgPng(ogOutPath, job.title, job.description, job.stats, job.coords);
+      const meta = await renderOgPng(
+        ogOutPath,
+        job.title,
+        job.description,
+        job.stats,
+        job.coords,
+      );
+      if (meta.cacheFilename) {
+        activeBackdropFilenames.add(meta.cacheFilename);
+      }
+      if (job.coords && !SKIP_MAPBOX_OG) {
+        if (meta.source === "disk") backdropStats.diskHits++;
+        else if (meta.source === "memory") backdropStats.memoryHits++;
+        else if (meta.source === "network") backdropStats.fetched++;
+        else if (meta.authBlocked) backdropStats.authBlocked++;
+        else backdropStats.failed++;
+      }
       renderedOgCount++;
     } catch (err) {
       console.warn(`[prerender] OG render fallback for ${job.routePath}:`, err);
@@ -503,6 +560,26 @@ async function main() {
     renderedHtmlCount++;
   });
 
+  // Prune stale Mapbox OG backdrop cache files and write dirty marker if cache changed
+  const prunedBackdrops = await pruneUnusedBackdropCacheFiles(
+    BACKDROP_CACHE_DIR,
+    activeBackdropFilenames,
+  );
+  if (backdropStats.fetched > 0 || prunedBackdrops > 0) {
+    await fs.mkdir(path.dirname(BACKDROP_DIRTY_MARKER), { recursive: true });
+    await fs.writeFile(
+      BACKDROP_DIRTY_MARKER,
+      JSON.stringify({
+        fetched: backdropStats.fetched,
+        pruned: prunedBackdrops,
+        at: new Date().toISOString(),
+      }),
+      "utf-8",
+    );
+  } else {
+    await fs.unlink(BACKDROP_DIRTY_MARKER).catch(() => {});
+  }
+
   // Write sitemap.xml & robots.txt
   const sitemapUrls = [
     `${SITE_ORIGIN}/`,
@@ -521,6 +598,9 @@ async function main() {
     ),
   ]);
 
+  console.log(
+    `[prerender] Mapbox OG backdrops: ${backdropStats.diskHits} disk hits, ${backdropStats.memoryHits} mem hits, ${backdropStats.fetched} fetched, ${prunedBackdrops} pruned, ${backdropStats.failed} failed${backdropStats.authBlocked ? `, ${backdropStats.authBlocked} auth-blocked` : ""}.`,
+  );
   console.log(
     `[prerender] Done! Generated ${renderedHtmlCount} static HTML pages, ${renderedOgCount} OG PNG cards, snapshot.json, sitemap.xml, and robots.txt.`,
   );

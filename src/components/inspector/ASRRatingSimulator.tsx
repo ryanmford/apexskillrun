@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { animate } from "motion/react";
+import { useNavigate } from "react-router-dom";
 import {
   ChevronDown,
   ChevronRight,
+  MapPin,
   Plus,
   RotateCcw,
   Sliders,
@@ -10,11 +11,13 @@ import {
   Trash2,
 } from "lucide-react";
 import { useDataStore } from "../../store/useDataStore";
+import { useAppStore } from "../../store/useAppStore";
 import {
   cn,
   computeRatingUpgradeMetrics,
   getSkillRating,
   getSkillTierConfig,
+  prefersReducedMotion,
   THEME,
 } from "../../lib/asr-utils";
 import { PlayerProfile, SkillData } from "../../types";
@@ -186,16 +189,25 @@ function RollingNumber({
   useEffect(() => {
     const from = prevRef.current;
     prevRef.current = value;
-    if (Math.abs(from - value) < 1e-6) {
+    if (Math.abs(from - value) < 1e-6 || prefersReducedMotion()) {
       setDisplay(value);
       return;
     }
-    const controls = animate(from, value, {
-      duration: 0.35,
-      ease: [0.22, 1, 0.36, 1],
-      onUpdate: (latest) => setDisplay(latest),
-    });
-    return () => controls.stop();
+    const durationMs = 320;
+    const startTime = performance.now();
+    let rafId = 0;
+    const step = (now: number) => {
+      const progress = Math.min(1, (now - startTime) / durationMs);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      setDisplay(from + (value - from) * eased);
+      if (progress < 1) {
+        rafId = window.requestAnimationFrame(step);
+      } else {
+        setDisplay(value);
+      }
+    };
+    rafId = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(rafId);
   }, [value]);
 
   return (
@@ -221,6 +233,9 @@ interface HypotheticalSend {
 
 export const ASRRatingSimulator = React.memo(
   ({ player, playerNormKey, onEntityClick, theme }: ASRRatingSimulatorProps) => {
+    const navigate = useNavigate();
+    const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
+    const setMapFilterMode = useAppStore((s) => s.setMapFilterMode);
     const atPerfs = useDataStore((s) => s.atPerfs);
     const cMet = useDataStore((s) => s.cMet);
     const masterSkillList = useDataStore((s) => s.masterSkillList);
@@ -731,9 +746,38 @@ export const ASRRatingSimulator = React.memo(
 
               {/* Clickable Unsent Real Challenges */}
               {suggestedChallenges.length > 0 && (
-                <div className="space-y-1.5 pt-1">
-                  <div className="text-[10px] font-black uppercase tracking-widest opacity-55">
-                    UNSENT TARGET CHALLENGES
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-black uppercase tracking-widest opacity-55">
+                      UNSENT TARGET CHALLENGES
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const minLvl =
+                          tab === "goal"
+                            ? goalPlan.minSingleSendLvl ?? 80
+                            : upgradeMetrics.minLvlToRaiseRating;
+                        if (
+                          pinnedPlayerKey &&
+                          (pinnedPlayerKey.toLowerCase() === (player.pKey || "").toLowerCase() ||
+                            pinnedPlayerKey.toLowerCase() === playerNormKey.toLowerCase())
+                        ) {
+                          setMapFilterMode("unsent");
+                        }
+                        navigate(`/challenges?minLvl=${minLvl}`);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-purple-600 hover:bg-purple-500 text-white text-[9px] font-mono font-black uppercase tracking-wider transition-all active:scale-95 cursor-pointer"
+                    >
+                      <MapPin size={10} strokeWidth={2.5} />
+                      <span>
+                        FIND LVL{" "}
+                        {tab === "goal"
+                          ? goalPlan.minSingleSendLvl ?? 80
+                          : upgradeMetrics.minLvlToRaiseRating}
+                        + ON MAP
+                      </span>
+                    </button>
                   </div>
                   <div className="space-y-1">
                     {suggestedChallenges.map((c) => {

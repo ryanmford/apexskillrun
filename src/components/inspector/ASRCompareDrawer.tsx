@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useCallback } from "react";
+import React, { useMemo, useState, useCallback, useEffect } from "react";
 import {
   Search,
   X,
@@ -9,6 +9,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { useDataStore } from "../../store/useDataStore";
+import { fetchPlayerDetail } from "../../hooks/useASRData";
 import {
   cn,
   computeRatingUpgradeMetrics,
@@ -17,6 +18,7 @@ import {
   getSkillRating,
   getSkillTierConfig,
   normalizeForSearch,
+  normalizeName,
   slugify,
 } from "../../lib/asr-utils";
 import { PlayerProfile, ASRDataContext } from "../../types";
@@ -51,6 +53,8 @@ export const ASRCompareDrawer = React.memo(
     const atPerfs = useDataStore((s) => s.atPerfs);
     const setterMet = useDataStore((s) => s.setterMet);
     const cMet = useDataStore((s) => s.cMet);
+    const snapshotKind = useDataStore((s) => s.snapshotKind);
+    const hydratedPlayers = useDataStore((s) => s.hydratedPlayers);
 
     const [searchQuery, setSearchQuery] = useState("");
     const [matrixTab, setMatrixTab] = useState<MatrixTab>("shared");
@@ -93,6 +97,21 @@ export const ASRCompareDrawer = React.memo(
         ) || null
       );
     }, [allPlayers, opponentSlug]);
+
+    // Ensure both compared players have hydrated performance maps in directory-snapshot mode
+    useEffect(() => {
+      if (snapshotKind !== "directory") return;
+      const baseNorm = normalizeName(baseRecord.pKey || baseRecord.name || "");
+      if (baseNorm && !hydratedPlayers[baseNorm]) {
+        void fetchPlayerDetail(baseRecord.pKey || baseRecord.name);
+      }
+      if (opponent) {
+        const oppNorm = normalizeName(opponent.pKey || opponent.name || "");
+        if (oppNorm && !hydratedPlayers[oppNorm]) {
+          void fetchPlayerDetail(opponent.pKey || opponent.name);
+        }
+      }
+    }, [snapshotKind, baseRecord, opponent, hydratedPlayers]);
 
     const getPlayerChallengeMap = useCallback(
       (p: PlayerProfile): Map<string, number> => {

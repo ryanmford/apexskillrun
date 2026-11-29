@@ -125,15 +125,6 @@ p {
   text-wrap: pretty;
 }
 
-/* Ensure Leaflet maps don't break the layout stack */
-#asr-map-container {
-  isolation: isolate;
-}
-
-.map-tiles-dark {
-  filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%);
-}
-
 /* Hide iOS Safari's default large play button on videos in low power mode */
 video::-webkit-media-controls-start-playback-button {
   display: none !important;
@@ -200,9 +191,6 @@ video::-webkit-media-controls-start-playback-button {
 .glow-bronze {
   text-shadow: 0 0 12px rgba(206, 137, 70, 0.6);
 }
-.glow-blue {
-  text-shadow: 0 0 15px rgba(59, 130, 246, 0.7);
-}
 
 @keyframes border-shift {
   0% { background-position: 0% 50%; }
@@ -252,11 +240,6 @@ video::-webkit-media-controls-start-playback-button {
 
 .num-col {
   font-variant-numeric: tabular-nums;
-}
-
-.btn-blue-gradient {
-  background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
-  color: white !important;
 }
 
 .textured-surface::after {
@@ -437,13 +420,83 @@ video::-webkit-media-controls-start-playback-button {
 }
 
 .asr-backdrop-in {
-  animation: asr-backdrop-in 160ms ease-out both;
+  animation: asr-backdrop-in 160ms ease-out backwards;
 }
 .asr-dialog-in {
-  animation: asr-dialog-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: asr-dialog-in 200ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 .asr-sheet-in {
-  animation: asr-sheet-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: asr-sheet-in 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+/* Crisp Route & Card Entrances (Zero Motion Library Overhead) */
+@keyframes asr-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.asr-fade-in {
+  animation: asr-fade-in 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+/* Native CSS Spring Nav Pill (mirrors stiffness:420, damping:32, zero JS frames) */
+.asr-nav-pill {
+  transition:
+    transform 360ms linear(0, 0.012, 0.048, 0.105, 0.178, 0.264, 0.357, 0.452, 0.546, 0.635, 0.716, 0.788, 0.85, 0.901, 0.941, 0.971, 0.992, 1.005, 1.012, 1.014, 1.012, 1.008, 1.004, 1.001, 0.999, 0.999, 1),
+    width 360ms linear(0, 0.012, 0.048, 0.105, 0.178, 0.264, 0.357, 0.452, 0.546, 0.635, 0.716, 0.788, 0.85, 0.901, 0.941, 0.971, 0.992, 1.005, 1.012, 1.014, 1.012, 1.008, 1.004, 1.001, 0.999, 0.999, 1),
+    opacity 180ms ease-out;
+  will-change: transform, width;
+}
+
+.asr-nav-icon {
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* GPU-Composited Live Ticker Marquee */
+@keyframes asr-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.asr-marquee-track {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  white-space: nowrap;
+  will-change: transform;
+  animation: asr-marquee var(--asr-marquee-duration, 45s) linear infinite;
+}
+
+.asr-marquee-region:hover .asr-marquee-track,
+.asr-marquee-region:focus-within .asr-marquee-track,
+.asr-marquee-region[data-paused="true"] .asr-marquee-track {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .asr-backdrop-in,
+  .asr-dialog-in,
+  .asr-sheet-in,
+  .asr-fade-in {
+    animation-duration: 1ms !important;
+  }
+  .asr-nav-pill,
+  .asr-nav-icon {
+    transition-duration: 1ms !important;
+  }
+  .asr-marquee-track {
+    animation: none !important;
+    transform: none !important;
+  }
 }
 
 /* Mapbox GL compact attribution polish */
@@ -455,5 +508,3 @@ video::-webkit-media-controls-start-playback-button {
 .mapboxgl-ctrl-attrib a {
   color: inherit;
 }
-
-

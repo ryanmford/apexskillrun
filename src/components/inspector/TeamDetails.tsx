@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { Globe, Instagram, Youtube } from "lucide-react";
-import { cn, formatLocation, getCombinedFlags } from "../../lib/asr-utils";
+import { cn, formatLocation, getCombinedFlags, scrollToTopSmooth } from "../../lib/asr-utils";
 import { ASRStatCard } from "../common/ASRStatCard";
 import { BioStat, BioRow } from "./BioComponents";
 import { FallbackAvatar } from "../common/FallbackAvatar";
@@ -28,6 +28,9 @@ interface TeamDetailsProps {
   initialMode?: "all-time";
 }
 
+const TEAM_VALID_TABS = ["players", "athletes", "setters", "vault", "bio"];
+const TEAM_VALID_MODES = ["open", "all-time", "2026"];
+
 export const TeamDetails = React.memo(
   ({
     team,
@@ -40,10 +43,7 @@ export const TeamDetails = React.memo(
     const location = useLocation();
 
     const urlTab = searchParams.get("tab");
-    const validTabs = ["players", "athletes", "setters", "vault", "bio"];
-    
-    // Use local state so modal updates don't trigger global tree re-renders
-    const initialTabSafe = validTabs.includes(urlTab as string)
+    const initialTabSafe = TEAM_VALID_TABS.includes(urlTab as string)
         ? urlTab === "athletes"
           ? "players"
           : (urlTab as string)
@@ -53,21 +53,20 @@ export const TeamDetails = React.memo(
     
     const urlMode = searchParams.get("mode");
     const eventTypeMode = searchParams.get("eventType");
-    const validModes = ["open", "all-time", "2026"];
     
     let initialModeSafe: "open" | "all-time" | "2026" = "all-time";
-    if (validModes.includes(urlMode as string)) {
+    if (TEAM_VALID_MODES.includes(urlMode as string)) {
       initialModeSafe = urlMode as "open" | "all-time" | "2026";
-    } else if (validModes.includes(eventTypeMode as string)) {
+    } else if (TEAM_VALID_MODES.includes(eventTypeMode as string)) {
       initialModeSafe = eventTypeMode as "open" | "all-time" | "2026";
-    } else if (initialMode && validModes.includes(initialMode)) {
+    } else if (initialMode && TEAM_VALID_MODES.includes(initialMode)) {
       initialModeSafe = initialMode as "open" | "all-time" | "2026";
     }
     const [uiMode, setUiMode] = useState<"open" | "all-time" | "2026">(initialModeSafe);
     const [contentMode, setContentMode] = useState<"open" | "all-time" | "2026">(initialModeSafe);
 
     useEffect(() => {
-      if (urlTab && validTabs.includes(urlTab)) {
+      if (urlTab && TEAM_VALID_TABS.includes(urlTab)) {
         const normalizedTab = urlTab === "athletes" ? "players" : urlTab;
         setUiTab(normalizedTab);
         setContentTab(normalizedTab);
@@ -75,9 +74,9 @@ export const TeamDetails = React.memo(
     }, [urlTab]);
 
     useEffect(() => {
-      const nextMode = validModes.includes(urlMode as string)
+      const nextMode = TEAM_VALID_MODES.includes(urlMode as string)
         ? (urlMode as "open" | "all-time" | "2026")
-        : validModes.includes(eventTypeMode as string)
+        : TEAM_VALID_MODES.includes(eventTypeMode as string)
           ? (eventTypeMode as "open" | "all-time" | "2026")
           : null;
       if (nextMode) {
@@ -107,7 +106,7 @@ export const TeamDetails = React.memo(
     const scrollToTop = () => {
       if (scrollRef?.current) {
         if (scrollRef.current.scrollTop > 150) {
-          scrollRef.current.scrollTo({ top: 0, behavior: "smooth" });
+          scrollToTopSmooth(scrollRef.current);
         }
       }
     };

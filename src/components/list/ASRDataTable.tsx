@@ -277,8 +277,8 @@ export const ASRDataTable = React.memo(
  const virtualizer = scrollElementRef ? elementVirtualizer : windowVirtualizer;
 
  React.useImperativeHandle(ref, () => ({
-   scrollToIndex: (index, align = 'center') => {
-     virtualizer.scrollToIndex(index, { align: align as any });
+   scrollToIndex: (index: number, align: 'start' | 'center' | 'end' | 'auto' = 'center') => {
+     virtualizer.scrollToIndex(index, { align });
    }
  }), [virtualizer]);
 
