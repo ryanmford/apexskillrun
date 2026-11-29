@@ -4,6 +4,7 @@ export interface SeoInjectionOptions {
   canonicalUrl: string;
   ogImageUrl: string;
   ogType?: string;
+  noIndex?: boolean;
   jsonLd?: Record<string, unknown> | Record<string, unknown>[] | null;
 }
 
@@ -113,6 +114,14 @@ export function injectMetaTags(
     /<meta\s+(?:name|property)="twitter:image"[^>]*>/i,
     `<meta name="twitter:image" content="${safeOgImage}">`,
   );
+
+  if (opts.noIndex) {
+    out = replaceOrInjectHeadTag(
+      out,
+      /<meta\s+name="robots"[^>]*>/i,
+      `<meta name="robots" content="noindex, nofollow">`,
+    );
+  }
 
   if (opts.jsonLd) {
     const jsonLdTag = `<script type="application/ld+json" data-asr-jsonld="true">${escapeJsonLd(opts.jsonLd)}</script>`;

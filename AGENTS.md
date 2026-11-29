@@ -99,3 +99,30 @@ All ranking and stat math lives in `src/lib/asr-data.ts`, `src/lib/asr-data-comp
   * Read from `useDataStore` and `useAppStore` (`src/store/useAppStore.ts`). Do not duplicate global state locally or recompute leaderboard rankings on the main thread during render.
 * **Non-Blocking Tab & Filter Transitions:**
   * In inspectors and views, drive active tab/pill highlights from immediate local state (`uiTab`, `uiMode`) while wrapping heavy list switches in `React.startTransition` (`contentTab`, `contentMode`) and syncing URL query parameters (`useSearchParams` with `{ replace: true, preventScrollReset: true }`).
+
+## 9. Apex Ecosystem & Cross-App Sync Protocol
+**APEX SKILL RUN** is one of four sister apps in the Apex Ecosystem. Keep brand feel, UI ergonomics, performance standards, and bug fixes converging upward across all four repos while strictly preserving each app's domain boundaries.
+
+* **The 4 Public Sister Repositories & Ledger ID Prefixes:**
+  * `SKILL` — **Apex Skill Run** (`https://github.com/ryanmford/apexskillrun`) — *This repo*
+  * `SPEED` — **Apex Speed Run** (`https://github.com/ryanmford/apexspeedrun`)
+  * `APW` — **Apex Parkour World** (`https://github.com/ryanmford/apexparkourworld`)
+  * `HQ` — **Apex Movement / HQ** (`https://github.com/ryanmford/APEX-MOVEMENT-CO`)
+* **Shared Ecosystem Constitution (Single Anchor):**
+  * `https://raw.githubusercontent.com/ryanmford/APEX-MOVEMENT-CO/main/APEX_ECOSYSTEM.md`
+* **How to Read Sister Repos (Fast, Zero Rate-Limit, Zero Stale Cache):**
+  * Resolve live `main` commit SHAs via `git ls-remote --heads https://github.com/ryanmford/<repo>.git`, then fetch exact files from `https://raw.githubusercontent.com/ryanmford/<repo>/<SHA>/<path>`.
+  * For deep commit-history audits (catching unlogged fixes), use a shallow sparse/no-checkout `git clone --depth 15` into `/tmp`.
+  * **Never** rely on `search_web` for code parity and avoid heavy `api.github.com` loops (60 req/hr unauthenticated cap).
+* **Trigger 1 — On-Demand Audit (`"apex sync check"` / `"cross-reference apex"`) or Before Major Shared-Primitive Refactors:**
+  * Fetch `UPGRADES.md` from the 3 sister repos (and `APEX_ECOSYSTEM.md` from `APEX-MOVEMENT-CO` if needed).
+  * Compare sister upgrade IDs (`SPEED-###`, `APW-###`, `HQ-###`) against local `/UPGRADES.md` (`## Synced / Skipped From Sister Apps`).
+  * Report unported items prioritized by impact (bugs/perf > UX ergonomics > visual polish). Fetch only the exact source files listed for approved items.
+* **Trigger 2 — Port-and-Elevate (Never Blindly Overwrite):**
+  * Diff incoming sister code against local files so local fixes and domain rules are never regressed.
+  * Never leak another app's domain terminology, scoring math, or accents into this repo.
+  * If you improve a ported pattern further here, log a new `SKILL-###` entry noting it is a v2 back-port for sister apps.
+  * Mark intentionally non-applicable sister items as `[N/A]` with a brief reason in local `/UPGRADES.md` so they are never re-suggested.
+* **Trigger 3 — Auto-Log Transferable Wins on Ship:**
+  * Whenever you complete a transferable bug fix, performance win, UX upgrade, or shared-component improvement in this repo, append a concise entry (`SKILL-###`) to `/UPGRADES.md` before finishing the turn so hitting Publish immediately exposes it to all sister apps.
+

@@ -9,9 +9,9 @@ import {
   cn,
   computeRatingUpgradeMetrics,
   getCombinedFlags,
-  getSkillRating,
   slugify,
 } from "../../../lib/asr-utils";
+import { extractPlayerClearedSkills } from "../../../lib/asr-snapshot";
 
 export const HomePinnedCard = React.memo(({ theme }: { theme: "light" | "dark" }) => {
   const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
@@ -21,6 +21,7 @@ export const HomePinnedCard = React.memo(({ theme }: { theme: "light" | "dark" }
   const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
   const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
   const atPerfs = useDataStore((s) => s.atPerfs);
+  const lbAT = useDataStore((s) => s.lbAT);
   const cMet = useDataStore((s) => s.cMet);
 
   const navigate = useNavigate();
@@ -34,16 +35,15 @@ export const HomePinnedCard = React.memo(({ theme }: { theme: "light" | "dark" }
     );
     if (!player) return null;
 
-    const perfs = (atPerfs?.[player.pKey] || {}) as Record<string, any>;
-    const uniqueScores: number[] = [];
-    Object.keys(perfs).forEach((skillName) => {
-      const meta = cMet?.[skillName.toUpperCase()];
-      const lvl = getSkillRating(meta || { points: perfs[skillName]?.pts });
-      if (lvl > 0) uniqueScores.push(lvl);
-    });
+    const { cleared, scores: uniqueScores } = extractPlayerClearedSkills(
+      player.pKey,
+      atPerfs,
+      lbAT,
+      cMet,
+    );
 
     const upgrade = computeRatingUpgradeMetrics(uniqueScores);
-    const uniqueCount = Math.max(player.challenges || 0, Object.keys(perfs).length);
+    const uniqueCount = Math.max(player.challenges || 0, cleared.size);
     const remainingToQualify = Math.max(0, 3 - uniqueCount);
 
     return {
@@ -52,7 +52,7 @@ export const HomePinnedCard = React.memo(({ theme }: { theme: "light" | "dark" }
       uniqueCount,
       remainingToQualify,
     };
-  }, [pinnedPlayerKey, playerList_M_AT, playerList_F_AT, atPerfs, cMet]);
+  }, [pinnedPlayerKey, playerList_M_AT, playerList_F_AT, atPerfs, lbAT, cMet]);
 
   if (!pinnedData) return null;
 

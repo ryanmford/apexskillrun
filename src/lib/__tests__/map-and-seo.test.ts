@@ -173,4 +173,26 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     expect(challengeLd["@type"]).toBe("SportsActivityLocation");
     expect((challengeLd.geo as any)?.latitude).toBe(40.015);
   });
+
+  it("injects noindex robots meta tag only when noIndex is true", () => {
+    const notFoundHtml = injectMetaTags(sampleHtml, {
+      title: "Not Found | Apex Skill Run",
+      description: "Unknown profile",
+      canonicalUrl: "https://apexskillrun.com/players/missing",
+      ogImageUrl: "https://apexskillrun.com/asr.png",
+      noIndex: true,
+    });
+    expect(notFoundHtml).toContain(
+      '<meta name="robots" content="noindex, nofollow">',
+    );
+
+    const indexedHtml = injectMetaTags(sampleHtml, {
+      title: "Valid | Apex Skill Run",
+      description: "Valid profile",
+      canonicalUrl: "https://apexskillrun.com/players/valid",
+      ogImageUrl: "https://apexskillrun.com/asr.png",
+    });
+    expect(indexedHtml).not.toContain('content="noindex, nofollow"');
+  });
 });
+

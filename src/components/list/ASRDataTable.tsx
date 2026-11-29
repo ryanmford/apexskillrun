@@ -7,6 +7,12 @@ import { useVirtualizer, useWindowVirtualizer } from '@tanstack/react-virtual';
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
 import { useAppNavigation } from "../../hooks/useDerivedData";
+import {
+  prefetchChallengeDetail,
+  cancelPrefetchChallengeDetail,
+  prefetchPlayerDetail,
+  cancelPrefetchPlayerDetail,
+} from "../../hooks/useASRData";
 
 interface ColumnDef<T> {
   key: keyof T | string;
@@ -181,15 +187,41 @@ export const ASRDataTable = React.memo(
  const setActiveSkillId = useAppStore(s => s.setActiveSkillId);
 
  const handleItemHover = React.useCallback((item: Record<string, unknown>, isHovering: boolean) => {
-   const itemId = (item?.name as string) || (item?.id as string) || (item?.pKey as string) || null;
+   const itemName = (item?.name as string) || "";
+   const itemPKey = (item?.pKey as string) || "";
+   const itemId = itemName || (item?.id as string) || itemPKey || null;
+   const isChallengeRow =
+     enableHoverSync ||
+     Array.isArray(item?.parsedCoords) ||
+     typeof item?.totalAllTimeRuns === "number" ||
+     typeof item?.points === "number";
+   const isPlayerOrSetterRow =
+     !isChallengeRow &&
+     (Boolean(itemPKey) ||
+       typeof item?.rating === "number" ||
+       typeof item?.impact === "number" ||
+       typeof item?.sets === "number");
+
    if (isHovering) {
      prefetchEntity();
+     if (isChallengeRow && itemName) {
+       prefetchChallengeDetail(itemName);
+     } else if (isPlayerOrSetterRow && (itemPKey || itemName)) {
+       prefetchPlayerDetail(itemPKey || itemName);
+     }
      if (enableHoverSync) {
        setActiveSkillId(itemId);
      }
-   } else if (enableHoverSync) {
-     if (!itemId || useAppStore.getState().activeSkillId === itemId) {
-       setActiveSkillId(null);
+   } else {
+     if (isChallengeRow && itemName) {
+       cancelPrefetchChallengeDetail(itemName);
+     } else if (isPlayerOrSetterRow && (itemPKey || itemName)) {
+       cancelPrefetchPlayerDetail(itemPKey || itemName);
+     }
+     if (enableHoverSync) {
+       if (!itemId || useAppStore.getState().activeSkillId === itemId) {
+         setActiveSkillId(null);
+       }
      }
    }
  }, [prefetchEntity, setActiveSkillId, enableHoverSync]);

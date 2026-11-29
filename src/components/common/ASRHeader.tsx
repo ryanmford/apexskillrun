@@ -106,12 +106,13 @@ export const ASRHeader = React.memo(
         ? slugify(activeEntity.data.name)
         : null;
 
+    const apwSegment = activeEntity?.type === "setter" ? "setters" : "players";
     const apwHref = buildSisterAppUrl(CONFIG.LINKS.APW, {
-      path: entitySlug ? `athletes/${entitySlug}` : "",
+      path: entitySlug ? `${apwSegment}/${entitySlug}` : "",
       theme,
     });
     const speedRunHref = buildSisterAppUrl(CONFIG.LINKS.SPEED_RUN, {
-      path: entitySlug ? `athletes/${entitySlug}` : "",
+      path: entitySlug ? `players/${entitySlug}` : "",
       theme,
     });
 

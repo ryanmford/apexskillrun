@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useRef } from "react";
 import localforage from "localforage";
-import { CONFIG, trackEvent } from "../lib/asr-utils";
+import { CONFIG, normalizeName, slugify, trackEvent } from "../lib/asr-utils";
 import { useDataStore } from "../store/useDataStore";
 import { fetchGoogleSheetCSV, validateMinimumFeedIntegrity } from "../lib/asr-data";
+import {
+  extractWeeklySendActivity,
+  type PlayerDetailPayload,
+  type ChallengeDetailPayload,
+} from "../lib/asr-snapshot";
 import type { ASRDataContext } from "../types";
 
 export let dataWorker: Worker | null = null;
@@ -13,8 +18,283 @@ if (typeof Worker !== "undefined") {
 }
 
 let latestComputeReqId = 0;
-const STATIC_SNAPSHOT_FRESH_MS = 10 * 60 * 1000; // 10 min fresh window for prebuilt static snapshot
-const VISIBILITY_THROTTLE_MS = 90 * 1000; // avoid burst re-fetches on rapid tab switching
+const STATIC_SNAPSHOT_FRESH_MS = 10 * 60 * 1000;
+const VISIBILITY_THROTTLE_MS = 90 * 1000;
+const SNAPSHOT_ETAG_KEY = `${CONFIG.SNAPSHOT_KEY}_etag`;
+const DETAIL_CACHE_KEY = "asr_entity_detail_cache_v2";
+const MAX_DETAIL_CACHE_ITEMS = 40;
+const PREFETCH_DEBOUNCE_MS = 130;
+const MAX_CONCURRENT_PREFETCH = 2;
+
+const IS_STATIC_DEPLOY =
+  String(
+    (import.meta as unknown as { env?: { VITE_STATIC_DEPLOY?: string } })?.env
+      ?.VITE_STATIC_DEPLOY || "",
+  ).toLowerCase() === "true";
+
+function getBaseUrl(): string {
+  return (
+    (import.meta as unknown as { env?: { BASE_URL?: string } })?.env?.BASE_URL ||
+    "/"
+  );
+}
+
+interface DetailCacheEntry<T> {
+  snapshotStamp: number;
+  payload: T;
+  touchedAt: number;
+}
+
+const inFlightDetailPromises = new Map<string, Promise<boolean>>();
+const prefetchTimers = new Map<string, ReturnType<typeof setTimeout>>();
+let activePrefetchCount = 0;
+
+async function readDetailCache<T>(cacheKey: string): Promise<T | null> {
+  try {
+    const store = (await localforage.getItem(DETAIL_CACHE_KEY)) as Record<
+      string,
+      DetailCacheEntry<T>
+    > | null;
+    if (!store || !store[cacheKey]) return null;
+    const entry = store[cacheKey];
+    const currentStamp = Number(useDataStore.getState().lastUpdated || 0);
+    if (
+      currentStamp > 0 &&
+      entry.snapshotStamp > 0 &&
+      entry.snapshotStamp !== currentStamp
+    ) {
+      return null;
+    }
+    entry.touchedAt = Date.now();
+    localforage.setItem(DETAIL_CACHE_KEY, store).catch(() => {});
+    return entry.payload;
+  } catch {
+    return null;
+  }
+}
+
+async function writeDetailCache<T>(cacheKey: string, payload: T): Promise<void> {
+  try {
+    const store =
+      ((await localforage.getItem(DETAIL_CACHE_KEY)) as Record<
+        string,
+        DetailCacheEntry<T>
+      > | null) || {};
+    const snapshotStamp = Number(useDataStore.getState().lastUpdated || 0);
+    store[cacheKey] = {
+      snapshotStamp,
+      payload,
+      touchedAt: Date.now(),
+    };
+
+    const keys = Object.keys(store);
+    if (keys.length > MAX_DETAIL_CACHE_ITEMS) {
+      keys
+        .sort((a, b) => (store[a]?.touchedAt || 0) - (store[b]?.touchedAt || 0))
+        .slice(0, keys.length - MAX_DETAIL_CACHE_ITEMS)
+        .forEach((k) => delete store[k]);
+    }
+    await localforage.setItem(DETAIL_CACHE_KEY, store);
+  } catch {
+    // ignore cache write failure
+  }
+}
+
+async function fetchJsonDetail<T>(
+  apiPath: string,
+  staticPath: string,
+): Promise<T | null> {
+  const urls = IS_STATIC_DEPLOY ? [staticPath] : [apiPath, staticPath];
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, {
+        headers: { Accept: "application/json" },
+      });
+      if (!res.ok) continue;
+      const ct = (res.headers.get("content-type") || "").toLowerCase();
+      if (!ct.includes("application/json")) continue;
+      return (await res.json()) as T;
+    } catch {
+      // try next fallback URL
+    }
+  }
+  return null;
+}
+
+export async function fetchPlayerDetail(slugOrKey: string): Promise<boolean> {
+  const normKey = normalizeName(slugOrKey);
+  if (!normKey) return false;
+
+  const store = useDataStore.getState();
+  if (store.snapshotKind === "full" || store.hydratedPlayers[normKey]) {
+    return true;
+  }
+
+  const cacheKey = `player:${normKey}`;
+  const existingPromise = inFlightDetailPromises.get(cacheKey);
+  if (existingPromise) return existingPromise;
+
+  const promise = (async () => {
+    store.setDetailStatus(cacheKey, true, null);
+    try {
+      const cached = await readDetailCache<PlayerDetailPayload>(cacheKey);
+      if (cached && cached.pKey) {
+        useDataStore.getState().hydratePlayerDetail(cached);
+        useDataStore.getState().setDetailStatus(cacheKey, false, null);
+        return true;
+      }
+
+      const displayName =
+        store.atMet?.[normKey]?.name ||
+        store.setterMet?.[normKey]?.name ||
+        slugOrKey;
+      const routeSlug = slugify(displayName) || normKey;
+      const base = getBaseUrl();
+
+      const payload = await fetchJsonDetail<PlayerDetailPayload>(
+        `/api/players/${encodeURIComponent(routeSlug)}`,
+        `${base}data/players/${encodeURIComponent(routeSlug)}.json`,
+      );
+
+      if (payload && payload.pKey) {
+        useDataStore.getState().hydratePlayerDetail(payload);
+        useDataStore.getState().setDetailStatus(cacheKey, false, null);
+        writeDetailCache(cacheKey, payload).catch(() => {});
+        return true;
+      }
+
+      useDataStore.getState().setDetailStatus(cacheKey, false, null);
+      return false;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to load player";
+      useDataStore.getState().setDetailStatus(cacheKey, false, msg);
+      return false;
+    } finally {
+      inFlightDetailPromises.delete(cacheKey);
+    }
+  })();
+
+  inFlightDetailPromises.set(cacheKey, promise);
+  return promise;
+}
+
+export async function fetchChallengeDetail(
+  slugOrName: string,
+): Promise<boolean> {
+  const upperName = String(slugOrName || "").trim().toUpperCase();
+  const routeSlug = slugify(slugOrName) || normalizeName(slugOrName);
+  if (!routeSlug) return false;
+
+  const store = useDataStore.getState();
+  if (store.snapshotKind === "full" || store.hydratedChallenges[upperName]) {
+    return true;
+  }
+
+  const cacheKey = `challenge:${routeSlug}`;
+  const existingPromise = inFlightDetailPromises.get(cacheKey);
+  if (existingPromise) return existingPromise;
+
+  const promise = (async () => {
+    store.setDetailStatus(cacheKey, true, null);
+    try {
+      const cached = await readDetailCache<ChallengeDetailPayload>(cacheKey);
+      if (cached && cached.cName) {
+        useDataStore.getState().hydrateChallengeDetail(cached);
+        useDataStore.getState().setDetailStatus(cacheKey, false, null);
+        return true;
+      }
+
+      const base = getBaseUrl();
+      const payload = await fetchJsonDetail<ChallengeDetailPayload>(
+        `/api/challenges/${encodeURIComponent(routeSlug)}`,
+        `${base}data/challenges/${encodeURIComponent(routeSlug)}.json`,
+      );
+
+      if (payload && payload.cName) {
+        useDataStore.getState().hydrateChallengeDetail(payload);
+        useDataStore.getState().setDetailStatus(cacheKey, false, null);
+        writeDetailCache(cacheKey, payload).catch(() => {});
+        return true;
+      }
+
+      useDataStore.getState().setDetailStatus(cacheKey, false, null);
+      return false;
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Failed to load challenge";
+      useDataStore.getState().setDetailStatus(cacheKey, false, msg);
+      return false;
+    } finally {
+      inFlightDetailPromises.delete(cacheKey);
+    }
+  })();
+
+  inFlightDetailPromises.set(cacheKey, promise);
+  return promise;
+}
+
+export function prefetchPlayerDetail(slugOrKey: string): void {
+  const normKey = normalizeName(slugOrKey);
+  if (!normKey) return;
+  const store = useDataStore.getState();
+  if (store.snapshotKind === "full" || store.hydratedPlayers[normKey]) return;
+
+  const timerKey = `p:${normKey}`;
+  if (prefetchTimers.has(timerKey)) return;
+
+  const timer = setTimeout(() => {
+    prefetchTimers.delete(timerKey);
+    if (activePrefetchCount >= MAX_CONCURRENT_PREFETCH) return;
+    activePrefetchCount++;
+    fetchPlayerDetail(slugOrKey).finally(() => {
+      activePrefetchCount = Math.max(0, activePrefetchCount - 1);
+    });
+  }, PREFETCH_DEBOUNCE_MS);
+  prefetchTimers.set(timerKey, timer);
+}
+
+export function cancelPrefetchPlayerDetail(slugOrKey: string): void {
+  const normKey = normalizeName(slugOrKey);
+  const timerKey = `p:${normKey}`;
+  const timer = prefetchTimers.get(timerKey);
+  if (timer) {
+    clearTimeout(timer);
+    prefetchTimers.delete(timerKey);
+  }
+}
+
+export function prefetchChallengeDetail(slugOrName: string): void {
+  const routeSlug = slugify(slugOrName) || normalizeName(slugOrName);
+  const upperName = String(slugOrName || "").trim().toUpperCase();
+  if (!routeSlug) return;
+  const store = useDataStore.getState();
+  if (store.snapshotKind === "full" || store.hydratedChallenges[upperName]) {
+    return;
+  }
+
+  const timerKey = `c:${routeSlug}`;
+  if (prefetchTimers.has(timerKey)) return;
+
+  const timer = setTimeout(() => {
+    prefetchTimers.delete(timerKey);
+    if (activePrefetchCount >= MAX_CONCURRENT_PREFETCH) return;
+    activePrefetchCount++;
+    fetchChallengeDetail(slugOrName).finally(() => {
+      activePrefetchCount = Math.max(0, activePrefetchCount - 1);
+    });
+  }, PREFETCH_DEBOUNCE_MS);
+  prefetchTimers.set(timerKey, timer);
+}
+
+export function cancelPrefetchChallengeDetail(slugOrName: string): void {
+  const routeSlug = slugify(slugOrName) || normalizeName(slugOrName);
+  const timerKey = `c:${routeSlug}`;
+  const timer = prefetchTimers.get(timerKey);
+  if (timer) {
+    clearTimeout(timer);
+    prefetchTimers.delete(timerKey);
+  }
+}
 
 export const useFetchASRData = () => {
   const setData = useDataStore((s) => s.setData);
@@ -33,22 +313,27 @@ export const useFetchASRData = () => {
       const RAW_CSV_KEY = `${CONFIG.SNAPSHOT_KEY}_raw_csvs`;
 
       try {
-        if (isInitialFetch) {
-          let restored = false;
+        let restored = useDataStore.getState().data.length > 0;
 
-          // Stage 1: SSR Data injected into HTML
+        if (isInitialFetch) {
+          // Stage 1: Legacy SSR Data injected into HTML (if present)
           if (!initialDataConsumed.current) {
             if (
               typeof window !== "undefined" &&
               "window" in globalThis &&
-              (window as unknown as { __INITIAL_DATA__?: ASRDataContext }).__INITIAL_DATA__
+              (window as unknown as { __INITIAL_DATA__?: ASRDataContext })
+                .__INITIAL_DATA__
             ) {
-              const ssrData = (window as unknown as { __INITIAL_DATA__?: ASRDataContext })
-                .__INITIAL_DATA__!;
+              const ssrData = (
+                window as unknown as { __INITIAL_DATA__?: ASRDataContext }
+              ).__INITIAL_DATA__!;
               setData({ ...ssrData, isLoading: false });
               initialDataConsumed.current = true;
               restored = true;
-              if (ssrData.lastUpdated && Date.now() - Number(ssrData.lastUpdated) < 60000) {
+              if (
+                ssrData.lastUpdated &&
+                Date.now() - Number(ssrData.lastUpdated) < 60000
+              ) {
                 setFetchStatus({ isLoading: false, isSyncing: false });
                 localforage.setItem(CONFIG.SNAPSHOT_KEY, ssrData).catch(() => {});
                 return;
@@ -59,94 +344,19 @@ export const useFetchASRData = () => {
           // Stage 2: IndexedDB localforage snapshot cache
           if (!restored) {
             try {
-              const cachedSnap = (await localforage.getItem(CONFIG.SNAPSHOT_KEY)) as
-                | ASRDataContext
-                | null;
-              if (cachedSnap && Array.isArray(cachedSnap.data) && cachedSnap.data.length > 0) {
+              const cachedSnap = (await localforage.getItem(
+                CONFIG.SNAPSHOT_KEY,
+              )) as ASRDataContext | null;
+              if (
+                cachedSnap &&
+                Array.isArray(cachedSnap.data) &&
+                cachedSnap.data.length > 0
+              ) {
                 setData({ ...cachedSnap, isLoading: false });
                 restored = true;
               }
             } catch (e) {
               console.warn("Failed to retrieve snapshot from localforage:", e);
-            }
-          }
-
-          // Stage 3: Prebuilt static snapshot.json fast-path (production GitHub Pages / cold load)
-          if (import.meta.env.PROD) {
-            try {
-              const baseUrl =
-                (import.meta as unknown as { env?: { BASE_URL?: string } })?.env?.BASE_URL || "/";
-              const snapRes = await fetch(`${baseUrl}snapshot.json`, {
-                cache: forceRefresh ? "no-store" : "no-cache",
-              });
-              if (snapRes.ok) {
-                const ct = (snapRes.headers.get("content-type") || "").toLowerCase();
-                if (ct.includes("application/json")) {
-                  const prebuilt = (await snapRes.json()) as ASRDataContext;
-                  if (prebuilt && Array.isArray(prebuilt.data) && prebuilt.data.length > 0) {
-                    const currentTs = Number(useDataStore.getState().lastUpdated || 0);
-                    const prebuiltTs = Number(prebuilt.lastUpdated || 0);
-                    if (!restored || prebuiltTs > currentTs) {
-                      setData({ ...prebuilt, isLoading: false });
-                      restored = true;
-                      localforage.setItem(CONFIG.SNAPSHOT_KEY, prebuilt).catch(() => {});
-                    }
-                    if (
-                      !forceRefresh &&
-                      prebuiltTs > 0 &&
-                      Date.now() - prebuiltTs < STATIC_SNAPSHOT_FRESH_MS
-                    ) {
-                      setFetchStatus({ isLoading: false, isSyncing: false, hasError: false });
-                      return;
-                    }
-                  }
-                }
-              }
-            } catch {
-              // Static snapshot absent — proceed to cached raw CSVs / live sync
-            }
-          }
-
-          // Stage 4: Cached raw CSVs processed off-thread
-          if (!restored) {
-            try {
-              const rawCached = (await localforage.getItem(RAW_CSV_KEY)) as Record<
-                string,
-                string
-              > | null;
-              if (rawCached && rawCached.rM && rawCached.rF && rawCached.rLive && dataWorker) {
-                restored = await new Promise<boolean>((resolve) => {
-                  const cacheReqId = ++latestComputeReqId;
-                  let settled = false;
-                  const finish = (val: boolean) => {
-                    if (settled) return;
-                    settled = true;
-                    clearTimeout(timeoutId);
-                    dataWorker?.removeEventListener("message", handleCacheWorkerMessage);
-                    resolve(val);
-                  };
-                  const handleCacheWorkerMessage = (e: MessageEvent) => {
-                    if (
-                      e.data.type === "COMPUTE_ALL_READY" &&
-                      e.data.requestId === cacheReqId
-                    ) {
-                      if (cacheReqId === latestComputeReqId) {
-                        setData({ ...e.data.payload, isLoading: false });
-                      }
-                      finish(true);
-                    }
-                  };
-                  const timeoutId = setTimeout(() => finish(false), 5000);
-                  dataWorker?.addEventListener("message", handleCacheWorkerMessage);
-                  dataWorker?.postMessage({
-                    type: "PROCESS_AND_COMPUTE",
-                    requestId: cacheReqId,
-                    payload: { ...rawCached, hasTotalError: false, hasPartialError: false },
-                  });
-                });
-              }
-            } catch (e) {
-              console.warn("Failed to hydrate cached raw sheets from localforage:", e);
             }
           }
 
@@ -168,6 +378,178 @@ export const useFetchASRData = () => {
           return;
         }
 
+        // Stage 3a: Server Split-Snapshot API fast-path (ETag 304 + Brotli/Gzip)
+        if (!IS_STATIC_DEPLOY) {
+          try {
+            const savedEtag =
+              !forceRefresh && restored
+                ? ((await localforage.getItem(SNAPSHOT_ETAG_KEY)) as
+                    | string
+                    | null)
+                : null;
+            const headers: Record<string, string> = {
+              Accept: "application/json",
+            };
+            if (savedEtag) {
+              headers["If-None-Match"] = savedEtag;
+            }
+            const res = await fetch("/api/snapshot", {
+              headers,
+              cache: forceRefresh ? "no-store" : "no-cache",
+            });
+
+            if (res.status === 304 && restored) {
+              setFetchStatus({
+                isLoading: false,
+                isSyncing: false,
+                hasError: false,
+              });
+              return;
+            }
+
+            if (res.ok) {
+              const ct = (res.headers.get("content-type") || "").toLowerCase();
+              if (ct.includes("application/json")) {
+                const snap = (await res.json()) as ASRDataContext;
+                if (snap && Array.isArray(snap.data) && snap.data.length > 0) {
+                  const newEtag = res.headers.get("etag");
+                  setData({ ...snap, isLoading: false });
+                  setFetchStatus({
+                    isLoading: false,
+                    isSyncing: false,
+                    hasError: false,
+                    hasPartialError: Boolean(snap.hasPartialError),
+                  });
+                  localforage.setItem(CONFIG.SNAPSHOT_KEY, snap).catch(() => {});
+                  if (newEtag) {
+                    localforage
+                      .setItem(SNAPSHOT_ETAG_KEY, newEtag)
+                      .catch(() => {});
+                  }
+                  return;
+                }
+              }
+            }
+          } catch {
+            // /api/snapshot unavailable (e.g. static deployment) — continue to static snapshot
+          }
+        }
+
+        // Stage 3b: Prebuilt static snapshot-directory.json -> snapshot.json fast-path
+        if (import.meta.env.PROD || IS_STATIC_DEPLOY) {
+          const baseUrl = getBaseUrl();
+          for (const filename of ["snapshot-directory.json", "snapshot.json"]) {
+            try {
+              const snapRes = await fetch(`${baseUrl}${filename}`, {
+                cache: forceRefresh ? "no-store" : "no-cache",
+              });
+              if (!snapRes.ok) continue;
+              const ct = (snapRes.headers.get("content-type") || "").toLowerCase();
+              if (!ct.includes("application/json")) continue;
+
+              const prebuilt = (await snapRes.json()) as ASRDataContext;
+              if (
+                prebuilt &&
+                Array.isArray(prebuilt.data) &&
+                prebuilt.data.length > 0
+              ) {
+                const currentTs = Number(useDataStore.getState().lastUpdated || 0);
+                const prebuiltTs = Number(prebuilt.lastUpdated || 0);
+                if (!restored || prebuiltTs > currentTs) {
+                  setData({ ...prebuilt, isLoading: false });
+                  restored = true;
+                  localforage
+                    .setItem(CONFIG.SNAPSHOT_KEY, prebuilt)
+                    .catch(() => {});
+                }
+                if (
+                  !forceRefresh &&
+                  prebuiltTs > 0 &&
+                  Date.now() - prebuiltTs < STATIC_SNAPSHOT_FRESH_MS
+                ) {
+                  setFetchStatus({
+                    isLoading: false,
+                    isSyncing: false,
+                    hasError: false,
+                  });
+                  return;
+                }
+                break;
+              }
+            } catch {
+              // continue to next candidate
+            }
+          }
+        }
+
+        // Stage 4: Cached raw CSVs processed off-thread (if still not restored)
+        if (isInitialFetch && !restored) {
+          try {
+            const rawCached = (await localforage.getItem(
+              RAW_CSV_KEY,
+            )) as Record<string, string> | null;
+            if (
+              rawCached &&
+              rawCached.rM &&
+              rawCached.rF &&
+              rawCached.rLive &&
+              dataWorker
+            ) {
+              restored = await new Promise<boolean>((resolve) => {
+                const cacheReqId = ++latestComputeReqId;
+                let settled = false;
+                const finish = (val: boolean) => {
+                  if (settled) return;
+                  settled = true;
+                  clearTimeout(timeoutId);
+                  dataWorker?.removeEventListener(
+                    "message",
+                    handleCacheWorkerMessage,
+                  );
+                  resolve(val);
+                };
+                const handleCacheWorkerMessage = (e: MessageEvent) => {
+                  if (
+                    e.data.type === "COMPUTE_ALL_READY" &&
+                    e.data.requestId === cacheReqId
+                  ) {
+                    if (cacheReqId === latestComputeReqId) {
+                      const payload = e.data.payload;
+                      setData({
+                        ...payload,
+                        snapshotKind: "full",
+                        weeklySendActivity: extractWeeklySendActivity(payload),
+                        isLoading: false,
+                      });
+                    }
+                    finish(true);
+                  }
+                };
+                const timeoutId = setTimeout(() => finish(false), 5000);
+                dataWorker?.addEventListener(
+                  "message",
+                  handleCacheWorkerMessage,
+                );
+                dataWorker?.postMessage({
+                  type: "PROCESS_AND_COMPUTE",
+                  requestId: cacheReqId,
+                  payload: {
+                    ...rawCached,
+                    hasTotalError: false,
+                    hasPartialError: false,
+                  },
+                });
+              });
+            }
+          } catch (e) {
+            console.warn(
+              "Failed to hydrate cached raw sheets from localforage:",
+              e,
+            );
+          }
+        }
+
+        // Stage 5: Direct Google Sheets CSV + Web Worker fallback
         const safeFetch = async (gid: string, retries: number = 1) => {
           try {
             return await fetchGoogleSheetCSV(CONFIG.SPREADSHEET_ID, gid, {
@@ -193,7 +575,8 @@ export const useFetchASRData = () => {
           (rM === null || rF === null || rLive === null || rSet === null);
 
         const prevStore = useDataStore.getState();
-        const hasHealthyCache = prevStore.data.length > 0 || prevStore.masterSkillList.length > 0;
+        const hasHealthyCache =
+          prevStore.data.length > 0 || prevStore.masterSkillList.length > 0;
 
         if (hasTotalError || (hasPartialError && hasHealthyCache)) {
           setFetchStatus({
@@ -207,10 +590,9 @@ export const useFetchASRData = () => {
 
         if (!hasTotalError && !forceRefresh) {
           try {
-            const oldCsvs = (await localforage.getItem(RAW_CSV_KEY)) as Record<
-              string,
-              unknown
-            > | null;
+            const oldCsvs = (await localforage.getItem(
+              RAW_CSV_KEY,
+            )) as Record<string, unknown> | null;
             if (
               oldCsvs &&
               !isInitialFetch &&
@@ -250,25 +632,43 @@ export const useFetchASRData = () => {
                 );
 
                 if (!integrity.ok && currentPrev.data.length > 0) {
-                  console.warn("Rejected degraded live sheet update:", integrity.reason);
-                  setFetchStatus({ isLoading: false, isSyncing: false, hasPartialError: true });
+                  console.warn(
+                    "Rejected degraded live sheet update:",
+                    integrity.reason,
+                  );
+                  setFetchStatus({
+                    isLoading: false,
+                    isSyncing: false,
+                    hasPartialError: true,
+                  });
                   resolve();
                   return;
                 }
 
-                setData({
+                const enrichedData: ASRDataContext = {
                   ...resultingData,
+                  snapshotKind: "full",
+                  weeklySendActivity: extractWeeklySendActivity(resultingData),
                   isLoading: false,
+                };
+
+                setData(enrichedData);
+                setFetchStatus({
+                  isSyncing: false,
+                  hasError: false,
+                  hasPartialError,
                 });
-                setFetchStatus({ isSyncing: false, hasError: false, hasPartialError });
 
                 try {
                   await Promise.all([
                     localforage.setItem(RAW_CSV_KEY, { rM, rF, rLive, rSet }),
-                    localforage.setItem(CONFIG.SNAPSHOT_KEY, resultingData),
+                    localforage.setItem(CONFIG.SNAPSHOT_KEY, enrichedData),
                   ]);
                 } catch (storageError) {
-                  console.warn("Could not write cache to localforage.", storageError);
+                  console.warn(
+                    "Could not write cache to localforage.",
+                    storageError,
+                  );
                 }
                 resolve();
               }

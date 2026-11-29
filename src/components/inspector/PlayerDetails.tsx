@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { useSearchParams, useLocation } from "react-router-dom";
+import { useSearchParams, useLocation, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "motion/react";
 import { ASRWeeklyActivityChart } from "./ASRWeeklyActivityChart";
 import {
@@ -11,6 +11,7 @@ import {
   X,
   MapPin,
   ArrowDown,
+  Loader2,
 } from "lucide-react";
 import {
   cn,
@@ -18,8 +19,14 @@ import {
   getCombinedFlags,
   getSetterLevel,
   formatYYYYMMDD,
+  normalizeName,
+  slugify,
+  fixCountryEntity,
 } from "../../lib/asr-utils";
 import { parseSafeDate } from "../../lib/asr-data";
+import { useDataStore } from "../../store/useDataStore";
+import { fetchPlayerDetail } from "../../hooks/useASRData";
+import { ASRLocationsCard } from "./ASRLocationsCard";
 import { ASRStatCard } from "../common/ASRStatCard";
 import { BioRow } from "./BioComponents";
 import { ASRNeonToggle } from "../common/ASRNeonToggle";
@@ -63,6 +70,29 @@ export const PlayerDetails = React.memo(
   }: PlayerDetailsProps) => {
     const [searchParams, setSearchParams] = useSearchParams();
     const location = useLocation();
+    const navigate = useNavigate();
+
+    const snapshotKind = useDataStore((s) => s.snapshotKind);
+    const hydratedPlayers = useDataStore((s) => s.hydratedPlayers);
+    const detailLoading = useDataStore((s) => s.detailLoading);
+
+    const playerNormKey = normalizeName(String(player?.pKey || player?.name || ""));
+    const isHydratingPlayer = Boolean(detailLoading[`player:${playerNormKey}`]);
+
+    useEffect(() => {
+      if (
+        playerNormKey &&
+        snapshotKind === "directory" &&
+        !hydratedPlayers[playerNormKey]
+      ) {
+        fetchPlayerDetail(player.pKey || player.name);
+      }
+    }, [playerNormKey, player.pKey, player.name, snapshotKind, hydratedPlayers]);
+
+    const [locationFilter, setLocationFilter] = useState<{
+      country: string | null;
+      city: string | null;
+    }>({ country: null, city: null });
 
     const urlTab = searchParams.get("tab");
     const validTabs = ["sends", "sets", "vault", "bio"];
@@ -193,8 +223,45 @@ export const PlayerDetails = React.memo(
       return `https://www.amazon.com/s?k=${encodeURIComponent(assignedShoe.model)}&tag=apexskillrun-20`;
     }, [assignedShoe.model]);
 
+    const matchesLocationFilter = React.useCallback(
+      (item: any) => {
+        if (!locationFilter.country && !locationFilter.city) return true;
+        const cNameKey = String(item?.challenge || item?.label || item?.name || "").toUpperCase();
+        const metaItem = (cNameKey && dataContext?.cMet?.[cNameKey]) || item || {};
+        if (locationFilter.country) {
+          const itemCountry = fixCountryEntity(
+            String(item?.country || metaItem?.country || ""),
+            String(item?.flag || metaItem?.flag || ""),
+          ).name.toUpperCase();
+          if (itemCountry !== locationFilter.country) return false;
+        }
+        if (locationFilter.city) {
+          const itemCity = String(item?.city || metaItem?.city || "").trim().toUpperCase();
+          if (itemCity !== locationFilter.city) return false;
+        }
+        return true;
+      },
+      [locationFilter.country, locationFilter.city, dataContext?.cMet],
+    );
+
+    const handleOpenLocationsOnMap = React.useCallback(
+      (tabMode: "sends" | "sets", country?: string | null, city?: string | null) => {
+        const params = new URLSearchParams();
+        if (tabMode === "sets") {
+          const setterSlug = slugify(meta?.name || player.name) || playerNormKey;
+          if (setterSlug) params.set("setter", setterSlug);
+        }
+        if (country) params.set("country", country);
+        if (city) params.set("city", city);
+        const qs = params.toString();
+        navigate(qs ? `/challenges?${qs}` : "/challenges");
+      },
+      [meta?.name, navigate, player.name, playerNormKey],
+    );
+
     const sortedRankListRuns = useMemo(() => {
-      const sorted = [...rankListRuns];
+      const filtered = rankListRuns.filter(matchesLocationFilter);
+      const sorted = [...filtered];
       sorted.sort((a: any, b: any) => {
         const aDate = a.date ? (parseSafeDate(a.date)?.getTime() || 0) : 0;
         const bDate = b.date ? (parseSafeDate(b.date)?.getTime() || 0) : 0;
@@ -212,10 +279,11 @@ export const PlayerDetails = React.memo(
         }
       });
       return sorted;
-    }, [rankListRuns, sortCategory, sortDirection]);
+    }, [rankListRuns, matchesLocationFilter, sortCategory, sortDirection]);
 
     const sortedRankListSets = useMemo(() => {
-      const sorted = [...rankListSets];
+      const filtered = rankListSets.filter(matchesLocationFilter);
+      const sorted = [...filtered];
       sorted.sort((a: any, b: any) => {
         const rawDateA = a.date || a.dateSet;
         const rawDateB = b.date || b.dateSet;
@@ -237,7 +305,7 @@ export const PlayerDetails = React.memo(
         }
       });
       return sorted;
-    }, [rankListSets, sortCategory, sortDirection]);
+    }, [rankListSets, matchesLocationFilter, sortCategory, sortDirection]);
 
     const memberSince = useMemo(() => {
       const dates: Date[] = [];
@@ -321,6 +389,7 @@ export const PlayerDetails = React.memo(
               activeOption={uiTab}
               onChange={(t) => {
                 setUiTab(t);
+                setLocationFilter({ country: null, city: null });
                 React.startTransition(() => {
                   setContentTab(t);
                 });
@@ -423,6 +492,25 @@ export const PlayerDetails = React.memo(
                 </div>
               )}
 
+              {rankListRuns.length > 0 && (
+                <div className="px-6 pt-4">
+                  <ASRLocationsCard
+                    items={rankListRuns}
+                    cMet={dataContext?.cMet}
+                    mode="sends"
+                    theme={theme}
+                    selectedCountry={locationFilter.country}
+                    selectedCity={locationFilter.city}
+                    onSelectFilter={(country, city) =>
+                      setLocationFilter({ country, city })
+                    }
+                    onOpenMap={(country, city) =>
+                      handleOpenLocationsOnMap("sends", country, city)
+                    }
+                  />
+                </div>
+              )}
+
               <div className="p-6 flex flex-col gap-6 pt-6 relative min-h-[300px]">
                 <div className="flex items-center justify-between">
                   <SectionTitle noPadding>VERIFIED SENDS</SectionTitle>
@@ -459,11 +547,20 @@ export const PlayerDetails = React.memo(
                     showDateSubtitle={true}
                     entityType="challenge"
                   />
+                ) : isHydratingPlayer && rankListRuns.length === 0 ? (
+                  <div className="flex items-center justify-center gap-2.5 py-12 text-xs font-black uppercase tracking-widest opacity-60">
+                    <Loader2 size={16} className="animate-spin text-purple-500" />
+                    <span>LOADING VERIFIED SENDS...</span>
+                  </div>
                 ) : (
                   <ASREmptyState 
                     theme={theme}
                     title="NO VERIFIED SENDS"
-                    message="THIS PLAYER HAS NOT LOGGED ANY OFFICIAL SENDS IN THIS DIVISION."
+                    message={
+                      locationFilter.country || locationFilter.city
+                        ? "NO VERIFIED SENDS MATCH THE SELECTED LOCATION."
+                        : "THIS PLAYER HAS NOT LOGGED ANY OFFICIAL SENDS IN THIS DIVISION."
+                    }
                   />
                 )}
                 <div className="pt-8 relative z-10">
@@ -534,6 +631,25 @@ export const PlayerDetails = React.memo(
                 <ASRWeeklyActivityChart sends={mappedSetsChartData} type="set" themeColor="emerald" />
               </div>
 
+              {rankListSets.length > 0 && (
+                <div className="px-6 pt-4">
+                  <ASRLocationsCard
+                    items={rankListSets}
+                    cMet={dataContext?.cMet}
+                    mode="sets"
+                    theme={theme}
+                    selectedCountry={locationFilter.country}
+                    selectedCity={locationFilter.city}
+                    onSelectFilter={(country, city) =>
+                      setLocationFilter({ country, city })
+                    }
+                    onOpenMap={(country, city) =>
+                      handleOpenLocationsOnMap("sets", country, city)
+                    }
+                  />
+                </div>
+              )}
+
               <div className="p-6 flex flex-col gap-6 pt-6 relative min-h-[300px]">
                 <div className="flex items-center justify-between">
                   <SectionTitle noPadding>VERIFIED SETS</SectionTitle>
@@ -574,7 +690,11 @@ export const PlayerDetails = React.memo(
                   <ASREmptyState 
                     theme={theme}
                     title="NO VERIFIED SETS"
-                    message="THIS PLAYER HAS NOT SET ANY OFFICIAL CHALLENGES YET."
+                    message={
+                      locationFilter.country || locationFilter.city
+                        ? "NO VERIFIED SETS MATCH THE SELECTED LOCATION."
+                        : "THIS PLAYER HAS NOT SET ANY OFFICIAL CHALLENGES YET."
+                    }
                   />
                 )}
                 <div className="pt-8 relative z-10">

@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import {
   normalizeName,
   CONFIG,
@@ -7,9 +8,17 @@ import {
   getSkillRating,
 } from "./lib/asr-utils.ts";
 import { computeAllState } from "./lib/asr-data-compute.ts";
+import { validateMinimumFeedIntegrity } from "./lib/asr-data.ts";
+import {
+  serializeDirectorySnapshot,
+  isDegradedSnapshotUpdate,
+  filterChallengesByLocationAndSetter,
+  type DirectorySnapshot,
+} from "./lib/asr-snapshot.ts";
 import type { ASRDataContext, PlayerProfile } from "./types.ts";
 
 const UPPERCASE_LOCATION_TOKENS = new Set(["USA", "UK", "UAE", "DC", "NYC", "CDMX"]);
+const SNAPSHOT_TTL_MS = 5 * 60 * 1000;
 
 function titleCaseLocationPart(part: string): string {
   return part
@@ -47,6 +56,7 @@ export interface MetaData {
   title: string;
   description: string;
   initialData?: ASRDataContext;
+  notFound?: boolean;
   ogType?:
     | "player"
     | "skill"
@@ -60,52 +70,193 @@ export interface MetaData {
   ogMapCoords?: [number, number] | null;
 }
 
+export interface ServerSnapshotBundle {
+  full: ASRDataContext;
+  directory: DirectorySnapshot;
+  etag: string;
+  fetchedAt: number;
+}
+
 let cachedData: ASRDataContext | null = null;
+let cachedDirectory: DirectorySnapshot | null = null;
+let cachedEtag = "";
+let lastRawPayloadHash = "";
 let lastFetchTime = 0;
-let inflightFetch: Promise<ASRDataContext | null> | null = null;
+let inflightFetch: Promise<ServerSnapshotBundle | null> | null = null;
 
-async function fetchSheets(): Promise<ASRDataContext | null> {
-  const getProxyUrl = (gid: string) =>
-    `https://docs.google.com/spreadsheets/d/${CONFIG.SPREADSHEET_ID}/gviz/tq?tqx=out:csv&gid=${gid}`;
+const lastGoodCsvs: {
+  mens: string;
+  womens: string;
+  live: string;
+  sets: string;
+} = {
+  mens: "",
+  womens: "",
+  live: "",
+  sets: "",
+};
 
-  const fetchWithRetry = async (url: string) => {
+const SPREADSHEET_ID =
+  (typeof process !== "undefined" && process.env?.ASR_SKILL_SPREADSHEET_ID) ||
+  CONFIG.SPREADSHEET_ID;
+
+async function fetchSheets(): Promise<ServerSnapshotBundle | null> {
+  const getSheetUrl = (gid: string) =>
+    `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:csv&gid=${gid}`;
+
+  const fetchWithRetry = async (url: string): Promise<string> => {
     for (let i = 0; i < 3; i++) {
-      const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
-      if (res.ok) return await res.text();
+      try {
+        const res = await fetch(url, {
+          headers: { "User-Agent": "Mozilla/5.0" },
+          signal: AbortSignal.timeout(12000),
+        });
+        if (res.ok) {
+          const text = await res.text();
+          if (text && !text.trim().startsWith("<!DOCTYPE")) return text;
+        }
+      } catch {
+        // retry
+      }
+      if (i < 2) await new Promise((r) => setTimeout(r, 400 * (i + 1)));
     }
     return "";
   };
 
-  const [mensCsv, womensCsv, liveCsv, setsCsv] = await Promise.all([
-    fetchWithRetry(getProxyUrl(CONFIG.SHEET_GIDS.MENS)),
-    fetchWithRetry(getProxyUrl(CONFIG.SHEET_GIDS.WOMENS)),
-    fetchWithRetry(getProxyUrl(CONFIG.SHEET_GIDS.LIVE)),
-    fetchWithRetry(getProxyUrl(CONFIG.SHEET_GIDS.SETS)),
+  const [rawM, rawF, rawLive, rawSet] = await Promise.all([
+    fetchWithRetry(getSheetUrl(CONFIG.SHEET_GIDS.MENS)),
+    fetchWithRetry(getSheetUrl(CONFIG.SHEET_GIDS.WOMENS)),
+    fetchWithRetry(getSheetUrl(CONFIG.SHEET_GIDS.LIVE)),
+    fetchWithRetry(getSheetUrl(CONFIG.SHEET_GIDS.SETS)),
   ]);
 
+  // Fall back per-feed to last known good CSV if one upstream tab fails transiently
+  const mensCsv = rawM || lastGoodCsvs.mens;
+  const womensCsv = rawF || lastGoodCsvs.womens;
+  const liveCsv = rawLive || lastGoodCsvs.live;
+  const setsCsv = rawSet || lastGoodCsvs.sets;
+
   const hasTotalError = !mensCsv && !womensCsv && !liveCsv;
-  const hasPartialError =
-    !hasTotalError && (!mensCsv || !womensCsv || !liveCsv || !setsCsv);
+  if (hasTotalError) {
+    return cachedData && cachedDirectory
+      ? {
+          full: cachedData,
+          directory: cachedDirectory,
+          etag: cachedEtag,
+          fetchedAt: lastFetchTime,
+        }
+      : null;
+  }
+
+  // Raw CSV byte-hash skip: avoid full recomputation when upstream sheets haven't changed
+  const rawHash = crypto
+    .createHash("sha256")
+    .update(mensCsv)
+    .update("\0")
+    .update(womensCsv)
+    .update("\0")
+    .update(liveCsv)
+    .update("\0")
+    .update(setsCsv)
+    .digest("hex");
+
+  if (rawHash === lastRawPayloadHash && cachedData && cachedDirectory) {
+    lastFetchTime = Date.now();
+    return {
+      full: cachedData,
+      directory: cachedDirectory,
+      etag: cachedEtag,
+      fetchedAt: lastFetchTime,
+    };
+  }
+
+  const hasPartialError = !mensCsv || !womensCsv || !liveCsv || !setsCsv;
 
   const parsedState = computeAllState({
     rM: mensCsv,
     rF: womensCsv,
     rLive: liveCsv,
     rSet: setsCsv,
-    hasTotalError,
+    hasTotalError: false,
     hasPartialError,
   });
 
-  cachedData = parsedState;
-  lastFetchTime = Date.now();
-  return cachedData;
+  const integrity = validateMinimumFeedIntegrity(
+    { rM: mensCsv, rF: womensCsv, rLive: liveCsv, rSet: setsCsv },
+    parsedState,
+    cachedData,
+  );
+  const degradation = isDegradedSnapshotUpdate(cachedData, parsedState);
+
+  if ((!integrity.ok || degradation.degraded) && cachedData && cachedDirectory) {
+    console.warn(
+      `[snapshot] Rejected degraded update: ${degradation.reason || integrity.reason}`,
+    );
+    lastFetchTime = Date.now();
+    return {
+      full: cachedData,
+      directory: cachedDirectory,
+      etag: cachedEtag,
+      fetchedAt: lastFetchTime,
+    };
+  }
+
+  if (rawM) lastGoodCsvs.mens = rawM;
+  if (rawF) lastGoodCsvs.womens = rawF;
+  if (rawLive) lastGoodCsvs.live = rawLive;
+  if (rawSet) lastGoodCsvs.sets = rawSet;
+
+  const now = Date.now();
+  const fullState: ASRDataContext = {
+    ...parsedState,
+    lastUpdated: now,
+  };
+  const directoryState = serializeDirectorySnapshot(fullState);
+  const nextEtag = `"${rawHash.slice(0, 16)}"`;
+
+  cachedData = fullState;
+  cachedDirectory = directoryState;
+  cachedEtag = nextEtag;
+  lastRawPayloadHash = rawHash;
+  lastFetchTime = now;
+
+  return {
+    full: fullState,
+    directory: directoryState,
+    etag: nextEtag,
+    fetchedAt: now,
+  };
 }
 
-async function ensureCachedData(): Promise<ASRDataContext | null> {
-  const timeSinceLastFetch = Date.now() - lastFetchTime;
-  if (cachedData && timeSinceLastFetch <= 5 * 60 * 1000) {
-    return cachedData;
+export async function getServerSnapshot(options?: {
+  forceRefresh?: boolean;
+}): Promise<ServerSnapshotBundle | null> {
+  const forceRefresh = Boolean(options?.forceRefresh);
+  const ageMs = Date.now() - lastFetchTime;
+
+  if (!forceRefresh && cachedData && cachedDirectory) {
+    if (ageMs <= SNAPSHOT_TTL_MS) {
+      return {
+        full: cachedData,
+        directory: cachedDirectory,
+        etag: cachedEtag,
+        fetchedAt: lastFetchTime,
+      };
+    }
+    // Stale-while-revalidate: serve warm cache immediately and trigger background refresh
+    if (!inflightFetch) {
+      inflightFetch = fetchSheets().finally(() => {
+        inflightFetch = null;
+      });
+    }
+    return {
+      full: cachedData,
+      directory: cachedDirectory,
+      etag: cachedEtag,
+      fetchedAt: lastFetchTime,
+    };
   }
+
   if (!inflightFetch) {
     inflightFetch = fetchSheets().finally(() => {
       inflightFetch = null;
@@ -114,13 +265,29 @@ async function ensureCachedData(): Promise<ASRDataContext | null> {
   return inflightFetch;
 }
 
+export function getSnapshotHealth() {
+  return {
+    warmed: Boolean(cachedData),
+    etag: cachedEtag || null,
+    fetchedAt: lastFetchTime || null,
+    players: Array.isArray(cachedData?.data) ? cachedData.data.length : 0,
+    challenges: Array.isArray(cachedData?.masterSkillList)
+      ? cachedData.masterSkillList.length
+      : 0,
+    setters: Array.isArray(cachedData?.settersWithImpact)
+      ? cachedData.settersWithImpact.length
+      : 0,
+  };
+}
+
 export async function getPageMeta(
   urlPath: string,
   searchParams: URLSearchParams,
-  includeInitialData: boolean = true,
+  includeInitialData: boolean = false,
 ): Promise<MetaData> {
+  let snapshotBundle: ServerSnapshotBundle | null = null;
   try {
-    await ensureCachedData();
+    snapshotBundle = await getServerSnapshot();
   } catch (e) {
     console.error("Meta fetch failed", e);
   }
@@ -128,10 +295,12 @@ export async function getPageMeta(
   const baseTitle = "APEX SKILL RUN";
   const baseDesc = "FINDING THE HIGHEST SKILLED HUMANS IRL 🌎 🌍 🌏";
 
-  if (!cachedData) return { title: baseTitle, description: baseDesc };
+  const activeData = snapshotBundle?.full || cachedData;
+  if (!activeData) return { title: baseTitle, description: baseDesc };
 
   let title = baseTitle;
   let description = baseDesc;
+  let notFound = false;
   let ogType: MetaData["ogType"];
   let ogStats: { value: string; label: string }[] | undefined;
   let ogMapCoords: [number, number] | null = null;
@@ -141,7 +310,7 @@ export async function getPageMeta(
     const eventType = searchParams.get("mode") || searchParams.get("eventType") || "all-time";
 
     const masterSkillMap = new Map<string, any>();
-    (cachedData.masterSkillList || []).forEach((s: any) => {
+    (activeData.masterSkillList || []).forEach((s: any) => {
       if (s?.name) masterSkillMap.set(String(s.name).toUpperCase(), s);
     });
 
@@ -150,13 +319,13 @@ export async function getPageMeta(
       const isAllTime = eventType === "all-time";
 
       const rankData = isAllTime
-        ? cachedData.data || []
+        ? activeData.data || []
         : eventType === "2026"
-          ? cachedData.season26Data || []
-          : cachedData.openData || [];
+          ? activeData.season26Data || []
+          : activeData.openData || [];
       const player =
         rankData.find((p: PlayerProfile) => normalizeName(p.name || "") === slug) ||
-        (cachedData.data || []).find(
+        (activeData.data || []).find(
           (p: PlayerProfile) => normalizeName(p.name || "") === slug,
         );
 
@@ -165,10 +334,10 @@ export async function getPageMeta(
         const titlePrefix = flags ? `${flags} ` : "";
         title = `${titlePrefix}${player.name.toUpperCase()}`;
         const leaderboards = isAllTime
-          ? cachedData.playerLB_AT
+          ? activeData.playerLB_AT
           : eventType === "2026"
-            ? cachedData.playerLB_2026
-            : cachedData.playerLB_OP;
+            ? activeData.playerLB_2026
+            : activeData.playerLB_OP;
         const gender = player.gender || "M";
         const pKey = player.pKey || normalizeName(player.name || "");
         const lbEntry = (leaderboards as any)?.[gender]?.[pKey];
@@ -201,7 +370,7 @@ export async function getPageMeta(
           description = `OPEN STATS: ${rating} RATING | OPEN RANK: ${rank || "UR"} | GYM: ${gym}`.toUpperCase();
         }
 
-        const setterData = (cachedData.settersWithImpact as any[])?.find(
+        const setterData = (activeData.settersWithImpact as any[])?.find(
           (s) => normalizeName(s.name) === slug,
         );
         const setsCount = setterData?.sets || 0;
@@ -226,10 +395,10 @@ export async function getPageMeta(
         const completedWithCoords: any[] = [];
         masterSkillMap.forEach((mSkill, upperName) => {
           const hasSent =
-            cachedData?.lbAT?.M?.[upperName]?.[pKey] ||
-            cachedData?.lbAT?.F?.[upperName]?.[pKey] ||
-            cachedData?.lbSeason26?.M?.[upperName]?.[pKey] ||
-            cachedData?.lbSeason26?.F?.[upperName]?.[pKey];
+            activeData?.lbAT?.M?.[upperName]?.[pKey] ||
+            activeData?.lbAT?.F?.[upperName]?.[pKey] ||
+            activeData?.lbSeason26?.M?.[upperName]?.[pKey] ||
+            activeData?.lbSeason26?.F?.[upperName]?.[pKey];
           if (
             hasSent &&
             Array.isArray(mSkill.parsedCoords) &&
@@ -245,14 +414,18 @@ export async function getPageMeta(
           completedWithCoords.length > 0
             ? completedWithCoords[0].parsedCoords
             : null;
+      } else {
+        notFound = true;
+        title = "PLAYER NOT FOUND — APEX SKILL RUN";
+        description = "THE REQUESTED PLAYER PROFILE COULD NOT BE FOUND.";
       }
     } else if (parts[0] === "setters" && parts[1]) {
       const slug = normalizeName(decodeURIComponent(parts[1]));
       const setter: any =
-        (cachedData.settersWithImpact as any[])?.find(
+        (activeData.settersWithImpact as any[])?.find(
           (s) => normalizeName(s.name || "") === slug,
-        ) || (cachedData.setterMet as any)?.[slug];
-      const athleteMeta: any = (cachedData.atMet as any)?.[slug];
+        ) || (activeData.setterMet as any)?.[slug];
+      const athleteMeta: any = (activeData.atMet as any)?.[slug];
 
       if (setter || athleteMeta) {
         const displayName = setter?.name || athleteMeta?.name || decodeURIComponent(parts[1]);
@@ -280,7 +453,7 @@ export async function getPageMeta(
           ogStats.push({ value: coins.toFixed(2), label: "COIN" });
         }
 
-        const authoredWithCoords = (cachedData.masterSkillList || []).filter(
+        const authoredWithCoords = (activeData.masterSkillList || []).filter(
           (c: any) => {
             if (!Array.isArray(c.parsedCoords) || c.parsedCoords.length !== 2)
               return false;
@@ -301,14 +474,18 @@ export async function getPageMeta(
           authoredWithCoords.length > 0
             ? (authoredWithCoords[0] as any).parsedCoords
             : null;
+      } else {
+        notFound = true;
+        title = "SETTER NOT FOUND — APEX SKILL RUN";
+        description = "THE REQUESTED SETTER PROFILE COULD NOT BE FOUND.";
       }
     } else if ((parts[0] === "challenges" || parts[0] === "map") && parts[1]) {
       const slug = normalizeName(decodeURIComponent(parts[1]));
-      const masterSkill: any = (cachedData.masterSkillList || []).find(
+      const masterSkill: any = (activeData.masterSkillList || []).find(
         (c: any) => normalizeName(c.name || "") === slug,
       );
       const fallbackSkillStr = !masterSkill
-        ? Object.keys(cachedData.cMet || {}).find((c) => normalizeName(c) === slug)
+        ? Object.keys(activeData.cMet || {}).find((c) => normalizeName(c) === slug)
         : undefined;
       const skillStr = masterSkill?.name || fallbackSkillStr;
 
@@ -316,8 +493,8 @@ export async function getPageMeta(
         const upperSkill = String(skillStr).toUpperCase();
         const skillInfo: any =
           masterSkill ||
-          cachedData.cMet?.[upperSkill] ||
-          cachedData.cMet?.[skillStr] ||
+          activeData.cMet?.[upperSkill] ||
+          activeData.cMet?.[skillStr] ||
           {};
         const flags = getCombinedFlags(skillInfo).trim();
         const titlePrefix = flags ? `${flags} ` : "";
@@ -338,6 +515,10 @@ export async function getPageMeta(
           Array.isArray(skillInfo.parsedCoords) && skillInfo.parsedCoords.length === 2
             ? skillInfo.parsedCoords
             : null;
+      } else {
+        notFound = true;
+        title = "CHALLENGE NOT FOUND — APEX SKILL RUN";
+        description = "THE REQUESTED CHALLENGE COULD NOT BE FOUND.";
       }
     } else if ((parts[0] === "gyms" || parts[0] === "teams") && parts[1]) {
       const slug = normalizeName(decodeURIComponent(parts[1]));
@@ -351,7 +532,7 @@ export async function getPageMeta(
             : "allTime";
 
       const findInPool = (cat: "gyms" | "teams", ctx: string) => {
-        const list: any[] = (cachedData?.teamsAggregated as any)?.[cat]?.[ctx] || [];
+        const list: any[] = (activeData?.teamsAggregated as any)?.[cat]?.[ctx] || [];
         const idx = list.findIndex((t) => normalizeName(t?.name || "") === slug);
         if (idx === -1) return null;
         let tieRank = 1;
@@ -388,6 +569,10 @@ export async function getPageMeta(
           { value: String(playersCount), label: "PLAYERS" },
           { value: String(sendsCount), label: "SENDS" },
         ];
+      } else {
+        notFound = true;
+        title = `${primaryCat === "gyms" ? "GYM" : "TEAM"} NOT FOUND — APEX SKILL RUN`;
+        description = "THE REQUESTED AFFILIATION COULD NOT BE FOUND.";
       }
     } else if (parts[0] === "regions" && parts[1]) {
       const rawRegion = decodeURIComponent(parts[1]).trim();
@@ -407,7 +592,7 @@ export async function getPageMeta(
           : getCombinedFlags(rawRegion).trim();
       const titlePrefix = flag && flag !== "🏳️" ? `${flag} ` : "";
 
-      const matchingSkills = (cachedData.masterSkillList || []).filter((c: any) => {
+      const matchingSkills = (activeData.masterSkillList || []).filter((c: any) => {
         const locStr = formatLocation(c);
         if (!locStr || locStr === "UNKNOWN") return false;
         const stripped = locStr
@@ -454,32 +639,85 @@ export async function getPageMeta(
       parts[0] === "map" ||
       parts[0] === "hof"
     ) {
-      const kpi: any = cachedData.kpiStats || {};
-      const totalPlayers = Number(kpi.totalAthletes || (cachedData.data || []).length || 0);
+      const kpi: any = activeData.kpiStats || {};
+      const totalPlayers = Number(kpi.totalAthletes || kpi.players || (activeData.data || []).length || 0);
       const totalSkills = Number(
-        kpi.totalSkills || (cachedData.masterSkillList || []).length || 0,
+        kpi.totalSkills || kpi.challenges || (activeData.masterSkillList || []).length || 0,
       );
-      const totalRuns = Number(kpi.totalRuns || 0);
-      const totalCountries = Number(kpi.totalCountries || 0);
+      const totalRuns = Number(kpi.totalRuns || kpi.sends || 0);
+      const totalCountries = Number(kpi.totalCountries || kpi.countries || 0);
 
-      if (parts[0] === "rankings") {
+      const setterFilter = searchParams.get("setter");
+      const countryFilter = searchParams.get("country");
+      const cityFilter = searchParams.get("city");
+
+      if (
+        (parts[0] === "challenges" || parts[0] === "map") &&
+        (setterFilter || countryFilter || cityFilter)
+      ) {
+        const filtered = filterChallengesByLocationAndSetter(
+          activeData.masterSkillList || [],
+          { setter: setterFilter, country: countryFilter, city: cityFilter },
+        );
+        const filteredSends = filtered.reduce(
+          (sum: number, c: any) => sum + Number(c.totalAllTimeRuns || c.totalRuns || 0),
+          0,
+        );
+        const setterNorm = setterFilter ? normalizeName(setterFilter) : "";
+        const setterDisplay =
+          (setterNorm &&
+            ((activeData.setterMet as any)?.[setterNorm]?.name ||
+              (activeData.atMet as any)?.[setterNorm]?.name)) ||
+          setterFilter;
+
+        const scopeParts = [
+          setterDisplay ? `SET BY ${String(setterDisplay).toUpperCase()}` : null,
+          cityFilter ? cityFilter.toUpperCase() : null,
+          countryFilter ? countryFilter.toUpperCase() : null,
+        ].filter(Boolean);
+
+        title = `CHALLENGES · ${scopeParts.join(" · ")} — APEX SKILL RUN`;
+        description = `CHALLENGES: ${filtered.length} | SENDS: ${filteredSends} | APEX SKILL RUN`;
+        ogType = "directory";
+        ogStats = [
+          { value: String(filtered.length), label: "CHALLENGES" },
+          { value: String(filteredSends), label: "SENDS" },
+        ];
+        const firstCoords = filtered.find(
+          (c: any) => Array.isArray(c.parsedCoords) && c.parsedCoords.length === 2,
+        );
+        ogMapCoords = firstCoords ? (firstCoords as any).parsedCoords : null;
+      } else if (parts[0] === "rankings") {
         title = "GLOBAL RANKINGS — APEX SKILL RUN";
         description = `PLAYERS: ${totalPlayers} | CHALLENGES: ${totalSkills} | SENDS: ${totalRuns} | COUNTRIES: ${totalCountries}`;
+        ogType = "directory";
+        ogStats = [
+          { value: String(totalSkills), label: "CHALLENGES" },
+          { value: String(totalPlayers), label: "PLAYERS" },
+          { value: String(totalRuns), label: "SENDS" },
+          { value: String(totalCountries), label: "COUNTRIES" },
+        ];
       } else if (parts[0] === "hof") {
         title = "HALL OF FAME — APEX SKILL RUN";
         description = `ALL-TIME CHAMPIONS & WORLD RECORDS | PLAYERS: ${totalPlayers} | SENDS: ${totalRuns}`;
+        ogType = "directory";
+        ogStats = [
+          { value: String(totalSkills), label: "CHALLENGES" },
+          { value: String(totalPlayers), label: "PLAYERS" },
+          { value: String(totalRuns), label: "SENDS" },
+          { value: String(totalCountries), label: "COUNTRIES" },
+        ];
       } else {
         title = "CHALLENGE MAP — APEX SKILL RUN";
         description = `CHALLENGES: ${totalSkills} | SENDS: ${totalRuns} | COUNTRIES: ${totalCountries}`;
+        ogType = "directory";
+        ogStats = [
+          { value: String(totalSkills), label: "CHALLENGES" },
+          { value: String(totalPlayers), label: "PLAYERS" },
+          { value: String(totalRuns), label: "SENDS" },
+          { value: String(totalCountries), label: "COUNTRIES" },
+        ];
       }
-
-      ogType = "directory";
-      ogStats = [
-        { value: String(totalSkills), label: "CHALLENGES" },
-        { value: String(totalPlayers), label: "PLAYERS" },
-        { value: String(totalRuns), label: "SENDS" },
-        { value: String(totalCountries), label: "COUNTRIES" },
-      ];
     }
   } catch (e) {
     console.error("Meta evaluation error", e);
@@ -488,7 +726,8 @@ export async function getPageMeta(
   return {
     title,
     description,
-    initialData: includeInitialData ? cachedData : undefined,
+    notFound,
+    initialData: includeInitialData ? (snapshotBundle?.directory || activeData) : undefined,
     ogType,
     ogStats,
     ogMapCoords,

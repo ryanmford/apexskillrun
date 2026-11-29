@@ -1,5 +1,5 @@
 export const CONFIG = {
-  SNAPSHOT_KEY: "asr_data_vault_v1_integrated_v64_fix_open",
+  SNAPSHOT_KEY: "asr_data_vault_v1_integrated_v65_skill_run",
   PREFS_KEY: "asr_user_prefs_v1",
   REFRESH_INTERVAL: 300000, // 5 mins
   SKOOL_LINK:

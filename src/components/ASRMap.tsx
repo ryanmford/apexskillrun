@@ -6,12 +6,22 @@ import React, {
   forwardRef,
   useMemo,
   useCallback,
+  useState,
 } from "react";
 import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
-import { Crosshair, Layers, RotateCcw } from "lucide-react";
+import {
+  Crosshair,
+  Compass,
+  Navigation,
+  Layers,
+  RotateCcw,
+  AlertCircle,
+  X,
+} from "lucide-react";
 import { SkillData } from "../types";
 import { useAppStore } from "../store/useAppStore";
+import { useUserLocation } from "../hooks/useUserLocation";
 import { cn } from "../lib/asr-utils";
 import { getMapboxAccessToken, getMapboxGlStyleUrl } from "../lib/mapbox";
 import {
@@ -123,22 +133,66 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
     const styleLoadedRef = useRef(false);
     const userMarkerRef = useRef<mapboxgl.Marker | null>(null);
     const headingWrapRef = useRef<HTMLDivElement | null>(null);
-    const watchIdRef = useRef<number | null>(null);
     const currentStyleKeyRef = useRef<string>("");
+    const programmaticCameraRef = useRef(false);
+
+    const [cameraBearing, setCameraBearing] = useState(0);
+    const [cameraPitch, setCameraPitch] = useState(0);
 
     const activeSkillId = useAppStore((s) => s.activeSkillId);
-    const userLocation = useAppStore((s) => s.userLocation);
-    const setUserLocation = useAppStore((s) => s.setUserLocation);
-    const userLocationAccuracy = useAppStore((s) => s.userLocationAccuracy);
-    const setUserLocationAccuracy = useAppStore((s) => s.setUserLocationAccuracy);
-    const isMapLocating = useAppStore((s) => s.isMapLocating);
-    const setIsMapLocating = useAppStore((s) => s.setIsMapLocating);
     const setIsMapReady = useAppStore((s) => s.setIsMapReady);
     const mapViewport = useAppStore((s) => s.mapViewport);
     const setMapViewport = useAppStore((s) => s.setMapViewport);
     const mapLayerMode = useAppStore((s) => s.mapLayerMode);
     const setMapLayerMode = useAppStore((s) => s.setMapLayerMode);
-    const setSkillSortMode = useAppStore((s) => s.setSkillSortMode);
+
+    const getMapPadding = useCallback(() => {
+      const isDesktop = typeof window !== "undefined" && window.innerWidth >= 768;
+      return {
+        top: 64,
+        right: 56,
+        bottom: isDesktop ? 56 : 180,
+        left: isDesktop && isSidebarOpen ? 460 : 48,
+      };
+    }, [isSidebarOpen]);
+
+    const {
+      userLocation,
+      userLocationAccuracy,
+      isLocating,
+      trackingMode,
+      heading,
+      geoError,
+      clearGeoError,
+      acquireLocation,
+      cycleTrackingMode,
+      stopTracking,
+    } = useUserLocation({
+      onFirstFix: ([lat, lng]) => {
+        const map = mapRef.current;
+        if (!map) return;
+        programmaticCameraRef.current = true;
+        map.flyTo({
+          center: [lng, lat],
+          zoom: Math.max(map.getZoom(), 13),
+          padding: getMapPadding(),
+          duration: 750,
+        });
+      },
+      onFollowUpdate: ([lat, lng]) => {
+        const map = mapRef.current;
+        if (!map) return;
+        programmaticCameraRef.current = true;
+        map.easeTo({
+          center: [lng, lat],
+          padding: getMapPadding(),
+          duration: 350,
+        });
+      },
+    });
+
+    const stopTrackingRef = useRef(stopTracking);
+    stopTrackingRef.current = stopTracking;
 
     // Refs to keep Mapbox event listeners fresh without re-binding
     const callbacksRef = useRef({
@@ -184,16 +238,6 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
 
     const latestGeoRef = useRef({ challengesGeoJson, selectedGeoJson, accuracyGeoJson });
     latestGeoRef.current = { challengesGeoJson, selectedGeoJson, accuracyGeoJson };
-
-    const getMapPadding = useCallback(() => {
-      const isDesktop = typeof window !== "undefined" && window.innerWidth >= 768;
-      return {
-        top: 64,
-        right: 56,
-        bottom: isDesktop ? 56 : 180,
-        left: isDesktop && isSidebarOpen ? 460 : 48,
-      };
-    }, [isSidebarOpen]);
 
     const emitBounds = useCallback((map: mapboxgl.Map) => {
       const b = map.getBounds();
@@ -440,7 +484,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         minZoom: 1.2,
         maxZoom: 19,
         attributionControl: false,
-        pitchWithRotate: false,
+        pitchWithRotate: true,
       });
 
       map.addControl(
@@ -457,8 +501,26 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         emitBounds(map);
       });
 
+      // Break follow/compass tracking cleanly if the user manually pans or rotates
+      map.on("dragstart", () => {
+        if (!programmaticCameraRef.current) {
+          stopTrackingRef.current();
+        }
+      });
+
+      map.on("rotate", () => {
+        setCameraBearing(map.getBearing());
+      });
+
+      map.on("pitch", () => {
+        setCameraPitch(map.getPitch());
+      });
+
       map.on("moveend", () => {
+        programmaticCameraRef.current = false;
         emitBounds(map);
+        setCameraBearing(map.getBearing());
+        setCameraPitch(map.getPitch());
         const c = map.getCenter();
         setMapViewport({
           center: [c.lat, c.lng],
@@ -553,10 +615,6 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         styleLoadedRef.current = false;
         userMarkerRef.current?.remove();
         userMarkerRef.current = null;
-        if (watchIdRef.current !== null && navigator.geolocation) {
-          navigator.geolocation.clearWatch(watchIdRef.current);
-          watchIdRef.current = null;
-        }
         map.remove();
         mapRef.current = null;
       };
@@ -620,29 +678,43 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       }
     }, [userLocation, accuracyGeoJson, theme]);
 
-    // Device compass POV heading cone listener
+    // Rotate user puck POV heading cone & sync map bearing when in Compass mode
     useEffect(() => {
-      if (!userLocation) return;
-      const handleOrientation = (e: DeviceOrientationEvent) => {
-        const webkitHeading = (e as unknown as { webkitCompassHeading?: number })
-          .webkitCompassHeading;
-        const heading =
-          typeof webkitHeading === "number"
-            ? webkitHeading
-            : typeof e.alpha === "number"
-              ? 360 - e.alpha
-              : null;
-        if (heading !== null && headingWrapRef.current) {
-          const norm = normalizeHeading(heading);
-          headingWrapRef.current.style.opacity = "1";
-          headingWrapRef.current.style.transform = `rotate(${norm}deg)`;
-        }
-      };
-      window.addEventListener("deviceorientation", handleOrientation, true);
-      return () => {
-        window.removeEventListener("deviceorientation", handleOrientation, true);
-      };
-    }, [userLocation]);
+      if (heading === null) return;
+      const map = mapRef.current;
+      const mapBearing = map ? map.getBearing() : 0;
+
+      if (headingWrapRef.current) {
+        // Keep heading cone accurate relative to current map rotation
+        const relativeDeg = normalizeHeading(heading - mapBearing);
+        headingWrapRef.current.style.opacity = "1";
+        headingWrapRef.current.style.transform = `rotate(${relativeDeg}deg)`;
+      }
+
+      if (trackingMode === "compass" && map) {
+        programmaticCameraRef.current = true;
+        map.easeTo({
+          bearing: heading,
+          duration: 160,
+          easing: (t) => t,
+        });
+      }
+    }, [heading, trackingMode, cameraBearing]);
+
+    // Reset bearing cleanly if leaving compass mode back to idle
+    const resetNorth = useCallback(() => {
+      const map = mapRef.current;
+      if (!map) return;
+      if (trackingMode === "compass") {
+        stopTracking();
+      }
+      programmaticCameraRef.current = true;
+      map.easeTo({
+        bearing: 0,
+        pitch: 0,
+        duration: 450,
+      });
+    }, [stopTracking, trackingMode]);
 
     // Auto-frame map when search query narrows challenges cleanly
     const prevSearchRef = useRef(searchQuery || "");
@@ -691,6 +763,8 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         map.flyTo({
           center: DEFAULT_WORLD_CENTER,
           zoom: DEFAULT_WORLD_ZOOM,
+          bearing: 0,
+          pitch: 0,
           duration: 600,
         });
         return;
@@ -715,59 +789,23 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
     }, [challenges, getMapPadding]);
 
     const locateUser = useCallback(() => {
-      if (typeof navigator === "undefined" || !navigator.geolocation) return;
-      setIsMapLocating(true);
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const lat = pos.coords.latitude;
-          const lng = pos.coords.longitude;
-          setUserLocation([lat, lng]);
-          setUserLocationAccuracy(pos.coords.accuracy || null);
-          setSkillSortMode("nearest");
-          setIsMapLocating(false);
-          mapRef.current?.flyTo({
-            center: [lng, lat],
-            zoom: 12.5,
-            padding: getMapPadding(),
-            duration: 750,
-          });
-
-          if (watchIdRef.current === null) {
-            watchIdRef.current = navigator.geolocation.watchPosition(
-              (watchPos) => {
-                setUserLocation([
-                  watchPos.coords.latitude,
-                  watchPos.coords.longitude,
-                ]);
-                setUserLocationAccuracy(watchPos.coords.accuracy || null);
-              },
-              () => {
-                // ignore background watch errors
-              },
-              { enableHighAccuracy: true, maximumAge: 15000, timeout: 15000 },
-            );
-          }
-        },
-        () => {
-          setIsMapLocating(false);
-        },
-        { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 },
-      );
-    }, [
-      getMapPadding,
-      setIsMapLocating,
-      setSkillSortMode,
-      setUserLocation,
-      setUserLocationAccuracy,
-    ]);
+      if (!userLocation) {
+        acquireLocation("follow");
+      } else {
+        cycleTrackingMode();
+      }
+    }, [acquireLocation, cycleTrackingMode, userLocation]);
 
     useImperativeHandle(
       ref,
       () => ({
         resetView: () => {
+          stopTracking();
           mapRef.current?.flyTo({
             center: DEFAULT_WORLD_CENTER,
             zoom: DEFAULT_WORLD_ZOOM,
+            bearing: 0,
+            pitch: 0,
             duration: 650,
           });
         },
@@ -804,10 +842,19 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
           });
         },
       }),
-      [fitToChallenges, getMapPadding, locateUser, userLocation],
+      [fitToChallenges, getMapPadding, locateUser, stopTracking, userLocation],
     );
 
     const isDarkControl = theme === "dark" || mapLayerMode === "satellite";
+    const showNorthReset =
+      Math.abs(cameraBearing) > 1.5 || Math.abs(cameraPitch) > 1.5;
+
+    const locateTitle =
+      trackingMode === "compass"
+        ? "Compass lock active (tap to unlock)"
+        : trackingMode === "follow"
+          ? "Following GPS (tap for compass heading lock)"
+          : "Locate me";
 
     return (
       <div
@@ -816,26 +863,96 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       >
         <div ref={containerRef} className="w-full h-full" />
 
+        {/* Non-blocking Geolocation Error Toast */}
+        {geoError && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={cn(
+              "absolute top-4 left-1/2 -translate-x-1/2 z-30 max-w-[90vw] sm:max-w-md px-3.5 py-2.5 rounded-2xl border shadow-xl backdrop-blur-xl flex items-center gap-2.5 text-xs font-semibold animate-in fade-in slide-in-from-top-2 duration-200",
+              isDarkControl
+                ? "bg-zinc-950/92 border-rose-500/35 text-zinc-100"
+                : "bg-white/95 border-rose-500/35 text-zinc-900",
+            )}
+          >
+            <AlertCircle size={16} className="text-rose-500 shrink-0" />
+            <span className="leading-snug">{geoError}</span>
+            <button
+              type="button"
+              onClick={clearGeoError}
+              aria-label="Dismiss location message"
+              className="p-1 rounded-lg opacity-60 hover:opacity-100 transition-opacity shrink-0"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
+
         {/* Map Controls Stack (Top-Right) */}
         <div className="absolute top-4 right-3 sm:right-4 z-20 flex flex-col gap-2 pointer-events-auto">
           <button
             type="button"
-            onClick={locateUser}
-            aria-label="Center on my location"
-            title="Locate me"
+            onClick={cycleTrackingMode}
+            aria-label={locateTitle}
+            title={locateTitle}
             className={cn(
               "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-lg transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 backdrop-blur-xl",
-              isMapLocating
+              isLocating
                 ? "bg-purple-600 border-purple-400 text-white animate-pulse"
-                : userLocation
-                  ? "bg-purple-600 border-purple-400 text-white"
-                  : isDarkControl
-                    ? "bg-zinc-950/85 border-white/15 text-zinc-200 hover:text-white"
-                    : "bg-white/90 border-black/10 text-zinc-800 hover:text-black",
+                : trackingMode === "compass"
+                  ? "bg-purple-600 border-purple-300 text-white ring-2 ring-purple-400/50"
+                  : trackingMode === "follow"
+                    ? "bg-purple-600 border-purple-400 text-white"
+                    : userLocation
+                      ? isDarkControl
+                        ? "bg-zinc-950/90 border-purple-500/50 text-purple-400 hover:text-purple-300"
+                        : "bg-white/95 border-purple-500/50 text-purple-600 hover:text-purple-700"
+                      : isDarkControl
+                        ? "bg-zinc-950/85 border-white/15 text-zinc-200 hover:text-white"
+                        : "bg-white/90 border-black/10 text-zinc-800 hover:text-black",
             )}
           >
-            <Crosshair size={18} strokeWidth={2.3} />
+            {trackingMode === "compass" ? (
+              <Compass size={19} strokeWidth={2.3} />
+            ) : trackingMode === "follow" ? (
+              <Navigation size={18} strokeWidth={2.3} className="fill-current" />
+            ) : (
+              <Crosshair size={18} strokeWidth={2.3} />
+            )}
           </button>
+
+          {showNorthReset && (
+            <button
+              type="button"
+              onClick={resetNorth}
+              aria-label="Reset map orientation to North"
+              title="Reset to North"
+              className={cn(
+                "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-lg transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 backdrop-blur-xl",
+                isDarkControl
+                  ? "bg-zinc-950/85 border-white/15 text-zinc-100 hover:text-white"
+                  : "bg-white/92 border-black/10 text-zinc-900 hover:text-black",
+              )}
+            >
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                style={{
+                  transform: `rotate(${-cameraBearing}deg)`,
+                  transition: "transform 120ms linear",
+                }}
+              >
+                <path d="M12 2L15.5 12H8.5L12 2Z" fill="#f43f5e" />
+                <path
+                  d="M12 22L8.5 12H15.5L12 22Z"
+                  fill={isDarkControl ? "#e4e4e7" : "#52525b"}
+                />
+                <circle cx="12" cy="12" r="2" fill={isDarkControl ? "#09090b" : "#ffffff"} />
+              </svg>
+            </button>
+          )}
 
           <button
             type="button"

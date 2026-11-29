@@ -1,16 +1,36 @@
 import React, { useMemo, useContext, useState, useRef } from "react";
-import { cn } from "../../lib/asr-utils";
+import { cn, getSkillTierConfig } from "../../lib/asr-utils";
 import { parseSafeDate } from "../../lib/asr-data";
 import { ThemeContext } from "../../theme-context";
-import { motion, AnimatePresence } from "motion/react";
 import { ASREmptyState } from "../common/ASREmptyState";
 
+interface ActivityItem {
+  date?: string | null;
+  points?: number | string | null;
+  pts?: number | string | null;
+  skillPoints?: number | string | null;
+}
+
 interface ActivityChartProps {
-  sends: { date?: string | null }[];
+  sends: ActivityItem[];
   type?: "send" | "set" | "challenge";
   themeColor?: "blue" | "emerald" | "pink";
   isLoading?: boolean;
 }
+
+interface WeekBucket {
+  count: number;
+  dateStr: string;
+  tierCounts: Record<string, number>;
+}
+
+const TIER_META = [
+  { id: "1-20", label: "ENTRY", dot: "bg-emerald-500", color: "text-emerald-500" },
+  { id: "21-40", label: "CORE", dot: "bg-sky-500", color: "text-sky-500" },
+  { id: "41-60", label: "SOLID", dot: "bg-amber-500", color: "text-amber-500" },
+  { id: "61-80", label: "HARD", dot: "bg-rose-500", color: "text-rose-500" },
+  { id: "81-100", label: "APEX", dot: "bg-purple-500", color: "text-purple-500" },
+] as const;
 
 export const ASRWeeklyActivityChart = ({
   sends,
@@ -19,16 +39,9 @@ export const ASRWeeklyActivityChart = ({
   isLoading = false,
 }: ActivityChartProps) => {
   const theme = useContext(ThemeContext);
-  const wrapperRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const [hoverData, setHoverData] = useState<{
-    count: number;
-    weekIdx: number;
-    dateStr: string;
-    x: number;
-    y: number;
-  } | null>(null);
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const [pinnedIdx, setPinnedIdx] = useState<number | null>(null);
 
   React.useEffect(() => {
     const handleGlobalClick = (e: MouseEvent | TouchEvent) => {
@@ -36,13 +49,12 @@ export const ASRWeeklyActivityChart = ({
         containerRef.current &&
         !containerRef.current.contains(e.target as Node)
       ) {
-        setHoverData(null);
+        setPinnedIdx(null);
       }
     };
-    
+
     document.addEventListener("mousedown", handleGlobalClick);
     document.addEventListener("touchstart", handleGlobalClick, { passive: true });
-    
     return () => {
       document.removeEventListener("mousedown", handleGlobalClick);
       document.removeEventListener("touchstart", handleGlobalClick);
@@ -51,27 +63,27 @@ export const ASRWeeklyActivityChart = ({
 
   const { weeks, totalRuns, t1, t2, t3 } = useMemo(() => {
     const today = new Date();
-    // Reset today to midnight for precise math
     today.setHours(0, 0, 0, 0);
 
     const finalTotalWeeks = 52;
 
-    const weekCounts = new Array(finalTotalWeeks).fill(0).map((_, i) => {
-      const diffWeeks = (finalTotalWeeks - 1) - i;
-      const wStart = new Date(today);
-      wStart.setDate(today.getDate() - today.getDay() - diffWeeks * 7);
-      const wEnd = new Date(wStart);
-      wEnd.setDate(wStart.getDate() + 6);
-      return {
-        count: 0,
-        dateStr: `week of ${wStart.toLocaleDateString("en-US", { month: "long", day: "numeric" })}`,
-      };
-    });
+    const weekCounts: WeekBucket[] = new Array(finalTotalWeeks)
+      .fill(0)
+      .map((_, i) => {
+        const diffWeeks = finalTotalWeeks - 1 - i;
+        const wStart = new Date(today);
+        wStart.setDate(today.getDate() - today.getDay() - diffWeeks * 7);
+        return {
+          count: 0,
+          dateStr: `week of ${wStart.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`,
+          tierCounts: {},
+        };
+      });
 
     let runCount = 0;
 
     sends.forEach((r) => {
-      if (!r.date) return;
+      if (!r?.date) return;
       const parsed = parseSafeDate(r.date);
       if (!parsed) return;
       const d = new Date(parsed);
@@ -89,24 +101,42 @@ export const ASRWeeklyActivityChart = ({
         const diffWeeks = Math.round(diffDays / 7);
 
         if (diffWeeks >= 0 && diffWeeks < finalTotalWeeks) {
-          weekCounts[(finalTotalWeeks - 1) - diffWeeks].count++;
+          const bucket = weekCounts[finalTotalWeeks - 1 - diffWeeks];
+          bucket.count++;
           runCount++;
+
+          const rawLvl = Number(r.points ?? r.skillPoints ?? r.pts ?? 0);
+          if (Number.isFinite(rawLvl) && rawLvl > 0) {
+            const tierId = getSkillTierConfig(Math.round(rawLvl)).id;
+            bucket.tierCounts[tierId] = (bucket.tierCounts[tierId] || 0) + 1;
+          }
         }
       }
     });
 
-    const nonZero = weekCounts.map((w) => w.count).filter((c) => c > 0).sort((a, b) => a - b);
-    let t1Val = 1, t2Val = 2, t3Val = 3;
+    const nonZero = weekCounts
+      .map((w) => w.count)
+      .filter((c) => c > 0)
+      .sort((a, b) => a - b);
+    let t1Val = 1;
+    let t2Val = 2;
+    let t3Val = 3;
     if (nonZero.length > 0) {
       t1Val = nonZero[Math.max(0, Math.ceil(nonZero.length * 0.25) - 1)];
       t2Val = nonZero[Math.max(0, Math.ceil(nonZero.length * 0.5) - 1)];
       t3Val = nonZero[Math.max(0, Math.ceil(nonZero.length * 0.75) - 1)];
-      
+
       if (t2Val <= t1Val) t2Val = t1Val + 1;
       if (t3Val <= t2Val) t3Val = t2Val + 1;
     }
 
-    return { weeks: weekCounts, totalRuns: runCount, t1: t1Val, t2: t2Val, t3: t3Val };
+    return {
+      weeks: weekCounts,
+      totalRuns: runCount,
+      t1: t1Val,
+      t2: t2Val,
+      t3: t3Val,
+    };
   }, [sends]);
 
   const unitMap = {
@@ -126,30 +156,67 @@ export const ASRWeeklyActivityChart = ({
 
   const cssColors = {
     blue: {
-      dark: ["bg-black/5 dark:bg-white/5", "bg-blue-900/60", "bg-blue-700/80", "bg-blue-500"],
-      light: ["bg-black/5 dark:bg-white/5", "bg-blue-200", "bg-blue-400", "bg-blue-500"],
+      dark: [
+        "bg-black/5 dark:bg-white/5",
+        "bg-blue-900/60",
+        "bg-blue-700/80",
+        "bg-blue-500",
+      ],
+      light: [
+        "bg-black/5 dark:bg-white/5",
+        "bg-blue-200",
+        "bg-blue-400",
+        "bg-blue-500",
+      ],
       text: "text-blue-500",
       ring: "ring-blue-500",
-      hoverRing: "md:hover:ring-blue-500"
+      hoverRing: "md:hover:ring-blue-500",
     },
     emerald: {
-      dark: ["bg-black/5 dark:bg-white/5", "bg-emerald-900/60", "bg-emerald-700/80", "bg-emerald-500"],
-      light: ["bg-black/5 dark:bg-white/5", "bg-emerald-200", "bg-emerald-400", "bg-emerald-500"],
+      dark: [
+        "bg-black/5 dark:bg-white/5",
+        "bg-emerald-900/60",
+        "bg-emerald-700/80",
+        "bg-emerald-500",
+      ],
+      light: [
+        "bg-black/5 dark:bg-white/5",
+        "bg-emerald-200",
+        "bg-emerald-400",
+        "bg-emerald-500",
+      ],
       text: "text-emerald-500",
       ring: "ring-emerald-500",
-      hoverRing: "md:hover:ring-emerald-500"
+      hoverRing: "md:hover:ring-emerald-500",
     },
     pink: {
-      dark: ["bg-black/5 dark:bg-white/5", "bg-pink-900/60", "bg-pink-700/80", "bg-pink-500"],
-      light: ["bg-black/5 dark:bg-white/5", "bg-pink-200", "bg-pink-400", "bg-pink-500"],
+      dark: [
+        "bg-black/5 dark:bg-white/5",
+        "bg-pink-900/60",
+        "bg-pink-700/80",
+        "bg-pink-500",
+      ],
+      light: [
+        "bg-black/5 dark:bg-white/5",
+        "bg-pink-200",
+        "bg-pink-400",
+        "bg-pink-500",
+      ],
       text: "text-pink-500",
       ring: "ring-pink-500",
-      hoverRing: "md:hover:ring-pink-500"
-    }
+      hoverRing: "md:hover:ring-pink-500",
+    },
   };
 
   const currentColors = cssColors[themeColor] || cssColors.blue;
-  const activeColorSet = theme === "dark" ? currentColors.dark : currentColors.light;
+  const activeColorSet =
+    theme === "dark" ? currentColors.dark : currentColors.light;
+
+  const activeWeekIdx = hoveredIdx !== null ? hoveredIdx : pinnedIdx;
+  const activeWeek = activeWeekIdx !== null ? weeks[activeWeekIdx] : null;
+  const activeTierBreakdown = activeWeek
+    ? TIER_META.filter((tm) => (activeWeek.tierCounts[tm.id] || 0) > 0)
+    : [];
 
   if (isLoading) {
     return (
@@ -193,36 +260,58 @@ export const ASRWeeklyActivityChart = ({
   }
 
   return (
-    <div ref={wrapperRef} className="flex flex-col gap-2 relative mt-4">
-      <div className="flex justify-between items-end mb-1">
-        <div className="flex items-center gap-3">
-          <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest pl-1">
+    <div ref={containerRef} className="flex flex-col gap-2 relative mt-4">
+      {/* Inline Header & Touch/Pin Readout Bar (Zero Clipping) */}
+      <div className="flex flex-wrap justify-between items-center gap-2 mb-1 min-h-[20px]">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest pl-1 shrink-0">
             52-WEEK ACTIVITY
           </span>
-          <div className="hidden items-center gap-[2px] opacity-60">
-            <div className={cn("w-2 h-2 rounded-[1px]", activeColorSet[0])} title="0" />
-            <div className={cn("w-2 h-2 rounded-[1px]", activeColorSet[1])} title={`1 to ${t1}`} />
-            <div className={cn("w-2 h-2 rounded-[1px]", activeColorSet[2])} title={`${t1+1} to ${t2}`} />
-            <div className={cn("w-2 h-2 rounded-[1px]", activeColorSet[3])} title={`${t3}+`} />
-          </div>
+          {activeWeek && (
+            <span
+              className={cn(
+                "text-[10px] font-mono tabular-nums font-bold uppercase tracking-tight truncate",
+                theme === "dark" ? "text-zinc-200" : "text-zinc-800",
+              )}
+            >
+              <span className={currentColors.text}>
+                {activeWeek.count} {activeWeek.count === 1 ? unit : unitPlural}
+              </span>
+              <span className="opacity-50"> · {activeWeek.dateStr}</span>
+            </span>
+          )}
         </div>
-        <span className="text-[10px] font-mono text-zinc-400">
-          {totalRuns} {totalRuns === 1 ? unit : unitPlural}
-        </span>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {activeTierBreakdown.length > 0 ? (
+            <div className="flex items-center gap-1.5">
+              {activeTierBreakdown.map((tm) => (
+                <span
+                  key={tm.id}
+                  className="inline-flex items-center gap-1 text-[9px] font-mono tabular-nums font-black uppercase"
+                  title={`${tm.label}: ${activeWeek!.tierCounts[tm.id]}`}
+                >
+                  <span className={cn("w-1.5 h-1.5 rounded-full", tm.dot)} />
+                  <span className={tm.color}>{activeWeek!.tierCounts[tm.id]}</span>
+                </span>
+              ))}
+            </div>
+          ) : (
+            <span className="text-[10px] font-mono tabular-nums text-zinc-400">
+              {totalRuns} {totalRuns === 1 ? unit : unitPlural}
+            </span>
+          )}
+        </div>
       </div>
 
-      <div 
-        ref={scrollContainerRef}
-        className="w-full relative pb-1 no-scrollbar"
-      >
+      <div className="w-full relative pb-1 no-scrollbar">
         <div
-          ref={containerRef}
           className="grid gap-[2px] sm:gap-1 relative w-full"
           style={{
             gridTemplateColumns: `repeat(13, minmax(0, 1fr))`,
           }}
           onPointerLeave={(e) => {
-            if (e.pointerType === "mouse") setHoverData(null);
+            if (e.pointerType === "mouse") setHoveredIdx(null);
           }}
         >
           {weeks.map((week, i) => {
@@ -231,56 +320,30 @@ export const ASRWeeklyActivityChart = ({
             else if (week.count > t1 && week.count <= t2) levelIdx = 2;
             else if (week.count > t2) levelIdx = 3;
 
+            const isActive = activeWeekIdx === i;
+            const isPinned = pinnedIdx === i;
+
             return (
-              <div
+              <button
                 key={i}
+                type="button"
+                aria-label={`${week.count} ${week.count === 1 ? unit : unitPlural}, ${week.dateStr}`}
+                title={`${week.count} ${week.count === 1 ? unit : unitPlural} (${week.dateStr})`}
                 className={cn(
-                  "w-full aspect-square rounded-[2px] transition-all duration-200 cursor-crosshair z-10",
-                  "md:hover:ring-2 md:hover:ring-opacity-50 md:hover:scale-125 md:hover:z-20",
+                  "w-full aspect-square rounded-[2px] transition-all duration-150 cursor-pointer z-10 outline-none focus-visible:ring-2",
+                  "md:hover:ring-2 md:hover:ring-opacity-60 md:hover:scale-125 md:hover:z-20",
                   currentColors.hoverRing,
-                  hoverData?.weekIdx === i && `ring-2 ring-opacity-50 scale-125 z-20 ${currentColors.ring}`,
+                  isActive && `ring-2 ring-opacity-80 scale-125 z-20 ${currentColors.ring}`,
+                  isPinned && "ring-offset-1 ring-offset-transparent",
                   activeColorSet[levelIdx],
                 )}
-                onClick={(e) => {
-                  if (!wrapperRef.current) return;
-                  const outerRect = wrapperRef.current.getBoundingClientRect();
-                  const rect = e.currentTarget.getBoundingClientRect();
-
-                  // Keep tooltip safely inside the container bounds horizontally
-                  const rawX = rect.left - outerRect.left + rect.width / 2;
-                  const clampedX = Math.max(
-                    75,
-                    Math.min(outerRect.width - 75, rawX),
-                  );
-
-                  setHoverData({
-                    count: week.count,
-                    weekIdx: i,
-                    dateStr: week.dateStr,
-                    x: clampedX,
-                    y: rect.top - outerRect.top - 8,
-                  });
+                onClick={() => {
+                  setPinnedIdx((prev) => (prev === i ? null : i));
                 }}
                 onPointerEnter={(e) => {
-                  if (e.pointerType !== "mouse") return;
-                  if (!wrapperRef.current) return;
-                  const outerRect = wrapperRef.current.getBoundingClientRect();
-                  const rect = e.currentTarget.getBoundingClientRect();
-
-                  // Keep tooltip safely inside the container bounds horizontally
-                  const rawX = rect.left - outerRect.left + rect.width / 2;
-                  const clampedX = Math.max(
-                    75,
-                    Math.min(outerRect.width - 75, rawX),
-                  );
-
-                  setHoverData({
-                    count: week.count,
-                    weekIdx: i,
-                    dateStr: week.dateStr,
-                    x: clampedX,
-                    y: rect.top - outerRect.top - 8,
-                  });
+                  if (e.pointerType === "mouse") {
+                    setHoveredIdx(i);
+                  }
                 }}
               />
             );
@@ -288,37 +351,18 @@ export const ASRWeeklyActivityChart = ({
         </div>
       </div>
 
-      <AnimatePresence>
-        {hoverData && (
-          <motion.div
-            initial={{ opacity: 0, y: 5, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.95 }}
-            transition={{ duration: 0.15 }}
-            className={cn(
-              "absolute z-50 pointer-events-none transform -translate-x-1/2 -translate-y-full px-2.5 py-1.5 rounded-md text-xs shadow-xl border",
-              theme === "dark"
-                ? "bg-zinc-800 border-zinc-700 text-zinc-200"
-                : "bg-white border-zinc-200 text-zinc-800",
-            )}
-            style={{
-              left: hoverData.x,
-              top: hoverData.y,
-              minWidth: "max-content",
-            }}
-          >
-            <div className="font-bold flex items-center gap-1.5 leading-none mb-1">
-              <span className={currentColors.text}>
-                {hoverData.count} {hoverData.count === 1 ? unit : unitPlural}
-              </span>
-            </div>
-            <div className={cn("text-[10px] leading-none", "theme-text-muted")}>
-              {hoverData.dateStr}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <div className="flex items-center justify-between text-[9px] font-mono uppercase tracking-widest opacity-45 px-0.5">
+        <span>52W AGO</span>
+        <div className="flex items-center gap-1">
+          <span>LESS</span>
+          <span className={cn("w-2 h-2 rounded-[1px]", activeColorSet[0])} />
+          <span className={cn("w-2 h-2 rounded-[1px]", activeColorSet[1])} />
+          <span className={cn("w-2 h-2 rounded-[1px]", activeColorSet[2])} />
+          <span className={cn("w-2 h-2 rounded-[1px]", activeColorSet[3])} title={`${t3}+`} />
+          <span>MORE</span>
+        </div>
+        <span>NOW</span>
+      </div>
     </div>
   );
 };
-

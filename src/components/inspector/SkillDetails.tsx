@@ -10,20 +10,24 @@ import {
   MapPin,
   Play,
   ArrowDown,
+  Copy,
+  Check,
+  Loader2,
 } from "lucide-react";
 import {
   cn,
   formatLocation,
   THEME,
   getCombinedFlags,
-  normalizeName,
-  getSetterLevel,
   getSkillRating,
   getSkillTierConfig,
   isPlaceholderPlayer,
   computeRatingUpgradeMetrics,
+  slugify,
 } from "../../lib/asr-utils";
 import { parseSafeDate } from "../../lib/asr-data";
+import { extractPlayerClearedSkills } from "../../lib/asr-snapshot";
+import { fetchChallengeDetail } from "../../hooks/useASRData";
 import { useAppStore } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
 import { ProfileHeader, ASRPatronPill, SectionTitle, InspectorTabContainer } from "./InspectorComponents";
@@ -33,6 +37,7 @@ import { ASRRankList } from "../list/ASRRankList";
 import { ASRStandardButton } from "../common/ASRStandardButton";
 import { ASRStatCard } from "../common/ASRStatCard";
 import { ASRWeeklyActivityChart } from "./ASRWeeklyActivityChart";
+import { SetterDisplay } from "./SetterDisplay";
 
 import { motion } from "motion/react";
 
@@ -48,99 +53,6 @@ interface SkillDetailsProps {
   theme: "light" | "dark";
 }
 
-const SetterDisplay = ({
-  text,
-  dataContext,
-  onSetterClick,
-  theme,
-  isLead,
-}: {
-  text: string;
-  dataContext: ASRDataContext;
-  onSetterClick?: (type: string, data: Record<string, unknown>) => void;
-  theme: "light" | "dark";
-  isLead?: boolean;
-}) => {
-  if (!text) return null;
-  const rawNames = text.split(",").map((s: string) => s.trim());
-  
-  const names = [...rawNames].sort((a, b) => {
-    const aKey = normalizeName(a);
-    const bKey = normalizeName(b);
-    
-    const aImpact = dataContext?.setterMet?.[aKey]?.impact || 0;
-    const bImpact = dataContext?.setterMet?.[bKey]?.impact || 0;
-    
-    const aSets = dataContext?.setterMet?.[aKey]?.sets || 0;
-    const bSets = dataContext?.setterMet?.[bKey]?.sets || 0;
-    
-    const aLevel = Number(getSetterLevel(aImpact, aSets) || 0);
-    const bLevel = Number(getSetterLevel(bImpact, bSets) || 0);
-    
-    if (aLevel !== bLevel) return bLevel - aLevel;
-    return bImpact - aImpact;
-  });
-
-  return (
-    <div className="flex flex-col gap-3 mt-1 relative w-full">
-      {/* timeline line */}
-      <div
-        className={cn(
-          "absolute left-[25px] top-4 bottom-4 w-[2px]",
-          "bg-black/10 dark:bg-white/10",
-        )} />
-      {names.map((name: string, i: number) => {
-        const pKey = normalizeName(name);
-        const pImpact = dataContext?.setterMet?.[pKey]?.impact || 0;
-        const pSets = dataContext?.setterMet?.[pKey]?.sets || 0;
-        const certLevel = getSetterLevel(pImpact, pSets);
-        const hasBadge = !!certLevel;
-
-        return (
-          <button
-            key={i}
-            onClick={(e) => {
-              e.stopPropagation();
-              onSetterClick?.("setter", { name });
-            }}
-            className={cn(
-              "group flex flex-col relative pl-[52px] pr-5 py-3.5 rounded-[1.25rem] transition-all text-left w-full outline-none hover:scale-[1.02] active:scale-95 focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2",
-              "theme-focus theme-card border",
-            )}
-          >
-            <div
-              className={cn(
-                "absolute left-[8px] top-1/2 -translate-y-1/2 w-[34px] h-[34px] rounded-full border-[3px] flex items-center justify-center transition-colors overflow-hidden",
-                "bg-zinc-100 border-white group-hover:border-zinc-50 dark:bg-zinc-900 dark:border-zinc-900 dark:group-hover:border-zinc-800",
-                "theme-text-base",
-              )}
-            >
-              <FallbackAvatar name={name} sizeCls="w-full h-full text-sm" />
-            </div>
-            <div className="flex justify-between items-center w-full min-w-0 gap-3">
-              <div className="flex items-center gap-2">
-                <span
-                  className={cn(
-                    "font-black text-sm uppercase tracking-tight truncate",
-                    "theme-text-base group-hover:text-purple-500",
-                  )}
-                >
-                  {name}
-                </span>
-                {hasBadge && (
-                  <span className="inline-flex items-center justify-center bg-red-600 text-white rounded-[4px] px-1.5 py-[1px] min-w-[20px] shadow-[0_0_8px_rgba(220,38,38,0.3)] leading-none border border-red-500/50 font-black text-[10px]">
-                    {certLevel}
-                  </span>
-                )}
-              </div>
-            </div>
-          </button>
-        );
-      })}
-    </div>
-  );
-};
-
 export const SkillDetails = React.memo(
   ({ challenge, dataContext, onEntityClick, theme }: SkillDetailsProps) => {
     const {
@@ -155,8 +67,25 @@ export const SkillDetails = React.memo(
     const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
     const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
     const atPerfsStore = useDataStore((s) => s.atPerfs);
+    const lbATStore = useDataStore((s) => s.lbAT);
+    const snapshotKind = useDataStore((s) => s.snapshotKind);
+    const hydratedChallenges = useDataStore((s) => s.hydratedChallenges);
+    const detailLoading = useDataStore((s) => s.detailLoading);
     const cName = (challenge?.name || "").toUpperCase();
     const meta: any = cMet[cName] || challenge || {};
+    const cSlug = slugify(cName);
+    const isHydratingChallenge = Boolean(detailLoading[`challenge:${cSlug}`]);
+    const [coordsCopied, setCoordsCopied] = useState(false);
+
+    useEffect(() => {
+      if (
+        cName &&
+        snapshotKind === "directory" &&
+        !hydratedChallenges[cName]
+      ) {
+        fetchChallengeDetail(cName);
+      }
+    }, [cName, snapshotKind, hydratedChallenges]);
 
     const scrollRef = React.useContext(ModalScrollContext);
 
@@ -463,15 +392,13 @@ export const SkillDetails = React.memo(
         (p: any) => p && !p.isDivider && (p.pKey === pinnedPlayerKey || p.name === pinnedPlayerKey),
       );
       if (!player) return null;
-      const perfs = (atPerfsStore?.[player.pKey] || {}) as Record<string, any>;
-      const sentKeys = new Set(Object.keys(perfs).map((k) => k.toUpperCase()));
-      const isCleared = sentKeys.has(cName);
-
-      const scores: number[] = [];
-      sentKeys.forEach((k) => {
-        const lvl = getSkillRating(cMet?.[k] || { points: perfs[k]?.pts });
-        if (lvl > 0) scores.push(lvl);
-      });
+      const { cleared, scores } = extractPlayerClearedSkills(
+        player.pKey,
+        atPerfsStore,
+        lbATStore,
+        cMet,
+      );
+      const isCleared = cleared.has(cName);
       const upgrade = computeRatingUpgradeMetrics(scores);
       const delta = !isCleared && ratingInt > 0 ? upgrade.simulateNewSendDelta(ratingInt) : 0;
 
@@ -481,7 +408,15 @@ export const SkillDetails = React.memo(
         delta,
         lowestTop10: upgrade.lowestTop10Score,
       };
-    }, [pinnedPlayerKey, playerList_M_AT, playerList_F_AT, atPerfsStore, cMet, cName, ratingInt]);
+    }, [pinnedPlayerKey, playerList_M_AT, playerList_F_AT, atPerfsStore, lbATStore, cMet, cName, ratingInt]);
+
+    const handleCopyCoords = () => {
+      if (!destinationParam || typeof navigator === "undefined" || !navigator.clipboard) return;
+      navigator.clipboard.writeText(destinationParam).then(() => {
+        setCoordsCopied(true);
+        window.setTimeout(() => setCoordsCopied(false), 1800);
+      }).catch(() => {});
+    };
 
     return (
       <div
@@ -597,6 +532,25 @@ export const SkillDetails = React.memo(
             <Play size={16} strokeWidth={2.5} />
             <span>DEMO</span>
           </ASRStandardButton>
+          {destinationParam && (
+            <button
+              type="button"
+              onClick={handleCopyCoords}
+              title={`Copy GPS coordinates (${destinationParam})`}
+              aria-label="Copy GPS coordinates"
+              className={cn(
+                "px-3 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-mono font-black uppercase transition-all active:scale-95 shrink-0",
+                coordsCopied
+                  ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-500"
+                  : theme === "dark"
+                    ? "bg-zinc-900 border-white/10 text-zinc-300 hover:text-white"
+                    : "bg-zinc-100 border-black/10 text-zinc-700 hover:text-black",
+              )}
+            >
+              {coordsCopied ? <Check size={14} /> : <Copy size={14} />}
+              <span className="hidden sm:inline">{coordsCopied ? "COPIED" : "GPS"}</span>
+            </button>
+          )}
         </div>
 
         {pinnedStatus && (
@@ -746,15 +700,22 @@ export const SkillDetails = React.memo(
                         </span>
                       </button>
                     </div>
-                    <ASRRankList
-                      athletes={sortedRecordsM}
-                      dataContext={dataContext}
-                      onEntityClick={onEntityClick}
-                      entityType="player"
-                      showDateSubtitle={true}
-                      hideStats={true}
-                      padTo={3}
-                    />
+                    {isHydratingChallenge && sortedRecordsM.length === 0 ? (
+                      <div className="flex items-center justify-center gap-2.5 py-12 text-xs font-black uppercase tracking-widest opacity-60">
+                        <Loader2 size={16} className="animate-spin text-purple-500" />
+                        <span>LOADING VERIFIED SENDS...</span>
+                      </div>
+                    ) : (
+                      <ASRRankList
+                        athletes={sortedRecordsM}
+                        dataContext={dataContext}
+                        onEntityClick={onEntityClick}
+                        entityType="player"
+                        showDateSubtitle={true}
+                        hideStats={true}
+                        padTo={3}
+                      />
+                    )}
                   </div>
                 )}
               </div>
@@ -832,15 +793,22 @@ export const SkillDetails = React.memo(
                         </span>
                       </button>
                     </div>
-                    <ASRRankList
-                      athletes={sortedRecordsF}
-                      dataContext={dataContext}
-                      onEntityClick={onEntityClick}
-                      entityType="player"
-                      showDateSubtitle={true}
-                      hideStats={true}
-                      padTo={3}
-                    />
+                    {isHydratingChallenge && sortedRecordsF.length === 0 ? (
+                      <div className="flex items-center justify-center gap-2.5 py-12 text-xs font-black uppercase tracking-widest opacity-60">
+                        <Loader2 size={16} className="animate-spin text-purple-500" />
+                        <span>LOADING VERIFIED SENDS...</span>
+                      </div>
+                    ) : (
+                      <ASRRankList
+                        athletes={sortedRecordsF}
+                        dataContext={dataContext}
+                        onEntityClick={onEntityClick}
+                        entityType="player"
+                        showDateSubtitle={true}
+                        hideStats={true}
+                        padTo={3}
+                      />
+                    )}
                   </div>
                 )}
               </div>

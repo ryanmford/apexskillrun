@@ -5,6 +5,7 @@ import { Resvg } from "@resvg/resvg-js";
 import {
   CONFIG,
   normalizeName,
+  slugify,
   getCombinedFlags,
   formatLocation,
   getSkillRating,
@@ -15,6 +16,11 @@ import {
   validateMinimumFeedIntegrity,
 } from "../src/lib/asr-data.ts";
 import { computeAllState } from "../src/lib/asr-data-compute.ts";
+import {
+  serializeDirectorySnapshot,
+  buildPlayerDetailPayload,
+  buildChallengeDetailPayload,
+} from "../src/lib/asr-snapshot.ts";
 import { getMapboxStaticImageUrl, getMapboxAccessToken } from "../src/lib/mapbox.ts";
 import {
   injectMetaTags,
@@ -485,13 +491,72 @@ async function main() {
 
   const snapshotPayload: ASRDataContext = {
     ...computed,
+    snapshotKind: "full",
     lastUpdated: Date.now(),
   };
-  await fs.writeFile(
-    path.join(DIST_DIR, "snapshot.json"),
-    JSON.stringify(snapshotPayload),
-    "utf-8",
-  );
+  const directoryPayload = serializeDirectorySnapshot(snapshotPayload);
+
+  await Promise.all([
+    fs.writeFile(
+      path.join(DIST_DIR, "snapshot.json"),
+      JSON.stringify(snapshotPayload),
+      "utf-8",
+    ),
+    fs.writeFile(
+      path.join(DIST_DIR, "snapshot-directory.json"),
+      JSON.stringify(directoryPayload),
+      "utf-8",
+    ),
+  ]);
+
+  // Write static per-entity detail JSONs so static hosting supports lazy detail hydration
+  const playersDataDir = path.join(DIST_DIR, "data", "players");
+  const challengesDataDir = path.join(DIST_DIR, "data", "challenges");
+  await Promise.all([
+    fs.mkdir(playersDataDir, { recursive: true }),
+    fs.mkdir(challengesDataDir, { recursive: true }),
+  ]);
+
+  const playerDetailSlugs = new Set<string>();
+  for (const player of (computed.data || []) as PlayerProfile[]) {
+    const slug = slugify(player?.name || "") || normalizeName(player?.name || "");
+    if (slug) playerDetailSlugs.add(slug);
+  }
+  for (const setter of (computed.settersWithImpact || []) as any[]) {
+    const slug = slugify(setter?.name || "") || normalizeName(setter?.name || "");
+    if (slug) playerDetailSlugs.add(slug);
+  }
+
+  let writtenPlayerDetails = 0;
+  await runPool(Array.from(playerDetailSlugs), 16, async (slug) => {
+    const detail = buildPlayerDetailPayload(snapshotPayload, slug);
+    if (!detail) return;
+    await fs.writeFile(
+      path.join(playersDataDir, `${safeRouteSegment(slug)}.json`),
+      JSON.stringify(detail),
+      "utf-8",
+    );
+    writtenPlayerDetails++;
+  });
+
+  const challengeDetailSlugs = new Set<string>();
+  for (const skill of (computed.masterSkillList || []) as SkillData[]) {
+    const slug = slugify(skill?.name || "") || normalizeName(skill?.name || "");
+    if (slug) challengeDetailSlugs.add(slug);
+  }
+
+  let writtenChallengeDetails = 0;
+  await runPool(Array.from(challengeDetailSlugs), 16, async (slug) => {
+    const detail = buildChallengeDetailPayload(snapshotPayload, slug);
+    if (!detail) return;
+    await fs.writeFile(
+      path.join(challengesDataDir, `${safeRouteSegment(slug)}.json`),
+      JSON.stringify(detail),
+      "utf-8",
+    );
+    writtenChallengeDetails++;
+  });
+
   const kpi = (computed.kpiStats || {}) as {
     players?: number;
     challenges?: number;
@@ -508,7 +573,7 @@ async function main() {
   const totalCountries = Number(kpi.countries ?? kpi.totalCountries ?? 0);
 
   console.log(
-    `[prerender] Wrote dist/snapshot.json (${totalPlayers} players, ${totalChallenges} challenges, ${totalSends} sends, ${totalCountries} countries)`,
+    `[prerender] Wrote dist/snapshot.json, snapshot-directory.json, ${writtenPlayerDetails} player JSONs, ${writtenChallengeDetails} challenge JSONs (${totalPlayers} players, ${totalChallenges} challenges, ${totalSends} sends, ${totalCountries} countries)`,
   );
 
   const globalStats = [

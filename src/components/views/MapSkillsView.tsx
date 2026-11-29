@@ -21,9 +21,14 @@ import {
   parseSearchQueryWithRating,
   createSlug,
   normalizeForSearch,
+  normalizeName,
   computeRatingUpgradeMetrics,
 } from "../../lib/asr-utils";
-import { ChevronLeft, ChevronRight, X, Compass, Navigation, Radar } from "lucide-react";
+import {
+  extractPlayerClearedSkills,
+  filterChallengesByLocationAndSetter,
+} from "../../lib/asr-snapshot";
+import { ChevronLeft, ChevronRight, X, Compass, Navigation, Radar, MapPin, User } from "lucide-react";
 import { ASRSearchInput } from "../common/ASRSearchInput";
 import { StackedSpotPicker } from "./map/StackedSpotPicker";
 
@@ -86,6 +91,9 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
   const search = searchParams.get("q") || searchParams.get(searchKey) || "";
   const ratingParam = searchParams.get("rating") || "all";
   const rawSort = searchParams.get("sort");
+  const setterParam = searchParams.get("setter") || "";
+  const countryParam = searchParams.get("country") || "";
+  const cityParam = searchParams.get("city") || "";
 
   const [isSidebarOpen, setIsSidebarOpen] = React.useState(true);
   const listRefDesktop = useRef<any>(null);
@@ -100,6 +108,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
   const setActiveSkillId = useAppStore(s => s.setActiveSkillId);
   const setIsNavCompact = useAppStore(s => s.setIsNavCompact);
   const userLocation = useAppStore(s => s.userLocation);
+  const isMapReady = useAppStore(s => s.isMapReady);
   const skillSortMode = useAppStore(s => s.skillSortMode);
   const setSkillSortMode = useAppStore(s => s.setSkillSortMode);
   const pinnedPlayerKey = useAppStore(s => s.pinnedPlayerKey);
@@ -110,7 +119,10 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
   const playerList_M_AT = useDataStore(s => s.playerList_M_AT);
   const playerList_F_AT = useDataStore(s => s.playerList_F_AT);
   const atPerfs = useDataStore(s => s.atPerfs);
+  const lbAT = useDataStore(s => s.lbAT);
   const cMet = useDataStore(s => s.cMet);
+  const setterMet = useDataStore(s => s.setterMet);
+  const atMet = useDataStore(s => s.atMet);
 
   const [stackedChallenges, setStackedChallenges] = React.useState<SkillData[]>([]);
 
@@ -118,6 +130,31 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
     setIsMapInspectorOpen(stackedChallenges.length > 0);
     return () => setIsMapInspectorOpen(false);
   }, [stackedChallenges.length, setIsMapInspectorOpen]);
+
+  const setterDisplayName = useMemo(() => {
+    if (!setterParam) return "";
+    const norm = normalizeName(setterParam);
+    return (
+      (setterMet as any)?.[norm]?.name ||
+      (atMet as any)?.[norm]?.name ||
+      setterParam.replace(/-/g, " ").toUpperCase()
+    );
+  }, [setterParam, setterMet, atMet]);
+
+  const clearUrlParam = React.useCallback(
+    (key: "setter" | "country" | "city") => {
+      startTransition(() => {
+        setSearchParams(
+          (prev) => {
+            prev.delete(key);
+            return prev;
+          },
+          { replace: true, state: location.state },
+        );
+      });
+    },
+    [setSearchParams, location.state],
+  );
 
   const { pinnedPlayerName, clearedSet, upgradeDeltaMap } = useMemo(() => {
     if (!pinnedPlayerKey) {
@@ -138,13 +175,12 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
         upgradeDeltaMap: undefined,
       };
     }
-    const perfs = (atPerfs?.[player.pKey] || {}) as Record<string, any>;
-    const cleared = new Set<string>(Object.keys(perfs).map((k) => k.toUpperCase()));
-    const scores: number[] = [];
-    cleared.forEach((k) => {
-      const lvl = getSkillRating(cMet?.[k] || { points: perfs[k]?.pts });
-      if (lvl > 0) scores.push(lvl);
-    });
+    const { cleared, scores } = extractPlayerClearedSkills(
+      player.pKey,
+      atPerfs,
+      lbAT,
+      cMet,
+    );
     const upgrade = computeRatingUpgradeMetrics(scores);
     const deltaMap = new Map<string, number>();
     (skillList || []).forEach((c: any) => {
@@ -161,7 +197,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
       clearedSet: cleared,
       upgradeDeltaMap: deltaMap,
     };
-  }, [pinnedPlayerKey, playerList_M_AT, playerList_F_AT, atPerfs, cMet, skillList]);
+  }, [pinnedPlayerKey, playerList_M_AT, playerList_F_AT, atPerfs, lbAT, cMet, skillList]);
 
   const sortMode: MapSortMode =
     (rawSort === "nearest" || (!rawSort && skillSortMode === "nearest")) && userLocation
@@ -320,6 +356,9 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
         prev.delete(searchKey);
         prev.delete("q");
         prev.delete("rating");
+        prev.delete("setter");
+        prev.delete("country");
+        prev.delete("city");
         return prev;
       }, { replace: true, state: location.state });
     });
@@ -397,6 +436,9 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
           prev.delete("q");
           prev.delete("rating");
           prev.delete("sort");
+          prev.delete("setter");
+          prev.delete("country");
+          prev.delete("city");
           return prev;
         }, { replace: true, state: location.state });
       });
@@ -434,16 +476,27 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
     [searchRatingRange, urlRatingRanges]
   );
 
+  // Step 0: Filter by URL setter / country / city deep-link params
+  const urlScopedData = useMemo(
+    () =>
+      filterChallengesByLocationAndSetter(skillsWithDistance, {
+        setter: setterParam || null,
+        country: countryParam || null,
+        city: cityParam || null,
+      }),
+    [skillsWithDistance, setterParam, countryParam, cityParam],
+  );
+
   // Step 1: Filter by text query (name, city, state, country)
   const textFilteredData = useMemo(() => {
     const term = normalizeForSearch(textQuery);
-    if (!term) return skillsWithDistance;
+    if (!term) return urlScopedData;
     const searchTerms = term.split(/[\s,]+/).filter(Boolean);
-    return skillsWithDistance.filter((item: any) => {
+    return urlScopedData.filter((item: any) => {
       const key = item?.searchKey || "";
       return searchTerms.every((t: string) => key.includes(t));
     });
-  }, [textQuery, skillsWithDistance]);
+  }, [textQuery, urlScopedData]);
 
   // Helper to check if a challenge is inside current map viewport bounds
   const isWithinBounds = React.useCallback((item: any, bounds: any) => {
@@ -550,6 +603,23 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
     };
   }, [setActiveSkillId]);
 
+  // Auto-fit map bounds when deep-linked with ?setter=, ?country=, or ?city=
+  const lastFittedUrlScopeRef = useRef("");
+  React.useEffect(() => {
+    const scopeKey = `${setterParam}|${countryParam}|${cityParam}`;
+    if (!setterParam && !countryParam && !cityParam) {
+      lastFittedUrlScopeRef.current = "";
+      return;
+    }
+    if (!isMapReady || searchedData.length === 0) return;
+    if (lastFittedUrlScopeRef.current === scopeKey) return;
+    lastFittedUrlScopeRef.current = scopeKey;
+    const timer = window.setTimeout(() => {
+      mapRef.current?.fitToChallenges?.();
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [setterParam, countryParam, cityParam, isMapReady, searchedData.length]);
+
   // Step 3: Filter to visible map bounds, apply active sort mode, and re-index currentRank (1, 2, 3...)
   const visibleData = useMemo(() => {
     const inBounds = !visibleBounds
@@ -642,7 +712,12 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
     const skillCount = validSkillList.length;
     const visibleRealSkillsCount = visibleData.length;
     const isDark = theme === "dark";
-    const hasActiveFilter = activeRatingRanges.length > 0 || !!debouncedSearch;
+    const hasActiveFilter =
+      activeRatingRanges.length > 0 ||
+      !!debouncedSearch ||
+      !!setterParam ||
+      !!countryParam ||
+      !!cityParam;
 
     const headerMiddleLabel = (
       <div className="flex items-center gap-2 min-w-0">
@@ -677,6 +752,55 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
           placeholder={`search ${skillCount} challenges...`}
           enableFocusShortcut="slash"
         />
+
+        {/* Active URL Location / Setter Scope Chips */}
+        {(setterParam || countryParam || cityParam) && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {setterParam && (
+              <button
+                type="button"
+                onClick={() => clearUrlParam("setter")}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-purple-600 text-white text-[10px] font-black uppercase tracking-wider active:scale-95 transition-transform"
+              >
+                <User size={11} />
+                <span>SETTER: {setterDisplayName}</span>
+                <X size={11} strokeWidth={2.8} />
+              </button>
+            )}
+            {countryParam && (
+              <button
+                type="button"
+                onClick={() => clearUrlParam("country")}
+                className={cn(
+                  "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-black uppercase tracking-wider active:scale-95 transition-transform",
+                  isDark
+                    ? "bg-zinc-900 border-purple-500/40 text-purple-300"
+                    : "bg-purple-50 border-purple-500/40 text-purple-700",
+                )}
+              >
+                <MapPin size={11} />
+                <span>{countryParam.toUpperCase()}</span>
+                <X size={11} strokeWidth={2.8} />
+              </button>
+            )}
+            {cityParam && (
+              <button
+                type="button"
+                onClick={() => clearUrlParam("city")}
+                className={cn(
+                  "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-black uppercase tracking-wider active:scale-95 transition-transform",
+                  isDark
+                    ? "bg-zinc-900 border-purple-500/40 text-purple-300"
+                    : "bg-purple-50 border-purple-500/40 text-purple-700",
+                )}
+              >
+                <MapPin size={11} />
+                <span>{cityParam.toUpperCase()}</span>
+                <X size={11} strokeWidth={2.8} />
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Slim Single-Line Difficulty Tier Pills (Multi-Select Capable) */}
         <div className="grid grid-cols-5 gap-1.5 w-full">

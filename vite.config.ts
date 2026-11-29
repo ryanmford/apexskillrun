@@ -20,9 +20,11 @@ function disableHmrClientWsPlugin(): Plugin {
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '');
   const hmrDisabled = process.env.DISABLE_HMR === 'true';
+  const rawBase = process.env.VITE_BASE_PATH || env.VITE_BASE_PATH || '/';
+  const basePath = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
 
   return {
-    base: '/',
+    base: basePath,
     plugins: [
       react(),
       tailwindcss(),
@@ -37,11 +39,12 @@ export default defineConfig(({ mode }) => {
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
           globIgnores: [
-            '**/assets/aistudio/**',
             '**/og/**',
+            '**/data/**',
             '**/mapbox-vendor-*.js',
             '**/404.html',
             '**/snapshot.json',
+            '**/snapshot-directory.json',
             'players/**',
             'setters/**',
             'challenges/**',
@@ -49,7 +52,11 @@ export default defineConfig(({ mode }) => {
             'teams/**',
             'regions/**',
           ],
-          navigateFallbackDenylist: [/^\/api\//, /\/snapshot\.json$/],
+          navigateFallbackDenylist: [
+            /^\/api\//,
+            /\/snapshot(?:-directory)?\.json$/,
+            /\/data\/.*\.json$/,
+          ],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -80,7 +87,6 @@ export default defineConfig(({ mode }) => {
           manualChunks: {
             'react-vendor': ['react', 'react-dom', 'react-router-dom'],
             'ui-vendor': ['lucide-react', 'motion'],
-            'chart-vendor': ['recharts'],
             'state-vendor': ['zustand'],
             'mapbox-vendor': ['mapbox-gl'],
           },

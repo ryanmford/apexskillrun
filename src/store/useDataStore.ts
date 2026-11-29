@@ -1,7 +1,18 @@
-import { create } from 'zustand';
-import type { PlayerProfile, SkillData, SetterProfile, TeamProfile } from '../types';
+import { create } from "zustand";
+import type {
+  PlayerProfile,
+  SkillData,
+  SetterProfile,
+  TeamProfile,
+} from "../types";
+import type {
+  ChallengeDetailPayload,
+  PlayerDetailPayload,
+  WeeklyActivityPoint,
+} from "../lib/asr-snapshot";
 
 interface ASRDataState {
+  snapshotKind: "directory" | "full";
   data: PlayerProfile[];
   openData: PlayerProfile[];
   season26Data: PlayerProfile[];
@@ -20,7 +31,8 @@ interface ASRDataState {
   season26RawBest: Record<string, any>;
   recentFeed: any[];
   skillRunsHistory: Record<string, any[]>;
-  
+  weeklySendActivity: WeeklyActivityPoint[];
+
   // Computed Data
   masterSkillList: SkillData[];
   kpiStats: Record<string, any> | null;
@@ -56,6 +68,12 @@ interface ASRDataState {
   teamList_gyms_2026: TeamProfile[];
   teamList_teams_2026: TeamProfile[];
 
+  // Per-entity lazy hydration state (directory snapshot mode)
+  hydratedPlayers: Record<string, boolean>;
+  hydratedChallenges: Record<string, boolean>;
+  detailLoading: Record<string, boolean>;
+  detailErrors: Record<string, string | null>;
+
   isLoading: boolean;
   isSyncing: boolean;
   hasError: boolean;
@@ -63,22 +81,36 @@ interface ASRDataState {
   lastUpdated: number | null;
   refreshTrigger: number;
   triggerRefresh: () => void;
-  
+
   setData: (payload: Partial<ASRDataState>) => void;
-  setFetchStatus: (status: { isLoading?: boolean; isSyncing?: boolean; hasError?: boolean; hasPartialError?: boolean }) => void;
+  setFetchStatus: (status: {
+    isLoading?: boolean;
+    isSyncing?: boolean;
+    hasError?: boolean;
+    hasPartialError?: boolean;
+  }) => void;
+  setDetailStatus: (key: string, loading: boolean, error?: string | null) => void;
+  hydratePlayerDetail: (detail: PlayerDetailPayload) => void;
+  hydrateChallengeDetail: (detail: ChallengeDetailPayload) => void;
 }
 
 export const useDataStore = create<ASRDataState>((set) => {
   // Check if initial data was provided synchronously via SSR
-  let initialData = {};
+  let initialData: Record<string, any> = {};
   let initialIsLoading = true;
 
-  if (typeof window !== "undefined" && "window" in globalThis && (window as unknown as { __INITIAL_DATA__?: Record<string, any> }).__INITIAL_DATA__) {
-    initialData = (window as unknown as { __INITIAL_DATA__?: Record<string, any> }).__INITIAL_DATA__;
+  if (
+    typeof window !== "undefined" &&
+    "window" in globalThis &&
+    (window as unknown as { __INITIAL_DATA__?: Record<string, any> }).__INITIAL_DATA__
+  ) {
+    initialData = (window as unknown as { __INITIAL_DATA__?: Record<string, any> })
+      .__INITIAL_DATA__!;
     initialIsLoading = false;
   }
 
   return {
+    snapshotKind: initialData.snapshotKind === "directory" ? "directory" : "full",
     data: [],
     openData: [],
     season26Data: [],
@@ -97,6 +129,7 @@ export const useDataStore = create<ASRDataState>((set) => {
     season26RawBest: {},
     recentFeed: [],
     skillRunsHistory: {},
+    weeklySendActivity: [],
 
     masterSkillList: [],
     kpiStats: null,
@@ -132,17 +165,138 @@ export const useDataStore = create<ASRDataState>((set) => {
     teamList_gyms_2026: [],
     teamList_teams_2026: [],
 
+    hydratedPlayers: {},
+    hydratedChallenges: {},
+    detailLoading: {},
+    detailErrors: {},
+
     ...initialData,
 
     isLoading: initialIsLoading,
     isSyncing: false,
     hasError: false,
     hasPartialError: false,
-    lastUpdated: null,
+    lastUpdated: initialData.lastUpdated ?? null,
     refreshTrigger: 0,
 
-    triggerRefresh: () => set((state) => ({ refreshTrigger: state.refreshTrigger + 1 })),
-    setData: (payload) => set((state) => ({ ...state, ...payload })),
+    triggerRefresh: () =>
+      set((state) => ({ refreshTrigger: state.refreshTrigger + 1 })),
+    setData: (payload) =>
+      set((state) => {
+        const nextKind =
+          payload.snapshotKind ||
+          (payload.atPerfs && Object.keys(payload.atPerfs).length > 0
+            ? "full"
+            : state.snapshotKind);
+
+        // When refreshing a directory snapshot, preserve any already-hydrated per-entity slices
+        if (nextKind === "directory" && state.snapshotKind === "directory") {
+          return {
+            ...state,
+            ...payload,
+            snapshotKind: "directory",
+            atPerfs: { ...state.atPerfs, ...(payload.atPerfs || {}) },
+            opPerfs: { ...state.opPerfs, ...(payload.opPerfs || {}) },
+            season26Perfs: {
+              ...state.season26Perfs,
+              ...(payload.season26Perfs || {}),
+            },
+            skillRunsHistory: {
+              ...state.skillRunsHistory,
+              ...(payload.skillRunsHistory || {}),
+            },
+            skillRecords_M_AT: {
+              ...state.skillRecords_M_AT,
+              ...(payload.skillRecords_M_AT || {}),
+            },
+            skillRecords_F_AT: {
+              ...state.skillRecords_F_AT,
+              ...(payload.skillRecords_F_AT || {}),
+            },
+            skillRecords_M_OP: {
+              ...state.skillRecords_M_OP,
+              ...(payload.skillRecords_M_OP || {}),
+            },
+            skillRecords_F_OP: {
+              ...state.skillRecords_F_OP,
+              ...(payload.skillRecords_F_OP || {}),
+            },
+            skillRecords_M_2026: {
+              ...state.skillRecords_M_2026,
+              ...(payload.skillRecords_M_2026 || {}),
+            },
+            skillRecords_F_2026: {
+              ...state.skillRecords_F_2026,
+              ...(payload.skillRecords_F_2026 || {}),
+            },
+          };
+        }
+
+        return { ...state, ...payload, snapshotKind: nextKind };
+      }),
     setFetchStatus: (status) => set((state) => ({ ...state, ...status })),
+    setDetailStatus: (key, loading, error = null) =>
+      set((state) => ({
+        detailLoading: { ...state.detailLoading, [key]: loading },
+        detailErrors: { ...state.detailErrors, [key]: error },
+      })),
+    hydratePlayerDetail: (detail) =>
+      set((state) => ({
+        atPerfs: { ...state.atPerfs, [detail.pKey]: detail.atPerfs },
+        opPerfs: { ...state.opPerfs, [detail.pKey]: detail.opPerfs },
+        season26Perfs: {
+          ...state.season26Perfs,
+          [detail.pKey]: detail.season26Perfs,
+        },
+        skillRunsHistory: detail.authoredSkillRuns
+          ? { ...state.skillRunsHistory, ...detail.authoredSkillRuns }
+          : state.skillRunsHistory,
+        hydratedPlayers: { ...state.hydratedPlayers, [detail.pKey]: true },
+        detailLoading: { ...state.detailLoading, [`player:${detail.pKey}`]: false },
+        detailErrors: { ...state.detailErrors, [`player:${detail.pKey}`]: null },
+      })),
+    hydrateChallengeDetail: (detail) =>
+      set((state) => ({
+        skillRunsHistory: {
+          ...state.skillRunsHistory,
+          [detail.cName]: detail.skillRunsHistory,
+        },
+        skillRecords_M_AT: {
+          ...state.skillRecords_M_AT,
+          [detail.cName]: detail.skillRecords_M_AT,
+        },
+        skillRecords_F_AT: {
+          ...state.skillRecords_F_AT,
+          [detail.cName]: detail.skillRecords_F_AT,
+        },
+        skillRecords_M_OP: {
+          ...state.skillRecords_M_OP,
+          [detail.cName]: detail.skillRecords_M_OP,
+        },
+        skillRecords_F_OP: {
+          ...state.skillRecords_F_OP,
+          [detail.cName]: detail.skillRecords_F_OP,
+        },
+        skillRecords_M_2026: {
+          ...state.skillRecords_M_2026,
+          [detail.cName]: detail.skillRecords_M_2026,
+        },
+        skillRecords_F_2026: {
+          ...state.skillRecords_F_2026,
+          [detail.cName]: detail.skillRecords_F_2026,
+        },
+        hydratedChallenges: {
+          ...state.hydratedChallenges,
+          [detail.cName]: true,
+        },
+        detailLoading: {
+          ...state.detailLoading,
+          [`challenge:${detail.cName}`]: false,
+        },
+        detailErrors: {
+          ...state.detailErrors,
+          [`challenge:${detail.cName}`]: null,
+        },
+      })),
   };
 });
