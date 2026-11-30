@@ -11,6 +11,7 @@ import { computeDistanceKm, isSignificantGpsMove } from "../geo-utils";
 import {
   OgImageCache,
   detectValidImageMime,
+  resolveSafeCacheFilePath,
   getMapboxBackdropCacheFilename,
   pruneUnusedBackdropCacheFiles,
   fetchMapboxBackdropWithMeta,
@@ -130,19 +131,33 @@ describe("OG Mapbox Backdrop Disk Cache, Validation & Circuit Breaker", () => {
     vi.restoreAllMocks();
   });
 
-  it("validates PNG and JPEG magic bytes and rejects HTML/corrupt buffers", () => {
+  it("validates PNG, JPEG, and WebP magic bytes and rejects HTML/non-WebP RIFF/corrupt buffers", () => {
     const pngBuf = Buffer.from([
       0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
     ]);
     const jpgBuf = Buffer.from([
       0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
     ]);
+    const webpBuf = Buffer.from("RIFF\x24\x00\x00\x00WEBPVP8 ", "latin1");
+    const wavBuf = Buffer.from("RIFF\x24\x00\x00\x00WAVEfmt ", "latin1");
     const htmlBuf = Buffer.from("<!DOCTYPE html><html>401 Unauthorized</html>");
 
     expect(detectValidImageMime(pngBuf)).toBe("image/png");
     expect(detectValidImageMime(jpgBuf)).toBe("image/jpeg");
+    expect(detectValidImageMime(webpBuf)).toBe("image/webp");
+    expect(detectValidImageMime(wavBuf)).toBeNull();
     expect(detectValidImageMime(htmlBuf)).toBeNull();
     expect(detectValidImageMime(Buffer.from([0x89, 0x50]))).toBeNull();
+  });
+
+  it("confines OG disk cache file paths and blocks path traversal attempts", () => {
+    const cacheDir = "/tmp/asr-og-cache";
+    const safe = resolveSafeCacheFilePath(cacheDir, "mb-0123456789abcdef0123.img");
+    expect(safe).toBe(path.resolve(cacheDir, "mb-0123456789abcdef0123.img"));
+    expect(resolveSafeCacheFilePath(cacheDir, "../etc/passwd")).toBeNull();
+    expect(resolveSafeCacheFilePath(cacheDir, "nested/file.img")).toBeNull();
+    expect(resolveSafeCacheFilePath(cacheDir, "/etc/passwd")).toBeNull();
+    expect(resolveSafeCacheFilePath(cacheDir, "")).toBeNull();
   });
 
   it("reads persistent disk cache hits without network calls and prunes stale files", async () => {

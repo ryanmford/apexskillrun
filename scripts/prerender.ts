@@ -598,6 +598,14 @@ async function main() {
     ),
   ]);
 
+  // Prune non-production AI Studio helper assets if present
+  await fs
+    .rm(path.join(DIST_DIR, "assets", "aistudio"), {
+      recursive: true,
+      force: true,
+    })
+    .catch(() => {});
+
   console.log(
     `[prerender] Mapbox OG backdrops: ${backdropStats.diskHits} disk hits, ${backdropStats.memoryHits} mem hits, ${backdropStats.fetched} fetched, ${prunedBackdrops} pruned, ${backdropStats.failed} failed${backdropStats.authBlocked ? `, ${backdropStats.authBlocked} auth-blocked` : ""}.`,
   );

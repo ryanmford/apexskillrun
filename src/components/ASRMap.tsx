@@ -145,6 +145,8 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       rating: number;
       stackCount: number;
       ratingDelta?: number;
+      isCleared?: boolean;
+      hasPinnedPlayer?: boolean;
       lat: number;
       lng: number;
     } | null>(null);
@@ -227,6 +229,8 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
 
     const stacksRef = useRef(stacksByCoordKey);
     stacksRef.current = stacksByCoordKey;
+    const clearedSetRef = useRef(clearedSet);
+    clearedSetRef.current = clearedSet;
     const upgradeDeltaMapRef = useRef(upgradeDeltaMap);
     upgradeDeltaMapRef.current = upgradeDeltaMap;
 
@@ -645,7 +649,10 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         const [lng, lat] = feature.geometry.coordinates as [number, number];
         const props = feature.properties || {};
         const name = String(props.name || "");
-        const delta = upgradeDeltaMapRef.current?.get(name.toUpperCase()) || 0;
+        const upperName = name.toUpperCase();
+        const delta = upgradeDeltaMapRef.current?.get(upperName) || 0;
+        const hasPinnedPlayer = Boolean(clearedSetRef.current);
+        const isCleared = Boolean(clearedSetRef.current?.has(upperName));
         setHoverTooltip({
           x: e.point.x,
           y: e.point.y,
@@ -653,6 +660,8 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
           rating: Number(props.rating || 0),
           stackCount: Number(props.stackCount || 1),
           ratingDelta: delta > 0 ? delta : undefined,
+          isCleared,
+          hasPinnedPlayer,
           lat,
           lng,
         });
@@ -957,11 +966,21 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
                   <span className="font-display font-black uppercase text-[11px] tracking-tight truncate">
                     {hoverTooltip.name}
                   </span>
-                  {typeof hoverTooltip.ratingDelta === "number" && hoverTooltip.ratingDelta > 0 && (
+                  {typeof hoverTooltip.ratingDelta === "number" && hoverTooltip.ratingDelta > 0 ? (
                     <span className="px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-400 border border-purple-500/35 text-[9px] font-mono font-black tabular-nums shrink-0">
                       +{hoverTooltip.ratingDelta.toFixed(2)}
                     </span>
-                  )}
+                  ) : hoverTooltip.hasPinnedPlayer ? (
+                    hoverTooltip.isCleared ? (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/35 text-[9px] font-mono font-black uppercase shrink-0">
+                        SENT
+                      </span>
+                    ) : (
+                      <span className="px-1.5 py-0.5 rounded bg-zinc-500/15 text-zinc-400 border border-zinc-500/25 text-[9px] font-mono font-black uppercase shrink-0">
+                        UNSENT
+                      </span>
+                    )
+                  ) : null}
                   {hoverTooltip.stackCount > 1 && (
                     <span className="px-1.5 py-0.5 rounded-full bg-purple-600 text-white text-[9px] font-mono font-black shrink-0">
                       +{hoverTooltip.stackCount - 1}

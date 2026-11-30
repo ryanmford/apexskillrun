@@ -15,7 +15,6 @@ const ROUTE_LOADERS: Record<string, () => Promise<unknown>> = {
   setters: () => import("../components/views/RankingsView"),
   hof: () => import("../components/views/ASRWallOfFame"),
   submit: () => import("../components/common/ASRSubmitModal"),
-  annotator: () => import("../components/views/ASRVideoAnnotator"),
   inspector: () => import("../components/inspector/InspectorBody"),
 };
 

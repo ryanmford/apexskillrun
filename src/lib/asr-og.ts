@@ -3,7 +3,7 @@ import fs from "fs/promises";
 import path from "path";
 import satori from "satori";
 import { Resvg } from "@resvg/resvg-js";
-import { getMapboxStaticImageUrl, getMapboxAccessToken } from "./mapbox.ts";
+import { getMapboxStaticImageUrl, getMapboxServerToken } from "./mapbox.ts";
 
 export class OgImageCache {
   private cache = new Map<string, Buffer>();
@@ -100,6 +100,7 @@ let mapboxAuthBlockedUntil = 0;
 
 const MAX_EMOJI_CACHE_KEYS = 200;
 const emojiCache = new Map<string, string>();
+const emojiInflight = new Map<string, Promise<string>>();
 
 const SAFE_CODEPOINT_REGEX = /^[0-9a-f]+(?:-[0-9a-f]+)*$/i;
 
@@ -111,7 +112,9 @@ export function resetMapboxBackdropCircuitBreaker(): void {
   inFlightBackdropFetches.clear();
 }
 
-export function detectValidImageMime(buf: Buffer): "image/png" | "image/jpeg" | null {
+export function detectValidImageMime(
+  buf: Buffer,
+): "image/png" | "image/jpeg" | "image/webp" | null {
   if (!buf || buf.length < 12) return null;
   // PNG signature: 89 50 4E 47 0D 0A 1A 0A
   if (
@@ -129,6 +132,34 @@ export function detectValidImageMime(buf: Buffer): "image/png" | "image/jpeg" | 
   // JPEG signature: FF D8 FF
   if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
     return "image/jpeg";
+  }
+  // WebP signature: RIFF....WEBP
+  if (
+    buf[0] === 0x52 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x46 &&
+    buf[8] === 0x57 &&
+    buf[9] === 0x45 &&
+    buf[10] === 0x42 &&
+    buf[11] === 0x50
+  ) {
+    return "image/webp";
+  }
+  return null;
+}
+
+export function resolveSafeCacheFilePath(
+  cacheDir: string,
+  filename: string,
+): string | null {
+  if (!cacheDir || !filename || filename.includes("\0") || filename.includes("/") || filename.includes("\\")) {
+    return null;
+  }
+  const baseDir = path.resolve(cacheDir);
+  const resolved = path.resolve(baseDir, filename);
+  if (resolved !== baseDir && resolved.startsWith(baseDir + path.sep)) {
+    return resolved;
   }
   return null;
 }
@@ -156,8 +187,11 @@ export async function pruneUnusedBackdropCacheFiles(
     for (const entry of entries) {
       if (!entry.startsWith("mb-") || !entry.endsWith(".img")) continue;
       if (!activeFilenames.has(entry)) {
-        await fs.unlink(path.join(cacheDir, entry)).catch(() => {});
-        pruned++;
+        const safePath = resolveSafeCacheFilePath(cacheDir, entry);
+        if (safePath) {
+          await fs.unlink(safePath).catch(() => {});
+          pruned++;
+        }
       }
     }
     return pruned;
@@ -246,20 +280,22 @@ export async function fetchMapboxBackdropWithMeta(
     // 1. Check persistent binary disk cache first (zero Mapbox API calls on hit)
     if (cacheDir) {
       try {
-        const diskPath = path.join(cacheDir, cacheFilename);
-        const diskBuf = await fs.readFile(diskPath);
-        const mime = detectValidImageMime(diskBuf);
-        if (mime) {
-          const dataUri = `data:${mime};base64,${diskBuf.toString("base64")}`;
-          setBounded(mapImageCache, MAX_MAP_IMAGE_CACHE_KEYS, cacheKey, dataUri);
-          return { dataUri, cacheFilename, source: "disk" };
+        const diskPath = resolveSafeCacheFilePath(cacheDir, cacheFilename);
+        if (diskPath) {
+          const diskBuf = await fs.readFile(diskPath);
+          const mime = detectValidImageMime(diskBuf);
+          if (mime) {
+            const dataUri = `data:${mime};base64,${diskBuf.toString("base64")}`;
+            setBounded(mapImageCache, MAX_MAP_IMAGE_CACHE_KEYS, cacheKey, dataUri);
+            return { dataUri, cacheFilename, source: "disk" };
+          }
         }
       } catch {
         // Disk miss or unreadable; proceed to network fetch
       }
     }
 
-    if (!getMapboxAccessToken()) {
+    if (!getMapboxServerToken()) {
       return { dataUri: null, cacheFilename, source: "none" };
     }
 
@@ -287,8 +323,11 @@ export async function fetchMapboxBackdropWithMeta(
 
       if (cacheDir) {
         try {
-          await fs.mkdir(cacheDir, { recursive: true });
-          await fs.writeFile(path.join(cacheDir, cacheFilename), buf);
+          const diskPath = resolveSafeCacheFilePath(cacheDir, cacheFilename);
+          if (diskPath) {
+            await fs.mkdir(cacheDir, { recursive: true });
+            await fs.writeFile(diskPath, buf);
+          }
         } catch {
           // Non-fatal disk cache write failure
         }
@@ -612,21 +651,33 @@ export async function renderOgPngBufferWithMeta(
         const cp = toCodePoint(segment);
         if (!SAFE_CODEPOINT_REGEX.test(cp)) return "";
         if (emojiCache.has(cp)) return emojiCache.get(cp)!;
-        try {
-          const res = await fetch(
-            `https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/svg/${cp}.svg`,
-            { signal: AbortSignal.timeout(2500) },
-          );
-          if (res.ok) {
-            const text = await res.text();
-            const uri = `data:image/svg+xml;base64,${Buffer.from(text).toString("base64")}`;
-            setBounded(emojiCache, MAX_EMOJI_CACHE_KEYS, cp, uri);
-            return uri;
+        const pending = emojiInflight.get(cp);
+        if (pending) return pending;
+
+        const fetchTask = (async () => {
+          try {
+            const res = await fetch(
+              `https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/svg/${cp}.svg`,
+              { signal: AbortSignal.timeout(2500) },
+            );
+            if (res.ok) {
+              const text = await res.text();
+              const uri = `data:image/svg+xml;base64,${Buffer.from(text).toString("base64")}`;
+              setBounded(emojiCache, MAX_EMOJI_CACHE_KEYS, cp, uri);
+              return uri;
+            }
+          } catch {
+            // ignore missing emoji glyph
           }
-        } catch {
-          // ignore missing emoji glyph
+          return "";
+        })();
+
+        emojiInflight.set(cp, fetchTask);
+        try {
+          return await fetchTask;
+        } finally {
+          emojiInflight.delete(cp);
         }
-        return "";
       },
     },
   );

@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { MapPin, Trophy, Plus, Home, Users } from "lucide-react";
 import { cn, scrollToTopSmooth } from "../../lib/asr-utils";
 import { preloadRouteChunk } from "../../lib/route-preload";
@@ -47,44 +47,15 @@ export const ASRNavDock = React.memo(
     const openSubmitModal = useAppStore((s) => s.openSubmitModal);
 
     const [optimisticView, setOptimisticView] = useState(currentView);
-    const navRef = useRef<HTMLElement>(null);
-    const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-    const [pillMetrics, setPillMetrics] = useState<{
-      left: number;
-      width: number;
-      ready: boolean;
-    }>({ left: 0, width: 0, ready: false });
 
     useEffect(() => {
       setOptimisticView(currentView);
     }, [currentView]);
 
     const activeTabId = resolveActiveTabId(optimisticView);
-
-    useLayoutEffect(() => {
-      const updatePill = () => {
-        if (!activeTabId) {
-          setPillMetrics((prev) => (prev.ready ? { ...prev, ready: false } : prev));
-          return;
-        }
-        const activeBtn = tabRefs.current[activeTabId];
-        if (!activeBtn) return;
-        const nextLeft = activeBtn.offsetLeft;
-        const nextWidth = activeBtn.offsetWidth;
-        setPillMetrics((prev) =>
-          prev.left === nextLeft && prev.width === nextWidth && prev.ready
-            ? prev
-            : { left: nextLeft, width: nextWidth, ready: true },
-        );
-      };
-
-      updatePill();
-      const navEl = navRef.current;
-      if (!navEl || typeof ResizeObserver === "undefined") return;
-      const observer = new ResizeObserver(updatePill);
-      observer.observe(navEl);
-      return () => observer.disconnect();
-    }, [activeTabId]);
+    const activeIndex = activeTabId
+      ? NAV_ITEMS.findIndex((item) => item.id === activeTabId)
+      : -1;
 
     useEffect(() => {
       const isEditableElement = (el: Element | null): boolean => {
@@ -210,26 +181,26 @@ export const ASRNavDock = React.memo(
           style={{ transform: isCompact ? "scale(0.92)" : "scale(1)" }}
         >
           <nav
-            ref={navRef}
             aria-label="Mobile navigation"
             className={cn(
-              "relative flex items-center justify-around rounded-full border backdrop-blur-2xl p-1",
+              "relative grid grid-cols-5 items-center rounded-full border backdrop-blur-2xl p-1",
               theme === "dark"
                 ? "bg-zinc-900/75 border-white/10 shadow-[0_20px_40px_rgba(0,0,0,0.55)]"
                 : "bg-white/85 border-black/[0.06] shadow-[0_20px_40px_rgba(0,0,0,0.12)]",
             )}
           >
-            {/* Native CSS linear() spring pill — zero JS frames */}
+            {/* Pure-CSS GPU-composited sliding pill — zero layout reads or ResizeObserver */}
             <div
               aria-hidden="true"
               className={cn(
-                "asr-nav-pill pointer-events-none absolute top-1 bottom-1 left-0 rounded-full z-10",
+                "asr-nav-pill pointer-events-none absolute top-1 bottom-1 rounded-full z-10",
                 theme === "dark" ? "bg-purple-500/15" : "bg-purple-500/10",
               )}
               style={{
-                width: `${pillMetrics.width}px`,
-                transform: `translate3d(${pillMetrics.left}px, 0, 0)`,
-                opacity: pillMetrics.ready ? 1 : 0,
+                width: "calc((100% - 8px) / 5)",
+                left: "4px",
+                transform: `translate3d(${Math.max(0, activeIndex) * 100}%, 0, 0)`,
+                opacity: activeIndex >= 0 ? 1 : 0,
               }}
             />
 
@@ -240,9 +211,6 @@ export const ASRNavDock = React.memo(
               return (
                 <button
                   key={item.id}
-                  ref={(el) => {
-                    tabRefs.current[item.id] = el;
-                  }}
                   type="button"
                   aria-label={`View ${item.label}`}
                   aria-current={isActive ? "page" : undefined}

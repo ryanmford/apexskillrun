@@ -9,13 +9,14 @@ import React, {
   useEffect,
 } from "react";
 import { useLocation, useNavigate, useParams, Routes, Route, Navigate } from "react-router-dom";
-import { AlertCircle, Pin, ArrowLeftRight } from "lucide-react";
+import { Pin, ArrowLeftRight } from "lucide-react";
 import { ASRHeader } from "./components/common/ASRHeader";
 import { ASRNavDock } from "./components/common/ASRNavDock";
 import { ASRBaseModal } from "./components/common/ASRBaseModal";
 import { ASRFooter } from "./components/common/ASRFooter";
 import { ASRGlobalSearch } from "./components/common/ASRGlobalSearch";
 import { OfflineIndicator } from "./components/common/OfflineIndicator";
+import { NotFoundView } from "./components/views/NotFoundView";
 
 const CHUNK_RELOAD_KEY = "asr_chunk_reload_ts";
 
@@ -72,7 +73,6 @@ const RankingsView = lazyWithRetry(() => import("./components/views/RankingsView
 const HomeView = lazyWithRetry(() => import("./components/views/HomeView").then(m => ({ default: m.HomeView })));
 const MapSkillsView = lazyWithRetry(() => import("./components/views/MapSkillsView").then(m => ({ default: m.MapSkillsView })));
 const ASRWallOfFame = lazyWithRetry(() => import("./components/views/ASRWallOfFame").then(m => ({ default: m.ASRWallOfFame })));
-const ASRVideoAnnotator = lazyWithRetry(() => import("./components/views/ASRVideoAnnotator").then(m => ({ default: m.ASRVideoAnnotator })));
 const InspectorBody = lazyWithRetry(() => import("./components/inspector/InspectorBody").then(m => ({ default: m.InspectorBody })));
 
 import { RouteScrollRestoration } from "./components/common/RouteScrollRestoration";
@@ -83,6 +83,7 @@ import {
   cn,
   normalizeName,
   scrollToTopSmooth,
+  slugify,
   trackPageview,
 } from "./lib/asr-utils";
 import { ThemeContext } from "./theme-context";
@@ -408,7 +409,12 @@ function MainAppContent({
         </React.Suspense>
       )}
 
-      <div className="w-full flex flex-col pointer-events-auto transition-all duration-300 sticky top-0 z-[70]">
+      <div
+        className={cn(
+          "w-full flex flex-col pointer-events-auto transition-all duration-300 z-[70]",
+          view === "home" ? "fixed top-0 left-0 right-0" : "sticky top-0",
+        )}
+      >
         <ASRHeader
           theme={theme as "light" | "dark"}
           setTheme={setTheme}
@@ -416,7 +422,8 @@ function MainAppContent({
           setEventType={setEventType}
           currentView={view}
           onNavigateView={handleViewChange}
-          activeEntity={inspectorData}
+          activeEntitySlug={inspectorData?.data?.name ? slugify(inspectorData.data.name) : null}
+          activeEntityType={inspectorData?.type || null}
           hideTabs={view === "hof" || view === "setters" || view === "home"}
           isTransparent={view === "home"}
           overDarkHero={overDarkHero}
@@ -427,12 +434,11 @@ function MainAppContent({
         id="main-content"
         className={cn(
           "flex-1 w-full mx-auto flex flex-col relative",
-          view === "challenges" || view === "admin"
+          view === "challenges"
             ? "max-w-none pt-0"
-            : "max-w-7xl pt-0 sm:pt-4",
-          view === "home"
-            ? "pt-0 sm:pt-0 -mt-[calc(64px+var(--pwa-top-clear))] sm:-mt-[calc(72px+var(--pwa-top-clear))]"
-            : "",
+            : view === "home"
+              ? "max-w-7xl pt-0"
+              : "max-w-7xl pt-0 sm:pt-4",
         )}
       >
         <div className="flex-1 flex flex-col">
@@ -521,35 +527,10 @@ function MainAppContent({
                   }
                 />
                 <Route
-                  path="/admin/annotator"
-                  element={
-                    <div className="flex-1 flex flex-col bg-black min-h-0 z-50 relative asr-fade-in">
-                      <ASRVideoAnnotator theme={theme} />
-                    </div>
-                  }
-                />
-                <Route
                   path="*"
                   element={
                     !isLoading ? (
-                      <div className="flex-1 flex flex-col items-center justify-center p-12 text-center opacity-50 asr-fade-in">
-                        <div className="w-12 h-12 rounded-2xl border-2 border-dashed border-current mb-4 flex items-center justify-center">
-                          <AlertCircle size={24} />
-                        </div>
-                        <h2 className="text-sm font-black uppercase tracking-[0.2em] mb-2">
-                          PAGE NOT FOUND
-                        </h2>
-                        <p className="text-[10px] font-medium tracking-widest max-w-[200px]">
-                          THE REQUESTED VIEW &ldquo;{view.toUpperCase()}&rdquo; IS NOT AVAILABLE.
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => navigate("/home", { replace: false })}
-                          className="mt-6 px-6 py-2.5 rounded-full border border-current text-[10px] font-black uppercase tracking-widest hover:bg-current/5 transition-all outline-none focus-visible:ring-2 focus-visible:ring-purple-500 active:scale-95"
-                        >
-                          RETURN HOME
-                        </button>
-                      </div>
+                      <NotFoundView requestedPath={activeLocation.pathname} />
                     ) : (
                       <div />
                     )

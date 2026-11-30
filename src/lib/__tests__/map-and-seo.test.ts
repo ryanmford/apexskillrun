@@ -19,6 +19,8 @@ import {
   buildSitemapXml,
 } from "../asr-seo";
 import { buildOgSvgNode, toCodePoint } from "../asr-og";
+import { isKnownAppRoute, getPageMeta } from "../../meta-injector";
+import { hasMapboxAccessToken, getMapboxStaticImageUrl } from "../mapbox";
 import type { SkillData } from "../../types";
 
 const makeSkill = (overrides: Partial<SkillData>): SkillData =>
@@ -233,6 +235,34 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     expect(JSON.stringify(nodeNoMap)).not.toContain("© Mapbox © OpenStreetMap");
 
     expect(toCodePoint("🇺🇸")).toBe("1f1fa-1f1f8");
+  });
+
+  it("validates known app routes and returns notFound=true for unknown routes", async () => {
+    expect(isKnownAppRoute("/")).toBe(true);
+    expect(isKnownAppRoute("/home")).toBe(true);
+    expect(isKnownAppRoute("/challenges")).toBe(true);
+    expect(isKnownAppRoute("/challenges/boulder-wall")).toBe(true);
+    expect(isKnownAppRoute("/players/ryan-ford")).toBe(true);
+    expect(isKnownAppRoute("/hof")).toBe(true);
+    expect(isKnownAppRoute("/wof")).toBe(true);
+    expect(isKnownAppRoute("/map/boulder-wall")).toBe(true);
+
+    expect(isKnownAppRoute("/admin/annotator")).toBe(false);
+    expect(isKnownAppRoute("/courses/foo")).toBe(false);
+    expect(isKnownAppRoute("/does-not-exist")).toBe(false);
+    expect(isKnownAppRoute("/players/a/b/c")).toBe(false);
+
+    const emptyParams = new URLSearchParams();
+    expect((await getPageMeta("/admin/annotator", emptyParams)).notFound).toBe(true);
+    expect((await getPageMeta("/totally-unknown", emptyParams)).notFound).toBe(true);
+    expect((await getPageMeta("/players/a/b/c", emptyParams)).notFound).toBe(true);
+  });
+
+  it("detects Mapbox access token availability and builds static image URLs", () => {
+    expect(typeof hasMapboxAccessToken()).toBe("boolean");
+    const url = getMapboxStaticImageUrl(40.015, -105.2705, 13, 1200, 630);
+    expect(url).toContain("https://api.mapbox.com/styles/v1/");
+    expect(url).toContain("-105.27050,40.01500,13");
   });
 });
 

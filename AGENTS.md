@@ -29,7 +29,7 @@ The codebase migrated its user-facing vocabulary from "Skills/Runs" to **"Challe
   * **Pass or Fail:** You versus the challenge. Complete it cleanly on video or it doesn't count.
   * **Surface Literacy (Textures & Interfaces):** Challenge complexity is governed by friction changes (Textures) and tactile manipulations (Interfaces), not just sheer distance.
   * **Digital Landmarks & Ghost Setting:** ASR operates outdoors in public spaces using permanent, exact urban geometry—never physical tape or paint. Operate invisibly with "Professional Boredom" rather than rebellious skater/punk tropes.
-  * **The Mission:** Grow the grassroots network to 100 countries, 1,000 challenges, and 10,000 players. Always pull live counts from `kpiStats` in `useDataStore`.
+  * **The Mission:** Grow the grassroots network to 100 countries, 1,000 players, 1,000 challenges, and 10,000 sends. Always pull live counts from `kpiStats` in `useDataStore`.
 
 ## 4. Game Logic, Scoring & Leaderboard Math
 All ranking and stat math lives in `src/lib/asr-data.ts`, `src/lib/asr-data-compute.ts`, and `src/lib/asr-utils.ts`. Never invent alternative formulas in UI components.
@@ -92,7 +92,7 @@ All ranking and stat math lives in `src/lib/asr-data.ts`, `src/lib/asr-data-comp
   * `/src/components/common`: Atomic UI, modals, headers, nav dock, skeletons.
   * `/src/components/inspector`: Entity readouts (`PlayerDetails`, `SkillDetails`, `TeamDetails`, `RegionDetails`, `VaultComponents`, simulators, charts).
   * `/src/components/list`: High-density rank lists and data tables (`ASRRankList`, `ASRDataTable`).
-  * `/src/components/views`: Root route screens (`HomeView`, `MapSkillsView`, `RankingsView`, `ASRWallOfFame`, `ASRVideoAnnotator`).
+  * `/src/components/views`: Root route screens (`HomeView`, `MapSkillsView`, `RankingsView`, `ASRWallOfFame`, `NotFoundView`).
 * **Off-Thread Data Pipeline (`Google Sheets -> dataWorker -> useDataStore`):**
   * Live data is fetched from 4 Google Sheet GIDs (`MENS`, `WOMENS`, `LIVE`, `SETS`) with `/api/proxy-sheet` fallback (`server.ts`) and cached locally under `CONFIG.SNAPSHOT_KEY`.
   * `computeAllState` (`src/lib/asr-data-compute.ts`) runs inside `src/workers/dataWorker.ts` to precompute flat, tie-aware arrays (`playerList_M_AT`, `skillList_AT`, `teamList_gyms_AT`, `skillRecords_M_AT`, etc.) stored in `useDataStore`.

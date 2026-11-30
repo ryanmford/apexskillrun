@@ -305,11 +305,49 @@ export function getSnapshotHealth() {
   };
 }
 
+const KNOWN_SINGLE_SEGMENT_ROUTES = new Set([
+  "home",
+  "rankings",
+  "hof",
+  "wof",
+]);
+
+const KNOWN_ENTITY_ROUTES = new Set([
+  "players",
+  "setters",
+  "challenges",
+  "map",
+  "gyms",
+  "teams",
+  "regions",
+]);
+
+export function isKnownAppRoute(urlPath: string): boolean {
+  const clean = String(urlPath || "").split("?")[0].split("#")[0];
+  const parts = clean.replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
+  if (parts.length === 0) return true;
+  const root = parts[0].toLowerCase();
+  if (parts.length === 1) {
+    return KNOWN_SINGLE_SEGMENT_ROUTES.has(root) || KNOWN_ENTITY_ROUTES.has(root);
+  }
+  if (parts.length === 2) {
+    return KNOWN_ENTITY_ROUTES.has(root);
+  }
+  return false;
+}
+
 export async function getPageMeta(
   urlPath: string,
   searchParams: URLSearchParams,
   includeInitialData: boolean = false,
 ): Promise<MetaData> {
+  if (!isKnownAppRoute(urlPath)) {
+    return {
+      title: "PAGE NOT FOUND — APEX SKILL RUN",
+      description: "THE REQUESTED APEX SKILL RUN PAGE COULD NOT BE FOUND.",
+      notFound: true,
+    };
+  }
   let snapshotBundle: ServerSnapshotBundle | null = null;
   try {
     snapshotBundle = await getServerSnapshot();
@@ -642,26 +680,32 @@ export async function getPageMeta(
         );
       });
 
-      matchingSkills.sort(
-        (a: SkillData, b: SkillData) =>
-          (Number(b.totalAllTimeRuns) || 0) - (Number(a.totalAllTimeRuns) || 0),
-      );
-      const totalRegionSends = matchingSkills.reduce(
-        (sum: number, c: SkillData) => sum + Number(c.totalAllTimeRuns || c.totalRuns || 0),
-        0,
-      );
+      if (matchingSkills.length === 0) {
+        notFound = true;
+        title = "REGION NOT FOUND — APEX SKILL RUN";
+        description = "THE REQUESTED REGION COULD NOT BE FOUND.";
+      } else {
+        matchingSkills.sort(
+          (a: SkillData, b: SkillData) =>
+            (Number(b.totalAllTimeRuns) || 0) - (Number(a.totalAllTimeRuns) || 0),
+        );
+        const totalRegionSends = matchingSkills.reduce(
+          (sum: number, c: SkillData) => sum + Number(c.totalAllTimeRuns || c.totalRuns || 0),
+          0,
+        );
 
-      title = `${titlePrefix}${regionUpper}`;
-      description = `CHALLENGES: ${matchingSkills.length} | SENDS: ${totalRegionSends} | APEX SKILL RUN`;
-      ogType = "region";
-      ogStats = [
-        { value: String(matchingSkills.length), label: "CHALLENGES" },
-        { value: String(totalRegionSends), label: "SENDS" },
-      ];
-      const topWithCoords = matchingSkills.find(
-        (c: SkillData) => Array.isArray(c.parsedCoords) && c.parsedCoords.length === 2,
-      );
-      ogMapCoords = topWithCoords?.parsedCoords ?? null;
+        title = `${titlePrefix}${regionUpper}`;
+        description = `CHALLENGES: ${matchingSkills.length} | SENDS: ${totalRegionSends} | APEX SKILL RUN`;
+        ogType = "region";
+        ogStats = [
+          { value: String(matchingSkills.length), label: "CHALLENGES" },
+          { value: String(totalRegionSends), label: "SENDS" },
+        ];
+        const topWithCoords = matchingSkills.find(
+          (c: SkillData) => Array.isArray(c.parsedCoords) && c.parsedCoords.length === 2,
+        );
+        ogMapCoords = topWithCoords?.parsedCoords ?? null;
+      }
     } else if (
       parts[0] === "rankings" ||
       parts[0] === "challenges" ||

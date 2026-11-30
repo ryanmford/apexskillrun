@@ -1,5 +1,5 @@
 import React, { useMemo, useContext, useState, useRef } from "react";
-import { cn, getSkillTierConfig } from "../../lib/asr-utils";
+import { cn, computeActivityStreaks, getSkillTierConfig } from "../../lib/asr-utils";
 import { parseSafeDate } from "../../lib/asr-data";
 import { ThemeContext } from "../../theme-context";
 import { ASREmptyState } from "../common/ASREmptyState";
@@ -138,6 +138,8 @@ export const ASRWeeklyActivityChart = ({
       t3: t3Val,
     };
   }, [sends]);
+
+  const streaks = useMemo(() => computeActivityStreaks(sends), [sends]);
 
   const unitMap = {
     send: "send",
@@ -363,6 +365,23 @@ export const ASRWeeklyActivityChart = ({
         </div>
         <span>NOW</span>
       </div>
+
+      {type === "send" && (streaks.sends30d > 0 || streaks.currentMonthStreak > 0 || streaks.bestMonthStreak > 0) && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 border-t border-current/10 text-[10px] font-mono tabular-nums uppercase tracking-wider px-0.5">
+          <span className="opacity-65">
+            30D <strong className={cn("font-black opacity-100", currentColors.text)}>{streaks.sends30d}</strong>
+          </span>
+          <span className="opacity-65">
+            STREAK{" "}
+            <strong className={cn("font-black opacity-100", streaks.currentMonthStreak > 0 ? "text-emerald-500" : "")}>
+              {streaks.currentMonthStreak}MO
+            </strong>
+          </span>
+          <span className="opacity-65">
+            BEST <strong className="font-black opacity-100">{streaks.bestMonthStreak}MO</strong>
+          </span>
+        </div>
+      )}
     </div>
   );
 };

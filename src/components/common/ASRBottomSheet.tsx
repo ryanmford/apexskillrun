@@ -134,11 +134,16 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
     activeSnap !== null &&
     activeSnap <= 0;
 
+  const initialPositionRef = useRef({
+    startSnap: activeSnap !== undefined && activeSnap !== null ? activeSnap : initialSnap,
+    getVisualY,
+    applyVisualY,
+  });
+
   // Position sheet immediately on initial mount
   useLayoutEffect(() => {
-    const startSnap = activeSnap !== undefined && activeSnap !== null ? activeSnap : initialSnap;
-    applyVisualY(getVisualY(startSnap), false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const { startSnap, getVisualY: computeY, applyVisualY: applyY } = initialPositionRef.current;
+    applyY(computeY(startSnap), false);
   }, []);
 
   // Sync external activeSnap control, height changes, and explicit resetSignal triggers

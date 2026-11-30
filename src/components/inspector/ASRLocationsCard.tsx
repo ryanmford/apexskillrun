@@ -1,12 +1,22 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { useMemo, useState } from "react";
 import { Globe, MapPin, Map as MapIcon, X, ChevronDown, ChevronUp } from "lucide-react";
 import { cn, fixCountryEntity } from "../../lib/asr-utils";
 import { parseSafeDate } from "../../lib/asr-data";
 
+interface LocationItem {
+  challenge?: string;
+  label?: string;
+  name?: string;
+  country?: string;
+  city?: string;
+  flag?: string;
+  date?: string;
+  dateSet?: string;
+}
+
 interface ASRLocationsCardProps {
-  items: any[];
-  cMet?: Record<string, any>;
+  items: ReadonlyArray<LocationItem>;
+  cMet?: Record<string, LocationItem>;
   mode: "sends" | "sets";
   theme: "light" | "dark";
   selectedCountry: string | null;
@@ -30,9 +40,9 @@ interface CityAgg {
   maxYear: number | null;
 }
 
-function resolveItemLocation(item: any, cMet?: Record<string, any>) {
+function resolveItemLocation(item: LocationItem, cMet?: Record<string, LocationItem>) {
   const key = String(item?.challenge || item?.label || item?.name || "").toUpperCase();
-  const meta = (key && cMet?.[key]) || item || {};
+  const meta: LocationItem = (key && cMet?.[key]) || item || {};
   const rawCountry = String(item?.country || meta?.country || "").trim();
   const rawCity = String(item?.city || meta?.city || "").trim();
   const rawFlag = String(item?.flag || meta?.flag || "").trim();

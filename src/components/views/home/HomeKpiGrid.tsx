@@ -8,6 +8,7 @@ import {
   ArrowRight,
   Globe,
   Target,
+  Flame,
 } from "lucide-react";
 import { useDataStore } from "../../../store/useDataStore";
 import { useAppStore } from "../../../store/useAppStore";
@@ -21,8 +22,9 @@ interface HomeKpiGridProps {
 
 const MISSION_TARGETS = {
   countries: 100,
+  players: 1000,
   challenges: 1000,
-  players: 10000,
+  sends: 10000,
 } as const;
 
 export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
@@ -118,8 +120,9 @@ export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
 
     const missionItems = useMemo(() => {
       const countriesCount = Number(kpi.countries || 0);
-      const challengesCount = Number(kpi.challenges || 0);
       const playersCount = Number(kpi.players || 0);
+      const challengesCount = Number(kpi.challenges || 0);
+      const sendsCount = Number(kpi.sends || 0);
 
       return [
         {
@@ -131,6 +134,14 @@ export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
           icon: <Globe className="w-3.5 h-3.5 text-indigo-500" />,
         },
         {
+          label: "PLAYERS",
+          current: playersCount,
+          target: MISSION_TARGETS.players,
+          barClass: "bg-purple-500",
+          textClass: "text-purple-500",
+          icon: <User className="w-3.5 h-3.5 text-purple-500" />,
+        },
+        {
           label: "CHALLENGES",
           current: challengesCount,
           target: MISSION_TARGETS.challenges,
@@ -139,18 +150,18 @@ export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
           icon: <MapPin className="w-3.5 h-3.5 text-emerald-500" />,
         },
         {
-          label: "PLAYERS",
-          current: playersCount,
-          target: MISSION_TARGETS.players,
-          barClass: "bg-purple-500",
-          textClass: "text-purple-500",
-          icon: <User className="w-3.5 h-3.5 text-purple-500" />,
+          label: "SENDS",
+          current: sendsCount,
+          target: MISSION_TARGETS.sends,
+          barClass: "bg-amber-500",
+          textClass: "text-amber-500",
+          icon: <Flame className="w-3.5 h-3.5 text-amber-500" />,
         },
       ].map((m) => ({
         ...m,
         pct: Math.min(100, Math.max(0, (m.current / m.target) * 100)),
       }));
-    }, [kpi.countries, kpi.challenges, kpi.players]);
+    }, [kpi.countries, kpi.players, kpi.challenges, kpi.sends]);
 
     if (isLoading) {
       return (
@@ -382,7 +393,7 @@ export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
           </div>
         </div>
 
-        {/* Mission Progress Strip: 100 Countries · 1,000 Challenges · 10,000 Players */}
+        {/* Mission Progress Strip: 100 Countries · 1K Players · 1K Challenges · 10K Sends */}
         <div
           className={cn(
             "col-span-12 rounded-3xl p-5 sm:p-6 border transition-colors",
@@ -399,11 +410,11 @@ export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
               </span>
             </div>
             <span className="text-[10px] font-mono tabular-nums uppercase tracking-widest text-zinc-500">
-              100 · 1,000 · 10,000
+              100 · 1K · 1K · 10K
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {missionItems.map((m) => (
               <div key={m.label} className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between text-[10px] font-mono tabular-nums">

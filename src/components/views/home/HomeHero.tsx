@@ -1,6 +1,6 @@
 import React, { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronRight, ChevronDown, MapPin, Trophy } from "lucide-react";
+import { ChevronRight, ChevronDown, MapPin, Users } from "lucide-react";
 import { cn } from "../../../lib/asr-utils";
 import { useDataStore } from "../../../store/useDataStore";
 import { preloadRouteChunk } from "../../../lib/route-preload";
@@ -187,13 +187,15 @@ export const HomeHero = React.memo(
     }, [workingEntries]);
 
     const hasLiveCounts =
-      (kpiStats?.challenges || 0) > 0 && (kpiStats?.sends || 0) > 0;
+      (kpiStats?.countries || 0) > 0 &&
+      (kpiStats?.cities || 0) > 0 &&
+      (kpiStats?.challenges || 0) > 0;
 
     return (
       <div
         ref={heroContainerRef}
         className={cn(
-          "relative h-[100dvh] md:h-[calc(100dvh-40px)] w-full flex flex-col justify-start overflow-hidden transition-colors duration-500 group z-10",
+          "relative h-[100dvh] md:h-[calc(100dvh-44px)] w-full flex flex-col justify-start overflow-hidden transition-colors duration-500 group z-10",
           theme === "dark" ? "bg-[#0A0A0A]" : "bg-black",
         )}
       >
@@ -236,7 +238,7 @@ export const HomeHero = React.memo(
             </h1>
             <p className="text-xs sm:text-sm font-mono uppercase tracking-[0.14em] text-zinc-200/90 tabular-nums">
               {hasLiveCounts
-                ? `${kpiStats.challenges} CHALLENGES · ${kpiStats.sends} SENDS · ${kpiStats.countries} COUNTRIES`
+                ? `${kpiStats.countries} COUNTRIES · ${kpiStats.cities} CITIES · ${kpiStats.challenges} CHALLENGES`
                 : "PASS OR FAIL. VERIFIED ON VIDEO."}
             </p>
           </div>
@@ -250,7 +252,7 @@ export const HomeHero = React.memo(
               className="group/btn min-h-[48px] px-6 sm:px-7 py-3 rounded-full bg-purple-600 hover:bg-purple-500 text-white font-display text-xs sm:text-sm font-black uppercase tracking-widest inline-flex items-center justify-center gap-2 shadow-[0_8px_30px_rgba(147,51,234,0.45)] transition-all active:scale-[0.97] outline-none focus-visible:ring-2 focus-visible:ring-purple-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black cursor-pointer"
             >
               <MapPin size={15} strokeWidth={2.5} />
-              <span>Explore Challenge Map</span>
+              <span>Explore Map</span>
               <ChevronRight className="w-4 h-4 group-hover/btn:translate-x-0.5 transition-transform" />
             </button>
 
@@ -261,8 +263,8 @@ export const HomeHero = React.memo(
               onClick={() => navigate("/rankings")}
               className="min-h-[48px] px-5 sm:px-6 py-3 rounded-full bg-black/50 hover:bg-black/70 backdrop-blur-md border border-white/25 hover:border-white/45 text-white font-display text-xs sm:text-sm font-black uppercase tracking-widest inline-flex items-center justify-center gap-2 transition-all active:scale-[0.97] outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black cursor-pointer"
             >
-              <Trophy size={14} strokeWidth={2.5} />
-              <span>Global Rankings</span>
+              <Users size={15} strokeWidth={2.5} />
+              <span>Leaderboards</span>
             </button>
           </div>
 

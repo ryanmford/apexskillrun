@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useCallback, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Search,
   X,
@@ -7,6 +8,7 @@ import {
   ArrowLeftRight,
   Target,
   ChevronRight,
+  MapPin,
 } from "lucide-react";
 import { useDataStore } from "../../store/useDataStore";
 import { fetchPlayerDetail } from "../../hooks/useASRData";
@@ -48,6 +50,7 @@ export const ASRCompareDrawer = React.memo(
     dataContext,
     theme,
   }: ASRCompareDrawerProps) => {
+    const navigate = useNavigate();
     const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
     const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
     const atPerfs = useDataStore((s) => s.atPerfs);
@@ -581,33 +584,57 @@ export const ASRCompareDrawer = React.memo(
                   <div className="max-h-52 overflow-y-auto overscroll-contain space-y-1 pr-0.5">
                     {activeMatrixRows.map((row) => {
                       const tier = getSkillTierConfig(row.lvl);
-                      const skillObj = (cMet?.[row.name] || { name: row.name }) as unknown as Record<string, unknown>;
+                      const meta = cMet?.[row.name];
+                      const skillObj = (meta || { name: row.name }) as unknown as Record<string, unknown>;
+                      const hasMapCoords = Boolean(
+                        meta?.parsedCoords && meta.parsedCoords.length === 2,
+                      );
                       return (
-                        <button
+                        <div
                           key={row.name}
-                          type="button"
-                          onClick={() => onEntityClick("challenge", skillObj)}
                           className={cn(
-                            "w-full min-h-[38px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left transition-colors",
+                            "w-full min-h-[38px] rounded-xl flex items-center gap-1 transition-colors",
                             theme === "dark" ? "hover:bg-white/6" : "hover:bg-black/5",
                           )}
                         >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span
-                              className="w-2 h-2 rounded-full shrink-0"
-                              style={{ backgroundColor: tier.pinHex }}
-                            />
-                            <span className="text-xs font-bold uppercase truncate">
-                              {row.name}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <span className="font-mono text-[11px] font-black opacity-75">
-                              {row.lvl > 0 ? `LVL ${Math.round(row.lvl)}` : "-"}
-                            </span>
-                            <ChevronRight size={13} className="opacity-35" />
-                          </div>
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => onEntityClick("challenge", skillObj)}
+                            className="flex-1 min-w-0 min-h-[38px] px-2.5 py-1.5 flex items-center justify-between gap-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-xl"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className="w-2 h-2 rounded-full shrink-0"
+                                style={{ backgroundColor: tier.pinHex }}
+                              />
+                              <span className="text-xs font-bold uppercase truncate">
+                                {row.name}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="font-mono text-[11px] font-black opacity-75">
+                                {row.lvl > 0 ? `LVL ${Math.round(row.lvl)}` : "-"}
+                              </span>
+                              <ChevronRight size={13} className="opacity-35" />
+                            </div>
+                          </button>
+                          {hasMapCoords && (
+                            <button
+                              type="button"
+                              onClick={() => navigate(`/challenges/${slugify(row.name)}`)}
+                              title={`View ${row.name} on map`}
+                              aria-label={`View ${row.name} on map`}
+                              className={cn(
+                                "w-8 h-8 mr-1 rounded-lg flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                                theme === "dark"
+                                  ? "text-zinc-400 hover:text-purple-400 hover:bg-purple-500/15"
+                                  : "text-zinc-500 hover:text-purple-600 hover:bg-purple-500/10",
+                              )}
+                            >
+                              <MapPin size={13} />
+                            </button>
+                          )}
+                        </div>
                       );
                     })}
                   </div>

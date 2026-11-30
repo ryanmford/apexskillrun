@@ -18,8 +18,9 @@ export const ASRFooter = React.memo(() => {
   } | null;
 
   const liveCountries = kpiStats?.countries || 0;
-  const liveChallenges = kpiStats?.challenges || 0;
   const livePlayers = kpiStats?.players || 0;
+  const liveChallenges = kpiStats?.challenges || 0;
+  const liveSends = kpiStats?.sends || 0;
 
   const modalContent = {
     about: {
@@ -35,10 +36,11 @@ export const ASRFooter = React.memo(() => {
           <p>
             Current network:{" "}
             <strong className="font-mono tabular-nums">{liveCountries.toLocaleString()}</strong> countries,{" "}
+            <strong className="font-mono tabular-nums">{livePlayers.toLocaleString()}</strong> players,{" "}
             <strong className="font-mono tabular-nums">{liveChallenges.toLocaleString()}</strong> challenges, and{" "}
-            <strong className="font-mono tabular-nums">{livePlayers.toLocaleString()}</strong> players.
+            <strong className="font-mono tabular-nums">{liveSends.toLocaleString()}</strong> sends.
             <br />
-            The mission: <strong>100</strong> countries, <strong>1,000</strong> challenges, and <strong>10,000</strong> players.
+            The mission: <strong>100</strong> countries, <strong>1,000</strong> players, <strong>1,000</strong> challenges, and <strong>10,000</strong> sends.
           </p>
         </div>
       ),

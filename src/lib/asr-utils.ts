@@ -1501,5 +1501,140 @@ export const buildAuditPostTemplate = (
   ].join("\n");
 };
 
+const APW_ENTITY_SEGMENTS: Record<string, string> = {
+  player: "players",
+  setter: "setters",
+  gym: "gyms",
+  team: "teams",
+  region: "regions",
+};
+
+/**
+ * Build the canonical Apex Parkour World entity subpath for cross-app deep links.
+ */
+export const buildApwEntityPath = (
+  entityType: string | null | undefined,
+  slug: string | null | undefined,
+): string => {
+  const cleanType = (entityType || "").trim().toLowerCase();
+  const cleanSlug = (slug || "").trim().replace(/^\/+|\/+$/g, "");
+  if (!cleanSlug) return "";
+  const seg = APW_ENTITY_SEGMENTS[cleanType];
+  return seg ? `${seg}/${cleanSlug}` : "";
+};
+
+export interface ActivityStreakSummary {
+  sends30d: number;
+  sendsYear: number;
+  activeMonths: number;
+  currentMonthStreak: number;
+  bestMonthStreak: number;
+}
+
+const parseActivityDate = (raw: string | null | undefined): Date | null => {
+  if (!raw) return null;
+  const s = String(raw).trim();
+  if (!s || s === "-" || s.toUpperCase() === "N/A") return null;
+
+  const isoMatch = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (isoMatch) {
+    const y = Number(isoMatch[1]);
+    const m = Number(isoMatch[2]) - 1;
+    const d = Number(isoMatch[3]);
+    const dt = new Date(y, m, d);
+    return Number.isNaN(dt.getTime()) ? null : dt;
+  }
+
+  const slashMatch = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
+  if (slashMatch) {
+    let y = Number(slashMatch[3]);
+    if (y < 100) y += 2000;
+    const m = Number(slashMatch[1]) - 1;
+    const d = Number(slashMatch[2]);
+    const dt = new Date(y, m, d);
+    return Number.isNaN(dt.getTime()) ? null : dt;
+  }
+
+  const fallback = new Date(s);
+  return Number.isNaN(fallback.getTime()) ? null : fallback;
+};
+
+/**
+ * Compute consistency streaks & recency counters from dated sends.
+ * Current monthly streak grants a 1-month grace window (active if current month OR previous month has a send).
+ */
+export const computeActivityStreaks = (
+  items: ReadonlyArray<{ date?: string | null }>,
+  now: Date = new Date(),
+): ActivityStreakSummary => {
+  if (!Array.isArray(items) || items.length === 0) {
+    return {
+      sends30d: 0,
+      sendsYear: 0,
+      activeMonths: 0,
+      currentMonthStreak: 0,
+      bestMonthStreak: 0,
+    };
+  }
+
+  const refYear = now.getFullYear();
+  const refMonth = now.getMonth();
+  const refEndOfDay = new Date(refYear, refMonth, now.getDate(), 23, 59, 59, 999).getTime();
+  const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+  const curMonthIdx = refYear * 12 + refMonth;
+
+  let sends30d = 0;
+  let sendsYear = 0;
+  const monthIndices = new Set<number>();
+
+  for (const item of items) {
+    const dt = parseActivityDate(item?.date);
+    if (!dt) continue;
+    const ts = dt.getTime();
+    if (ts > refEndOfDay + 24 * 60 * 60 * 1000) continue;
+
+    if (refEndOfDay - ts <= thirtyDaysMs && refEndOfDay - ts >= 0) {
+      sends30d++;
+    }
+    if (dt.getFullYear() === refYear) {
+      sendsYear++;
+    }
+    monthIndices.add(dt.getFullYear() * 12 + dt.getMonth());
+  }
+
+  const sortedMonths = Array.from(monthIndices).sort((a, b) => a - b);
+  let bestMonthStreak = 0;
+  let run = 0;
+  let prev = -Infinity;
+  for (const idx of sortedMonths) {
+    if (idx === prev + 1) {
+      run++;
+    } else {
+      run = 1;
+    }
+    if (run > bestMonthStreak) bestMonthStreak = run;
+    prev = idx;
+  }
+
+  let currentMonthStreak = 0;
+  let cursor = monthIndices.has(curMonthIdx)
+    ? curMonthIdx
+    : monthIndices.has(curMonthIdx - 1)
+      ? curMonthIdx - 1
+      : -1;
+  while (cursor >= 0 && monthIndices.has(cursor)) {
+    currentMonthStreak++;
+    cursor--;
+  }
+
+  return {
+    sends30d,
+    sendsYear,
+    activeMonths: monthIndices.size,
+    currentMonthStreak,
+    bestMonthStreak,
+  };
+};
+
 
 

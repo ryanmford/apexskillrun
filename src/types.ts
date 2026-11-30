@@ -190,6 +190,8 @@ export interface SkillData {
   athletesFAll?: SkillSendTuple[];
   totalAllTimeAthletes?: number;
   totalAllTimeRuns?: number;
+  openRuns?: number;
+  season26Runs?: number;
   parsedCoords?: [number, number] | null;
   isDivider?: boolean;
 }

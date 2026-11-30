@@ -11,9 +11,9 @@ import {
 import {
   cn,
   CONFIG,
+  buildApwEntityPath,
   buildSisterAppUrl,
   getSearchShortcutLabel,
-  slugify,
 } from "../../lib/asr-utils";
 import { preloadRouteChunk } from "../../lib/route-preload";
 import { ASRNeonToggle } from "./ASRNeonToggle";
@@ -27,7 +27,8 @@ interface ASRHeaderProps {
   setEventType: (type: "all-time" | "2026") => void;
   currentView: string;
   onNavigateView: (view: string) => void;
-  activeEntity?: { type?: string; data?: { name?: string } & Record<string, unknown> } | null;
+  activeEntitySlug?: string | null;
+  activeEntityType?: string | null;
   hideTabs?: boolean;
   centerSlot?: React.ReactNode;
   leftSlot?: React.ReactNode;
@@ -51,7 +52,8 @@ export const ASRHeader = React.memo(
     setEventType,
     currentView,
     onNavigateView,
-    activeEntity,
+    activeEntitySlug,
+    activeEntityType,
     hideTabs,
     centerSlot,
     isTransparent,
@@ -151,19 +153,19 @@ export const ASRHeader = React.memo(
       };
     }, [isNetworkOpen]);
 
-    // Deep-link to matching athlete slug on sister apps when inspecting a player/setter
-    const entitySlug =
-      activeEntity && (activeEntity.type === "player" || activeEntity.type === "setter") && activeEntity.data?.name
-        ? slugify(activeEntity.data.name)
-        : null;
-
-    const apwSegment = activeEntity?.type === "setter" ? "setters" : "players";
+    // Deep-link to matching entity slug on sister apps when inspecting an entity
+    const apwPath = buildApwEntityPath(activeEntityType, activeEntitySlug);
     const apwHref = buildSisterAppUrl(CONFIG.LINKS.APW, {
-      path: entitySlug ? `${apwSegment}/${entitySlug}` : "",
+      path: apwPath,
       theme,
     });
+    const speedRunPath =
+      activeEntitySlug &&
+      (activeEntityType === "player" || activeEntityType === "setter")
+        ? `players/${activeEntitySlug}`
+        : "";
     const speedRunHref = buildSisterAppUrl(CONFIG.LINKS.SPEED_RUN, {
-      path: entitySlug ? `players/${entitySlug}` : "",
+      path: speedRunPath,
       theme,
     });
     const hqHref = buildSisterAppUrl(CONFIG.LINKS.HQ, { theme });
@@ -197,6 +199,8 @@ export const ASRHeader = React.memo(
           <div className="flex items-center gap-1 sm:gap-2 min-w-0 shrink-0" ref={networkRef}>
             <button
               type="button"
+              onPointerEnter={() => preloadRouteChunk("home")}
+              onFocus={() => preloadRouteChunk("home")}
               onClick={() => {
                 setIsNetworkOpen(false);
                 onNavigateView("home");

@@ -153,7 +153,7 @@ export const ASRLiveTicker = React.memo(
     }, [entries, isReducedMotion]);
 
     const shellClass = cn(
-      "relative z-20 w-full h-10 flex items-center select-none border-y transition-colors duration-300 asr-marquee-region",
+      "relative z-20 w-full h-11 flex items-center select-none border-y transition-colors duration-300 asr-marquee-region",
       theme === "dark"
         ? "bg-[#08080a] border-white/[0.08] text-zinc-100"
         : "bg-white border-black/[0.08] text-zinc-900",
@@ -177,7 +177,7 @@ export const ASRLiveTicker = React.memo(
     ) => (
       <div
         key={`${copyPrefix}-${entry.key}`}
-        className="flex items-center gap-2 text-[11px] sm:text-xs select-none"
+        className="flex items-center gap-2 text-[11px] sm:text-xs leading-none select-none"
       >
         <span
           className={cn(
@@ -253,7 +253,7 @@ export const ASRLiveTicker = React.memo(
           {entry.skillScore !== null && (
             <span
               className={cn(
-                "shrink-0 font-mono tabular-nums text-[10px] font-black px-1.5 py-0.5 rounded-md border",
+                "shrink-0 inline-flex items-center font-mono tabular-nums text-[10px] font-black leading-none px-1.5 py-[3px] rounded-md border",
                 theme === "dark" ? entry.badgeDarkCls : entry.badgeLightCls,
               )}
             >

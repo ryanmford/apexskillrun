@@ -16,6 +16,7 @@ import {
 import {
   cn,
   CONFIG,
+  buildApwEntityPath,
   buildSisterAppUrl,
   formatLocation,
   getCombinedFlags,
@@ -364,9 +365,8 @@ export const PlayerDetails = React.memo(
               {(() => {
                 const pSlug = slugify(meta?.name || player.name);
                 if (!pSlug) return null;
-                const apwSeg = uiTab === "sets" ? "setters" : "players";
                 const apwUrl = buildSisterAppUrl(CONFIG.LINKS.APW, {
-                  path: `${apwSeg}/${pSlug}`,
+                  path: buildApwEntityPath(uiTab === "sets" ? "setter" : "player", pSlug),
                   theme,
                 });
                 const speedUrl = buildSisterAppUrl(CONFIG.LINKS.SPEED_RUN, {

@@ -34,6 +34,77 @@ const IS_STATIC_DEPLOY =
       ?.VITE_STATIC_DEPLOY || "",
   ).toLowerCase() === "true";
 
+let snapshotEndpointUnavailable = IS_STATIC_DEPLOY;
+
+async function runComputeInWorker(
+  payload: {
+    rM: string;
+    rF: string;
+    rLive: string;
+    rSet: string;
+    hasTotalError: boolean;
+    hasPartialError: boolean;
+  },
+  requestId: number,
+  timeoutMs = 15000,
+): Promise<ASRDataContext> {
+  if (dataWorker) {
+    try {
+      const workerResult = await new Promise<ASRDataContext>((resolve, reject) => {
+        let settled = false;
+        const cleanup = () => {
+          clearTimeout(timer);
+          dataWorker?.removeEventListener("message", onMessage);
+          dataWorker?.removeEventListener("error", onError);
+        };
+        const onMessage = (e: MessageEvent) => {
+          if (e.data?.requestId !== requestId) return;
+          if (e.data?.type === "COMPUTE_ALL_READY") {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            resolve(e.data.payload as ASRDataContext);
+          } else if (e.data?.type === "COMPUTE_ERROR") {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            reject(new Error(e.data.error || "Worker compute failed"));
+          }
+        };
+        const onError = (err: ErrorEvent) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(new Error(err.message || "Worker runtime error"));
+        };
+        const timer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(new Error(`Worker compute timed out after ${timeoutMs}ms`));
+        }, timeoutMs);
+
+        dataWorker?.addEventListener("message", onMessage);
+        dataWorker?.addEventListener("error", onError);
+        dataWorker?.postMessage({
+          type: "PROCESS_AND_COMPUTE",
+          requestId,
+          payload,
+        });
+      });
+      return workerResult;
+    } catch (workerErr) {
+      console.warn(
+        "Web Worker compute unavailable; falling back to main thread:",
+        workerErr,
+      );
+    }
+  }
+
+  const mod = await import("../lib/asr-data-compute");
+  return mod.computeAllState(payload) as ASRDataContext;
+}
+
 function getBaseUrl(): string {
   return (
     (import.meta as unknown as { env?: { BASE_URL?: string } })?.env?.BASE_URL ||
@@ -106,15 +177,19 @@ async function fetchJsonDetail<T>(
   apiPath: string,
   staticPath: string,
 ): Promise<T | null> {
-  const urls = IS_STATIC_DEPLOY ? [staticPath] : [apiPath, staticPath];
+  const urls = snapshotEndpointUnavailable ? [staticPath] : [apiPath, staticPath];
   for (const url of urls) {
     try {
       const res = await fetch(url, {
         headers: { Accept: "application/json" },
       });
-      if (!res.ok) continue;
       const ct = (res.headers.get("content-type") || "").toLowerCase();
-      if (!ct.includes("application/json")) continue;
+      if (!res.ok || !ct.includes("application/json")) {
+        if (url === apiPath && (res.status === 404 || !ct.includes("application/json"))) {
+          snapshotEndpointUnavailable = true;
+        }
+        continue;
+      }
       return (await res.json()) as T;
     } catch {
       // try next fallback URL
@@ -382,7 +457,7 @@ export const useFetchASRData = () => {
         }
 
         // Stage 3a: Server Split-Snapshot API fast-path (directory cold paint -> full background upgrade + ETag 304)
-        if (!IS_STATIC_DEPLOY) {
+        if (!snapshotEndpointUnavailable) {
           try {
             let apiUnavailable = false;
             if (!restored && isInitialFetch) {
@@ -401,6 +476,7 @@ export const useFetchASRData = () => {
                 }
               } else if (dirRes.status === 404 || !dirCt.includes("application/json")) {
                 apiUnavailable = true;
+                snapshotEndpointUnavailable = true;
               }
             }
 
@@ -430,29 +506,29 @@ export const useFetchASRData = () => {
                 return;
               }
 
-              if (res.ok) {
-                const ct = (res.headers.get("content-type") || "").toLowerCase();
-                if (ct.includes("application/json")) {
-                  const rawSnap = (await res.json()) as ASRDataContext;
-                  if (rawSnap && Array.isArray(rawSnap.data) && rawSnap.data.length > 0) {
-                    const snap = hydrateSnapshot(rawSnap);
-                    const newEtag = res.headers.get("etag");
-                    setData({ ...snap, snapshotKind: "full", isLoading: false });
-                    setFetchStatus({
-                      isLoading: false,
-                      isSyncing: false,
-                      hasError: false,
-                      hasPartialError: Boolean(snap.hasPartialError),
-                    });
-                    localforage.setItem(CONFIG.SNAPSHOT_KEY, rawSnap).catch(() => {});
-                    if (newEtag) {
-                      localforage
-                        .setItem(SNAPSHOT_ETAG_KEY, newEtag)
-                        .catch(() => {});
-                    }
-                    return;
+              const ct = (res.headers.get("content-type") || "").toLowerCase();
+              if (res.ok && ct.includes("application/json")) {
+                const rawSnap = (await res.json()) as ASRDataContext;
+                if (rawSnap && Array.isArray(rawSnap.data) && rawSnap.data.length > 0) {
+                  const snap = hydrateSnapshot(rawSnap);
+                  const newEtag = res.headers.get("etag");
+                  setData({ ...snap, snapshotKind: "full", isLoading: false });
+                  setFetchStatus({
+                    isLoading: false,
+                    isSyncing: false,
+                    hasError: false,
+                    hasPartialError: Boolean(snap.hasPartialError),
+                  });
+                  localforage.setItem(CONFIG.SNAPSHOT_KEY, rawSnap).catch(() => {});
+                  if (newEtag) {
+                    localforage
+                      .setItem(SNAPSHOT_ETAG_KEY, newEtag)
+                      .catch(() => {});
                   }
+                  return;
                 }
+              } else if (res.status === 404 || !ct.includes("application/json")) {
+                snapshotEndpointUnavailable = true;
               }
             }
           } catch {
@@ -540,64 +616,35 @@ export const useFetchASRData = () => {
           }
         }
 
-        // Stage 4: Cached raw CSVs processed off-thread (if still not restored)
+        // Stage 4: Cached raw CSVs processed off-thread (with main-thread fallback)
         if (isInitialFetch && !restored) {
           try {
             const rawCached = (await localforage.getItem(
               RAW_CSV_KEY,
             )) as Record<string, string> | null;
-            if (
-              rawCached &&
-              rawCached.rM &&
-              rawCached.rF &&
-              rawCached.rLive &&
-              dataWorker
-            ) {
-              restored = await new Promise<boolean>((resolve) => {
-                const cacheReqId = ++latestComputeReqId;
-                let settled = false;
-                const finish = (val: boolean) => {
-                  if (settled) return;
-                  settled = true;
-                  clearTimeout(timeoutId);
-                  dataWorker?.removeEventListener(
-                    "message",
-                    handleCacheWorkerMessage,
-                  );
-                  resolve(val);
-                };
-                const handleCacheWorkerMessage = (e: MessageEvent) => {
-                  if (
-                    e.data.type === "COMPUTE_ALL_READY" &&
-                    e.data.requestId === cacheReqId
-                  ) {
-                    if (cacheReqId === latestComputeReqId) {
-                      const payload = e.data.payload;
-                      setData({
-                        ...payload,
-                        snapshotKind: "full",
-                        weeklySendActivity: extractWeeklySendActivity(payload),
-                        isLoading: false,
-                      });
-                    }
-                    finish(true);
-                  }
-                };
-                const timeoutId = setTimeout(() => finish(false), 5000);
-                dataWorker?.addEventListener(
-                  "message",
-                  handleCacheWorkerMessage,
-                );
-                dataWorker?.postMessage({
-                  type: "PROCESS_AND_COMPUTE",
-                  requestId: cacheReqId,
-                  payload: {
-                    ...rawCached,
-                    hasTotalError: false,
-                    hasPartialError: false,
-                  },
+            if (rawCached && rawCached.rM && rawCached.rF && rawCached.rLive) {
+              const cacheReqId = ++latestComputeReqId;
+              const cachedPayload = await runComputeInWorker(
+                {
+                  rM: rawCached.rM,
+                  rF: rawCached.rF,
+                  rLive: rawCached.rLive,
+                  rSet: rawCached.rSet || "",
+                  hasTotalError: false,
+                  hasPartialError: false,
+                },
+                cacheReqId,
+                5000,
+              );
+              if (cacheReqId === latestComputeReqId && cachedPayload) {
+                setData({
+                  ...cachedPayload,
+                  snapshotKind: "full",
+                  weeklySendActivity: extractWeeklySendActivity(cachedPayload),
+                  isLoading: false,
                 });
-              });
+                restored = true;
+              }
             }
           } catch (e) {
             console.warn(
@@ -667,81 +714,71 @@ export const useFetchASRData = () => {
           }
         }
 
-        if (dataWorker) {
-          const liveReqId = ++latestComputeReqId;
-          await new Promise<void>((resolve) => {
-            const handleLiveMapping = async (e: MessageEvent) => {
-              if (
-                e.data.type === "COMPUTE_ALL_READY" &&
-                e.data.requestId === liveReqId
-              ) {
-                dataWorker?.removeEventListener("message", handleLiveMapping);
-                if (liveReqId !== latestComputeReqId) {
-                  resolve();
-                  return;
-                }
+        const liveReqId = ++latestComputeReqId;
+        const resultingData = await runComputeInWorker(
+          {
+            rM: rM || "",
+            rF: rF || "",
+            rLive: rLive || "",
+            rSet: rSet || "",
+            hasTotalError,
+            hasPartialError,
+          },
+          liveReqId,
+          15000,
+        );
 
-                const resultingData = e.data.payload;
-                const currentPrev = useDataStore.getState();
-                const integrity = validateMinimumFeedIntegrity(
-                  { rM, rF, rLive, rSet },
-                  resultingData,
-                  currentPrev.data.length > 0 ? currentPrev : null,
-                );
+        if (liveReqId !== latestComputeReqId) {
+          return;
+        }
 
-                if (!integrity.ok && currentPrev.data.length > 0) {
-                  console.warn(
-                    "Rejected degraded live sheet update:",
-                    integrity.reason,
-                  );
-                  setFetchStatus({
-                    isLoading: false,
-                    isSyncing: false,
-                    hasPartialError: true,
-                  });
-                  resolve();
-                  return;
-                }
+        const currentPrev = useDataStore.getState();
+        const integrity = validateMinimumFeedIntegrity(
+          { rM, rF, rLive, rSet },
+          resultingData,
+          currentPrev.data.length > 0 ? currentPrev : null,
+        );
 
-                const enrichedData: ASRDataContext = {
-                  ...resultingData,
-                  snapshotKind: "full",
-                  weeklySendActivity: extractWeeklySendActivity(resultingData),
-                  isLoading: false,
-                };
-
-                setData(enrichedData);
-                setFetchStatus({
-                  isSyncing: false,
-                  hasError: false,
-                  hasPartialError,
-                });
-
-                try {
-                  await Promise.all([
-                    localforage.setItem(RAW_CSV_KEY, { rM, rF, rLive, rSet }),
-                    localforage.setItem(
-                      CONFIG.SNAPSHOT_KEY,
-                      dehydrateSnapshot(enrichedData),
-                    ),
-                  ]);
-                } catch (storageError) {
-                  console.warn(
-                    "Could not write cache to localforage.",
-                    storageError,
-                  );
-                }
-                resolve();
-              }
-            };
-
-            dataWorker.addEventListener("message", handleLiveMapping);
-            dataWorker.postMessage({
-              type: "PROCESS_AND_COMPUTE",
-              requestId: liveReqId,
-              payload: { rM, rF, rLive, rSet, hasTotalError, hasPartialError },
-            });
+        if (!integrity.ok && currentPrev.data.length > 0) {
+          console.warn(
+            "Rejected degraded live sheet update:",
+            integrity.reason,
+          );
+          setFetchStatus({
+            isLoading: false,
+            isSyncing: false,
+            hasPartialError: true,
           });
+          return;
+        }
+
+        const enrichedData: ASRDataContext = {
+          ...resultingData,
+          snapshotKind: "full",
+          weeklySendActivity: extractWeeklySendActivity(resultingData),
+          isLoading: false,
+        };
+
+        setData(enrichedData);
+        setFetchStatus({
+          isSyncing: false,
+          hasError: false,
+          hasPartialError,
+        });
+
+        try {
+          await Promise.all([
+            localforage.setItem(RAW_CSV_KEY, { rM, rF, rLive, rSet }),
+            localforage.setItem(
+              CONFIG.SNAPSHOT_KEY,
+              dehydrateSnapshot(enrichedData),
+            ),
+          ]);
+        } catch (storageError) {
+          console.warn(
+            "Could not write cache to localforage.",
+            storageError,
+          );
         }
       } catch (e: unknown) {
         const errorMessage = e instanceof Error ? e.message : "Unknown Error";

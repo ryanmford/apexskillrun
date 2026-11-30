@@ -7,50 +7,16 @@ import {
   processSettersData,
   parseSafeDate,
 } from "./asr-data.ts";
-
-const sortAthletesWithTiebreakers = (a: PlayerProfile, b: PlayerProfile) => {
-  if (Math.abs((b.rating || 0) - (a.rating || 0)) > 0.000001) {
-    return (b.rating || 0) - (a.rating || 0);
-  }
-  if ((b.pts || 0) !== (a.pts || 0)) {
-    return (b.pts || 0) - (a.pts || 0);
-  }
-  if ((b.sends || 0) !== (a.sends || 0)) {
-    return (b.sends || 0) - (a.sends || 0);
-  }
-  return (a.latestRunDate?.getTime() || Infinity) - (b.latestRunDate?.getTime() || Infinity);
-};
-
-const buildTieAwareRankMap = (qualifiedArr: PlayerProfile[]) => {
-  const rm = new Map<string, number>();
-  let currRank = 1;
-  let prevRating = -1;
-  let prevPts = -1;
-  let prevRuns = -1;
-  let prevDate = -1;
-
-  qualifiedArr.forEach((q, i) => {
-    const rating = q.rating || 0;
-    const pts = q.pts || 0;
-    const sends = q.sends || 0;
-    const date = q.latestRunDate?.getTime() || Infinity;
-
-    const diffRating = Math.abs(rating - prevRating) > 0.000001;
-    const diffPts = pts !== prevPts;
-    const diffRuns = sends !== prevRuns;
-    const diffDate = date !== prevDate;
-
-    if (i === 0 || diffRating || diffPts || diffRuns || diffDate) {
-      currRank = i + 1;
-      prevRating = rating;
-      prevPts = pts;
-      prevRuns = sends;
-      prevDate = date;
-    }
-    rm.set(q.pKey, currRank);
-  });
-  return rm;
-};
+import {
+  sortAthletesWithTiebreakers,
+  buildTieAwareRankMap,
+  buildPlayerLeaderboardMap,
+  buildPlayerList,
+  buildTeamList,
+  buildSkillLists,
+  buildSettersList,
+  buildSetterMet,
+} from "./asr-snapshot.ts";
 
 export function computeAllState(payload: { rM: string; rF: string; rLive: string; rSet: string; hasTotalError: boolean; hasPartialError: boolean }) {
   const { rM, rF, rLive, rSet, hasTotalError, hasPartialError } = payload;
@@ -220,6 +186,13 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
       });
     const firstRunVideoUrl = datedRunsWithVideo[0]?.videoUrl || null;
 
+    const openRuns =
+      Object.keys(lbOpen?.M?.[normName] || {}).length +
+      Object.keys(lbOpen?.F?.[normName] || {}).length;
+    const season26Runs =
+      Object.keys(lbSeason26?.M?.[normName] || {}).length +
+      Object.keys(lbSeason26?.F?.[normName] || {}).length;
+
     return {
       ...meta,
       name,
@@ -242,6 +215,8 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
       athletesFAll,
       totalAllTimeAthletes: filteredM.length + filteredF.length,
       totalAllTimeRuns: (skillRunsHistory?.[normName] || []).length || (filteredM.length + filteredF.length),
+      openRuns,
+      season26Runs,
       parsedCoords: coordsMatch
         ? ([parseFloat(coordsMatch[1]), parseFloat(coordsMatch[2])] as [number, number])
         : null,
@@ -433,10 +408,7 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
     })
     .filter((s): s is NonNullable<typeof s> => s !== null);
 
-  const setterMet: Record<string, SetterProfile> = {};
-  settersWithImpact.forEach((s: SetterProfile) => {
-    setterMet[normalizeName(s.name)] = s;
-  });
+  const setterMet: Record<string, SetterProfile> = buildSetterMet(settersWithImpact);
 
   // PRECOMPUTE UNIQUE CITIES & COUNTRIES PER PLAYER (survives directory snapshot stripping)
   const playerGeoCounts = new Map<string, { cities: number; countries: number }>();
@@ -644,146 +616,24 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
     }
   };
 
-  // LEADERBOARDS
-  const calculateLeaderboard = (sourceData: PlayerProfile[], mode: boolean | string) => {
-    const qualifiedM = (sourceData || [])
-      .filter((p: PlayerProfile) => p.gender === "M" && isQualifiedAthlete(p, mode))
-      .sort(sortAthletesWithTiebreakers);
-    const qualifiedF = (sourceData || [])
-      .filter((p: PlayerProfile) => p.gender === "F" && isQualifiedAthlete(p, mode))
-      .sort(sortAthletesWithTiebreakers);
-      
-    const rankMapM = buildTieAwareRankMap(qualifiedM);
-    const rankMapF = buildTieAwareRankMap(qualifiedF);
+  // LEADERBOARDS & PRECOMPUTED UI LISTS (shared canonical builders with asr-snapshot.ts)
+  const playerLB_AT = buildPlayerLeaderboardMap(data, true);
+  const playerLB_2026 = buildPlayerLeaderboardMap(season26Data, "2026");
+  const playerLB_OP = buildPlayerLeaderboardMap(openData, false);
 
-    const mapM: Record<string, PlayerProfile> = {};
-    const mapF: Record<string, PlayerProfile> = {};
-    (sourceData || []).forEach((p: PlayerProfile) => {
-      const rank = p.gender === "M" 
-        ? rankMapM.get(p.pKey) || "UR" 
-        : rankMapF.get(p.pKey) || "UR";
-        
-      const stats = { 
-        ...p, 
-        rank
-      };
-      if (p.gender === "M") mapM[p.pKey] = stats;
-      else mapF[p.pKey] = stats;
-    });
-    return { M: mapM, F: mapF };
-  };
+  const computePlayerList = (mode: boolean | string, gen: "M" | "F") =>
+    buildPlayerList(data, openData, season26Data, mode, gen);
 
-  const playerLB_AT = calculateLeaderboard(data, true);
-  const playerLB_2026 = calculateLeaderboard(season26Data, "2026");
-  const playerLB_OP = calculateLeaderboard(openData, false);
+  const computeTeamList = (cat: "gyms" | "teams", mode: boolean | string) =>
+    buildTeamList(teamsAggregated, cat, mode);
 
-  const computePlayerList = (mode: boolean | string, gen: string) => {
-    const athletePool = mode === true || mode === "all-time" ? data : (mode === "2026" ? season26Data : openData);
-    const allTimeRankedKeys = new Set((data || []).map((p: PlayerProfile) => p.pKey));
-    const filtered = athletePool.filter((p: PlayerProfile) => p && p.gender === gen && !isPlaceholderPlayer(p.name) && (p.sends || 0) > 0);
-    
-    filtered.sort(sortAthletesWithTiebreakers);
+  const {
+    skillList_AT: cListAT,
+    skillList_OP: cListOP,
+    skillList_2026: cList2026,
+  } = buildSkillLists(masterSkillList, lbOpen, lbSeason26);
 
-    const qual: PlayerProfile[] = [];
-    const unranked: PlayerProfile[] = [];
-    filtered.forEach((p: PlayerProfile) => {
-      if (isQualifiedAthlete(p, mode)) {
-        qual.push(p);
-      } else {
-        if (mode === "2026" || mode === true || mode === "all-time" || allTimeRankedKeys.has(p.pKey)) {
-          unranked.push(p);
-        }
-      }
-    });
-
-    const qualRankMap = buildTieAwareRankMap(qual);
-    const fQual = qual.map((p, i) => ({
-      ...p,
-      currentRank: qualRankMap.get(p.pKey) ?? i + 1,
-      isQualified: true,
-      shouldFade: false,
-    }));
-    const fUnranked = unranked.map((p) => ({ ...p, currentRank: "UR", isQualified: false, shouldFade: true }));
-    
-    const dividerLabel = "SEND 3+ CHALLENGES TO GET RANKED";
-    const dividerRow: PlayerProfile = {
-      pKey: "__divider__",
-      name: dividerLabel,
-      gender: gen === "F" ? "F" : "M",
-      rating: 0,
-      sends: 0,
-      isDivider: true,
-      label: dividerLabel,
-    };
-
-    if ((mode === false || mode === "open" || mode === "2026") && fQual.length === 0) return [dividerRow, ...fUnranked];
-    return fQual.length && fUnranked.length ? [...fQual, dividerRow, ...fUnranked] : [...fQual, ...fUnranked];
-  };
-
-  const assignTieRanks = <T,>(
-    items: T[],
-    isSameRank: (prev: T, curr: T) => boolean,
-  ): (T & { currentRank: number })[] => {
-    let activeRank = 1;
-    return items.map((item, idx) => {
-      if (idx > 0 && !isSameRank(items[idx - 1], item)) {
-        activeRank = idx + 1;
-      }
-      return { ...item, currentRank: activeRank };
-    });
-  };
-
-  const computeTeamList = (cat: string, mode: boolean | string) => {
-    const contextStr = mode === "2026" ? "season26" : (mode === true || mode === "all-time" ? "allTime" : "open");
-    let arr = ((teamsAggregated as Record<string, Record<string, (TeamProfile & { pts: number; runsCount?: number })[]>>)?.[cat]?.[contextStr] || []) as (TeamProfile & { pts: number; runsCount?: number })[];
-    arr = [...arr].sort((a, b) => (b.pts || 0) - (a.pts || 0) || (b.runsCount || 0) - (a.runsCount || 0));
-    return assignTieRanks(
-      arr.map((t) => ({ ...t, category: cat })),
-      (prev, curr) =>
-        Math.abs((prev.pts || 0) - (curr.pts || 0)) < 1e-6 &&
-        (prev.runsCount || 0) === (curr.runsCount || 0),
-    );
-  };
-
-  const cListAT = assignTieRanks(
-    [...masterSkillList]
-      .filter((c: SkillData) => c.isAllTimeSkill)
-      .sort((a: SkillData, b: SkillData) => (b.totalAllTimeRuns || 0) - (a.totalAllTimeRuns || 0)),
-    (prev, curr) => (prev.totalAllTimeRuns || 0) === (curr.totalAllTimeRuns || 0),
-  );
-    
-  const cListOP = assignTieRanks(
-    masterSkillList
-      .filter((c: SkillData) => c.isOpenSkill)
-      .map((c: SkillData) => {
-        const mCount = Object.keys(lbOpen?.M?.[String(c.name).toUpperCase()] || {}).length;
-        const fCount = Object.keys(lbOpen?.F?.[String(c.name).toUpperCase()] || {}).length;
-        return { ...c, openRuns: mCount + fCount };
-      })
-      .sort((a, b) => b.openRuns - a.openRuns),
-    (prev, curr) => prev.openRuns === curr.openRuns,
-  );
-    
-  const cList2026 = assignTieRanks(
-    masterSkillList
-      .filter((c: SkillData) => c.is2026Skill)
-      .map((c: SkillData) => {
-        const mCount = Object.keys(lbSeason26?.M?.[String(c.name).toUpperCase()] || {}).length;
-        const fCount = Object.keys(lbSeason26?.F?.[String(c.name).toUpperCase()] || {}).length;
-        return { ...c, season26Runs: mCount + fCount };
-      })
-      .sort((a, b) => b.season26Runs - a.season26Runs),
-    (prev, curr) => prev.season26Runs === curr.season26Runs,
-  );
-  const sList = assignTieRanks(
-    [...settersWithImpact].sort(
-      (a: SetterProfile, b: SetterProfile) =>
-        (b.impact || 0) - (a.impact || 0) || (b.sets || 0) - (a.sets || 0),
-    ),
-    (prev, curr) =>
-      (prev.impact || 0) === (curr.impact || 0) &&
-      (prev.sets || 0) === (curr.sets || 0),
-  );
+  const sList = buildSettersList(settersWithImpact);
 
   const skillRecords_M_AT: Record<string, SkillSendRecord[]> = {};
   const skillRecords_F_AT: Record<string, SkillSendRecord[]> = {};

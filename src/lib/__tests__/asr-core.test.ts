@@ -12,6 +12,8 @@ import {
   isQualifiedAthlete,
   buildAuditPostTemplate,
   prefersReducedMotion,
+  buildApwEntityPath,
+  computeActivityStreaks,
 } from "../asr-utils";
 import { parseSafeDate, validateMinimumFeedIntegrity, calculateWofStats } from "../asr-data";
 import { computeAllState } from "../asr-data-compute";
@@ -296,5 +298,61 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
     expect(fallback).toContain("PLAYER: [YOUR NAME]");
     expect(fallback).toContain("CHALLENGE: [CHALLENGE NAME] — LVL [1-100]");
     expect(prefersReducedMotion()).toBe(false);
+  });
+
+  it("builds canonical APW entity subpaths and rejects unsupported entity types", () => {
+    expect(buildApwEntityPath("player", "ryan-ford")).toBe("players/ryan-ford");
+    expect(buildApwEntityPath("setter", "ryan-ford")).toBe("setters/ryan-ford");
+    expect(buildApwEntityPath("gym", "apex-school")).toBe("gyms/apex-school");
+    expect(buildApwEntityPath("team", "apex-squad")).toBe("teams/apex-squad");
+    expect(buildApwEntityPath("region", "usa")).toBe("regions/usa");
+    expect(buildApwEntityPath("challenge", "boulder-wall")).toBe("");
+    expect(buildApwEntityPath("player", "")).toBe("");
+  });
+
+  it("computes monthly activity streaks with 1-month grace window, best streak, and 30d/year counts", () => {
+    const now = new Date(2026, 10, 29); // 2026-11-29
+
+    // Active current-month streak: Sep, Oct, Nov 2026
+    const active = computeActivityStreaks(
+      [
+        { date: "2026-09-12" },
+        { date: "2026-10-20" },
+        { date: "2026-11-15" },
+        { date: "2026-11-25" },
+      ],
+      now,
+    );
+    expect(active.sends30d).toBe(2);
+    expect(active.sendsYear).toBe(4);
+    expect(active.activeMonths).toBe(3);
+    expect(active.currentMonthStreak).toBe(3);
+    expect(active.bestMonthStreak).toBe(3);
+
+    // 1-month grace window: last send in Oct 2026 (prior month) keeps streak alive
+    const grace = computeActivityStreaks(
+      [{ date: "2026-09-05" }, { date: "2026-10-10" }],
+      now,
+    );
+    expect(grace.currentMonthStreak).toBe(2);
+    expect(grace.bestMonthStreak).toBe(2);
+
+    // Broken streak: older 4-month streak in 2025, nothing in Oct/Nov 2026
+    const broken = computeActivityStreaks(
+      [
+        { date: "2025-01-10" },
+        { date: "2025-02-10" },
+        { date: "2025-03-10" },
+        { date: "2025-04-10" },
+        { date: "2026-08-01" },
+        { date: "invalid" },
+        { date: null },
+      ],
+      now,
+    );
+    expect(broken.currentMonthStreak).toBe(0);
+    expect(broken.bestMonthStreak).toBe(4);
+    expect(broken.sendsYear).toBe(1);
+    expect(broken.sends30d).toBe(0);
   });
 });

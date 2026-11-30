@@ -162,12 +162,20 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
     [setSearchParams, location.state],
   );
 
-  const { pinnedPlayerName, clearedSet, upgradeDeltaMap } = useMemo(() => {
+  const {
+    pinnedPlayerName,
+    clearedSet,
+    upgradeDeltaMap,
+    pinnedUniqueCount,
+    remainingToQualify,
+  } = useMemo(() => {
     if (!pinnedPlayerKey) {
       return {
         pinnedPlayerName: null as string | null,
         clearedSet: undefined as Set<string> | undefined,
         upgradeDeltaMap: undefined as Map<string, number> | undefined,
+        pinnedUniqueCount: 0,
+        remainingToQualify: 0,
       };
     }
     const all = [...(playerList_M_AT || []), ...(playerList_F_AT || [])];
@@ -179,6 +187,8 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
         pinnedPlayerName: null,
         clearedSet: undefined,
         upgradeDeltaMap: undefined,
+        pinnedUniqueCount: 0,
+        remainingToQualify: 0,
       };
     }
     const { cleared, scores } = extractPlayerClearedSkills(
@@ -198,10 +208,13 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
       const delta = upgrade.simulateNewSendDelta(lvl);
       if (delta > 0) deltaMap.set(upper, delta);
     });
+    const uniqueCount = Math.max(player.challenges || 0, cleared.size);
     return {
       pinnedPlayerName: player.name as string,
       clearedSet: cleared,
       upgradeDeltaMap: deltaMap,
+      pinnedUniqueCount: uniqueCount,
+      remainingToQualify: Math.max(0, 3 - uniqueCount),
     };
   }, [pinnedPlayerKey, playerList_M_AT, playerList_F_AT, atPerfs, lbAT, cMet, skillList]);
 
@@ -876,6 +889,43 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
             );
           })}
         </div>
+
+        {/* Pinned Player Qualification Progress Strip (when < 3 unique challenges) */}
+        {pinnedPlayerName && remainingToQualify > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              setMapFilterMode("unsent");
+              if (currentSnap < 0.5) setSnap(0.5);
+            }}
+            className={cn(
+              "w-full px-3 py-2 rounded-xl border flex flex-col gap-1.5 text-left transition-all active:scale-[0.99] outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+              isDark
+                ? "bg-purple-500/10 border-purple-500/30 hover:bg-purple-500/15"
+                : "bg-purple-50 border-purple-500/25 hover:bg-purple-100/70",
+            )}
+          >
+            <div className="w-full flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums font-black uppercase tracking-wider">
+              <span className={isDark ? "text-purple-300" : "text-purple-700"}>
+                QUALIFY: {pinnedUniqueCount}/3 CHALLENGES
+              </span>
+              <span className={isDark ? "text-purple-400" : "text-purple-600"}>
+                {remainingToQualify} LEFT →
+              </span>
+            </div>
+            <div
+              className={cn(
+                "w-full h-1.5 rounded-full overflow-hidden",
+                isDark ? "bg-white/10" : "bg-black/10",
+              )}
+            >
+              <div
+                className="h-full rounded-full bg-purple-500 transition-all duration-500"
+                style={{ width: `${Math.min(100, Math.max(8, (pinnedUniqueCount / 3) * 100))}%` }}
+              />
+            </div>
+          </button>
+        )}
 
         {/* Pinned Player Rating Upgrade Radar Filters */}
         {pinnedPlayerName && (

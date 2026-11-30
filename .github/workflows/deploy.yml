@@ -35,7 +35,7 @@ jobs:
       - name: Ensure self-hosted hero videos
         run: |
           for file in jason-bergeron-UMC-1.mp4 olof-wood-tac-stride-plyo-stick.mp4; do
-            if [ ! -f "public/$file" ]; then
+            if [ ! -s "public/$file" ]; then
               curl -fsSL --retry 3 --retry-delay 2 "https://raw.githubusercontent.com/ryanmford/apexskillrun-old/main/public/$file" -o "public/$file" || echo "Warning: failed to fetch $file; client fallback will be used"
             fi
           done
@@ -43,20 +43,23 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .cache/og-backdrops
-          key: asr-og-backdrops-${{ github.run_id }}
+          key: asr-og-backdrops-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             asr-og-backdrops-
       - name: Build & Prerender Static Pages
         run: npm run build:pages
         env:
           SITE_ORIGIN: "https://apexskillrun.com"
+          VITE_STATIC_DEPLOY: "true"
           VITE_MAPBOX_ACCESS_TOKEN: ${{ secrets.VITE_MAPBOX_ACCESS_TOKEN }}
+          MAPBOX_SERVER_TOKEN: ${{ secrets.MAPBOX_SERVER_TOKEN }}
+          MAPBOX_OG_STYLE: ${{ secrets.MAPBOX_OG_STYLE }}
       - name: Save Mapbox OG backdrop cache (only when updated)
         if: hashFiles('.cache/og-backdrops.dirty') != ''
         uses: actions/cache/save@v4
         with:
           path: .cache/og-backdrops
-          key: asr-og-backdrops-${{ github.run_id }}
+          key: asr-og-backdrops-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Prune non-production assets from dist
         run: rm -rf dist/assets/aistudio
       - name: Setup Pages

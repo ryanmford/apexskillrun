@@ -6,6 +6,7 @@ import { useDataStore } from "../../../store/useDataStore";
 import { useAppNavigation } from "../../../hooks/useDerivedData";
 import {
   cn,
+  computeActivityStreaks,
   computeRatingUpgradeMetrics,
   getCombinedFlags,
   slugify,
@@ -44,18 +45,23 @@ export const HomePinnedCard = React.memo(({ theme }: { theme: "light" | "dark" }
     const upgrade = computeRatingUpgradeMetrics(uniqueScores);
     const uniqueCount = Math.max(player.challenges || 0, cleared.size);
     const remainingToQualify = Math.max(0, 3 - uniqueCount);
+    const playerPerfs = atPerfs?.[player.pKey]
+      ? (Object.values(atPerfs[player.pKey]) as Array<{ date?: string | null }>)
+      : [];
+    const streaks = computeActivityStreaks(playerPerfs);
 
     return {
       player,
       upgrade,
       uniqueCount,
       remainingToQualify,
+      streaks,
     };
   }, [pinnedPlayerKey, playerList_M_AT, playerList_F_AT, atPerfs, lbAT, cMet]);
 
   if (!pinnedData) return null;
 
-  const { player, upgrade, uniqueCount, remainingToQualify } = pinnedData;
+  const { player, upgrade, uniqueCount, remainingToQualify, streaks } = pinnedData;
   const flag = getCombinedFlags(player).trim();
   const rankDisplay =
     player.currentRank && player.currentRank !== "UR" ? `#${player.currentRank}` : "UR";
@@ -87,9 +93,20 @@ export const HomePinnedCard = React.memo(({ theme }: { theme: "light" | "dark" }
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-purple-500">
-              <Pin size={12} className="fill-purple-500 shrink-0" />
-              <span>Pinned Record</span>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] font-black uppercase tracking-widest text-purple-500">
+              <span className="inline-flex items-center gap-1.5">
+                <Pin size={12} className="fill-purple-500 shrink-0" />
+                <span>Pinned Record</span>
+              </span>
+              {streaks.currentMonthStreak > 0 ? (
+                <span className="font-mono tabular-nums text-emerald-500">
+                  · {streaks.currentMonthStreak}MO STREAK
+                </span>
+              ) : streaks.sends30d > 0 ? (
+                <span className="font-mono tabular-nums text-emerald-500">
+                  · {streaks.sends30d} IN 30D
+                </span>
+              ) : null}
             </div>
             <button
               type="button"

@@ -1052,11 +1052,17 @@ export const fetchGoogleSheetCSV = async (
   const directUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv&gid=${gid}&cb=${cacheBucket}`;
   const proxyUrl = `/api/proxy-sheet?gid=${gid}&cb=${cacheBucket}`;
 
+  const isStaticDeploy =
+    String(
+      (import.meta as unknown as { env?: { VITE_STATIC_DEPLOY?: string } })?.env
+        ?.VITE_STATIC_DEPLOY || "",
+    ).toLowerCase() === "true";
+
   for (let attempt = 0; attempt <= retries; attempt++) {
     const direct = await fetchCsvAttempt(directUrl, timeoutMs);
     if (direct.ok) return direct.text;
 
-    if (!options?.skipProxy && typeof window !== "undefined") {
+    if (!options?.skipProxy && !isStaticDeploy && typeof window !== "undefined") {
       const proxied = await fetchCsvAttempt(proxyUrl, timeoutMs);
       if (proxied.ok) return proxied.text;
     }

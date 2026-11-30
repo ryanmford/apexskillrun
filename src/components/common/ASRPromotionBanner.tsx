@@ -1,16 +1,20 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
- 
 import React from "react";
 import { Zap, ChevronsRight, Network, MapPin, Rocket } from "lucide-react";
 import { cn, CONFIG } from "../../lib/asr-utils";
-import { ASRPremiumButton } from "./ASRPremiumButton";
+import { ASRPremiumButton, ASRPremiumButtonProps } from "./ASRPremiumButton";
 
 export type PromoType = "skool" | "setter" | "crowdfund" | "sponsor";
 
+interface PromoChallengeInfo {
+  sponsorName?: string;
+  sponsorLink?: string;
+  name?: string;
+}
+
 interface ASRPromotionBannerProps {
- type: PromoType;
- theme: "light" | "dark";
- challenge?: any;
+  type: PromoType;
+  theme: "light" | "dark";
+  challenge?: PromoChallengeInfo | null;
 }
 
 export const ASRPromotionBanner = React.memo(
@@ -56,7 +60,7 @@ export const ASRPromotionBanner = React.memo(
  : "Challenge sponsorships fund local setters, digital leaderboards, and open-source development. Adopt this challenge to back the map and showcase your brand.",
  btnText: hasSponsor ? "LEARN MORE" : "INQUIRE",
  btnSubText: null,
- btnProps: { color: "gold" as any, effect: "metallic" as any },
+ btnProps: { color: "gold", effect: "metallic" } as Partial<ASRPremiumButtonProps>,
  link: sponsorLink,
  };
  case "setter":
@@ -79,11 +83,11 @@ export const ASRPromotionBanner = React.memo(
  btnText: "BECOME A SETTER",
  btnSubText: "BUILD THE GLOBAL CHALLENGE MAP",
  btnProps: {
- variant: "solid" as any,
-           effect: "none" as any,
+ variant: "solid",
+ effect: "none",
  className:
  "bg-emerald-600 hover:bg-emerald-500 text-white border-none",
- },
+ } as Partial<ASRPremiumButtonProps>,
  link: CONFIG.SKOOL_LINK,
  };
  case "crowdfund":
@@ -105,10 +109,10 @@ export const ASRPromotionBanner = React.memo(
  btnText: "CONTRIBUTE NOW",
  btnSubText: "GROW THE GRASSROOTS SKILL PARKOUR LEAGUE",
  btnProps: {
- variant: "solid" as any,
-           effect: "none" as any,
+ variant: "solid",
+ effect: "none",
  className: "bg-pink-600 hover:bg-pink-500 text-white border-none",
- },
+ } as Partial<ASRPremiumButtonProps>,
  link: CONFIG.SKOOL_LINK,
  };
  case "skool":
@@ -130,7 +134,7 @@ export const ASRPromotionBanner = React.memo(
  desc: "Submit raw video proof for community audit, get your sends verified, study surface literacy, and connect with players worldwide.",
  btnText: "JOIN NOW",
  btnSubText: "CONNECT WITH THE WORLDWIDE PLAYER NETWORK",
- btnProps: { variant: "solid" as any, effect: "none" as any },
+ btnProps: { variant: "solid", effect: "none" } as Partial<ASRPremiumButtonProps>,
  link: CONFIG.SKOOL_LINK,
  };
  }

@@ -1,14 +1,21 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 import React, { useState, useEffect, useRef, useLayoutEffect } from "react";
 import { Share, CornerUpLeft, CornerUpRight, X, Check } from "lucide-react";
 import { cn, copyTextWithFallback } from "../../lib/asr-utils";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
 
+interface ModalHistoryItem {
+  data?: {
+    name?: string;
+    skillName?: string;
+    level?: string | number;
+    athleteName?: string;
+  } | null;
+}
+
 interface ASRBaseModalProps {
   isOpen: boolean;
   onClose: () => void;
-  history: any[];
+  history: ReadonlyArray<ModalHistoryItem>;
   historyIndex: number;
   onJump?: (index: number) => void;
   children: React.ReactNode;
@@ -264,7 +271,7 @@ export const ASRBaseModal = React.memo(
                 <div className="flex items-center gap-1 overflow-x-auto no-scrollbar whitespace-nowrap px-1">
                   {history &&
                     history.length > 0 &&
-                    history.map((item: any, idx: number) => {
+                    history.map((item, idx) => {
                       const isLast = idx === historyIndex;
                       const isFuture = idx > historyIndex;
 

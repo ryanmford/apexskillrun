@@ -10,6 +10,7 @@ import {
   dehydrateSnapshot,
   hydrateSnapshot,
 } from "../asr-snapshot";
+import { computeAllState } from "../asr-data-compute";
 import type { ASRDataContext, PlayerProfile, SkillData } from "../../types";
 
 function makeFullState(): ASRDataContext {
@@ -19,6 +20,7 @@ function makeFullState(): ASRDataContext {
       points: 72,
       city: "Boulder",
       country: "USA",
+      isAllTimeSkill: true,
       leadSetters: "Ryan Ford",
       assistantsetters: "Jason Bergeron",
       leadSettersNormalized: ["ryanford"],
@@ -29,6 +31,7 @@ function makeFullState(): ASRDataContext {
       points: 45,
       city: "Denver",
       country: "USA",
+      isAllTimeSkill: true,
       leadSetters: "Jason Bergeron",
       assistantsetters: "",
       leadSettersNormalized: ["jasonbergeron"],
@@ -39,6 +42,7 @@ function makeFullState(): ASRDataContext {
       points: 88,
       city: "London",
       country: "United Kingdom",
+      isAllTimeSkill: true,
       leadSetters: "Ryan Ford",
       assistantsetters: "",
       leadSettersNormalized: ["ryanford"],
@@ -142,9 +146,11 @@ describe("Split-Snapshot Serialization & Lazy Payloads", () => {
     const dir = serializeDirectorySnapshot(full);
 
     expect(dir.snapshotKind).toBe("directory");
-    expect(dir.atPerfs).toEqual({});
-    expect(dir.skillRunsHistory).toEqual({});
-    expect(dir.skillRecords_M_AT).toEqual({});
+    expect(dir.__compact).toBe(1);
+    expect(dir.__directory).toBe(1);
+    expect(dir.atPerfs).toBeUndefined();
+    expect(dir.skillRunsHistory).toBeUndefined();
+    expect(dir.skillRecords_M_AT).toBeUndefined();
     expect(dir.masterSkillList.length).toBe(3);
     expect(dir.data.length).toBe(2);
     // Interim run must be excluded; 2 real dated sends preserved with challenge LVL points
@@ -152,6 +158,91 @@ describe("Split-Snapshot Serialization & Lazy Payloads", () => {
       { date: "2026-04-01", points: 72 },
       { date: "2026-04-05", points: 88 },
     ]);
+
+    // Hydrated directory snapshot restores derived lookup maps and lists cleanly
+    const hydratedDir = hydrateSnapshot(JSON.parse(JSON.stringify(dir)));
+    expect(hydratedDir.snapshotKind).toBe("directory");
+    expect(hydratedDir.atPerfs).toEqual({});
+    expect(hydratedDir.skillRunsHistory).toEqual({});
+    expect(hydratedDir.skillRecords_M_AT).toEqual({});
+    expect(hydratedDir.cMet["BOULDER WALL"]?.points).toBe(72);
+    expect(hydratedDir.skillList_AT.length).toBeGreaterThan(0);
+    expect(hydratedDir.playerList_M_AT.length).toBeGreaterThan(0);
+  });
+
+  it("strips all 19 redundant derived arrays on wire and losslessly hydrates after JSON round-trip", () => {
+    const setsCsv = [
+      "Challenge,Rating,Length,Elev,City,Country,Coordinates,Lead Setter,Assistant Setter,All-Time?,2026?,Open?",
+      'ALPHA LINE,80,15,2,Boulder,USA,"40.0150, -105.2705",Ryan Ford,Alex Pro,TRUE,TRUE,TRUE',
+      'BETA LINE,60,12,1,Boulder,USA,"40.0150, -105.2705",Ryan Ford,,TRUE,TRUE,FALSE',
+      'GAMMA LINE,40,10,0,Denver,USA,"39.7392, -104.9903",Alex Pro,,TRUE,FALSE,TRUE',
+    ].join("\n");
+    const mensCsv = [
+      "Athlete,Country,Home Gym,Team,Shoe,Sets",
+      "Alice Fast,USA,Apex School of Movement,Apex Squad,Strike MVMNT,0",
+      "Bob Runner,USA,Apex School of Movement,Apex Squad,Strike MVMNT,0",
+      "Ryan Ford,USA,Apex School of Movement,Apex Squad,Strike MVMNT,2",
+      "Alex Pro,USA,Apex School of Movement,Apex Squad,Strike MVMNT,2",
+    ].join("\n");
+    const liveCsv = [
+      "Athlete,Gender,Challenge,Result,Date,Video,Filmer",
+      "Alice Fast,M,ALPHA LINE,80,2026-01-01,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
+      "Alice Fast,M,BETA LINE,60,2026-01-02,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
+      "Alice Fast,M,GAMMA LINE,40,2026-01-03,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
+      "Bob Runner,M,ALPHA LINE,80,2026-02-01,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
+      "Bob Runner,M,BETA LINE,60,2026-02-02,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
+      "Bob Runner,M,GAMMA LINE,40,2026-02-03,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
+    ].join("\n");
+
+    const computed = computeAllState({
+      rM: mensCsv,
+      rF: "",
+      rLive: liveCsv,
+      rSet: setsCsv,
+      hasTotalError: false,
+      hasPartialError: false,
+    }) as unknown as ASRDataContext;
+
+    // Add > 60 recentFeed items to verify directory snapshot caps recentFeed at 60
+    computed.recentFeed = Array.from({ length: 85 }, (_, i) => ({
+      id: `f-${i}`,
+      name: "Alice Fast",
+      skillName: "ALPHA LINE",
+      timeString: "2026-01-01",
+      athlete: computed.data[0],
+      challenge: computed.masterSkillList[0],
+    }));
+
+    const wire = dehydrateSnapshot(computed) as unknown as Record<string, unknown>;
+    expect(wire.__compact).toBe(1);
+    expect(wire.playerList_M_AT).toBeUndefined();
+    expect(wire.skillList_AT).toBeUndefined();
+    expect(wire.teamList_gyms_AT).toBeUndefined();
+    expect(wire.cMet).toBeUndefined();
+    expect(wire.dnMap).toBeUndefined();
+    expect(wire.settersList).toBeUndefined();
+
+    // Simulate network JSON.stringify -> JSON.parse (latestRunDate becomes ISO string)
+    const parsedWire = JSON.parse(JSON.stringify(wire));
+    const hydrated = hydrateSnapshot(parsedWire);
+
+    expect(hydrated.cMet["ALPHA LINE"]?.points).toBe(80);
+    expect(hydrated.dnMap["alicefast"]).toBe("Alice Fast");
+    // Exact tiebreaker preserved: Alice Fast sent earlier than Bob Runner -> Rank 1
+    const hydratedAlice = hydrated.playerList_M_AT.find((p) => p.name === "Alice Fast");
+    const hydratedBob = hydrated.playerList_M_AT.find((p) => p.name === "Bob Runner");
+    expect(hydratedAlice?.currentRank).toBe(1);
+    expect(hydratedBob?.currentRank).toBe(2);
+    expect(hydrated.skillList_AT.length).toBe(3);
+    expect(hydrated.skillList_2026.length).toBe(2);
+    expect(hydrated.skillList_OP.length).toBe(2);
+    expect(hydrated.teamList_gyms_AT.length).toBe(1);
+    expect(hydrated.teamList_teams_AT.length).toBe(1);
+    expect(hydrated.settersList.length).toBe(2);
+    expect(hydrated.settersList[0].name).toBe("Ryan Ford");
+
+    const dirWire = serializeDirectorySnapshot(computed);
+    expect(dirWire.recentFeed.length).toBe(60);
   });
 
   it("builds per-player and per-challenge detail payloads and returns null on unknown slugs", () => {

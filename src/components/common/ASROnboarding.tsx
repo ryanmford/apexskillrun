@@ -1,5 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 import React, { useState, useEffect, useMemo, useContext, useRef } from "react";
 import {
   Compass,
@@ -43,7 +41,7 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
       {
         title: "HOW TO START",
         desc: "Open-source skill parkour. Challenges live outdoors on permanent urban geometry. No tape. No paint. Everybody owns the map. Anyone can start anytime.",
-        icon: <Compass />,
+        Icon: Compass,
       },
       {
         title: "1. Find a challenge",
@@ -68,7 +66,7 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
             to access the global player network.
           </>
         ),
-        icon: <MapPin />,
+        Icon: MapPin,
       },
       {
         title: "2. Film your send",
@@ -93,7 +91,7 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
             for official rules.
           </>
         ),
-        icon: <Video />,
+        Icon: Video,
       },
       {
         title: "3. Get verified",
@@ -118,7 +116,7 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
             global rank.
           </>
         ),
-        icon: <ShieldCheck />,
+        Icon: ShieldCheck,
         action: "JOIN",
       },
     ],
@@ -200,7 +198,7 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
               theme === "dark" ? "bg-purple-500/20" : "bg-purple-500/10",
             )}
           >
-            {React.cloneElement(steps[step].icon as React.ReactElement<any>, {
+            {React.createElement(steps[step].Icon, {
               className: "relative z-10 w-10 h-10 sm:w-12 sm:h-12 text-purple-500",
               strokeWidth: 2.5,
             })}
