@@ -253,6 +253,14 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
         `https://raw.githubusercontent.com/ryanmford/apexskillrun-old/main/public/${base}.mp4`,
       );
     }
+
+    for (const base of ["hero-clip-0060", "hero-clip-2066", "hero-clip-7801"]) {
+      expect(
+        fs.existsSync(path.join(repoRoot, "public", "posters", `${base}.webp`)),
+      ).toBe(true);
+      expect(heroSource).toContain(`/${base}.mp4`);
+      expect(heroSource).toContain(`/posters/${base}.webp`);
+    }
   });
 
   it("blocks degraded feeds and sharp count drops", () => {

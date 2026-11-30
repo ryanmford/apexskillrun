@@ -182,11 +182,11 @@ export const ASRHeader = React.memo(
     return (
       <header
         className={cn(
-          "z-[60] w-full px-3 sm:px-5 pb-2.5 sm:pb-3 flex flex-col gap-2.5 pointer-events-auto transition-[background-color,border-color,box-shadow,color] duration-300 select-none border-b",
+          "z-[60] w-full px-3 sm:px-5 pt-[max(0.5rem,var(--safe-top))] sm:pt-[max(0.75rem,var(--safe-top))] pb-2.5 sm:pb-3 flex flex-col gap-2.5 pointer-events-auto transition-[background-color,border-color,box-shadow,color] duration-300 select-none",
           isOverDarkHero
-            ? "bg-gradient-to-b from-black/75 via-black/35 to-transparent border-transparent shadow-none pt-[max(0.5rem,var(--safe-top))] sm:pt-[max(0.65rem,var(--safe-top))] text-white"
+            ? "bg-gradient-to-b from-black/75 via-black/35 to-transparent bg-no-repeat border-b-0 shadow-none text-white"
             : cn(
-                "backdrop-blur-xl pt-[max(0.5rem,var(--safe-top))] sm:pt-[max(0.65rem,var(--safe-top))]",
+                "backdrop-blur-xl border-b",
                 theme === "dark"
                   ? "bg-zinc-950/90 border-white/[0.06] text-white"
                   : "bg-white/92 border-black/[0.08] text-zinc-950 shadow-xs",

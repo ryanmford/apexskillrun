@@ -8,6 +8,16 @@ Keep entries concise (4–6 lines). Do **not** log Skill-Run-only scoring math o
 
 ## Shipped Here (Available for Sister Apps)
 
+### [SKILL-015] 2026-11-30 — Double-Buffered A/B Hero Video Crossfade (Zero End-of-Clip Frame/Poster Flash)
+* **Files:** `src/components/views/home/HomeHero.tsx`
+* **Change:** Replaced single-`<video>` in-place `src`/`poster`/`video.load()` swapping with a double-buffered dual-`<video>` A/B deck (`opacity-85` on parent wrapper, `opacity-100`/`opacity-0` per deck, dedicated `<img>` poster backdrop hidden once first video frame paints); arms standby slot only after initial clip starts playing (preserving LCP bandwidth), begins crossfade `0.35s` before clip end when standby is buffered (with `onEnded` fallback), synchronizes visual swap on `requestVideoFrameCallback` (`requestAnimationFrame` fallback), and pauses/reloads the outgoing deck only after the `320ms` crossfade finishes completely off-top.
+* **Applies To:** `apexspeedrun`, `apexparkourworld`, `APEX-MOVEMENT-CO`
+
+### [SKILL-014] 2026-11-30 — Eliminate 1px Top Nav Gradient-Repeat Seam & Subpixel Header Padding
+* **Files:** `src/components/common/ASRHeader.tsx`
+* **Change:** Removed `border-b` (`border-b-0`) and added `bg-no-repeat` when `ASRHeader` is `isOverDarkHero` so CSS's default `background-origin: padding-box` + `background-clip: border-box` + `background-repeat: repeat` no longer tiles `from-black/75` as a 1px dark line inside a transparent bottom border; changed desktop top padding from fractional `0.65rem` (`10.4px`) to integer `0.75rem` (`12px`, matching `sm:pb-3`) to eliminate subpixel sticky-header gaps.
+* **Applies To:** `apexspeedrun`, `apexparkourworld`, `APEX-MOVEMENT-CO`
+
 ### [SKILL-013] 2026-11-30 — Hero/Ticker Fold Alignment Fix, Balanced `h-11` Ticker Padding & Unified Hero Stats/CTAs
 * **Files:** `src/App.tsx`, `src/components/common/ASRLiveTicker.tsx`, `src/components/views/home/HomeHero.tsx`
 * **Change:** Fixed `sm:pt-4` overriding `sm:pt-0` (plus brittle negative header margin) on `/home` by positioning the `/home` header wrapper `fixed top-0 left-0 right-0` and giving `<main>` clean `pt-0`, eliminating the ~11px bottom-fold crop on `ASRLiveTicker`; balanced `ASRLiveTicker` to `h-11` (`44px`, paired with `HomeHero` `md:h-[calc(100dvh-44px)]`) with `leading-none` row/badge optical vertical centering; reordered hero sub-line stats to `X COUNTRIES · X CITIES · X CHALLENGES` (adapt to `COURSES` in Speed Run) and simplified hero CTAs to `EXPLORE MAP` and `LEADERBOARDS` (using `Users` rankings nav icon instead of HOF `Trophy`).
