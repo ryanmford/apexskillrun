@@ -34,8 +34,8 @@ export const PWAInstallButton = React.memo(
           aria-label="Install Apex Skill Run app"
           title="Install Apex Skill Run"
           className={cn(
-            "h-9 sm:h-10 flex items-center justify-center gap-1.5 rounded-full border text-[11px] font-black uppercase tracking-wider transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
-            compact ? "w-9 sm:w-10 px-0" : "px-3",
+            "min-h-[44px] flex items-center justify-center gap-1.5 rounded-full border text-[11px] font-black uppercase tracking-wider transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+            compact ? "w-11 h-11 px-0" : "min-w-[44px] px-3.5",
             btnTheme === "dark"
               ? "bg-black/40 border-white/20 text-zinc-100 hover:border-purple-400/70 hover:text-white"
               : "bg-white border-zinc-200 text-zinc-700 hover:border-purple-500/50 hover:text-zinc-950 shadow-xs",

@@ -12,12 +12,14 @@ import {
   Play,
   Plus,
   ArrowDown,
+  ArrowUpRight,
   Copy,
   Check,
   Loader2,
 } from "lucide-react";
 import {
   cn,
+  CONFIG,
   formatLocation,
   THEME,
   getCombinedFlags,
@@ -28,6 +30,8 @@ import {
   copyTextWithFallback,
   scrollToTopSmooth,
   slugify,
+  buildApwEntityPath,
+  buildSisterAppUrl,
 } from "../../lib/asr-utils";
 import { parseSafeDate } from "../../lib/asr-data";
 import { extractPlayerClearedSkills } from "../../lib/asr-snapshot";
@@ -600,7 +604,7 @@ export const SkillDetails = React.memo(
               type="button"
               onClick={handleViewOnMap}
               className={cn(
-                "min-h-[40px] px-3 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-all active:scale-[0.98] cursor-pointer",
+                "min-h-[44px] px-3 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-all active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                 theme === "dark"
                   ? "bg-zinc-900/70 border-white/10 text-zinc-200 hover:bg-zinc-800 hover:text-white"
                   : "bg-zinc-100/80 border-black/10 text-zinc-800 hover:bg-zinc-200/80",
@@ -612,12 +616,33 @@ export const SkillDetails = React.memo(
             <button
               type="button"
               onClick={handleOpenSubmit}
-              className="min-h-[40px] px-3 rounded-xl bg-purple-600 hover:bg-purple-500 text-white flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-all active:scale-[0.98] cursor-pointer"
+              className="min-h-[44px] px-3 rounded-xl bg-purple-600 hover:bg-purple-500 text-white flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-all active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
             >
               <Plus size={14} strokeWidth={2.8} />
               <span>SUBMIT SEND</span>
             </button>
           </div>
+
+          <a
+            href={buildSisterAppUrl(CONFIG.LINKS.APW, {
+              path: buildApwEntityPath("challenge", slugify(cName), { name: cName }),
+              theme,
+            })}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={cn(
+              "min-h-[44px] px-3 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-display font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+              theme === "dark"
+                ? "bg-white/[0.02] border-white/10 text-zinc-300 hover:bg-white/[0.06] hover:text-white"
+                : "bg-black/[0.02] border-black/10 text-zinc-700 hover:bg-black/[0.05] hover:text-zinc-950",
+            )}
+          >
+            <span className="inline-flex items-center gap-2 truncate">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+              <span className="truncate">EXPLORE SPOT ON APEX PARKOUR WORLD</span>
+            </span>
+            <ArrowUpRight size={14} className="opacity-60 shrink-0" />
+          </a>
         </div>
 
         {pinnedStatus && (

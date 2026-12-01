@@ -1,10 +1,15 @@
 import React, { useMemo, useState } from "react";
-import { ChevronDown, ArrowUpDown } from "lucide-react";
+import { ChevronDown, ArrowUpDown, Flame } from "lucide-react";
 import { useDataStore } from "../../store/useDataStore";
 import { useSettersDerived } from "../../hooks/useDerivedData";
+import {
+  prefetchPlayerDetail,
+  cancelPrefetchPlayerDetail,
+} from "../../hooks/useASRData";
 import { calculateWofStats } from "../../lib/asr-data";
 import {
   cn,
+  computeActivityStreaks,
   fixCountryEntity,
   getCombinedFlags,
   scrollToTopSmooth,
@@ -88,6 +93,7 @@ export const ASRWallOfFame = React.memo(
     const { settersWithImpact } = useSettersDerived();
     const [visibleCounts, setVisibleCounts] = useState<Record<string, number>>({});
     const [medalSort, setMedalSort] = useState<MedalSortKey>("gold");
+    const [activeWindow, setActiveWindow] = useState<"30d" | "year">("30d");
 
     const promoType = useMemo<PromoType>(
       () => (Math.random() < 0.5 ? "skool" : "setter"),
@@ -105,6 +111,69 @@ export const ASRWallOfFame = React.memo(
         cMet,
       );
     }, [data, lbAT, atMet, atPerfs, settersWithImpact, cMet]);
+
+    const activityBoards = useMemo(() => {
+      if (!data || data.length === 0 || !atPerfs) {
+        return { active30d: [] as Array<HofEntry & { value: number }>, activeYear: [] as Array<HofEntry & { value: number }>, consistent: [] as Array<HofEntry & { bestMonthStreak: number; currentMonthStreak: number }> };
+      }
+
+      const seen = new Set<string>();
+      const active30d: Array<HofEntry & { value: number }> = [];
+      const activeYear: Array<HofEntry & { value: number }> = [];
+      const consistent: Array<HofEntry & { bestMonthStreak: number; currentMonthStreak: number }> = [];
+      const now = new Date();
+
+      for (const raw of data) {
+        const entry = raw as unknown as HofEntry;
+        if (!entry || (entry as { isDivider?: boolean }).isDivider) continue;
+        const pKey = String(entry.pKey || entry.name || "");
+        if (!pKey || seen.has(pKey)) continue;
+        seen.add(pKey);
+
+        const perfMap = atPerfs[pKey] || atPerfs[entry.name?.toLowerCase() || ""];
+        if (!perfMap || typeof perfMap !== "object") continue;
+        const perfs = Object.values(perfMap) as Array<{ date?: string | null }>;
+        if (perfs.length === 0) continue;
+
+        const streaks = computeActivityStreaks(perfs, now);
+        if (streaks.sends30d > 0) {
+          active30d.push({ ...entry, value: streaks.sends30d });
+        }
+        if (streaks.sendsYear > 0) {
+          activeYear.push({ ...entry, value: streaks.sendsYear });
+        }
+        if (streaks.bestMonthStreak >= 2) {
+          consistent.push({
+            ...entry,
+            bestMonthStreak: streaks.bestMonthStreak,
+            currentMonthStreak: streaks.currentMonthStreak,
+          });
+        }
+      }
+
+      const sortByCount = (a: HofEntry & { value: number }, b: HofEntry & { value: number }) =>
+        b.value - a.value ||
+        Number(b.sends || 0) - Number(a.sends || 0) ||
+        Number(b.rating || 0) - Number(a.rating || 0) ||
+        String(a.name || "").localeCompare(String(b.name || ""));
+
+      active30d.sort(sortByCount);
+      activeYear.sort(sortByCount);
+      consistent.sort(
+        (a, b) =>
+          b.bestMonthStreak - a.bestMonthStreak ||
+          b.currentMonthStreak - a.currentMonthStreak ||
+          Number(b.sends || 0) - Number(a.sends || 0) ||
+          String(a.name || "").localeCompare(String(b.name || "")),
+      );
+
+      return { active30d, activeYear, consistent };
+    }, [data, atPerfs]);
+
+    const hasActivityBoards =
+      activityBoards.active30d.length > 0 ||
+      activityBoards.activeYear.length > 0 ||
+      activityBoards.consistent.length > 0;
 
     const countryMedals = useMemo(() => {
       if (!stats) return [];
@@ -236,6 +305,12 @@ export const ASRWallOfFame = React.memo(
 
     const tocItems = [
       ...HOF_SECTIONS.map((sec) => ({ l: sec.l, id: `hof-${sec.k}` })),
+      ...(hasActivityBoards
+        ? [
+            { l: "MOST ACTIVE", id: "hof-most-active" },
+            { l: "MOST CONSISTENT", id: "hof-most-consistent" },
+          ]
+        : []),
       ...(countryMedals.length > 0
         ? [{ l: "COUNTRY MEDALS", id: "hof-countries-medals" }]
         : []),
@@ -397,6 +472,17 @@ export const ASRWallOfFame = React.memo(
                             <button
                               key={a.id || a.pKey || i}
                               type="button"
+                              onMouseEnter={() => {
+                                const key = String(a.pKey || a.name || "");
+                                if (key) prefetchPlayerDetail(key);
+                              }}
+                              onFocus={() => {
+                                const key = String(a.pKey || a.name || "");
+                                if (key) prefetchPlayerDetail(key);
+                              }}
+                              onMouseLeave={() =>
+                                cancelPrefetchPlayerDetail(String(a.pKey || a.name || ""))
+                              }
                               onClick={() =>
                                 onEntityClick(
                                   isSetterBoard ? "setter" : "player",
@@ -474,6 +560,291 @@ export const ASRWallOfFame = React.memo(
             </div>
           ))}
         </div>
+
+        {/* Activity & Consistency Boards (excluded from All-Time Country Medal Table) */}
+        {hasActivityBoards && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 md:gap-8 px-4 sm:px-6">
+            {/* MOST ACTIVE (30D / 2026) */}
+            <div
+              id="hof-most-active"
+              className="scroll-mt-[calc(var(--safe-top)+5.5rem)] sm:scroll-mt-28 flex flex-col gap-1.5 sm:gap-5"
+            >
+              <div className="flex items-end justify-between gap-2 pt-2 sm:pt-4 pb-0.5 sm:pb-2">
+                <ASRSectionHeading
+                  title="MOST ACTIVE"
+                  subtitle={
+                    activeWindow === "30d"
+                      ? "VERIFIED SENDS IN THE LAST 30 DAYS"
+                      : `VERIFIED SENDS IN ${new Date().getFullYear()}`
+                  }
+                  theme={theme}
+                />
+                <div
+                  className={cn(
+                    "flex items-center p-1 rounded-xl border shrink-0",
+                    theme === "dark"
+                      ? "bg-zinc-900/70 border-white/10"
+                      : "bg-zinc-100 border-black/10",
+                  )}
+                >
+                  {(
+                    [
+                      { id: "30d", label: "30D" },
+                      { id: "year", label: String(new Date().getFullYear()) },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setActiveWindow(opt.id)}
+                      className={cn(
+                        "min-h-[34px] px-2.5 rounded-lg text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                        activeWindow === opt.id
+                          ? "bg-purple-600 text-white"
+                          : theme === "dark"
+                            ? "text-zinc-400 hover:text-white"
+                            : "text-zinc-600 hover:text-zinc-950",
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div
+                className={cn(
+                  "rounded-2xl sm:rounded-[2.5rem] overflow-hidden transition-all duration-300 shadow-xl",
+                  THEME.BENTO_CARD(theme),
+                )}
+              >
+                <div className="flex flex-col divide-y divide-zinc-800/10">
+                  {(() => {
+                    const list =
+                      activeWindow === "30d"
+                        ? activityBoards.active30d
+                        : activityBoards.activeYear;
+                    const limitKey = `most-active-${activeWindow}`;
+                    const limit = visibleCounts[limitKey] || 10;
+
+                    if (list.length === 0) {
+                      return (
+                        <div className="py-10 px-6 text-center text-xs font-bold uppercase tracking-widest opacity-50">
+                          No dated sends in this window yet
+                        </div>
+                      );
+                    }
+
+                    let currentRank = 1;
+                    let prevVal: number | null = null;
+                    const ranked = list.slice(0, limit).map((a, i) => {
+                      if (i > 0 && a.value !== prevVal) currentRank = i + 1;
+                      prevVal = a.value;
+                      return { a, rank: currentRank };
+                    });
+
+                    return (
+                      <>
+                        {ranked.map(({ a, rank }, i) => {
+                          const flags = getCombinedFlags(a);
+                          const isTop3 = rank <= 3;
+                          return (
+                            <button
+                              key={a.id || a.pKey || i}
+                              type="button"
+                              onMouseEnter={() => {
+                                const key = String(a.pKey || a.name || "");
+                                if (key) prefetchPlayerDetail(key);
+                              }}
+                              onFocus={() => {
+                                const key = String(a.pKey || a.name || "");
+                                if (key) prefetchPlayerDetail(key);
+                              }}
+                              onMouseLeave={() =>
+                                cancelPrefetchPlayerDetail(String(a.pKey || a.name || ""))
+                              }
+                              onClick={() =>
+                                onEntityClick("player", a, { initialMode: "all-time" })
+                              }
+                              className={cn(
+                                "flex items-center justify-between py-2 sm:py-4 px-3.5 sm:px-6 transition-colors duration-150 group relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-inset select-none",
+                                theme === "dark"
+                                  ? "hover:bg-purple-500/10"
+                                  : "hover:bg-purple-500/5",
+                              )}
+                            >
+                              <div className="flex items-center gap-2.5 sm:gap-4 min-w-0 flex-1 pr-2">
+                                <ASRRankBadge rank={rank} />
+                                <span
+                                  className={cn(
+                                    "text-[12.5px] xs:text-[13.5px] sm:text-[18px] font-black uppercase truncate leading-none transition-colors group-hover:text-purple-500",
+                                    theme === "dark" ? "text-zinc-100" : "text-zinc-900",
+                                  )}
+                                >
+                                  {flags} {a.name}
+                                </span>
+                              </div>
+                              <span
+                                className={cn(
+                                  "text-[13px] xs:text-[14px] sm:text-[22px] font-mono font-black tracking-tight tabular-nums whitespace-nowrap group-hover:text-purple-500",
+                                  theme === "dark" ? "text-white" : "text-zinc-900",
+                                  isTop3 ? "scale-105" : "",
+                                )}
+                              >
+                                {Math.round(a.value)}
+                              </span>
+                            </button>
+                          );
+                        })}
+                        {list.length > limit && (
+                          <div className="flex justify-center p-2.5 sm:p-4">
+                            <button
+                              type="button"
+                              className="group flex flex-col items-center gap-0.5 px-6 py-1.5 sm:py-3 bg-transparent hover:bg-black/5 dark:hover:bg-white/5 text-[9.5px] sm:text-[10px] font-black tracking-widest uppercase text-zinc-400 hover:text-purple-500 transition-all duration-300 rounded-2xl cursor-pointer"
+                              onClick={() =>
+                                setVisibleCounts((prev) => ({
+                                  ...prev,
+                                  [limitKey]: limit + 10,
+                                }))
+                              }
+                            >
+                              <ChevronDown className="w-4 h-4 sm:w-5 sm:h-5 group-hover:translate-y-0.5 transition-transform" />
+                              Load More
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
+                </div>
+              </div>
+            </div>
+
+            {/* MOST CONSISTENT (MONTHLY STREAKS) */}
+            <div
+              id="hof-most-consistent"
+              className="scroll-mt-[calc(var(--safe-top)+5.5rem)] sm:scroll-mt-28 flex flex-col gap-1.5 sm:gap-5"
+            >
+              <ASRSectionHeading
+                title="MOST CONSISTENT"
+                subtitle="LONGEST CONSECUTIVE MONTHLY SEND STREAK"
+                theme={theme}
+                className="pt-2 sm:pt-4 pb-0.5 sm:pb-2"
+              />
+              <div
+                className={cn(
+                  "rounded-2xl sm:rounded-[2.5rem] overflow-hidden transition-all duration-300 shadow-xl",
+                  THEME.BENTO_CARD(theme),
+                )}
+              >
+                <div className="flex flex-col divide-y divide-zinc-800/10">
+                  {(() => {
+                    const list = activityBoards.consistent;
+                    const limitKey = "most-consistent";
+                    const limit = visibleCounts[limitKey] || 10;
+
+                    if (list.length === 0) {
+                      return (
+                        <div className="py-10 px-6 text-center text-xs font-bold uppercase tracking-widest opacity-50">
+                          No multi-month streaks recorded yet
+                        </div>
+                      );
+                    }
+
+                    let currentRank = 1;
+                    let prevVal: number | null = null;
+                    const ranked = list.slice(0, limit).map((a, i) => {
+                      if (i > 0 && a.bestMonthStreak !== prevVal) currentRank = i + 1;
+                      prevVal = a.bestMonthStreak;
+                      return { a, rank: currentRank };
+                    });
+
+                    return (
+                      <>
+                        {ranked.map(({ a, rank }, i) => {
+                          const flags = getCombinedFlags(a);
+                          const isTop3 = rank <= 3;
+                          const isActive = a.currentMonthStreak > 0;
+                          return (
+                            <button
+                              key={a.id || a.pKey || i}
+                              type="button"
+                              onMouseEnter={() => {
+                                const key = String(a.pKey || a.name || "");
+                                if (key) prefetchPlayerDetail(key);
+                              }}
+                              onFocus={() => {
+                                const key = String(a.pKey || a.name || "");
+                                if (key) prefetchPlayerDetail(key);
+                              }}
+                              onMouseLeave={() =>
+                                cancelPrefetchPlayerDetail(String(a.pKey || a.name || ""))
+                              }
+                              onClick={() =>
+                                onEntityClick("player", a, { initialMode: "all-time" })
+                              }
+                              className={cn(
+                                "flex items-center justify-between py-2 sm:py-4 px-3.5 sm:px-6 transition-colors duration-150 group relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-inset select-none",
+                                theme === "dark"
+                                  ? "hover:bg-purple-500/10"
+                                  : "hover:bg-purple-500/5",
+                              )}
+                            >
+                              <div className="flex items-center gap-2.5 sm:gap-4 min-w-0 flex-1 pr-2">
+                                <ASRRankBadge rank={rank} />
+                                <div className="flex flex-col text-left min-w-0">
+                                  <span
+                                    className={cn(
+                                      "text-[12.5px] xs:text-[13.5px] sm:text-[18px] font-black uppercase truncate leading-none transition-colors group-hover:text-purple-500",
+                                      theme === "dark" ? "text-zinc-100" : "text-zinc-900",
+                                    )}
+                                  >
+                                    {flags} {a.name}
+                                  </span>
+                                  {isActive && (
+                                    <span className="mt-1 inline-flex items-center gap-1 text-[9px] font-mono font-black uppercase tracking-widest text-emerald-500">
+                                      <Flame size={10} className="shrink-0" />
+                                      ACTIVE ({a.currentMonthStreak} MO)
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <span
+                                className={cn(
+                                  "text-[13px] xs:text-[14px] sm:text-[22px] font-mono font-black tracking-tight tabular-nums whitespace-nowrap group-hover:text-purple-500",
+                                  theme === "dark" ? "text-white" : "text-zinc-900",
+                                  isTop3 ? "scale-105" : "",
+                                )}
+                              >
+                                {Math.round(a.bestMonthStreak)} MO
+                              </span>
+                            </button>
+                          );
+                        })}
+                        {list.length > limit && (
+                          <div className="flex justify-center p-2.5 sm:p-4">
+                            <button
+                              type="button"
+                              className="group flex flex-col items-center gap-0.5 px-6 py-1.5 sm:py-3 bg-transparent hover:bg-black/5 dark:hover:bg-white/5 text-[9.5px] sm:text-[10px] font-black tracking-widest uppercase text-zinc-400 hover:text-purple-500 transition-all duration-300 rounded-2xl cursor-pointer"
+                              onClick={() =>
+                                setVisibleCounts((prev) => ({
+                                  ...prev,
+                                  [limitKey]: limit + 10,
+                                }))
+                              }
+                            >
+                              <ChevronDown className="w-4 h-4 sm:w-5 sm:h-5 group-hover:translate-y-0.5 transition-transform" />
+                              Load More
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Country Podium / Medal Tally */}
         {countryMedals.length > 0 && (

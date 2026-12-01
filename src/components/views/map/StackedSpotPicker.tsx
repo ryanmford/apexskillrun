@@ -3,6 +3,7 @@ import { X, CheckCircle2, ChevronRight, MapPin } from "lucide-react";
 import type { SkillData } from "../../../types";
 import { cn, getSkillRating, getSkillTierConfig, formatLocation } from "../../../lib/asr-utils";
 import { useModalBehavior } from "../../../hooks/useModalBehavior";
+import { useSwipeSheet } from "../../../hooks/useSwipeSheet";
 
 interface StackedSpotPickerProps {
   challenges: SkillData[];
@@ -24,8 +25,19 @@ export const StackedSpotPicker = React.memo(
   }: StackedSpotPickerProps) => {
     const isOpen = challenges.length > 0;
     const containerRef = useRef<HTMLDivElement>(null);
+    const backdropRef = useRef<HTMLDivElement>(null);
+    const scrollRef = useRef<HTMLDivElement>(null);
 
     useModalBehavior(isOpen, onClose, containerRef);
+
+    const { handleProps } = useSwipeSheet({
+      sheetRef: containerRef,
+      backdropRef,
+      scrollRef,
+      onClose,
+      enabled: isOpen,
+      mobileOnly: true,
+    });
 
     if (!isOpen) return null;
 
@@ -40,6 +52,7 @@ export const StackedSpotPicker = React.memo(
         aria-label="Co-located challenges at this spot"
       >
         <div
+          ref={backdropRef}
           className="absolute inset-0 bg-black/55 backdrop-blur-xs asr-backdrop-in"
           onClick={onClose}
           aria-hidden="true"
@@ -55,39 +68,53 @@ export const StackedSpotPicker = React.memo(
               : "bg-white text-zinc-900 border-black/10",
           )}
         >
-          {/* Header */}
+          {/* Header + Mobile Grab Bar */}
           <div
+            {...handleProps}
             className={cn(
-              "flex items-center justify-between gap-3 px-5 py-4 border-b shrink-0",
+              "px-5 pt-2.5 sm:pt-4 pb-3.5 border-b shrink-0 touch-none sm:touch-auto",
               theme === "dark" ? "border-white/10" : "border-black/8",
             )}
           >
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-purple-500">
-                <MapPin size={12} className="shrink-0" />
-                <span>{challenges.length} Challenges At This Spot</span>
-              </div>
-              <div className="text-xs font-bold opacity-65 truncate mt-0.5">
-                {spotLocation}
-              </div>
+            <div className="sm:hidden flex justify-center pb-2">
+              <div
+                className={cn(
+                  "w-10 h-1 rounded-full",
+                  theme === "dark" ? "bg-white/20" : "bg-black/15",
+                )}
+              />
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close spot picker"
-              className={cn(
-                "min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
-                theme === "dark"
-                  ? "text-zinc-400 hover:text-white hover:bg-white/10"
-                  : "text-zinc-500 hover:text-zinc-900 hover:bg-black/5",
-              )}
-            >
-              <X size={18} strokeWidth={2.5} />
-            </button>
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-purple-500">
+                  <MapPin size={12} className="shrink-0" />
+                  <span>{challenges.length} Challenges At This Spot</span>
+                </div>
+                <div className="text-xs font-bold opacity-65 truncate mt-0.5">
+                  {spotLocation}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close spot picker"
+                className={cn(
+                  "min-w-[44px] min-h-[44px] -mr-1.5 rounded-xl flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                  theme === "dark"
+                    ? "text-zinc-400 hover:text-white hover:bg-white/10"
+                    : "text-zinc-500 hover:text-zinc-900 hover:bg-black/5",
+                )}
+              >
+                <X size={18} strokeWidth={2.5} />
+              </button>
+            </div>
           </div>
 
           {/* Challenge Rows */}
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-1.5">
+          <div
+            ref={scrollRef}
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-1.5"
+          >
             {challenges.map((c) => {
               const upper = (c.name || "").toUpperCase();
               const lvl = Math.round(getSkillRating(c));

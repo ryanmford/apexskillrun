@@ -5,7 +5,9 @@ import { useAppStore } from "../../../store/useAppStore";
 import { useAppNavigation } from "../../../hooks/useDerivedData";
 import {
   prefetchPlayerDetail,
+  cancelPrefetchPlayerDetail,
   prefetchChallengeDetail,
+  cancelPrefetchChallengeDetail,
 } from "../../../hooks/useASRData";
 import {
   cn,
@@ -36,8 +38,10 @@ interface SpotlightCard {
   type: "video" | "player" | "challenge";
   data: Record<string, unknown> & { fallbackType?: string; videoUrl?: string };
   displayName: string;
+  videoTitle?: string;
   onTitleClick?: () => void;
   onPrefetch?: () => void;
+  onCancelPrefetch?: () => void;
   label: string;
   icon: React.ReactNode;
   color: string;
@@ -54,7 +58,7 @@ export const HomeSpotlights = React.memo(() => {
   const playerList_F_OP = useDataStore((s) => s.playerList_F_OP);
   const skillList_AT = useDataStore((s) => s.skillList_AT);
   const dnMap = useDataStore((s) => s.dnMap);
-  const setPlayingVideoUrl = useAppStore((s) => s.setPlayingVideoUrl);
+  const openVideo = useAppStore((s) => s.openVideo);
   const { navigateToEntity } = useAppNavigation();
 
   const { topPlayer, topSkill, dailyRecord } = useMemo(() => {
@@ -252,6 +256,7 @@ export const HomeSpotlights = React.memo(() => {
         videoUrl: dailyRecord.videoUrl,
       },
       displayName: dailyRecord.athleteName,
+      videoTitle: `${dailyRecord.playerObj.name} — ${dailyRecord.challenge.name || dailyRecord.skillName}`,
       onTitleClick: () =>
         navigateToEntity(
           "player",
@@ -265,6 +270,10 @@ export const HomeSpotlights = React.memo(() => {
           prefetchPlayerDetail(dailyRecord.playerObj.pKey);
         }
       },
+      onCancelPrefetch: () => {
+        cancelPrefetchChallengeDetail();
+        cancelPrefetchPlayerDetail();
+      },
       label: "Send of the Day",
       icon: <Activity className="w-4 h-4" />,
       color: "text-pink-500",
@@ -277,14 +286,13 @@ export const HomeSpotlights = React.memo(() => {
           value: (
             <button
               type="button"
-              onClick={(e) => {
-                e.stopPropagation();
+              onClick={() =>
                 navigateToEntity(
                   "challenge",
                   dailyRecord.challenge as unknown as Record<string, unknown>,
-                );
-              }}
-              className="hover:underline text-left uppercase cursor-pointer"
+                )
+              }
+              className="relative z-20 hover:underline text-left uppercase cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
             >
               {dailyRecord.skillName}
             </button>
@@ -307,6 +315,7 @@ export const HomeSpotlights = React.memo(() => {
       displayName: flags ? `${flags.trim()} ${topPlayer.name}` : topPlayer.name,
       onPrefetch: () =>
         prefetchPlayerDetail(String(topPlayer.pKey || topPlayer.name || "")),
+      onCancelPrefetch: cancelPrefetchPlayerDetail,
       label: "Player of the Day",
       icon: <User className="w-4 h-4" />,
       color: "text-blue-500",
@@ -328,6 +337,7 @@ export const HomeSpotlights = React.memo(() => {
       data: topSkill as unknown as Record<string, unknown>,
       displayName: flags ? `${flags.trim()} ${topSkill.name}` : topSkill.name,
       onPrefetch: () => prefetchChallengeDetail(String(topSkill.name || "")),
+      onCancelPrefetch: cancelPrefetchChallengeDetail,
       label: "Challenge of the Day",
       icon: <MapPin className="w-4 h-4" />,
       color: "text-emerald-500",
@@ -349,42 +359,42 @@ export const HomeSpotlights = React.memo(() => {
       <div className="flex flex-col gap-4 px-2">
         {cards.map((feat, idx) => {
           const hasVideo = feat.type === "video" && Boolean(feat.data.videoUrl);
+          const triggerPrimary = () => {
+            if (hasVideo && feat.data.videoUrl) {
+              openVideo(feat.data.videoUrl, feat.videoTitle || feat.displayName);
+            } else {
+              navigateToEntity(
+                feat.data.fallbackType || feat.type,
+                feat.data,
+              );
+            }
+          };
+
           return (
             <div
               key={idx}
-              role="button"
-              tabIndex={0}
               style={{ containerType: "inline-size" }}
               onMouseEnter={() => feat.onPrefetch?.()}
-              onClick={() => {
-                if (hasVideo && feat.data.videoUrl) {
-                  setPlayingVideoUrl(feat.data.videoUrl);
-                } else {
-                  navigateToEntity(
-                    feat.data.fallbackType || feat.type,
-                    feat.data,
-                  );
-                }
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  if (hasVideo && feat.data.videoUrl) {
-                    setPlayingVideoUrl(feat.data.videoUrl);
-                  } else {
-                    navigateToEntity(
-                      feat.data.fallbackType || feat.type,
-                      feat.data,
-                    );
-                  }
-                }
-              }}
+              onMouseLeave={() => feat.onCancelPrefetch?.()}
               className={cn(
-                "relative text-left w-full flex flex-col items-start justify-between rounded-[2rem] p-6 sm:p-8 cursor-pointer group overflow-hidden transition-all hover:-translate-y-1 active:-translate-y-1 active:scale-[0.98] focus:outline-none appearance-none border border-transparent",
+                "relative text-left w-full flex flex-col items-start justify-between rounded-[2rem] p-6 sm:p-8 cursor-pointer group overflow-hidden transition-all hover:-translate-y-1 active:-translate-y-1 active:scale-[0.98] border border-transparent",
                 "min-h-[160px] bg-black/5 dark:bg-white/5",
               )}
             >
-              <div className="w-full relative z-30 flex flex-col gap-2">
+              {/* Primary stretched card trigger (avoids nested interactive elements) */}
+              <button
+                type="button"
+                onClick={triggerPrimary}
+                onFocus={() => feat.onPrefetch?.()}
+                aria-label={
+                  hasVideo
+                    ? `Watch ${feat.label}: ${feat.videoTitle || feat.displayName}`
+                    : `Inspect ${feat.label}: ${feat.displayName}`
+                }
+                className="absolute inset-0 z-10 rounded-[2rem] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500"
+              />
+
+              <div className="w-full relative flex flex-col gap-2 pointer-events-none">
                 <div
                   className={cn(
                     "text-[10px] sm:text-xs md:text-[11px] font-bold tracking-widest uppercase flex items-center gap-1.5",
@@ -406,11 +416,8 @@ export const HomeSpotlights = React.memo(() => {
                   {feat.onTitleClick ? (
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        feat.onTitleClick?.();
-                      }}
-                      className="text-left uppercase hover:underline cursor-pointer"
+                      onClick={feat.onTitleClick}
+                      className="relative z-20 pointer-events-auto text-left uppercase hover:underline cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
                     >
                       {feat.displayName}
                     </button>
@@ -420,7 +427,7 @@ export const HomeSpotlights = React.memo(() => {
                 </div>
               </div>
 
-              <div className="w-full relative z-30 flex items-end justify-between mt-6 sm:mt-8">
+              <div className="w-full relative flex items-end justify-between mt-6 sm:mt-8 pointer-events-none">
                 <div className="flex items-center flex-wrap gap-4 sm:gap-6 shrink-0">
                   {feat.metrics.map((m, i) => {
                     const valStr =
@@ -435,7 +442,7 @@ export const HomeSpotlights = React.memo(() => {
                         </span>
                         <span
                           className={cn(
-                            "font-black font-mono tabular-nums flex flex-wrap items-center mt-0.5 leading-none break-words w-full max-w-[120px] sm:max-w-[180px] text-zinc-900 dark:text-white",
+                            "font-black font-mono tabular-nums flex flex-wrap items-center mt-0.5 leading-none break-words w-full max-w-[120px] sm:max-w-[180px] text-zinc-900 dark:text-white pointer-events-auto",
                             len > 15
                               ? "text-xs sm:text-sm md:text-base leading-tight"
                               : len > 10
@@ -451,6 +458,7 @@ export const HomeSpotlights = React.memo(() => {
                 </div>
 
                 <div
+                  aria-hidden="true"
                   className={cn(
                     "w-10 h-10 sm:w-12 sm:h-12 rounded-full flex flex-shrink-0 items-center justify-center transition-all transform group-hover:scale-110 shadow-lg shadow-black/5 shrink-0 self-end ml-4",
                     feat.bg,

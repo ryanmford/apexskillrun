@@ -1504,22 +1504,66 @@ export const buildAuditPostTemplate = (
 const APW_ENTITY_SEGMENTS: Record<string, string> = {
   player: "players",
   setter: "setters",
-  gym: "gyms",
-  team: "teams",
-  region: "regions",
+};
+
+const SPEED_RUN_ENTITY_SEGMENTS: Record<string, string> = {
+  player: "players",
+  setter: "setters",
 };
 
 /**
- * Build the canonical Apex Parkour World entity subpath for cross-app deep links.
+ * Build a valid Apex Parkour World subpath for cross-app deep links.
+ * APW exposes /players/:slug, /setters/:slug, /map/:spotSlug, and /map?q=&country=&city=.
+ * Unsupported entities (gym, team) gracefully fall back to APW home ("").
  */
 export const buildApwEntityPath = (
+  entityType: string | null | undefined,
+  slug: string | null | undefined,
+  options?: { name?: string | null },
+): string => {
+  const cleanType = (entityType || "").trim().toLowerCase();
+  const cleanSlug = (slug || "").trim().replace(/^\/+|\/+$/g, "");
+  const cleanName = (options?.name || "").trim();
+
+  const seg = APW_ENTITY_SEGMENTS[cleanType];
+  if (seg && cleanSlug) {
+    return `${seg}/${cleanSlug}`;
+  }
+
+  if (cleanType === "challenge" || cleanType === "skill") {
+    if (cleanName) {
+      return `map?q=${encodeURIComponent(cleanName)}&track=skill`;
+    }
+    if (cleanSlug) {
+      return `map/skill-${cleanSlug}`;
+    }
+    return "";
+  }
+
+  if (cleanType === "region") {
+    const label = cleanName || cleanSlug.replace(/-/g, " ");
+    if (!label) return "";
+    if (label.includes(",")) {
+      const city = label.split(",")[0].trim();
+      return city ? `map?city=${encodeURIComponent(city)}` : "";
+    }
+    return `map?country=${encodeURIComponent(label)}`;
+  }
+
+  return "";
+};
+
+/**
+ * Build a valid Apex Speed Run subpath for cross-app deep links.
+ */
+export const buildSpeedRunEntityPath = (
   entityType: string | null | undefined,
   slug: string | null | undefined,
 ): string => {
   const cleanType = (entityType || "").trim().toLowerCase();
   const cleanSlug = (slug || "").trim().replace(/^\/+|\/+$/g, "");
   if (!cleanSlug) return "";
-  const seg = APW_ENTITY_SEGMENTS[cleanType];
+  const seg = SPEED_RUN_ENTITY_SEGMENTS[cleanType];
   return seg ? `${seg}/${cleanSlug}` : "";
 };
 

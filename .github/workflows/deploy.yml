@@ -39,6 +39,11 @@ jobs:
               curl -fsSL --retry 3 --retry-delay 2 "https://raw.githubusercontent.com/ryanmford/apexskillrun-old/main/public/$file" -o "public/$file" || echo "Warning: failed to fetch $file; client fallback will be used"
             fi
           done
+          for file in hero-clip-0060.mp4 hero-clip-2066.mp4 hero-clip-7801.mp4; do
+            if [ ! -s "public/$file" ]; then
+              echo "Warning: local hero clip public/$file is missing or empty; poster fallback will be used"
+            fi
+          done
       - name: Restore Mapbox OG backdrop cache
         uses: actions/cache/restore@v4
         with:
@@ -46,6 +51,13 @@ jobs:
           key: asr-og-backdrops-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             asr-og-backdrops-
+      - name: Restore Twemoji OG flag cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/og-flags
+          key: asr-og-flags-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            asr-og-flags-
       - name: Build & Prerender Static Pages
         run: npm run build:pages
         env:
@@ -60,6 +72,12 @@ jobs:
         with:
           path: .cache/og-backdrops
           key: asr-og-backdrops-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Save Twemoji OG flag cache (only when updated)
+        if: hashFiles('.cache/og-flags.dirty') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/og-flags
+          key: asr-og-flags-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Prune non-production assets from dist
         run: rm -rf dist/assets/aistudio
       - name: Setup Pages

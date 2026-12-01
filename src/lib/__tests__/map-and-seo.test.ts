@@ -1,3 +1,6 @@
+import fs from "fs/promises";
+import os from "os";
+import path from "path";
 import { describe, it, expect } from "vitest";
 import {
   haversineKm,
@@ -18,7 +21,13 @@ import {
   buildRobotsTxt,
   buildSitemapXml,
 } from "../asr-seo";
-import { buildOgSvgNode, toCodePoint } from "../asr-og";
+import {
+  buildOgSvgNode,
+  toCodePoint,
+  isSafeSvgMarkup,
+  fetchTwemojiSvgDataUri,
+  resetEmojiCache,
+} from "../asr-og";
 import { isKnownAppRoute, getPageMeta } from "../../meta-injector";
 import { hasMapboxAccessToken, getMapboxStaticImageUrl } from "../mapbox";
 import type { SkillData } from "../../types";
@@ -263,6 +272,38 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     const url = getMapboxStaticImageUrl(40.015, -105.2705, 13, 1200, 630);
     expect(url).toContain("https://api.mapbox.com/styles/v1/");
     expect(url).toContain("-105.27050,40.01500,13");
+  });
+
+  it("validates SVG markup and serves disk-cached Twemoji flags with path confinement", async () => {
+    expect(isSafeSvgMarkup('<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h1v1H0z"/></svg>')).toBe(true);
+    expect(isSafeSvgMarkup('<svg><script>alert(1)</script></svg>')).toBe(false);
+    expect(isSafeSvgMarkup('<svg onload="alert(1)"></svg>')).toBe(false);
+    expect(isSafeSvgMarkup('<svg><foreignObject><div>hi</div></foreignObject></svg>')).toBe(false);
+    expect(isSafeSvgMarkup('<svg><a href="javascript:alert(1)"></a></svg>')).toBe(false);
+    expect(isSafeSvgMarkup("<html><body>not svg</body></html>")).toBe(false);
+
+    resetEmojiCache();
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "asr-og-flags-test-"));
+    try {
+      const validSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36"><rect width="36" height="36" fill="#a855f7"/></svg>';
+      await fs.writeFile(path.join(tmpDir, "1f1fa-1f1f8.svg"), validSvg, "utf8");
+
+      const diskHit = await fetchTwemojiSvgDataUri("1f1fa-1f1f8", { cacheDir: tmpDir });
+      expect(diskHit.source).toBe("disk");
+      expect(diskHit.dataUri).toMatch(/^data:image\/svg\+xml;base64,/);
+
+      const memHit = await fetchTwemojiSvgDataUri("1f1fa-1f1f8", { cacheDir: tmpDir });
+      expect(memHit.source).toBe("memory");
+      expect(memHit.dataUri).toBe(diskHit.dataUri);
+
+      // Path traversal / invalid codepoint must be rejected immediately
+      const traversal = await fetchTwemojiSvgDataUri("../etc/passwd", { cacheDir: tmpDir });
+      expect(traversal.source).toBe("none");
+      expect(traversal.dataUri).toBe("");
+    } finally {
+      resetEmojiCache();
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
   });
 });
 

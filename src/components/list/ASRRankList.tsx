@@ -12,6 +12,12 @@ import { ThemeContext } from "../../theme-context";
 import { ModalScrollContext } from "../common/ASRBaseModal";
 import { ASRSectionHeading } from "../common/ASRSectionHeading";
 import { ASRListItem } from "../ASRListItems";
+import {
+  prefetchPlayerDetail,
+  cancelPrefetchPlayerDetail,
+  prefetchChallengeDetail,
+  cancelPrefetchChallengeDetail,
+} from "../../hooks/useASRData";
 
 import { ASRDataContext } from "../../types";
 
@@ -463,6 +469,30 @@ export const ASRRankList = ({
                         skillMeta.coordinates ||
                         skillMeta.mapUrl
                       }
+                      onHover={(isHovering) => {
+                        if (isUnclaimedItem || obj.isInterim) return;
+                        const isChallengeRow =
+                          entityType === "challenge" ||
+                          (!entityType && !isArray && (Boolean(obj.label) || (Boolean(obj.name) && valueLabel === "IMPACT")));
+                        const isPlayerOrSetterRow =
+                          entityType === "player" ||
+                          entityType === "setter" ||
+                          (!entityType && !isChallengeRow);
+
+                        if (isChallengeRow) {
+                          const name = String(obj.label || obj.name || meta.name || pKey || "");
+                          if (name) {
+                            if (isHovering) prefetchChallengeDetail(name);
+                            else cancelPrefetchChallengeDetail(name);
+                          }
+                        } else if (isPlayerOrSetterRow) {
+                          const key = String(meta.pKey || meta.name || pKey || "");
+                          if (key) {
+                            if (isHovering) prefetchPlayerDetail(key);
+                            else cancelPrefetchPlayerDetail(key);
+                          }
+                        }
+                      }}
                       onClick={() => {
                         if (entityType) onEntityClick(entityType, meta);
                         else if (!isArray && obj.label)

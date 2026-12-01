@@ -1,0 +1,350 @@
+import { useEffect, useRef, useCallback, type RefObject, type PointerEvent as ReactPointerEvent } from 'react';
+
+export interface UseSwipeSheetOptions {
+  /** Ref to the sliding sheet container */
+  sheetRef: RefObject<HTMLElement | null>;
+  /** Optional ref to the modal backdrop for synchronized opacity fade */
+  backdropRef?: RefObject<HTMLElement | null>;
+  /** Optional ref to the scrollable body; allows pull-to-dismiss when scrollTop <= 0 */
+  scrollRef?: RefObject<HTMLElement | null>;
+  /** Dismiss callback */
+  onClose: () => void;
+  /** Whether the sheet is currently open/active */
+  enabled: boolean;
+  /** Only enable swipe gestures on mobile viewports (< 768px). Default: true */
+  mobileOnly?: boolean;
+  /** Vertical drag distance (px) required to dismiss. Default: 110 */
+  distanceThreshold?: number;
+  /** Downward velocity (px/ms) required to dismiss when dragged >= 40px. Default: 0.55 */
+  velocityThreshold?: number;
+  /** Activation slop (px) before locking into a vertical dismiss drag. Default: 6 */
+  slop?: number;
+}
+
+interface DragState {
+  active: boolean;
+  locked: boolean;
+  source: 'handle' | 'body' | null;
+  pointerId: number | null;
+  startX: number;
+  startY: number;
+  lastY: number;
+  lastTime: number;
+  velocityY: number;
+  offsetY: number;
+}
+
+const INITIAL_DRAG_STATE: DragState = {
+  active: false,
+  locked: false,
+  source: null,
+  pointerId: null,
+  startX: 0,
+  startY: 0,
+  lastY: 0,
+  lastTime: 0,
+  velocityY: 0,
+  offsetY: 0,
+};
+
+/**
+ * Zero-re-render swipe-to-dismiss hook for mobile bottom sheets & modals.
+ * Manipulates `sheetRef` transform and `backdropRef` opacity directly via DOM
+ * styles during drag frames, with guarded snap-back timer cleanup.
+ */
+export function useSwipeSheet({
+  sheetRef,
+  backdropRef,
+  scrollRef,
+  onClose,
+  enabled,
+  mobileOnly = true,
+  distanceThreshold = 110,
+  velocityThreshold = 0.55,
+  slop = 6,
+}: UseSwipeSheetOptions) {
+  const dragRef = useRef<DragState>({ ...INITIAL_DRAG_STATE });
+  const snapBackTimerRef = useRef<number | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  const clearSnapBackTimer = useCallback(() => {
+    if (snapBackTimerRef.current !== null) {
+      window.clearTimeout(snapBackTimerRef.current);
+      snapBackTimerRef.current = null;
+    }
+  }, []);
+
+  const resetStylesImmediate = useCallback(() => {
+    clearSnapBackTimer();
+    const sheet = sheetRef.current;
+    const backdrop = backdropRef?.current;
+    if (sheet) {
+      sheet.style.transition = '';
+      sheet.style.transform = '';
+      sheet.style.willChange = '';
+    }
+    if (backdrop) {
+      backdrop.style.transition = '';
+      backdrop.style.opacity = '';
+    }
+  }, [clearSnapBackTimer, sheetRef, backdropRef]);
+
+  const isViewportEligible = useCallback(() => {
+    if (!enabled) return false;
+    if (!mobileOnly) return true;
+    return typeof window !== 'undefined' && window.innerWidth < 768;
+  }, [enabled, mobileOnly]);
+
+  const applyDragTransform = useCallback(
+    (dy: number) => {
+      const sheet = sheetRef.current;
+      const backdrop = backdropRef?.current;
+      const clamped = Math.max(0, dy);
+      if (sheet) {
+        sheet.style.transition = 'none';
+        sheet.style.willChange = 'transform';
+        sheet.style.transform = `translate3d(0, ${clamped}px, 0)`;
+      }
+      if (backdrop) {
+        const sheetHeight = sheet?.offsetHeight || 420;
+        const fadeRange = Math.max(240, sheetHeight * 0.85);
+        const progress = Math.min(1, clamped / fadeRange);
+        backdrop.style.transition = 'none';
+        backdrop.style.opacity = String(Math.max(0, 1 - progress));
+      }
+    },
+    [sheetRef, backdropRef]
+  );
+
+  const finishDrag = useCallback(() => {
+    const state = dragRef.current;
+    const wasLocked = state.locked;
+    const dy = state.offsetY;
+    const vel = state.velocityY;
+    dragRef.current = { ...INITIAL_DRAG_STATE };
+
+    if (!wasLocked) return;
+
+    const shouldDismiss = dy >= distanceThreshold || (dy >= 40 && vel >= velocityThreshold);
+    const sheet = sheetRef.current;
+    const backdrop = backdropRef?.current;
+
+    if (shouldDismiss) {
+      clearSnapBackTimer();
+      if (sheet) {
+        const exitY = Math.max(sheet.offsetHeight || 400, 360);
+        sheet.style.transition = 'transform 180ms cubic-bezier(0.32, 0.72, 0, 1)';
+        sheet.style.transform = `translate3d(0, ${exitY}px, 0)`;
+      }
+      if (backdrop) {
+        backdrop.style.transition = 'opacity 180ms ease-out';
+        backdrop.style.opacity = '0';
+      }
+      snapBackTimerRef.current = window.setTimeout(() => {
+        snapBackTimerRef.current = null;
+        onCloseRef.current();
+      }, 170);
+      return;
+    }
+
+    // Snap back cleanly and clear inline transition afterward
+    clearSnapBackTimer();
+    if (sheet) {
+      sheet.style.transition = 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)';
+      sheet.style.transform = 'translate3d(0, 0, 0)';
+    }
+    if (backdrop) {
+      backdrop.style.transition = 'opacity 240ms ease-out';
+      backdrop.style.opacity = '';
+    }
+    snapBackTimerRef.current = window.setTimeout(() => {
+      snapBackTimerRef.current = null;
+      resetStylesImmediate();
+    }, 250);
+  }, [distanceThreshold, velocityThreshold, sheetRef, backdropRef, clearSnapBackTimer, resetStylesImmediate]);
+
+  // Reset inline styles & cancel pending snap-back timers whenever enabled toggles or component unmounts
+  useEffect(() => {
+    dragRef.current = { ...INITIAL_DRAG_STATE };
+    resetStylesImmediate();
+    return () => {
+      dragRef.current = { ...INITIAL_DRAG_STATE };
+      resetStylesImmediate();
+    };
+  }, [enabled, resetStylesImmediate]);
+
+  // Body pull-to-dismiss via touch events when scrollRef is scrolled to the very top (scrollTop <= 0)
+  useEffect(() => {
+    if (!enabled) return;
+    const scrollEl = scrollRef?.current;
+    if (!scrollEl) return;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (!isViewportEligible()) return;
+      if (e.touches.length !== 1) return;
+      if (scrollEl.scrollTop > 0) return;
+
+      clearSnapBackTimer();
+      const t = e.touches[0];
+      dragRef.current = {
+        active: true,
+        locked: false,
+        source: 'body',
+        pointerId: null,
+        startX: t.clientX,
+        startY: t.clientY,
+        lastY: t.clientY,
+        lastTime: performance.now(),
+        velocityY: 0,
+        offsetY: 0,
+      };
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      const state = dragRef.current;
+      if (!state.active || state.source !== 'body') return;
+      if (e.touches.length !== 1) return;
+
+      const t = e.touches[0];
+      const dx = t.clientX - state.startX;
+      const dy = t.clientY - state.startY;
+
+      if (!state.locked) {
+        // User scrolled upward or swiped horizontally -> abort pull-to-dismiss
+        if (dy < -slop || Math.abs(dx) > Math.abs(dy) + slop || scrollEl.scrollTop > 0) {
+          dragRef.current = { ...INITIAL_DRAG_STATE };
+          return;
+        }
+        if (dy > slop && Math.abs(dy) > Math.abs(dx)) {
+          state.locked = true;
+          state.startY = t.clientY;
+          state.lastY = t.clientY;
+          state.lastTime = performance.now();
+        } else {
+          return;
+        }
+      }
+
+      const now = performance.now();
+      const dt = Math.max(1, now - state.lastTime);
+      const stepY = t.clientY - state.lastY;
+      state.velocityY = stepY / dt;
+      state.lastY = t.clientY;
+      state.lastTime = now;
+      state.offsetY = Math.max(0, t.clientY - state.startY);
+
+      if (e.cancelable) {
+        e.preventDefault();
+      }
+      applyDragTransform(state.offsetY);
+    };
+
+    const onTouchEndOrCancel = () => {
+      if (dragRef.current.source === 'body') {
+        finishDrag();
+      }
+    };
+
+    scrollEl.addEventListener('touchstart', onTouchStart, { passive: true });
+    scrollEl.addEventListener('touchmove', onTouchMove, { passive: false });
+    scrollEl.addEventListener('touchend', onTouchEndOrCancel, { passive: true });
+    scrollEl.addEventListener('touchcancel', onTouchEndOrCancel, { passive: true });
+
+    return () => {
+      scrollEl.removeEventListener('touchstart', onTouchStart);
+      scrollEl.removeEventListener('touchmove', onTouchMove);
+      scrollEl.removeEventListener('touchend', onTouchEndOrCancel);
+      scrollEl.removeEventListener('touchcancel', onTouchEndOrCancel);
+    };
+  }, [enabled, scrollRef, isViewportEligible, clearSnapBackTimer, slop, applyDragTransform, finishDrag]);
+
+  // Drag-handle / header Pointer Events handlers (works for both touch and pointer drag)
+  const onHandlePointerDown = useCallback(
+    (e: ReactPointerEvent<HTMLElement>) => {
+      if (!isViewportEligible()) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+      clearSnapBackTimer();
+      dragRef.current = {
+        active: true,
+        locked: false,
+        source: 'handle',
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        lastY: e.clientY,
+        lastTime: performance.now(),
+        velocityY: 0,
+        offsetY: 0,
+      };
+    },
+    [isViewportEligible, clearSnapBackTimer]
+  );
+
+  const onHandlePointerMove = useCallback(
+    (e: ReactPointerEvent<HTMLElement>) => {
+      const state = dragRef.current;
+      if (!state.active || state.source !== 'handle' || state.pointerId !== e.pointerId) return;
+
+      const dx = e.clientX - state.startX;
+      const dy = e.clientY - state.startY;
+
+      if (!state.locked) {
+        if (dy < -slop || Math.abs(dx) > Math.abs(dy) + slop) {
+          dragRef.current = { ...INITIAL_DRAG_STATE };
+          return;
+        }
+        if (dy > slop && Math.abs(dy) > Math.abs(dx)) {
+          state.locked = true;
+          state.startY = e.clientY;
+          state.lastY = e.clientY;
+          state.lastTime = performance.now();
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // Pointer capture not supported or pointer already released
+          }
+        } else {
+          return;
+        }
+      }
+
+      const now = performance.now();
+      const dt = Math.max(1, now - state.lastTime);
+      const stepY = e.clientY - state.lastY;
+      state.velocityY = stepY / dt;
+      state.lastY = e.clientY;
+      state.lastTime = now;
+      state.offsetY = Math.max(0, e.clientY - state.startY);
+
+      applyDragTransform(state.offsetY);
+    },
+    [slop, applyDragTransform]
+  );
+
+  const onHandlePointerEnd = useCallback(
+    (e: ReactPointerEvent<HTMLElement>) => {
+      const state = dragRef.current;
+      if (state.source !== 'handle' || state.pointerId !== e.pointerId) return;
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore release errors
+      }
+      finishDrag();
+    },
+    [finishDrag]
+  );
+
+  return {
+    handleProps: {
+      onPointerDown: onHandlePointerDown,
+      onPointerMove: onHandlePointerMove,
+      onPointerUp: onHandlePointerEnd,
+      onPointerCancel: onHandlePointerEnd,
+    },
+  };
+}

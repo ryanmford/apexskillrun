@@ -84,6 +84,12 @@ const ogCache = new OgImageCache();
 const ogRateLimiter = new SlidingWindowRateLimiter(30, 60_000);
 const refreshRateLimiter = new SlidingWindowRateLimiter(3, 60_000);
 const proxyRateLimiter = new SlidingWindowRateLimiter(60, 60_000);
+const detailApiStats = {
+  playersHits: 0,
+  playersMisses: 0,
+  challengesHits: 0,
+  challengesMisses: 0,
+};
 
 const SPREADSHEET_ID =
   process.env.ASR_SKILL_SPREADSHEET_ID || CONFIG.SPREADSHEET_ID;
@@ -283,6 +289,7 @@ async function startServer() {
       ok: true,
       uptimeSec: Math.round(process.uptime()),
       snapshot: getSnapshotHealth(),
+      detailApi: { ...detailApiStats },
       ogCache: ogCache.stats(),
     });
   });
@@ -360,8 +367,10 @@ async function startServer() {
 
       const detail = buildPlayerDetailPayload(bundle.full, slug);
       if (!detail) {
+        detailApiStats.playersMisses++;
         return res.status(404).json({ error: "Player not found" });
       }
+      detailApiStats.playersHits++;
 
       const rawTag = bundle.etag.replace(/"/g, "");
       const etag = `"${rawTag}-p-${detail.pKey}"`;
@@ -399,8 +408,10 @@ async function startServer() {
 
       const detail = buildChallengeDetailPayload(bundle.full, slug);
       if (!detail) {
+        detailApiStats.challengesMisses++;
         return res.status(404).json({ error: "Challenge not found" });
       }
+      detailApiStats.challengesHits++;
 
       const rawTag = bundle.etag.replace(/"/g, "");
       const etag = `"${rawTag}-c-${detail.slug}"`;
@@ -621,12 +632,17 @@ async function startServer() {
     res.send(buildRobotsTxt(baseUrl));
   });
 
+  app.get("/home", (req, res) => {
+    const qIdx = req.originalUrl.indexOf("?");
+    const qs = qIdx >= 0 ? req.originalUrl.slice(qIdx) : "";
+    res.redirect(301, `/${qs}`);
+  });
+
   app.get("/sitemap.xml", async (req, res) => {
     try {
       const baseUrl = resolveBaseUrl(req);
       const urls: string[] = [
         `${baseUrl}/`,
-        `${baseUrl}/home`,
         `${baseUrl}/challenges`,
         `${baseUrl}/rankings`,
         `${baseUrl}/hof`,

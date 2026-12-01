@@ -13,6 +13,7 @@ import {
   buildAuditPostTemplate,
   prefersReducedMotion,
   buildApwEntityPath,
+  buildSpeedRunEntityPath,
   computeActivityStreaks,
 } from "../asr-utils";
 import { parseSafeDate, validateMinimumFeedIntegrity, calculateWofStats } from "../asr-data";
@@ -308,14 +309,25 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
     expect(prefersReducedMotion()).toBe(false);
   });
 
-  it("builds canonical APW entity subpaths and rejects unsupported entity types", () => {
+  it("builds valid APW & Speed Run entity subpaths and avoids broken cross-app routes", () => {
     expect(buildApwEntityPath("player", "ryan-ford")).toBe("players/ryan-ford");
     expect(buildApwEntityPath("setter", "ryan-ford")).toBe("setters/ryan-ford");
-    expect(buildApwEntityPath("gym", "apex-school")).toBe("gyms/apex-school");
-    expect(buildApwEntityPath("team", "apex-squad")).toBe("teams/apex-squad");
-    expect(buildApwEntityPath("region", "usa")).toBe("regions/usa");
-    expect(buildApwEntityPath("challenge", "boulder-wall")).toBe("");
+    expect(buildApwEntityPath("challenge", "boulder-wall", { name: "BOULDER WALL" })).toBe(
+      "map?q=BOULDER%20WALL&track=skill",
+    );
+    expect(buildApwEntityPath("challenge", "boulder-wall")).toBe("map/skill-boulder-wall");
+    expect(buildApwEntityPath("region", "usa", { name: "USA" })).toBe("map?country=USA");
+    expect(buildApwEntityPath("region", "boulder-usa", { name: "Boulder, USA" })).toBe(
+      "map?city=Boulder",
+    );
+    expect(buildApwEntityPath("gym", "apex-school")).toBe("");
+    expect(buildApwEntityPath("team", "apex-squad")).toBe("");
     expect(buildApwEntityPath("player", "")).toBe("");
+
+    expect(buildSpeedRunEntityPath("player", "ryan-ford")).toBe("players/ryan-ford");
+    expect(buildSpeedRunEntityPath("setter", "ryan-ford")).toBe("setters/ryan-ford");
+    expect(buildSpeedRunEntityPath("challenge", "boulder-wall")).toBe("");
+    expect(buildSpeedRunEntityPath("player", "")).toBe("");
   });
 
   it("computes monthly activity streaks with 1-month grace window, best streak, and 30d/year counts", () => {

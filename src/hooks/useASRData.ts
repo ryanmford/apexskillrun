@@ -330,13 +330,22 @@ export function prefetchPlayerDetail(slugOrKey: string): void {
   prefetchTimers.set(timerKey, timer);
 }
 
-export function cancelPrefetchPlayerDetail(slugOrKey: string): void {
-  const normKey = normalizeName(slugOrKey);
-  const timerKey = `p:${normKey}`;
-  const timer = prefetchTimers.get(timerKey);
-  if (timer) {
-    clearTimeout(timer);
-    prefetchTimers.delete(timerKey);
+export function cancelPrefetchPlayerDetail(slugOrKey?: string): void {
+  if (typeof slugOrKey === "string" && slugOrKey.trim()) {
+    const normKey = normalizeName(slugOrKey);
+    const timerKey = `p:${normKey}`;
+    const timer = prefetchTimers.get(timerKey);
+    if (timer) {
+      clearTimeout(timer);
+      prefetchTimers.delete(timerKey);
+    }
+    return;
+  }
+  for (const [key, timer] of prefetchTimers.entries()) {
+    if (key.startsWith("p:")) {
+      clearTimeout(timer);
+      prefetchTimers.delete(key);
+    }
   }
 }
 
@@ -363,13 +372,22 @@ export function prefetchChallengeDetail(slugOrName: string): void {
   prefetchTimers.set(timerKey, timer);
 }
 
-export function cancelPrefetchChallengeDetail(slugOrName: string): void {
-  const routeSlug = slugify(slugOrName) || normalizeName(slugOrName);
-  const timerKey = `c:${routeSlug}`;
-  const timer = prefetchTimers.get(timerKey);
-  if (timer) {
-    clearTimeout(timer);
-    prefetchTimers.delete(timerKey);
+export function cancelPrefetchChallengeDetail(slugOrName?: string): void {
+  if (typeof slugOrName === "string" && slugOrName.trim()) {
+    const routeSlug = slugify(slugOrName) || normalizeName(slugOrName);
+    const timerKey = `c:${routeSlug}`;
+    const timer = prefetchTimers.get(timerKey);
+    if (timer) {
+      clearTimeout(timer);
+      prefetchTimers.delete(timerKey);
+    }
+    return;
+  }
+  for (const [key, timer] of prefetchTimers.entries()) {
+    if (key.startsWith("c:")) {
+      clearTimeout(timer);
+      prefetchTimers.delete(key);
+    }
   }
 }
 

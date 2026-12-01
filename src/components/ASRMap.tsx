@@ -21,6 +21,10 @@ import {
 import { SkillData } from "../types";
 import { useAppStore } from "../store/useAppStore";
 import { useUserLocation } from "../hooks/useUserLocation";
+import {
+  prefetchChallengeDetail,
+  cancelPrefetchChallengeDetail,
+} from "../hooks/useASRData";
 import { cn, getSkillTierConfig } from "../lib/asr-utils";
 import { computeDistanceKm } from "../lib/geo-utils";
 import { getMapboxAccessToken, getMapboxGlStyleUrl } from "../lib/mapbox";
@@ -639,17 +643,30 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       const resetPointer = () => {
         map.getCanvas().style.cursor = "";
       };
+      let lastHoveredPinName = "";
       const updatePinHover = (e: mapboxgl.MapLayerMouseEvent) => {
         map.getCanvas().style.cursor = "pointer";
         const feature = e.features?.[0];
         if (!feature || feature.geometry.type !== "Point") {
           setHoverTooltip(null);
+          if (lastHoveredPinName) {
+            const prev = lastHoveredPinName;
+            lastHoveredPinName = "";
+            cancelPrefetchChallengeDetail(prev);
+          }
           return;
         }
         const [lng, lat] = feature.geometry.coordinates as [number, number];
         const props = feature.properties || {};
         const name = String(props.name || "");
         const upperName = name.toUpperCase();
+        if (name && upperName !== lastHoveredPinName) {
+          if (lastHoveredPinName) {
+            cancelPrefetchChallengeDetail(lastHoveredPinName);
+          }
+          lastHoveredPinName = upperName;
+          prefetchChallengeDetail(name);
+        }
         const delta = upgradeDeltaMapRef.current?.get(upperName) || 0;
         const hasPinnedPlayer = Boolean(clearedSetRef.current);
         const isCleared = Boolean(clearedSetRef.current?.has(upperName));
@@ -669,14 +686,19 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       const clearPinHover = () => {
         map.getCanvas().style.cursor = "";
         setHoverTooltip(null);
+        if (lastHoveredPinName) {
+          const prev = lastHoveredPinName;
+          lastHoveredPinName = "";
+          cancelPrefetchChallengeDetail(prev);
+        }
       };
       map.on("mouseenter", LAYER_CLUSTERS, setPointer);
       map.on("mouseleave", LAYER_CLUSTERS, resetPointer);
       map.on("mouseenter", LAYER_UNCLUSTERED_PIN, updatePinHover);
       map.on("mousemove", LAYER_UNCLUSTERED_PIN, updatePinHover);
       map.on("mouseleave", LAYER_UNCLUSTERED_PIN, clearPinHover);
-      map.on("movestart", () => setHoverTooltip(null));
-      map.on("zoomstart", () => setHoverTooltip(null));
+      map.on("movestart", clearPinHover);
+      map.on("zoomstart", clearPinHover);
 
       return () => {
         styleLoadedRef.current = false;
@@ -1015,9 +1037,9 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
               type="button"
               onClick={clearGeoError}
               aria-label="Dismiss location message"
-              className="p-1 rounded-lg opacity-60 hover:opacity-100 transition-opacity shrink-0"
+              className="min-w-[44px] min-h-[44px] -mr-2 -my-1.5 rounded-xl flex items-center justify-center opacity-60 hover:opacity-100 transition-opacity shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
             >
-              <X size={14} />
+              <X size={15} />
             </button>
           </div>
         )}

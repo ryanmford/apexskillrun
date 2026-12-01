@@ -82,6 +82,7 @@ export interface RenderOgOptions {
   coords?: [number, number] | null;
   skipMapbox?: boolean;
   backdropCacheDir?: string | null;
+  flagCacheDir?: string | null;
 }
 
 export interface BackdropFetchMeta {
@@ -89,6 +90,17 @@ export interface BackdropFetchMeta {
   cacheFilename: string | null;
   source: "memory" | "disk" | "network" | "none";
   authBlocked?: boolean;
+}
+
+export interface FlagFetchMeta {
+  diskHits: number;
+  memoryHits: number;
+  fetched: number;
+}
+
+export interface TwemojiFetchResult {
+  dataUri: string;
+  source: "memory" | "disk" | "network" | "none";
 }
 
 const MAX_MAP_IMAGE_CACHE_KEYS = 400;
@@ -99,8 +111,9 @@ const AUTH_BLOCK_TTL_MS = 10 * 60 * 1000;
 let mapboxAuthBlockedUntil = 0;
 
 const MAX_EMOJI_CACHE_KEYS = 200;
+const MAX_SVG_BYTES = 256 * 1024;
 const emojiCache = new Map<string, string>();
-const emojiInflight = new Map<string, Promise<string>>();
+const emojiInflight = new Map<string, Promise<TwemojiFetchResult>>();
 
 const SAFE_CODEPOINT_REGEX = /^[0-9a-f]+(?:-[0-9a-f]+)*$/i;
 
@@ -110,6 +123,34 @@ export function resetMapboxBackdropCircuitBreaker(): void {
   mapboxAuthBlockedUntil = 0;
   mapImageCache.clear();
   inFlightBackdropFetches.clear();
+}
+
+export function resetEmojiCache(): void {
+  emojiCache.clear();
+  emojiInflight.clear();
+}
+
+export function isSafeSvgMarkup(svg: string): boolean {
+  if (typeof svg !== "string") return false;
+  const trimmed = svg.trim();
+  if (!trimmed || Buffer.byteLength(trimmed, "utf8") > MAX_SVG_BYTES) {
+    return false;
+  }
+  if (!/<svg\b/i.test(trimmed) || !/<\/svg>/i.test(trimmed)) {
+    return false;
+  }
+  if (
+    /<script\b/i.test(trimmed) ||
+    /<foreignObject\b/i.test(trimmed) ||
+    /<iframe\b/i.test(trimmed) ||
+    /<object\b/i.test(trimmed) ||
+    /<embed\b/i.test(trimmed) ||
+    /javascript\s*:/i.test(trimmed) ||
+    /\bon[a-z]+\s*=/i.test(trimmed)
+  ) {
+    return false;
+  }
+  return true;
 }
 
 export function detectValidImageMime(
@@ -622,9 +663,89 @@ export function buildOgSvgNode(
   } as unknown as Parameters<typeof satori>[0];
 }
 
+export async function fetchTwemojiSvgDataUri(
+  codePoint: string,
+  options: { cacheDir?: string | null } = {},
+): Promise<TwemojiFetchResult> {
+  const cp = String(codePoint || "").trim().toLowerCase();
+  if (!SAFE_CODEPOINT_REGEX.test(cp)) {
+    return { dataUri: "", source: "none" };
+  }
+
+  if (emojiCache.has(cp)) {
+    const existing = emojiCache.get(cp)!;
+    emojiCache.delete(cp);
+    emojiCache.set(cp, existing);
+    return { dataUri: existing, source: "memory" };
+  }
+
+  const inflightKey = `${cp}|${options.cacheDir || ""}`;
+  const pending = emojiInflight.get(inflightKey);
+  if (pending) return pending;
+
+  const cacheDir = options.cacheDir || null;
+  const filename = `${cp}.svg`;
+
+  const fetchTask = (async (): Promise<TwemojiFetchResult> => {
+    // 1. Check persistent SVG disk cache first (zero CDN requests on hit)
+    if (cacheDir) {
+      try {
+        const diskPath = resolveSafeCacheFilePath(cacheDir, filename);
+        if (diskPath) {
+          const diskSvg = await fs.readFile(diskPath, "utf8");
+          if (isSafeSvgMarkup(diskSvg)) {
+            const uri = `data:image/svg+xml;base64,${Buffer.from(diskSvg, "utf8").toString("base64")}`;
+            setBounded(emojiCache, MAX_EMOJI_CACHE_KEYS, cp, uri);
+            return { dataUri: uri, source: "disk" };
+          }
+        }
+      } catch {
+        // Disk miss or unreadable; proceed to CDN fetch
+      }
+    }
+
+    try {
+      const res = await fetch(
+        `https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/svg/${cp}.svg`,
+        { signal: AbortSignal.timeout(2500) },
+      );
+      if (res.ok) {
+        const text = await res.text();
+        if (!isSafeSvgMarkup(text)) {
+          return { dataUri: "", source: "none" };
+        }
+        if (cacheDir) {
+          try {
+            const diskPath = resolveSafeCacheFilePath(cacheDir, filename);
+            if (diskPath) {
+              await fs.mkdir(cacheDir, { recursive: true });
+              await fs.writeFile(diskPath, text, "utf8");
+            }
+          } catch {
+            // Non-fatal disk cache write failure
+          }
+        }
+        const uri = `data:image/svg+xml;base64,${Buffer.from(text, "utf8").toString("base64")}`;
+        setBounded(emojiCache, MAX_EMOJI_CACHE_KEYS, cp, uri);
+        return { dataUri: uri, source: "network" };
+      }
+    } catch {
+      // ignore missing emoji glyph
+    }
+    return { dataUri: "", source: "none" };
+  })();
+
+  emojiInflight.set(inflightKey, fetchTask);
+  try {
+    return await fetchTask;
+  } finally {
+    emojiInflight.delete(inflightKey);
+  }
+}
+
 export async function renderOgPngBufferWithMeta(
   opts: RenderOgOptions,
-): Promise<{ png: Buffer; backdropMeta: BackdropFetchMeta }> {
+): Promise<{ png: Buffer; backdropMeta: BackdropFetchMeta; flagMeta: FlagFetchMeta }> {
   const [fontData, backdropMeta] = await Promise.all([
     getInterFontData(),
     fetchMapboxBackdropWithMeta(opts.coords, {
@@ -632,6 +753,8 @@ export async function renderOgPngBufferWithMeta(
       cacheDir: opts.backdropCacheDir ?? null,
     }),
   ]);
+
+  const flagMeta: FlagFetchMeta = { diskHits: 0, memoryHits: 0, fetched: 0 };
 
   const svg = await satori(
     buildOgSvgNode(opts.title, opts.desc, opts.stats, backdropMeta.dataUri),
@@ -649,35 +772,13 @@ export async function renderOgPngBufferWithMeta(
       loadAdditionalAsset: async (code, segment) => {
         if (code !== "emoji") return "";
         const cp = toCodePoint(segment);
-        if (!SAFE_CODEPOINT_REGEX.test(cp)) return "";
-        if (emojiCache.has(cp)) return emojiCache.get(cp)!;
-        const pending = emojiInflight.get(cp);
-        if (pending) return pending;
-
-        const fetchTask = (async () => {
-          try {
-            const res = await fetch(
-              `https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/svg/${cp}.svg`,
-              { signal: AbortSignal.timeout(2500) },
-            );
-            if (res.ok) {
-              const text = await res.text();
-              const uri = `data:image/svg+xml;base64,${Buffer.from(text).toString("base64")}`;
-              setBounded(emojiCache, MAX_EMOJI_CACHE_KEYS, cp, uri);
-              return uri;
-            }
-          } catch {
-            // ignore missing emoji glyph
-          }
-          return "";
-        })();
-
-        emojiInflight.set(cp, fetchTask);
-        try {
-          return await fetchTask;
-        } finally {
-          emojiInflight.delete(cp);
-        }
+        const result = await fetchTwemojiSvgDataUri(cp, {
+          cacheDir: opts.flagCacheDir ?? null,
+        });
+        if (result.source === "disk") flagMeta.diskHits++;
+        else if (result.source === "memory") flagMeta.memoryHits++;
+        else if (result.source === "network") flagMeta.fetched++;
+        return result.dataUri;
       },
     },
   );
@@ -686,7 +787,7 @@ export async function renderOgPngBufferWithMeta(
     background: "#09090b",
     fitTo: { mode: "width", value: 1200 },
   });
-  return { png: resvg.render().asPng(), backdropMeta };
+  return { png: resvg.render().asPng(), backdropMeta, flagMeta };
 }
 
 export async function renderOgPngBuffer(opts: RenderOgOptions): Promise<Buffer> {

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useLayoutEffect } from "react";
 import { Share, CornerUpLeft, CornerUpRight, X, Check } from "lucide-react";
 import { cn, copyTextWithFallback } from "../../lib/asr-utils";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
+import { useSwipeSheet } from "../../hooks/useSwipeSheet";
 
 interface ModalHistoryItem {
   data?: {
@@ -49,16 +50,22 @@ export const ASRBaseModal = React.memo(
     canForward,
   }: ASRBaseModalProps) => {
     const modalRef = useRef<HTMLDivElement>(null);
+    const backdropRef = useRef<HTMLDivElement>(null);
     const scrollContainerRef = useRef<HTMLDivElement>(null);
     const historyScrollPositions = useRef<Record<number, number>>({});
     const prevIndexRef = useRef(-1);
     const [copied, setCopied] = useState(false);
 
-    // Touch-velocity vertical swipe-to-dismiss on the mobile header grab bar
-    const swipeStartRef = useRef<{ y: number; time: number } | null>(null);
-    const [swipeOffsetY, setSwipeOffsetY] = useState(0);
-
     useModalBehavior(isOpen, onClose, modalRef, { allowGlobalSearch: true });
+
+    const { handleProps } = useSwipeSheet({
+      sheetRef: modalRef,
+      backdropRef,
+      scrollRef: scrollContainerRef,
+      onClose,
+      enabled: isOpen,
+      mobileOnly: true,
+    });
 
     useEffect(() => {
       if (copied) {
@@ -66,10 +73,6 @@ export const ASRBaseModal = React.memo(
         return () => clearTimeout(t);
       }
     }, [copied]);
-
-    useEffect(() => {
-      if (!isOpen) setSwipeOffsetY(0);
-    }, [isOpen]);
 
     // Handle scroll restoration within modal history
     useLayoutEffect(() => {
@@ -141,36 +144,6 @@ export const ASRBaseModal = React.memo(
       if (ok) setCopied(true);
     };
 
-    const handleTouchStart = (e: React.TouchEvent) => {
-      if (window.innerWidth >= 640) return;
-      const touch = e.touches[0];
-      if (!touch) return;
-      swipeStartRef.current = { y: touch.clientY, time: Date.now() };
-    };
-
-    const handleTouchMove = (e: React.TouchEvent) => {
-      if (!swipeStartRef.current) return;
-      const touch = e.touches[0];
-      if (!touch) return;
-      const deltaY = touch.clientY - swipeStartRef.current.y;
-      if (deltaY > 0) {
-        setSwipeOffsetY(Math.min(deltaY, 260));
-      }
-    };
-
-    const handleTouchEnd = () => {
-      if (!swipeStartRef.current) return;
-      const elapsed = Math.max(1, Date.now() - swipeStartRef.current.time);
-      const velocity = swipeOffsetY / elapsed; // px/ms
-      swipeStartRef.current = null;
-      if (swipeOffsetY > 110 || velocity > 0.6) {
-        setSwipeOffsetY(0);
-        onClose();
-      } else {
-        setSwipeOffsetY(0);
-      }
-    };
-
     if (!isOpen) return null;
 
     return (
@@ -181,6 +154,7 @@ export const ASRBaseModal = React.memo(
         aria-label={title || "Inspector"}
       >
         <div
+          ref={backdropRef}
           className="absolute inset-0 bg-black/65 sm:backdrop-blur-sm asr-backdrop-in"
           onClick={onClose}
           aria-hidden="true"
@@ -189,13 +163,8 @@ export const ASRBaseModal = React.memo(
         <div
           ref={modalRef}
           tabIndex={-1}
-          style={
-            swipeOffsetY > 0
-              ? { transform: `translateY(${swipeOffsetY}px)`, transition: "none" }
-              : undefined
-          }
           className={cn(
-            "relative flex-1 sm:flex-none flex flex-col w-full h-[100dvh] sm:h-[88dvh] sm:max-h-[860px] sm:max-w-[440px] mx-auto sm:rounded-[32px] overflow-hidden shadow-2xl sm:ring-1 outline-none asr-sheet-in transition-transform duration-200",
+            "relative flex-1 sm:flex-none flex flex-col w-full h-[100dvh] sm:h-[88dvh] sm:max-h-[860px] sm:max-w-[440px] mx-auto sm:rounded-[32px] overflow-hidden shadow-2xl sm:ring-1 outline-none asr-sheet-in",
             theme === "dark"
               ? "bg-[#030303] sm:bg-zinc-950/95 sm:backdrop-blur-3xl sm:ring-white/10"
               : "bg-white sm:bg-white/95 sm:backdrop-blur-3xl sm:ring-zinc-200",
@@ -203,11 +172,9 @@ export const ASRBaseModal = React.memo(
         >
           {/* Mobile Swipe Handle + Sticky Modal Header */}
           <div
-            onTouchStart={handleTouchStart}
-            onTouchMove={handleTouchMove}
-            onTouchEnd={handleTouchEnd}
+            {...handleProps}
             className={cn(
-              "sticky top-0 z-50 px-3 sm:px-5 pb-3 flex flex-col border-b sm:backdrop-blur-xl pt-[calc(0.5rem+var(--safe-top))] sm:pt-3.5 shrink-0",
+              "sticky top-0 z-50 px-3 sm:px-5 pb-3 flex flex-col border-b sm:backdrop-blur-xl pt-[calc(0.5rem+var(--safe-top))] sm:pt-3.5 shrink-0 touch-none sm:touch-auto",
               theme === "dark"
                 ? "bg-[#030303]/95 sm:bg-zinc-950/85 border-white/10"
                 : "bg-white/95 sm:bg-white/85 border-zinc-200",

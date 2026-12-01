@@ -5,6 +5,10 @@ import { useAppStore } from "../../../store/useAppStore";
 import { useDataStore } from "../../../store/useDataStore";
 import { useAppNavigation } from "../../../hooks/useDerivedData";
 import {
+  prefetchPlayerDetail,
+  cancelPrefetchPlayerDetail,
+} from "../../../hooks/useASRData";
+import {
   cn,
   computeActivityStreaks,
   computeRatingUpgradeMetrics,
@@ -66,6 +70,15 @@ export const HomePinnedCard = React.memo(({ theme }: { theme: "light" | "dark" }
   const rankDisplay =
     player.currentRank && player.currentRank !== "UR" ? `#${player.currentRank}` : "UR";
 
+  const handlePrefetch = () => {
+    const key = String(player.pKey || player.name || "");
+    if (key) prefetchPlayerDetail(key);
+  };
+
+  const handleOpenProfile = () => {
+    navigateToEntity("player", player as unknown as Record<string, unknown>);
+  };
+
   const handleOpenCompare = () => {
     const slug = slugify(player.name);
     navigate(`/players/${slug}?compare=open`);
@@ -73,7 +86,7 @@ export const HomePinnedCard = React.memo(({ theme }: { theme: "light" | "dark" }
 
   const handleOpenUpgradeRadar = () => {
     setMapFilterMode("upgrades");
-    navigate("/challenges");
+    navigate("/challenges?filter=upgrades");
   };
 
   return (
@@ -84,11 +97,13 @@ export const HomePinnedCard = React.memo(({ theme }: { theme: "light" | "dark" }
       )}
     >
       <div
+        onMouseEnter={handlePrefetch}
+        onMouseLeave={() => cancelPrefetchPlayerDetail(player.pKey || player.name)}
         className={cn(
-          "rounded-3xl border p-5 sm:p-6 transition-colors",
+          "relative group rounded-3xl border p-5 sm:p-6 transition-all cursor-pointer",
           theme === "dark"
-            ? "bg-zinc-950/90 border-purple-500/25"
-            : "bg-white border-purple-500/25 shadow-sm",
+            ? "bg-zinc-950/90 border-purple-500/25 hover:border-purple-400/50"
+            : "bg-white border-purple-500/25 hover:border-purple-500/50 shadow-sm",
         )}
       >
         <div className="flex items-start justify-between gap-3">
@@ -110,8 +125,9 @@ export const HomePinnedCard = React.memo(({ theme }: { theme: "light" | "dark" }
             </div>
             <button
               type="button"
-              onClick={() => navigateToEntity("player", player as unknown as Record<string, unknown>)}
-              className="mt-1 flex items-center gap-2 text-left group outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-lg"
+              onClick={handleOpenProfile}
+              onFocus={handlePrefetch}
+              className="mt-1 flex items-center gap-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-lg after:content-[''] after:absolute after:inset-0 after:rounded-3xl"
             >
               {flag && <span className="text-lg leading-none">{flag}</span>}
               <h2 className="font-display text-xl sm:text-2xl font-black uppercase tracking-tight truncate group-hover:text-purple-500 transition-colors">
@@ -126,13 +142,13 @@ export const HomePinnedCard = React.memo(({ theme }: { theme: "light" | "dark" }
             aria-label="Unpin record"
             title="Unpin"
             className={cn(
-              "min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center transition-colors shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+              "relative z-10 min-w-[44px] min-h-[44px] -mt-1.5 -mr-1.5 rounded-xl flex items-center justify-center transition-colors shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
               theme === "dark"
                 ? "text-zinc-500 hover:text-white hover:bg-white/10"
                 : "text-zinc-400 hover:text-zinc-900 hover:bg-black/5",
             )}
           >
-            <X size={16} />
+            <X size={17} strokeWidth={2.5} />
           </button>
         </div>
 
@@ -187,11 +203,11 @@ export const HomePinnedCard = React.memo(({ theme }: { theme: "light" | "dark" }
             )}
           </p>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="relative z-10 flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={handleOpenUpgradeRadar}
-              className="min-h-[38px] px-3.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+              className="min-h-[44px] px-3.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
             >
               <Radar size={14} />
               <span>Upgrade Radar</span>
@@ -200,7 +216,7 @@ export const HomePinnedCard = React.memo(({ theme }: { theme: "light" | "dark" }
               type="button"
               onClick={handleOpenCompare}
               className={cn(
-                "min-h-[38px] px-3 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                "min-h-[44px] px-3.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                 theme === "dark"
                   ? "border-white/12 text-zinc-200 hover:bg-white/8"
                   : "border-black/12 text-zinc-800 hover:bg-black/5",
@@ -211,9 +227,9 @@ export const HomePinnedCard = React.memo(({ theme }: { theme: "light" | "dark" }
             </button>
             <button
               type="button"
-              onClick={() => navigateToEntity("player", player as unknown as Record<string, unknown>)}
+              onClick={handleOpenProfile}
               className={cn(
-                "min-h-[38px] px-3 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                "min-h-[44px] px-3.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                 theme === "dark"
                   ? "border-white/12 text-zinc-300 hover:bg-white/8"
                   : "border-black/12 text-zinc-700 hover:bg-black/5",

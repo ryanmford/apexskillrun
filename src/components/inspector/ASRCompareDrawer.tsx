@@ -9,13 +9,16 @@ import {
   Target,
   ChevronRight,
   MapPin,
+  Plus,
 } from "lucide-react";
 import { useDataStore } from "../../store/useDataStore";
+import { useAppStore } from "../../store/useAppStore";
 import { fetchPlayerDetail } from "../../hooks/useASRData";
 import {
   cn,
   computeRatingUpgradeMetrics,
   copyTextWithFallback,
+  formatLocation,
   getCombinedFlags,
   getSkillRating,
   getSkillTierConfig,
@@ -51,6 +54,7 @@ export const ASRCompareDrawer = React.memo(
     theme,
   }: ASRCompareDrawerProps) => {
     const navigate = useNavigate();
+    const openSubmitModal = useAppStore((s) => s.openSubmitModal);
     const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
     const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
     const atPerfs = useDataStore((s) => s.atPerfs);
@@ -330,13 +334,13 @@ export const ASRCompareDrawer = React.memo(
                 type="button"
                 onClick={handleCopyMatchup}
                 className={cn(
-                  "min-h-[34px] px-2.5 rounded-lg border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors",
+                  "min-h-[44px] px-3 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                   theme === "dark"
                     ? "border-white/12 text-zinc-200 hover:bg-white/10"
                     : "border-black/12 text-zinc-700 hover:bg-black/5",
                 )}
               >
-                {copiedLink ? <Check size={12} className="text-emerald-500" /> : <Link2 size={12} />}
+                {copiedLink ? <Check size={13} className="text-emerald-500" /> : <Link2 size={13} />}
                 <span>{copiedLink ? "Copied" : "Matchup Link"}</span>
               </button>
             )}
@@ -345,13 +349,13 @@ export const ASRCompareDrawer = React.memo(
               onClick={() => onSelectOpponent(null)}
               aria-label="Close compare"
               className={cn(
-                "min-w-[34px] min-h-[34px] rounded-lg flex items-center justify-center transition-colors",
+                "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                 theme === "dark"
                   ? "text-zinc-400 hover:text-white hover:bg-white/10"
                   : "text-zinc-500 hover:text-zinc-900 hover:bg-black/5",
               )}
             >
-              <X size={16} />
+              <X size={17} />
             </button>
           </div>
         </div>
@@ -593,14 +597,14 @@ export const ASRCompareDrawer = React.memo(
                         <div
                           key={row.name}
                           className={cn(
-                            "w-full min-h-[38px] rounded-xl flex items-center gap-1 transition-colors",
+                            "w-full min-h-[44px] rounded-xl flex items-center gap-0.5 transition-colors",
                             theme === "dark" ? "hover:bg-white/6" : "hover:bg-black/5",
                           )}
                         >
                           <button
                             type="button"
                             onClick={() => onEntityClick("challenge", skillObj)}
-                            className="flex-1 min-w-0 min-h-[38px] px-2.5 py-1.5 flex items-center justify-between gap-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-xl"
+                            className="flex-1 min-w-0 min-h-[44px] px-2.5 py-1.5 flex items-center justify-between gap-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-xl"
                           >
                             <div className="flex items-center gap-2 min-w-0">
                               <span
@@ -618,6 +622,28 @@ export const ASRCompareDrawer = React.memo(
                               <ChevronRight size={13} className="opacity-35" />
                             </div>
                           </button>
+                          {matrixTab === "onlyOpp" && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openSubmitModal({
+                                  challengeName: row.name,
+                                  challengeLvl: row.lvl > 0 ? Math.round(row.lvl) : undefined,
+                                  location: meta ? formatLocation(meta) : undefined,
+                                })
+                              }
+                              title={`Submit send for ${row.name}`}
+                              aria-label={`Submit send for ${row.name}`}
+                              className={cn(
+                                "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                                theme === "dark"
+                                  ? "text-purple-400 hover:text-white hover:bg-purple-600/30"
+                                  : "text-purple-600 hover:text-purple-800 hover:bg-purple-500/15",
+                              )}
+                            >
+                              <Plus size={15} strokeWidth={2.6} />
+                            </button>
+                          )}
                           {hasMapCoords && (
                             <button
                               type="button"
@@ -625,13 +651,13 @@ export const ASRCompareDrawer = React.memo(
                               title={`View ${row.name} on map`}
                               aria-label={`View ${row.name} on map`}
                               className={cn(
-                                "w-8 h-8 mr-1 rounded-lg flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                                "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                                 theme === "dark"
                                   ? "text-zinc-400 hover:text-purple-400 hover:bg-purple-500/15"
                                   : "text-zinc-500 hover:text-purple-600 hover:bg-purple-500/10",
                               )}
                             >
-                              <MapPin size={13} />
+                              <MapPin size={15} />
                             </button>
                           )}
                         </div>

@@ -24,6 +24,7 @@ import {
   renderOgPngBufferWithMeta,
   pruneUnusedBackdropCacheFiles,
   type BackdropFetchMeta,
+  type FlagFetchMeta,
 } from "../src/lib/asr-og.ts";
 import {
   injectMetaTags,
@@ -50,6 +51,13 @@ const BACKDROP_DIRTY_MARKER = path.join(
   path.dirname(BACKDROP_CACHE_DIR),
   "og-backdrops.dirty",
 );
+const FLAG_CACHE_DIR =
+  process.env.OG_FLAG_CACHE_DIR ||
+  path.join(process.cwd(), ".cache", "og-flags");
+const FLAG_DIRTY_MARKER = path.join(
+  path.dirname(FLAG_CACHE_DIR),
+  "og-flags.dirty",
+);
 const SITE_ORIGIN = normalizeOrigin(
   process.env.SITE_ORIGIN || "https://apexskillrun.com",
 );
@@ -71,22 +79,24 @@ async function renderOgPng(
   desc: string,
   stats?: { value: string; label: string }[],
   coords?: [number, number] | null,
-): Promise<BackdropFetchMeta> {
-  const { png, backdropMeta } = await renderOgPngBufferWithMeta({
+): Promise<{ backdropMeta: BackdropFetchMeta; flagMeta: FlagFetchMeta }> {
+  const { png, backdropMeta, flagMeta } = await renderOgPngBufferWithMeta({
     title,
     desc,
     stats,
     coords,
     skipMapbox: SKIP_MAPBOX_OG,
     backdropCacheDir: BACKDROP_CACHE_DIR,
+    flagCacheDir: FLAG_CACHE_DIR,
   });
   await fs.mkdir(path.dirname(outPath), { recursive: true });
   await fs.writeFile(outPath, png);
-  return backdropMeta;
+  return { backdropMeta, flagMeta };
 }
 
 interface RouteJob {
   routePath: string;
+  canonicalUrl?: string;
   ogFileName: string;
   title: string;
   description: string;
@@ -271,6 +281,7 @@ async function main() {
   const jobs: RouteJob[] = [
     {
       routePath: "/home",
+      canonicalUrl: `${SITE_ORIGIN}/`,
       ogFileName: "home.png",
       title: "APEX SKILL RUN",
       description: `PLAYERS: ${totalPlayers} | CHALLENGES: ${totalChallenges} | SENDS: ${totalSends} | COUNTRIES: ${totalCountries}`,
@@ -512,12 +523,17 @@ async function main() {
     failed: 0,
     authBlocked: 0,
   };
+  const flagStats = {
+    diskHits: 0,
+    memoryHits: 0,
+    fetched: 0,
+  };
 
   await runPool(jobs, OG_CONCURRENCY, async (job) => {
     const ogOutPath = path.join(DIST_DIR, "og", job.ogFileName);
     const ogUrl = `${SITE_ORIGIN}/og/${job.ogFileName}`;
     try {
-      const meta = await renderOgPng(
+      const { backdropMeta: meta, flagMeta } = await renderOgPng(
         ogOutPath,
         job.title,
         job.description,
@@ -534,6 +550,9 @@ async function main() {
         else if (meta.authBlocked) backdropStats.authBlocked++;
         else backdropStats.failed++;
       }
+      flagStats.diskHits += flagMeta.diskHits;
+      flagStats.memoryHits += flagMeta.memoryHits;
+      flagStats.fetched += flagMeta.fetched;
       renderedOgCount++;
     } catch (err) {
       console.warn(`[prerender] OG render fallback for ${job.routePath}:`, err);
@@ -542,7 +561,7 @@ async function main() {
     const html = injectMetaTags(baseHtml, {
       title: job.title,
       description: job.description,
-      canonicalUrl: `${SITE_ORIGIN}${job.routePath}`,
+      canonicalUrl: job.canonicalUrl || `${SITE_ORIGIN}${job.routePath}`,
       ogImageUrl: ogUrl,
       ogType: job.ogType || "website",
       jsonLd: job.jsonLd || webAppJsonLd,
@@ -580,10 +599,26 @@ async function main() {
     await fs.unlink(BACKDROP_DIRTY_MARKER).catch(() => {});
   }
 
-  // Write sitemap.xml & robots.txt
+  if (flagStats.fetched > 0) {
+    await fs.mkdir(path.dirname(FLAG_DIRTY_MARKER), { recursive: true });
+    await fs.writeFile(
+      FLAG_DIRTY_MARKER,
+      JSON.stringify({
+        fetched: flagStats.fetched,
+        at: new Date().toISOString(),
+      }),
+      "utf-8",
+    );
+  } else {
+    await fs.unlink(FLAG_DIRTY_MARKER).catch(() => {});
+  }
+
+  // Write sitemap.xml & robots.txt (canonical `/` only, excluding `/home` alias)
   const sitemapUrls = [
     `${SITE_ORIGIN}/`,
-    ...jobs.map((j) => `${SITE_ORIGIN}${j.routePath}`),
+    ...jobs
+      .filter((j) => j.routePath !== "/home")
+      .map((j) => `${SITE_ORIGIN}${j.routePath}`),
   ];
   await Promise.all([
     fs.writeFile(
@@ -608,6 +643,9 @@ async function main() {
 
   console.log(
     `[prerender] Mapbox OG backdrops: ${backdropStats.diskHits} disk hits, ${backdropStats.memoryHits} mem hits, ${backdropStats.fetched} fetched, ${prunedBackdrops} pruned, ${backdropStats.failed} failed${backdropStats.authBlocked ? `, ${backdropStats.authBlocked} auth-blocked` : ""}.`,
+  );
+  console.log(
+    `[prerender] Twemoji OG flags: ${flagStats.diskHits} disk hits, ${flagStats.memoryHits} mem hits, ${flagStats.fetched} fetched.`,
   );
   console.log(
     `[prerender] Done! Generated ${renderedHtmlCount} static HTML pages, ${renderedOgCount} OG PNG cards, snapshot.json, sitemap.xml, and robots.txt.`,

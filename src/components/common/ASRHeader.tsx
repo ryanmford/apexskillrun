@@ -12,6 +12,7 @@ import {
   cn,
   CONFIG,
   buildApwEntityPath,
+  buildSpeedRunEntityPath,
   buildSisterAppUrl,
   getSearchShortcutLabel,
 } from "../../lib/asr-utils";
@@ -29,6 +30,7 @@ interface ASRHeaderProps {
   onNavigateView: (view: string) => void;
   activeEntitySlug?: string | null;
   activeEntityType?: string | null;
+  activeEntityName?: string | null;
   hideTabs?: boolean;
   centerSlot?: React.ReactNode;
   leftSlot?: React.ReactNode;
@@ -54,13 +56,14 @@ export const ASRHeader = React.memo(
     onNavigateView,
     activeEntitySlug,
     activeEntityType,
+    activeEntityName,
     hideTabs,
     centerSlot,
     isTransparent,
     overDarkHero: overDarkHeroProp,
   }: ASRHeaderProps) => {
     const setIsSearchOpen = useAppStore((s) => s.setIsSearchOpen);
-    const setIsSubmitModalOpen = useAppStore((s) => s.setIsSubmitModalOpen);
+    const openSubmitModal = useAppStore((s) => s.openSubmitModal);
     const [isNetworkOpen, setIsNetworkOpen] = useState(false);
     const [isScrolled, setIsScrolled] = useState(false);
     const networkRef = useRef<HTMLDivElement>(null);
@@ -153,22 +156,33 @@ export const ASRHeader = React.memo(
       };
     }, [isNetworkOpen]);
 
-    // Deep-link to matching entity slug on sister apps when inspecting an entity
-    const apwPath = buildApwEntityPath(activeEntityType, activeEntitySlug);
+    // Deep-link to matching entity slug/search on sister apps when inspecting an entity
+    const apwPath = buildApwEntityPath(activeEntityType, activeEntitySlug, {
+      name: activeEntityName,
+    });
     const apwHref = buildSisterAppUrl(CONFIG.LINKS.APW, {
       path: apwPath,
       theme,
     });
-    const speedRunPath =
-      activeEntitySlug &&
-      (activeEntityType === "player" || activeEntityType === "setter")
-        ? `players/${activeEntitySlug}`
-        : "";
+    const speedRunPath = buildSpeedRunEntityPath(activeEntityType, activeEntitySlug);
     const speedRunHref = buildSisterAppUrl(CONFIG.LINKS.SPEED_RUN, {
       path: speedRunPath,
       theme,
     });
     const hqHref = buildSisterAppUrl(CONFIG.LINKS.HQ, { theme });
+
+    const speedRunHint = speedRunPath
+      ? activeEntityType === "setter"
+        ? "SETTER"
+        : "PROFILE"
+      : null;
+    const apwHint = apwPath
+      ? apwPath.startsWith("map")
+        ? "MAP"
+        : activeEntityType === "setter"
+          ? "SETTER"
+          : "PROFILE"
+      : null;
 
     const isMapOrRankings =
       currentView === "rankings" ||
@@ -303,7 +317,14 @@ export const ASRHeader = React.memo(
                       <span className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />
                       <span className="truncate">APEX SPEED RUN</span>
                     </div>
-                    <ArrowUpRight size={14} className="opacity-50 shrink-0" />
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {speedRunHint && (
+                        <span className="text-[9px] font-mono font-black uppercase tracking-widest text-blue-500">
+                          {speedRunHint}
+                        </span>
+                      )}
+                      <ArrowUpRight size={14} className="opacity-50 shrink-0" />
+                    </div>
                   </a>
 
                   {/* Sister App: APEX PARKOUR WORLD */}
@@ -322,7 +343,14 @@ export const ASRHeader = React.memo(
                       <span className="w-2 h-2 rounded-full bg-zinc-400 shrink-0" />
                       <span className="truncate">APEX PARKOUR WORLD</span>
                     </div>
-                    <ArrowUpRight size={14} className="opacity-50 shrink-0" />
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {apwHint && (
+                        <span className="text-[9px] font-mono font-black uppercase tracking-widest text-emerald-500">
+                          {apwHint}
+                        </span>
+                      )}
+                      <ArrowUpRight size={14} className="opacity-50 shrink-0" />
+                    </div>
                   </a>
 
                   {/* Parent Brand: APEX MOVEMENT (HQ) */}
@@ -419,7 +447,7 @@ export const ASRHeader = React.memo(
 
             <button
               type="button"
-              onClick={() => setIsSubmitModalOpen(true)}
+              onClick={() => openSubmitModal(null)}
               className="hidden md:inline-flex min-h-[44px] px-4 rounded-full items-center gap-1.5 text-[11px] font-black uppercase tracking-wider transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 bg-purple-600 hover:bg-purple-500 text-white"
             >
               <Plus size={14} strokeWidth={2.75} />

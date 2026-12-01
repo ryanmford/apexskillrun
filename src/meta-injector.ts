@@ -101,6 +101,7 @@ let cachedData: ASRDataContext | null = null;
 let cachedEtag = "";
 let lastRawPayloadHash = "";
 let lastFetchTime = 0;
+let degradedFallbacks = 0;
 let inflightFetch: Promise<ServerSnapshotBundle | null> | null = null;
 
 function buildSnapshotBundle(
@@ -195,6 +196,7 @@ async function fetchSheets(): Promise<ServerSnapshotBundle | null> {
 
   const hasTotalError = !mensCsv && !womensCsv && !liveCsv;
   if (hasTotalError) {
+    if (cachedBundle) degradedFallbacks++;
     return cachedBundle;
   }
 
@@ -235,6 +237,7 @@ async function fetchSheets(): Promise<ServerSnapshotBundle | null> {
   const degradation = isDegradedSnapshotUpdate(cachedData, parsedState);
 
   if ((!integrity.ok || degradation.degraded) && cachedBundle) {
+    degradedFallbacks++;
     console.warn(
       `[snapshot] Rejected degraded update: ${degradation.reason || integrity.reason}`,
     );
@@ -295,6 +298,7 @@ export function getSnapshotHealth() {
     warmed: Boolean(cachedData),
     etag: cachedEtag || null,
     fetchedAt: lastFetchTime || null,
+    degradedFallbacks,
     players: Array.isArray(cachedData?.data) ? cachedData.data.length : 0,
     challenges: Array.isArray(cachedData?.masterSkillList)
       ? cachedData.masterSkillList.length
@@ -707,10 +711,13 @@ export async function getPageMeta(
         ogMapCoords = topWithCoords?.parsedCoords ?? null;
       }
     } else if (
+      parts.length === 0 ||
+      parts[0] === "home" ||
       parts[0] === "rankings" ||
       parts[0] === "challenges" ||
       parts[0] === "map" ||
-      parts[0] === "hof"
+      parts[0] === "hof" ||
+      parts[0] === "wof"
     ) {
       const kpi: KpiStats = activeData.kpiStats || {};
       const totalPlayers = Number(kpi.totalAthletes || kpi.players || (activeData.data || []).length || 0);
@@ -760,6 +767,16 @@ export async function getPageMeta(
           (c: SkillData) => Array.isArray(c.parsedCoords) && c.parsedCoords.length === 2,
         );
         ogMapCoords = firstCoords?.parsedCoords ?? null;
+      } else if (parts.length === 0 || parts[0] === "home") {
+        title = baseTitle;
+        description = `PLAYERS: ${totalPlayers} | CHALLENGES: ${totalSkills} | SENDS: ${totalRuns} | COUNTRIES: ${totalCountries}`;
+        ogType = "directory";
+        ogStats = [
+          { value: String(totalSkills), label: "CHALLENGES" },
+          { value: String(totalPlayers), label: "PLAYERS" },
+          { value: String(totalRuns), label: "SENDS" },
+          { value: String(totalCountries), label: "COUNTRIES" },
+        ];
       } else if (parts[0] === "rankings") {
         title = "GLOBAL RANKINGS — APEX SKILL RUN";
         description = `PLAYERS: ${totalPlayers} | CHALLENGES: ${totalSkills} | SENDS: ${totalRuns} | COUNTRIES: ${totalCountries}`;
@@ -770,7 +787,7 @@ export async function getPageMeta(
           { value: String(totalRuns), label: "SENDS" },
           { value: String(totalCountries), label: "COUNTRIES" },
         ];
-      } else if (parts[0] === "hof") {
+      } else if (parts[0] === "hof" || parts[0] === "wof") {
         title = "HALL OF FAME — APEX SKILL RUN";
         description = `ALL-TIME CHAMPIONS & WORLD RECORDS | PLAYERS: ${totalPlayers} | SENDS: ${totalRuns}`;
         ogType = "directory";

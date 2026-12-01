@@ -254,7 +254,7 @@ function MainAppContent({
     prevChallengeInspectorOpenRef.current = isChallengeInspectorOpen;
   }, [isChallengeInspectorOpen, setActiveSkillId]);
 
-  const view = backgroundLocation.pathname.split("/")[1] || "rankings";
+  const view = backgroundLocation.pathname.split("/")[1] || "home";
 
   const [isHeroScrolled, setIsHeroScrolled] = useState(false);
   useEffect(() => {
@@ -279,7 +279,7 @@ function MainAppContent({
 
   const handleViewChange = useCallback(
     (v: string) => {
-      const targetPath = `/${v}`;
+      const targetPath = v === "home" ? "/" : `/${v}`;
       const isSameRoot =
         backgroundLocation.pathname === targetPath &&
         !backgroundLocation.search &&
@@ -424,6 +424,7 @@ function MainAppContent({
           onNavigateView={handleViewChange}
           activeEntitySlug={inspectorData?.data?.name ? slugify(inspectorData.data.name) : null}
           activeEntityType={inspectorData?.type || null}
+          activeEntityName={inspectorData?.data?.name || null}
           hideTabs={view === "hof" || view === "setters" || view === "home"}
           isTransparent={view === "home"}
           overDarkHero={overDarkHero}
@@ -451,7 +452,14 @@ function MainAppContent({
               }
             >
               <Routes location={backgroundLocation}>
-                <Route path="/" element={<Navigate to="/home" replace />} />
+                <Route
+                  path="/"
+                  element={
+                    <div className="flex-1 flex flex-col asr-fade-in">
+                      <HomeView />
+                    </div>
+                  }
+                />
                 <Route
                   path="/rankings"
                   element={
@@ -500,14 +508,7 @@ function MainAppContent({
                     </div>
                   }
                 />
-                <Route
-                  path="/home"
-                  element={
-                    <div className="flex-1 flex flex-col asr-fade-in">
-                      <HomeView />
-                    </div>
-                  }
-                />
+                <Route path="/home" element={<Navigate to="/" replace />} />
                 <Route path="/map/:id?" element={<LegacyMapRedirect />} />
                 <Route
                   path="/challenges/:id?"

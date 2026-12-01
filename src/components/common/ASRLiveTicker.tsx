@@ -7,6 +7,12 @@ import {
   prefersReducedMotion,
 } from "../../lib/asr-utils";
 import { useDataStore } from "../../store/useDataStore";
+import {
+  prefetchPlayerDetail,
+  cancelPrefetchPlayerDetail,
+  prefetchChallengeDetail,
+  cancelPrefetchChallengeDetail,
+} from "../../hooks/useASRData";
 import type { PlayerProfile, SkillData } from "../../types";
 
 interface LiveFeedItem {
@@ -191,6 +197,18 @@ export const ASRLiveTicker = React.memo(
         <button
           type="button"
           tabIndex={isDuplicate ? -1 : undefined}
+          onMouseEnter={() => {
+            const key = String(entry.item.athlete?.pKey || entry.item.name || "");
+            if (key) prefetchPlayerDetail(key);
+          }}
+          onFocus={() => {
+            const key = String(entry.item.athlete?.pKey || entry.item.name || "");
+            if (key) prefetchPlayerDetail(key);
+          }}
+          onMouseLeave={() => {
+            const key = String(entry.item.athlete?.pKey || entry.item.name || "");
+            cancelPrefetchPlayerDetail(key);
+          }}
           onClick={(e) => {
             e.stopPropagation();
             onEntityClick(
@@ -228,6 +246,18 @@ export const ASRLiveTicker = React.memo(
         <button
           type="button"
           tabIndex={isDuplicate ? -1 : undefined}
+          onMouseEnter={() => {
+            const name = String(entry.item.challenge?.name || entry.item.skillName || "");
+            if (name) prefetchChallengeDetail(name);
+          }}
+          onFocus={() => {
+            const name = String(entry.item.challenge?.name || entry.item.skillName || "");
+            if (name) prefetchChallengeDetail(name);
+          }}
+          onMouseLeave={() => {
+            const name = String(entry.item.challenge?.name || entry.item.skillName || "");
+            cancelPrefetchChallengeDetail(name);
+          }}
           onClick={(e) => {
             e.stopPropagation();
             onEntityClick(

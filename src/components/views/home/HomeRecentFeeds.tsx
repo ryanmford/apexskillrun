@@ -5,7 +5,9 @@ import { useAppStore } from "../../../store/useAppStore";
 import { useAppNavigation } from "../../../hooks/useDerivedData";
 import {
   prefetchChallengeDetail,
+  cancelPrefetchChallengeDetail,
   prefetchPlayerDetail,
+  cancelPrefetchPlayerDetail,
 } from "../../../hooks/useASRData";
 import {
   fixCountryEntity,
@@ -48,7 +50,7 @@ export const HomeRecentFeeds = React.memo(() => {
     const setHomeVisibleSets = useAppStore((s) => s.setHomeVisibleSets);
     const homeVisibleRuns = useAppStore((s) => s.homeVisibleRuns);
     const setHomeVisibleRuns = useAppStore((s) => s.setHomeVisibleRuns);
-    const setPlayingVideoUrl = useAppStore((s) => s.setPlayingVideoUrl);
+    const openVideo = useAppStore((s) => s.openVideo);
     const { navigateToEntity } = useAppNavigation();
 
     // Prefer precomputed weeklySendActivity (always present in lean directory snapshots)
@@ -192,6 +194,11 @@ export const HomeRecentFeeds = React.memo(() => {
                                           prefetchChallengeDetail(String(item.name));
                                         }
                                       }}
+                                      onMouseLeave={() => {
+                                        if (item.name) {
+                                          cancelPrefetchChallengeDetail(String(item.name));
+                                        }
+                                      }}
                                       onClick={() =>
                                         navigateToEntity("challenge", {
                                           name: item.name,
@@ -297,6 +304,9 @@ export const HomeRecentFeeds = React.memo(() => {
                                                             trimmed,
                                                           )
                                                         }
+                                                        onMouseLeave={() =>
+                                                          cancelPrefetchPlayerDetail(trimmed)
+                                                        }
                                                         onClick={(e) => {
                                                           e.stopPropagation();
                                                           navigateToEntity(
@@ -327,7 +337,7 @@ export const HomeRecentFeeds = React.memo(() => {
                                                 e.preventDefault();
                                                 e.stopPropagation();
                                                 const vid = item.videoUrl || item.demoVideo;
-                                                if (vid) setPlayingVideoUrl(vid);
+                                                if (vid) openVideo(vid, `${item.name} — Demo`);
                                               }}
                                             >
                                               <Play
@@ -488,6 +498,13 @@ export const HomeRecentFeeds = React.memo(() => {
                                           );
                                         }
                                       }}
+                                      onMouseLeave={() => {
+                                        if (item.athlete?.pKey || item.name) {
+                                          cancelPrefetchPlayerDetail(
+                                            String(item.athlete?.pKey || item.name),
+                                          );
+                                        }
+                                      }}
                                       onClick={() =>
                                         navigateToEntity(
                                           "player",
@@ -520,6 +537,9 @@ export const HomeRecentFeeds = React.memo(() => {
                                                   prefetchChallengeDetail(
                                                     skillName,
                                                   )
+                                                }
+                                                onMouseLeave={() =>
+                                                  cancelPrefetchChallengeDetail(skillName)
                                                 }
                                                 onClick={(e) => {
                                                   e.stopPropagation();
@@ -562,7 +582,7 @@ export const HomeRecentFeeds = React.memo(() => {
                                                 e.preventDefault();
                                                 e.stopPropagation();
                                                 const vid = item.videoUrl || item.demoVideo;
-                                                if (vid) setPlayingVideoUrl(vid);
+                                                if (vid) openVideo(vid, `${playerName} — ${skillName}`);
                                               }}
                                             >
                                               <Play

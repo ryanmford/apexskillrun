@@ -27,7 +27,7 @@ import {
   extractPlayerClearedSkills,
   filterChallengesByLocationAndSetter,
 } from "../../lib/asr-snapshot";
-import { ChevronLeft, ChevronRight, X, Compass, Navigation, Radar, MapPin, User, Sliders } from "lucide-react";
+import { ChevronLeft, ChevronRight, X, Compass, Navigation, Radar, MapPin, User, Sliders, Pin, ArrowUpRight, Sparkles } from "lucide-react";
 import { ASRSearchInput } from "../common/ASRSearchInput";
 import { StackedSpotPicker } from "./map/StackedSpotPicker";
 import type { ASRMapHandle } from "../ASRMap";
@@ -118,9 +118,41 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
   const skillSortMode = useAppStore(s => s.skillSortMode);
   const setSkillSortMode = useAppStore(s => s.setSkillSortMode);
   const pinnedPlayerKey = useAppStore(s => s.pinnedPlayerKey);
+  const setPinnedPlayerKey = useAppStore(s => s.setPinnedPlayerKey);
   const mapFilterMode = useAppStore(s => s.mapFilterMode);
   const setMapFilterMode = useAppStore(s => s.setMapFilterMode);
   const setIsMapInspectorOpen = useAppStore(s => s.setIsMapInspectorOpen);
+
+  const rawFilterParam = searchParams.get("filter");
+  React.useEffect(() => {
+    if (rawFilterParam === "unsent" || rawFilterParam === "upgrades" || rawFilterParam === "sent") {
+      if (mapFilterMode !== rawFilterParam) {
+        setMapFilterMode(rawFilterParam);
+      }
+    } else if (rawFilterParam === "all" && mapFilterMode !== "all") {
+      setMapFilterMode("all");
+    }
+  }, [rawFilterParam, mapFilterMode, setMapFilterMode]);
+
+  const handleSetMapFilterMode = React.useCallback(
+    (nextMode: "all" | "unsent" | "upgrades" | "sent") => {
+      setMapFilterMode(nextMode);
+      startTransition(() => {
+        setSearchParams(
+          (prev) => {
+            if (nextMode === "all") {
+              prev.delete("filter");
+            } else {
+              prev.set("filter", nextMode);
+            }
+            return prev;
+          },
+          { replace: true, state: location.state },
+        );
+      });
+    },
+    [setMapFilterMode, setSearchParams, location.state],
+  );
 
   const playerList_M_AT = useDataStore(s => s.playerList_M_AT);
   const playerList_F_AT = useDataStore(s => s.playerList_F_AT);
@@ -164,6 +196,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
 
   const {
     pinnedPlayerName,
+    pinnedPlayerObj,
     clearedSet,
     upgradeDeltaMap,
     pinnedUniqueCount,
@@ -172,6 +205,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
     if (!pinnedPlayerKey) {
       return {
         pinnedPlayerName: null as string | null,
+        pinnedPlayerObj: null as PlayerProfile | null,
         clearedSet: undefined as Set<string> | undefined,
         upgradeDeltaMap: undefined as Map<string, number> | undefined,
         pinnedUniqueCount: 0,
@@ -185,6 +219,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
     if (!player) {
       return {
         pinnedPlayerName: null,
+        pinnedPlayerObj: null,
         clearedSet: undefined,
         upgradeDeltaMap: undefined,
         pinnedUniqueCount: 0,
@@ -211,6 +246,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
     const uniqueCount = Math.max(player.challenges || 0, cleared.size);
     return {
       pinnedPlayerName: player.name as string,
+      pinnedPlayerObj: player,
       clearedSet: cleared,
       upgradeDeltaMap: deltaMap,
       pinnedUniqueCount: uniqueCount,
@@ -380,6 +416,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
         prev.delete("setter");
         prev.delete("country");
         prev.delete("city");
+        prev.delete("filter");
         return prev;
       }, { replace: true, state: location.state });
     });
@@ -451,6 +488,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
         document.activeElement.blur();
       }
       setSkillSortMode("runs");
+      setMapFilterMode("all");
       startTransition(() => {
         setSearchParams(prev => {
           prev.delete(searchKey);
@@ -462,6 +500,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
           prev.delete("setter");
           prev.delete("country");
           prev.delete("city");
+          prev.delete("filter");
           return prev;
         }, { replace: true, state: location.state });
       });
@@ -479,7 +518,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
         scrollToTopSmooth(scrollContainerRefMobile.current);
       }
     }
-  }, [refreshTrigger, setActiveSkillId, setIsNavCompact, setSearchParams, location.state, searchKey, setSkillSortMode]);
+  }, [refreshTrigger, setActiveSkillId, setIsNavCompact, setSearchParams, location.state, searchKey, setSkillSortMode, setMapFilterMode]);
 
   const debouncedSearch = useDebounce(search, 300);
 
@@ -610,6 +649,37 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
     }
     return best;
   }, [userLocation, searchedData, skillsWithDistance]);
+
+  const bestNextUpgrade = useMemo(() => {
+    if (!pinnedPlayerName || !upgradeDeltaMap || upgradeDeltaMap.size === 0) return null;
+    const pool = searchedData.filter((c: SkillData) => {
+      if (!c || c.isDivider) return false;
+      return (upgradeDeltaMap.get((c.name || "").toUpperCase()) || 0) > 0;
+    });
+    if (pool.length === 0) return null;
+    if (userLocation) {
+      const withDist = pool.filter(
+        (c): c is SkillData & { distanceKm: number } => typeof c.distanceKm === "number",
+      );
+      if (withDist.length > 0) {
+        return withDist.reduce((best, cur) => (cur.distanceKm < best.distanceKm ? cur : best), withDist[0]);
+      }
+    }
+    return [...pool].sort((a, b) => {
+      const lvlDiff = Math.round(getSkillRating(a)) - Math.round(getSkillRating(b));
+      if (lvlDiff !== 0) return lvlDiff;
+      return Number(b[runKey] || 0) - Number(a[runKey] || 0);
+    })[0];
+  }, [pinnedPlayerName, upgradeDeltaMap, searchedData, userLocation, runKey]);
+
+  const handleFocusBestUpgrade = React.useCallback(() => {
+    if (!bestNextUpgrade) return;
+    setActiveSkillId(bestNextUpgrade.name || null);
+    if (bestNextUpgrade.parsedCoords && userLocation && mapRef.current?.frameSkillAndUser) {
+      mapRef.current.frameSkillAndUser(bestNextUpgrade.parsedCoords);
+    }
+    navigateToEntity("challenge", bestNextUpgrade as unknown as Record<string, unknown>);
+  }, [bestNextUpgrade, userLocation, setActiveSkillId, navigateToEntity]);
 
   const lastAutoOpenedQueryRef = useRef("");
 
@@ -890,12 +960,55 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
           })}
         </div>
 
+        {/* Pinned Player Identity Strip + Quick Unpin */}
+        {pinnedPlayerName && pinnedPlayerObj && (
+          <div
+            className={cn(
+              "w-full rounded-xl border pl-3 pr-1 py-1 flex items-center justify-between gap-2",
+              isDark
+                ? "bg-purple-500/10 border-purple-500/25 text-zinc-100"
+                : "bg-purple-50/90 border-purple-500/25 text-zinc-900",
+            )}
+          >
+            <button
+              type="button"
+              onClick={() =>
+                navigateToEntity("player", pinnedPlayerObj as unknown as Record<string, unknown>)
+              }
+              className="flex-1 min-w-0 min-h-[36px] flex items-center gap-2 text-left group outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-lg"
+            >
+              <Pin size={12} className="text-purple-500 fill-purple-500 shrink-0" />
+              <span className="text-[11px] font-display font-black uppercase tracking-wider truncate group-hover:text-purple-500 transition-colors">
+                {pinnedPlayerName}
+              </span>
+              <ArrowUpRight size={12} className="opacity-45 group-hover:opacity-100 group-hover:text-purple-500 shrink-0" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPinnedPlayerKey(null);
+                handleSetMapFilterMode("all");
+              }}
+              aria-label={`Unpin ${pinnedPlayerName}`}
+              title="Unpin player"
+              className={cn(
+                "min-w-[44px] min-h-[44px] -my-1 rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                isDark
+                  ? "text-zinc-400 hover:text-white hover:bg-white/10"
+                  : "text-zinc-500 hover:text-zinc-950 hover:bg-black/5",
+              )}
+            >
+              <X size={15} strokeWidth={2.5} />
+            </button>
+          </div>
+        )}
+
         {/* Pinned Player Qualification Progress Strip (when < 3 unique challenges) */}
         {pinnedPlayerName && remainingToQualify > 0 && (
           <button
             type="button"
             onClick={() => {
-              setMapFilterMode("unsent");
+              handleSetMapFilterMode("unsent");
               if (currentSnap < 0.5) setSnap(0.5);
             }}
             className={cn(
@@ -929,37 +1042,69 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
 
         {/* Pinned Player Rating Upgrade Radar Filters */}
         {pinnedPlayerName && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 w-full">
-            {(
-              [
-                { id: "all", label: "ALL" },
-                { id: "unsent", label: "UNSENT" },
-                { id: "upgrades", label: "RAISES RATING" },
-                { id: "sent", label: `SENT (${clearedSet?.size || 0})` },
-              ] as const
-            ).map((opt) => {
-              const active = mapFilterMode === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setMapFilterMode(opt.id)}
-                  className={cn(
-                    "py-1.5 px-2 rounded-full border text-[10px] font-black uppercase tracking-wider flex items-center justify-center gap-1 transition-all active:scale-95 outline-none",
-                    active
-                      ? opt.id === "sent"
-                        ? "bg-emerald-600 border-emerald-500 text-white shadow-[0_0_12px_rgba(16,185,129,0.35)]"
-                        : "bg-purple-600 border-purple-500 text-white shadow-[0_0_12px_rgba(168,85,247,0.35)]"
-                      : isDark
-                        ? "bg-zinc-900/70 border-white/10 text-zinc-400 hover:text-white"
-                        : "bg-zinc-100/80 border-black/10 text-zinc-600 hover:text-black",
-                  )}
-                >
-                  {opt.id === "upgrades" && <Radar size={11} strokeWidth={2.5} />}
-                  <span className="truncate">{opt.label}</span>
-                </button>
-              );
-            })}
+          <div className="flex flex-col gap-1.5 w-full">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 w-full">
+              {(
+                [
+                  { id: "all", label: "ALL" },
+                  { id: "unsent", label: "UNSENT" },
+                  { id: "upgrades", label: "RAISES RATING" },
+                  { id: "sent", label: `SENT (${clearedSet?.size || 0})` },
+                ] as const
+              ).map((opt) => {
+                const active = mapFilterMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handleSetMapFilterMode(opt.id)}
+                    className={cn(
+                      "min-h-[36px] py-1.5 px-2 rounded-full border text-[10px] font-black uppercase tracking-wider flex items-center justify-center gap-1 transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                      active
+                        ? opt.id === "sent"
+                          ? "bg-emerald-600 border-emerald-500 text-white shadow-[0_0_12px_rgba(16,185,129,0.35)]"
+                          : "bg-purple-600 border-purple-500 text-white shadow-[0_0_12px_rgba(168,85,247,0.35)]"
+                        : isDark
+                          ? "bg-zinc-900/70 border-white/10 text-zinc-400 hover:text-white"
+                          : "bg-zinc-100/80 border-black/10 text-zinc-600 hover:text-black",
+                    )}
+                  >
+                    {opt.id === "upgrades" && <Radar size={11} strokeWidth={2.5} />}
+                    <span className="truncate">{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {mapFilterMode === "upgrades" && bestNextUpgrade && (
+              <button
+                type="button"
+                onClick={handleFocusBestUpgrade}
+                className={cn(
+                  "w-full min-h-[40px] px-3 py-1.5 rounded-xl border flex items-center justify-between gap-2 text-left transition-all active:scale-[0.99] outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                  isDark
+                    ? "bg-purple-500/12 border-purple-500/35 text-purple-200 hover:bg-purple-500/20"
+                    : "bg-purple-50 border-purple-500/30 text-purple-900 hover:bg-purple-100/80",
+                )}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <Sparkles size={13} className="text-purple-500 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[9px] font-mono font-black uppercase tracking-widest text-purple-500 leading-none">
+                      {userLocation && typeof bestNextUpgrade.distanceKm === "number"
+                        ? `BEST NEXT UPGRADE · ${bestNextUpgrade.distanceKm.toFixed(2)} KM`
+                        : "BEST NEXT UPGRADE"}
+                    </div>
+                    <div className="text-xs font-display font-black uppercase truncate mt-0.5">
+                      {bestNextUpgrade.name}
+                    </div>
+                  </div>
+                </div>
+                <span className="font-mono tabular-nums text-[11px] font-black text-emerald-500 shrink-0">
+                  +{(upgradeDeltaMap?.get((bestNextUpgrade.name || "").toUpperCase()) || 0).toFixed(2)}
+                </span>
+              </button>
+            )}
           </div>
         )}
 

@@ -19,10 +19,26 @@ import { useDataStore } from "../../store/useDataStore";
 import { useAppStore, RecentSearchItem } from "../../store/useAppStore";
 import { useAppNavigation } from "../../hooks/useDerivedData";
 import { useModalBehavior, hasBlockingModalForSearch } from "../../hooks/useModalBehavior";
+import {
+  prefetchPlayerDetail,
+  cancelPrefetchPlayerDetail,
+  prefetchChallengeDetail,
+  cancelPrefetchChallengeDetail,
+} from "../../hooks/useASRData";
 import { cn, normalizeForSearch, getSkillRating, getSkillTierConfig } from "../../lib/asr-utils";
 import { buildSearchLocations } from "../../lib/asr-snapshot";
 import { PlayerProfile, SearchLocationItem } from "../../types";
 import { ASREmptyState } from "./ASREmptyState";
+
+/** Lower score = stronger match: exact (0) > startsWith (1) > word boundary (2) > substring (3) */
+function rankSearchMatch(rawLabel: string, normQuery: string): number {
+  const norm = normalizeForSearch(rawLabel);
+  if (!norm || !normQuery) return 3;
+  if (norm === normQuery) return 0;
+  if (norm.startsWith(normQuery)) return 1;
+  if (norm.includes(` ${normQuery}`)) return 2;
+  return 3;
+}
 
 interface CommandItem {
   id: string;
@@ -32,6 +48,10 @@ interface CommandItem {
   icon: React.ReactNode;
   accentHex?: string;
   onSelect: () => void;
+  onPrefetch?: () => void;
+  onCancelPrefetch?: () => void;
+  onMapJump?: () => void;
+  mapJumpLabel?: string;
 }
 
 export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" }) => {
@@ -41,7 +61,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
   const recentSearchItems = useAppStore((s) => s.recentSearchItems);
   const addRecentSearchItem = useAppStore((s) => s.addRecentSearchItem);
   const clearRecentSearches = useAppStore((s) => s.clearRecentSearches);
-  const setIsSubmitModalOpen = useAppStore((s) => s.setIsSubmitModalOpen);
+  const openSubmitModal = useAppStore((s) => s.openSubmitModal);
 
   const masterSkillList = useDataStore((s) => s.masterSkillList);
   const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
@@ -248,7 +268,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
           icon: <Home size={15} className="opacity-65" />,
           onSelect: () => {
             handleClose();
-            navigate("/home");
+            navigate("/");
           },
         },
         {
@@ -292,7 +312,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
           icon: <Plus size={15} className="text-purple-500" />,
           onSelect: () => {
             handleClose();
-            setIsSubmitModalOpen(true);
+            openSubmitModal(null);
           },
         },
       ];
@@ -303,8 +323,8 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
     const q = normalizeForSearch(trimmed);
     const terms = q.split(/[\s,]+/).filter(Boolean);
 
-    // 1. Challenges
-    const matchedChallenges = masterSkillList
+    // 1. Challenges (relevance-first, then sends)
+    const allMatchedChallenges = masterSkillList
       .filter((c) => {
         if (!c || c.isDivider) return false;
         const key =
@@ -312,10 +332,13 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
           normalizeForSearch(`${c.name} ${c.city} ${c.stateProv} ${c.country}`);
         return terms.every((t) => key.includes(t));
       })
-      .sort((a, b) => (b.totalAllTimeRuns || 0) - (a.totalAllTimeRuns || 0))
-      .slice(0, 8);
+      .sort((a, b) => {
+        const rel = rankSearchMatch(a.name || "", q) - rankSearchMatch(b.name || "", q);
+        if (rel !== 0) return rel;
+        return (b.totalAllTimeRuns || 0) - (a.totalAllTimeRuns || 0);
+      });
 
-    matchedChallenges.forEach((c) => {
+    allMatchedChallenges.slice(0, 8).forEach((c) => {
       const rating = getSkillRating(c);
       const tier = getSkillTierConfig(rating);
       const loc = [c.city, c.country].filter(Boolean).join(", ");
@@ -326,6 +349,8 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         meta: `${rating > 0 ? `LVL ${Math.round(rating)}` : "UNRATED"}${loc ? ` · ${loc}` : ""} · ${c.totalAllTimeRuns || 0} sends`,
         icon: <MapPin size={15} style={{ color: tier.pinHex }} />,
         accentHex: tier.pinHex,
+        onPrefetch: () => prefetchChallengeDetail(c.name),
+        onCancelPrefetch: cancelPrefetchChallengeDetail,
         onSelect: () =>
           selectEntity("challenge", c as unknown as Record<string, unknown>, {
             type: "challenge",
@@ -335,7 +360,21 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
       });
     });
 
-    // 2. Players
+    if (allMatchedChallenges.length > 8) {
+      out.push({
+        id: `challenges-overflow-${q}`,
+        section: "Challenges",
+        label: `View all ${allMatchedChallenges.length} matching challenges on map`,
+        meta: `Filter map by "${trimmed}"`,
+        icon: <Compass size={15} className="text-purple-500" />,
+        onSelect: () => {
+          handleClose();
+          navigate(`/challenges?q=${encodeURIComponent(trimmed)}`);
+        },
+      });
+    }
+
+    // 2. Players (relevance-first, then Rating)
     const matchedPlayers = allPlayers
       .filter((p) => {
         const teamNames = Array.isArray(p.teams)
@@ -350,16 +389,25 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
           );
         return terms.every((t) => key.includes(t));
       })
-      .sort((a, b) => (b.rating || 0) - (a.rating || 0))
+      .sort((a, b) => {
+        const rel = rankSearchMatch(a.name || "", q) - rankSearchMatch(b.name || "", q);
+        if (rel !== 0) return rel;
+        return (b.rating || 0) - (a.rating || 0);
+      })
       .slice(0, 8);
 
     matchedPlayers.forEach((p) => {
+      const pKey = String(p.pKey || p.name || "");
       out.push({
-        id: `player-${p.pKey || p.name}`,
+        id: `player-${pKey}`,
         section: "Players",
         label: p.name,
         meta: `${Number(p.rating || 0).toFixed(2)} Rating · ${p.sends || 0} sends`,
         icon: <User size={15} className="opacity-65" />,
+        onPrefetch: () => {
+          if (pKey) prefetchPlayerDetail(pKey);
+        },
+        onCancelPrefetch: cancelPrefetchPlayerDetail,
         onSelect: () =>
           selectEntity("player", p as unknown as Record<string, unknown>, {
             type: "player",
@@ -370,14 +418,18 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
       });
     });
 
-    // 3. Setters
+    // 3. Setters (relevance-first, then impact)
     const matchedSetters = (settersList || [])
       .filter((s) => {
         if (!s || s.isDivider) return false;
         const key = normalizeForSearch(`${s.name} ${s.location || ""}`);
         return terms.every((t) => key.includes(t));
       })
-      .sort((a, b) => (b.impact || 0) - (a.impact || 0))
+      .sort((a, b) => {
+        const rel = rankSearchMatch(a.name || "", q) - rankSearchMatch(b.name || "", q);
+        if (rel !== 0) return rel;
+        return (b.impact || 0) - (a.impact || 0);
+      })
       .slice(0, 5);
 
     matchedSetters.forEach((s) => {
@@ -387,6 +439,10 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         label: s.name,
         meta: `${s.sets || 0} sets · ${s.impact || 0} impact`,
         icon: <Wrench size={15} className="opacity-65" />,
+        onPrefetch: () => {
+          if (s.name) prefetchPlayerDetail(s.name);
+        },
+        onCancelPrefetch: cancelPrefetchPlayerDetail,
         onSelect: () =>
           selectEntity("setter", s as unknown as Record<string, unknown>, {
             type: "setter",
@@ -395,13 +451,17 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
       });
     });
 
-    // 4. Gyms & Teams
+    // 4. Gyms & Teams (relevance-first, then pts)
     const gymsArr = teamList_gyms_AT || [];
     const teamsArr = teamList_teams_AT || [];
 
     gymsArr
       .filter((g) => terms.every((t) => (g.searchKey || normalizeForSearch(g.name)).includes(t)))
-      .sort((a, b) => (b.pts || 0) - (a.pts || 0))
+      .sort((a, b) => {
+        const rel = rankSearchMatch(a.name || "", q) - rankSearchMatch(b.name || "", q);
+        if (rel !== 0) return rel;
+        return (b.pts || 0) - (a.pts || 0);
+      })
       .slice(0, 5)
       .forEach((g) => {
         out.push({
@@ -423,7 +483,11 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
       .filter((t) =>
         terms.every((term) => (t.searchKey || normalizeForSearch(t.name)).includes(term)),
       )
-      .sort((a, b) => (b.pts || 0) - (a.pts || 0))
+      .sort((a, b) => {
+        const rel = rankSearchMatch(a.name || "", q) - rankSearchMatch(b.name || "", q);
+        if (rel !== 0) return rel;
+        return (b.pts || 0) - (a.pts || 0);
+      })
       .slice(0, 5)
       .forEach((t) => {
         out.push({
@@ -441,18 +505,31 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         });
       });
 
-    // 5. Regions
+    // 5. Regions (relevance-first, then count, plus 1-tap Map jump)
     locationsList
       .filter((l) => terms.every((t) => (l.normName || normalizeForSearch(l.name)).includes(t)))
-      .sort((a, b) => (b.count || 0) - (a.count || 0))
+      .sort((a, b) => {
+        const rel = rankSearchMatch(a.name || "", q) - rankSearchMatch(b.name || "", q);
+        if (rel !== 0) return rel;
+        return (b.count || 0) - (a.count || 0);
+      })
       .slice(0, 5)
       .forEach((l) => {
+        const isCity = l.name.includes(",");
+        const mapParam = isCity
+          ? `city=${encodeURIComponent(l.name.split(",")[0].trim())}`
+          : `country=${encodeURIComponent(l.name)}`;
         out.push({
           id: `loc-${l.name}`,
           section: "Regions",
           label: l.name,
           meta: `${l.count} challenges`,
           icon: <span className="text-sm leading-none">{l.flag}</span>,
+          mapJumpLabel: `View ${l.name} on map`,
+          onMapJump: () => {
+            handleClose();
+            navigate(`/challenges?${mapParam}`);
+          },
           onSelect: () =>
             selectEntity("location", l as unknown as Record<string, unknown>, {
               type: "region",
@@ -476,7 +553,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
     selectEntity,
     handleClose,
     navigate,
-    setIsSubmitModalOpen,
+    openSubmitModal,
   ]);
 
   const navViaKeyboardRef = useRef(false);
@@ -504,11 +581,13 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
   };
 
   useEffect(() => {
+    const activeItem = items[activeIndex];
+    activeItem?.onPrefetch?.();
     if (!navViaKeyboardRef.current) return;
     navViaKeyboardRef.current = false;
     const activeEl = listRef.current?.querySelector<HTMLElement>(`[data-cmd-idx="${activeIndex}"]`);
     activeEl?.scrollIntoView({ block: "nearest" });
-  }, [activeIndex]);
+  }, [activeIndex, items]);
 
   // Group items by section while preserving flat index
   const grouped = useMemo(() => {
@@ -582,11 +661,11 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
               }}
               aria-label="Clear search query"
               className={cn(
-                "min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center transition-colors",
+                "min-w-[44px] min-h-[44px] -mr-1.5 rounded-xl flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                 theme === "dark" ? "text-zinc-400 hover:bg-white/10" : "text-zinc-500 hover:bg-black/5",
               )}
             >
-              <X size={16} />
+              <X size={17} />
             </button>
           ) : (
             <button
@@ -628,17 +707,17 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
                   {sec.rows.map(({ item, flatIndex }) => {
                     const isActive = flatIndex === activeIndex;
                     return (
-                      <button
+                      <div
                         key={item.id}
-                        type="button"
                         data-cmd-idx={flatIndex}
                         onMouseEnter={() => {
                           navViaKeyboardRef.current = false;
                           setActiveIndex(flatIndex);
+                          item.onPrefetch?.();
                         }}
-                        onClick={item.onSelect}
+                        onMouseLeave={() => item.onCancelPrefetch?.()}
                         className={cn(
-                          "w-full min-h-[44px] flex items-center gap-3 px-3 py-2 text-left rounded-xl transition-colors outline-none",
+                          "w-full min-h-[44px] flex items-center rounded-xl transition-colors",
                           isActive
                             ? theme === "dark"
                               ? "bg-purple-500/18 text-white"
@@ -648,19 +727,41 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
                               : "text-zinc-800 hover:bg-black/5",
                         )}
                       >
-                        <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 bg-current/[0.06]">
-                          {item.icon}
-                        </span>
-                        <div className="flex-1 min-w-0">
-                          <div className="text-sm font-bold truncate">{item.label}</div>
-                          {item.meta && (
-                            <div className="text-[11px] font-mono tabular-nums opacity-60 truncate">
-                              {item.meta}
-                            </div>
-                          )}
-                        </div>
-                        <ChevronRight size={15} className="opacity-35 shrink-0" />
-                      </button>
+                        <button
+                          type="button"
+                          onClick={item.onSelect}
+                          className="flex-1 min-w-0 min-h-[44px] flex items-center gap-3 px-3 py-2 text-left rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+                        >
+                          <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 bg-current/[0.06]">
+                            {item.icon}
+                          </span>
+                          <div className="flex-1 min-w-0">
+                            <div className="text-sm font-bold truncate">{item.label}</div>
+                            {item.meta && (
+                              <div className="text-[11px] font-mono tabular-nums opacity-60 truncate">
+                                {item.meta}
+                              </div>
+                            )}
+                          </div>
+                          <ChevronRight size={15} className="opacity-35 shrink-0" />
+                        </button>
+                        {item.onMapJump && (
+                          <button
+                            type="button"
+                            onClick={item.onMapJump}
+                            aria-label={item.mapJumpLabel || `View ${item.label} on map`}
+                            title={item.mapJumpLabel || `View ${item.label} on map`}
+                            className={cn(
+                              "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                              theme === "dark"
+                                ? "text-zinc-400 hover:text-purple-400 hover:bg-purple-500/15"
+                                : "text-zinc-500 hover:text-purple-600 hover:bg-purple-500/10",
+                            )}
+                          >
+                            <MapPin size={15} />
+                          </button>
+                        )}
+                      </div>
                     );
                   })}
                 </div>

@@ -49,18 +49,6 @@ if (typeof window !== "undefined") {
   });
 }
 
-// Global incredibly subtle haptic feedback for all tactile elements
-if (typeof window !== "undefined") {
-  window.addEventListener('touchstart', (e) => {
-    const target = e.target as HTMLElement;
-    const closestClickable = target.closest('button, a, [role="button"], [class*="active:scale-"]');
-    if (closestClickable) {
-      if (typeof navigator !== "undefined" && navigator.vibrate) {
-        navigator.vibrate(2); // 2ms is barely noticeable, providing that microscopic tactile feel
-      }
-    }
-  }, { passive: true });
-}
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

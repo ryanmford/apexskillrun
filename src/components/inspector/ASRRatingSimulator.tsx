@@ -15,6 +15,7 @@ import { useAppStore } from "../../store/useAppStore";
 import {
   cn,
   computeRatingUpgradeMetrics,
+  formatLocation,
   getSkillRating,
   getSkillTierConfig,
   prefersReducedMotion,
@@ -236,6 +237,7 @@ export const ASRRatingSimulator = React.memo(
     const navigate = useNavigate();
     const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
     const setMapFilterMode = useAppStore((s) => s.setMapFilterMode);
+    const openSubmitModal = useAppStore((s) => s.openSubmitModal);
     const atPerfs = useDataStore((s) => s.atPerfs);
     const cMet = useDataStore((s) => s.cMet);
     const masterSkillList = useDataStore((s) => s.masterSkillList);
@@ -785,38 +787,62 @@ export const ASRRatingSimulator = React.memo(
                       const tier = getSkillTierConfig(lvl);
                       const delta = upgradeMetrics.simulateNewSendDelta(lvl);
                       return (
-                        <button
+                        <div
                           key={c.name}
-                          type="button"
-                          onClick={() =>
-                            onEntityClick("challenge", c as unknown as Record<string, unknown>)
-                          }
                           className={cn(
-                            "w-full min-h-[40px] px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left transition-colors",
+                            "w-full min-h-[44px] rounded-xl flex items-center gap-0.5 transition-colors",
                             isDark ? "hover:bg-white/6" : "hover:bg-black/5",
                           )}
                         >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span
-                              className="w-2 h-2 rounded-full shrink-0"
-                              style={{ backgroundColor: tier.pinHex }}
-                            />
-                            <span className="text-xs font-bold uppercase truncate">
-                              {c.name}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <span className="font-mono text-[11px] font-black opacity-80">
-                              LVL {lvl}
-                            </span>
-                            {delta > 0 && (
-                              <span className="font-mono text-[10px] font-black text-emerald-500">
-                                +{delta.toFixed(2)}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onEntityClick("challenge", c as unknown as Record<string, unknown>)
+                            }
+                            className="flex-1 min-w-0 min-h-[44px] px-3 py-1.5 flex items-center justify-between gap-2 text-left rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className="w-2 h-2 rounded-full shrink-0"
+                                style={{ backgroundColor: tier.pinHex }}
+                              />
+                              <span className="text-xs font-bold uppercase truncate">
+                                {c.name}
                               </span>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="font-mono text-[11px] font-black opacity-80">
+                                LVL {lvl}
+                              </span>
+                              {delta > 0 && (
+                                <span className="font-mono text-[10px] font-black text-emerald-500">
+                                  +{delta.toFixed(2)}
+                                </span>
+                              )}
+                              <ChevronRight size={13} className="opacity-40" />
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openSubmitModal({
+                                challengeName: c.name,
+                                challengeLvl: lvl > 0 ? lvl : undefined,
+                                location: formatLocation(c),
+                              })
+                            }
+                            title={`Submit send for ${c.name}`}
+                            aria-label={`Submit send for ${c.name}`}
+                            className={cn(
+                              "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                              isDark
+                                ? "text-purple-400 hover:text-white hover:bg-purple-600/30"
+                                : "text-purple-600 hover:text-purple-800 hover:bg-purple-500/15",
                             )}
-                            <ChevronRight size={13} className="opacity-40" />
-                          </div>
-                        </button>
+                          >
+                            <Plus size={15} strokeWidth={2.6} />
+                          </button>
+                        </div>
                       );
                     })}
                   </div>
