@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback, useRef } from "react";
 import { X, ExternalLink, Loader2, AlertTriangle } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAppStore } from "../../store/useAppStore";
-import { cn, isSafeHttpUrl, resolveVideoEmbed } from "../../lib/asr-utils";
+import { cn, formatMediaTimestamp, isSafeHttpUrl, resolveVideoEmbed } from "../../lib/asr-utils";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
 import { useSwipeSheet } from "../../hooks/useSwipeSheet";
 
@@ -159,6 +159,11 @@ export const ASRVideoModal = () => {
               {embedSpec && (
                 <div className="text-[10px] font-mono uppercase tracking-widest text-zinc-400">
                   {embedSpec.provider}
+                  {embedSpec.startSeconds !== undefined
+                    ? embedSpec.endSeconds !== undefined
+                      ? ` · ${formatMediaTimestamp(embedSpec.startSeconds)}–${formatMediaTimestamp(embedSpec.endSeconds)}`
+                      : ` · STARTS AT ${formatMediaTimestamp(embedSpec.startSeconds)}`
+                    : ""}
                 </div>
               )}
             </div>
@@ -216,6 +221,7 @@ export const ASRVideoModal = () => {
 
             {embedSpec.kind === "video" ? (
               <video
+                key={embedSpec.src}
                 src={embedSpec.src}
                 controls
                 autoPlay
@@ -234,6 +240,7 @@ export const ASRVideoModal = () => {
               />
             ) : (
               <iframe
+                key={embedSpec.src}
                 onLoad={() => {
                   setIsLoading(false);
                   setTimedOut(false);

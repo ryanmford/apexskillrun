@@ -189,6 +189,35 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
     expect(yt?.provider).toBe("youtube");
     expect(yt?.layout).toBe("landscape");
     expect(yt?.src).toContain("youtube-nocookie.com/embed/dQw4w9WgXcQ");
+    expect(yt?.startSeconds).toBeUndefined();
+
+    // Timestamped YouTube links (youtu.be?t=, watch&t=2m1s, #t=, start=&end=)
+    const ytBoulder28 = resolveVideoEmbed("https://youtu.be/5jzrloWmMWg?t=121");
+    expect(ytBoulder28?.src).toBe(
+      "https://www.youtube-nocookie.com/embed/5jzrloWmMWg?autoplay=1&rel=0&playsinline=1&start=121",
+    );
+    expect(ytBoulder28?.startSeconds).toBe(121);
+
+    const ytBoulder27 = resolveVideoEmbed("https://youtu.be/XeAgNQ2dV4g?t=73");
+    expect(ytBoulder27?.src).toContain("&start=73");
+    expect(ytBoulder27?.startSeconds).toBe(73);
+
+    const ytBoulder26 = resolveVideoEmbed("https://youtu.be/XeAgNQ2dV4g?t=107");
+    expect(ytBoulder26?.src).toContain("&start=107");
+    expect(ytBoulder26?.startSeconds).toBe(107);
+
+    const ytCompound = resolveVideoEmbed("https://www.youtube.com/watch?v=5jzrloWmMWg&t=2m1s&end=145");
+    expect(ytCompound?.src).toContain("&start=121&end=145");
+    expect(ytCompound?.startSeconds).toBe(121);
+    expect(ytCompound?.endSeconds).toBe(145);
+
+    const ytHash = resolveVideoEmbed("https://www.youtube.com/watch?v=XeAgNQ2dV4g#t=1m13s");
+    expect(ytHash?.src).toContain("&start=73");
+    expect(ytHash?.startSeconds).toBe(73);
+
+    const vimeoTimed = resolveVideoEmbed("https://vimeo.com/123456789#t=1m30s");
+    expect(vimeoTimed?.src).toBe("https://player.vimeo.com/video/123456789?autoplay=1&playsinline=1#t=90s");
+    expect(vimeoTimed?.startSeconds).toBe(90);
 
     const ytShort = resolveVideoEmbed("https://youtube.com/shorts/dQw4w9WgXcQ");
     expect(ytShort?.layout).toBe("portrait");

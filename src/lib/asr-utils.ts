@@ -1239,11 +1239,79 @@ export const extractYouTubeId = (raw?: string | null): string | null => {
   return pathMatch?.[1] || null;
 };
 
+export const parseMediaTimestampSeconds = (raw?: string | null): number | null => {
+  if (!raw || typeof raw !== "string") return null;
+  const s = raw.trim();
+  if (!s) return null;
+
+  // Plain seconds or `<secs>s` (e.g. "121", "121s", "73.5")
+  const plainMatch = s.match(/^(\d+(?:\.\d+)?)s?$/i);
+  if (plainMatch) {
+    const val = Math.floor(Number(plainMatch[1]));
+    return Number.isFinite(val) && val >= 0 ? val : null;
+  }
+
+  // Compound h/m/s notation (e.g. "1h2m3s", "2m1s", "2m", "1h30s")
+  if (/[hms]/i.test(s)) {
+    const hmsMatch = s.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/i);
+    if (hmsMatch && (hmsMatch[1] || hmsMatch[2] || hmsMatch[3])) {
+      const hours = Number(hmsMatch[1] || 0);
+      const mins = Number(hmsMatch[2] || 0);
+      const secs = Number(hmsMatch[3] || 0);
+      const total = hours * 3600 + mins * 60 + secs;
+      return Number.isFinite(total) && total >= 0 ? total : null;
+    }
+  }
+
+  // Colon notation (e.g. "2:01", "1:02:03")
+  const colonMatch = s.match(/^(\d+):([0-5]?\d)(?::([0-5]?\d))?$/);
+  if (colonMatch) {
+    const total =
+      colonMatch[3] !== undefined
+        ? Number(colonMatch[1]) * 3600 + Number(colonMatch[2]) * 60 + Number(colonMatch[3])
+        : Number(colonMatch[1]) * 60 + Number(colonMatch[2]);
+    return Number.isFinite(total) && total >= 0 ? total : null;
+  }
+
+  return null;
+};
+
+export const formatMediaTimestamp = (totalSeconds: number): string => {
+  const secs = Math.max(0, Math.floor(totalSeconds));
+  const h = Math.floor(secs / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  const s = secs % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+};
+
+const extractHashParam = (hash: string, key: string): string | null => {
+  if (!hash) return null;
+  const cleaned = hash.replace(/^#/, "");
+  if (!cleaned) return null;
+  const target = key.toLowerCase();
+  for (const part of cleaned.split("&")) {
+    const eqIdx = part.indexOf("=");
+    if (eqIdx === -1) continue;
+    const k = part.slice(0, eqIdx).trim().toLowerCase();
+    if (k === target) {
+      try {
+        return decodeURIComponent(part.slice(eqIdx + 1));
+      } catch {
+        return part.slice(eqIdx + 1);
+      }
+    }
+  }
+  return null;
+};
+
 export interface VideoEmbedSpec {
   kind: "iframe" | "video";
   src: string;
   provider: "youtube" | "instagram" | "gdrive-file" | "gdrive-folder" | "vimeo" | "tiktok" | "direct";
   layout: "landscape" | "portrait" | "card";
+  startSeconds?: number;
+  endSeconds?: number;
 }
 
 export const resolveVideoEmbed = (url?: string | null): VideoEmbedSpec | null => {
@@ -1257,11 +1325,35 @@ export const resolveVideoEmbed = (url?: string | null): VideoEmbedSpec | null =>
   const ytId = extractYouTubeId(parsed.href);
   if (ytId) {
     const isShort = YOUTUBE_HOSTS.has(host) && /^\/shorts\//i.test(pathname);
+    const startRaw =
+      parsed.searchParams.get("start") ??
+      parsed.searchParams.get("t") ??
+      extractHashParam(parsed.hash, "t") ??
+      extractHashParam(parsed.hash, "start");
+    const endRaw =
+      parsed.searchParams.get("end") ??
+      extractHashParam(parsed.hash, "end");
+    const startSeconds = parseMediaTimestampSeconds(startRaw);
+    const endSeconds = parseMediaTimestampSeconds(endRaw);
+    const validStart = startSeconds !== null && startSeconds > 0 ? startSeconds : undefined;
+    const validEnd =
+      endSeconds !== null && endSeconds > (validStart ?? 0) ? endSeconds : undefined;
+
+    const embedParams = new URLSearchParams({
+      autoplay: "1",
+      rel: "0",
+      playsinline: "1",
+    });
+    if (validStart !== undefined) embedParams.set("start", String(validStart));
+    if (validEnd !== undefined) embedParams.set("end", String(validEnd));
+
     return {
       kind: "iframe",
-      src: `https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&rel=0&playsinline=1`,
+      src: `https://www.youtube-nocookie.com/embed/${ytId}?${embedParams.toString()}`,
       provider: "youtube",
       layout: isShort ? "portrait" : "landscape",
+      ...(validStart !== undefined ? { startSeconds: validStart } : {}),
+      ...(validEnd !== undefined ? { endSeconds: validEnd } : {}),
     };
   }
 
@@ -1315,11 +1407,18 @@ export const resolveVideoEmbed = (url?: string | null): VideoEmbedSpec | null =>
   if (VIMEO_HOSTS.has(host)) {
     const vimeoMatch = pathname.match(/^\/(?:video\/)?(\d+)(?:\/|$)/i);
     if (vimeoMatch?.[1]) {
+      const startRaw =
+        parsed.searchParams.get("t") ??
+        parsed.searchParams.get("start") ??
+        extractHashParam(parsed.hash, "t");
+      const startSeconds = parseMediaTimestampSeconds(startRaw);
+      const validStart = startSeconds !== null && startSeconds > 0 ? startSeconds : undefined;
       return {
         kind: "iframe",
-        src: `https://player.vimeo.com/video/${vimeoMatch[1]}?autoplay=1&playsinline=1`,
+        src: `https://player.vimeo.com/video/${vimeoMatch[1]}?autoplay=1&playsinline=1${validStart !== undefined ? `#t=${validStart}s` : ""}`,
         provider: "vimeo",
         layout: "landscape",
+        ...(validStart !== undefined ? { startSeconds: validStart } : {}),
       };
     }
   }
