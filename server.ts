@@ -19,7 +19,7 @@ import {
   buildSitemapXml,
   normalizeOrigin,
 } from "./src/lib/asr-seo.ts";
-import { CONFIG, normalizeName } from "./src/lib/asr-utils.ts";
+import { CONFIG, createSlug, isPlaceholderPlayer, normalizeName } from "./src/lib/asr-utils.ts";
 import {
   buildPlayerDetailPayload,
   buildChallengeDetailPayload,
@@ -650,23 +650,28 @@ async function startServer() {
 
       const bundle = await getServerSnapshot().catch(() => null);
       if (bundle?.full) {
-        for (const player of bundle.full.data || []) {
-          const slug = normalizeName(player?.name || "");
+        for (const player of [
+          ...(bundle.full.data || []),
+          ...Object.values(bundle.full.atMet || {}),
+        ]) {
+          if (!player?.name || isPlaceholderPlayer(player.name)) continue;
+          const slug = createSlug(player.name) || normalizeName(player.name);
           if (slug) urls.push(`${baseUrl}/players/${encodeURIComponent(slug)}`);
         }
         for (const skill of bundle.full.masterSkillList || []) {
-          const slug = normalizeName(skill?.name || "");
+          const slug = createSlug(skill?.name || "") || normalizeName(skill?.name || "");
           if (slug) urls.push(`${baseUrl}/challenges/${encodeURIComponent(slug)}`);
         }
         for (const setter of bundle.full.settersWithImpact || []) {
-          const slug = normalizeName(setter?.name || "");
+          if (!setter?.name || isPlaceholderPlayer(setter.name)) continue;
+          const slug = createSlug(setter.name) || normalizeName(setter.name);
           if (slug) urls.push(`${baseUrl}/setters/${encodeURIComponent(slug)}`);
         }
         const agg = bundle.full.teamsAggregated;
         const aggMap = agg && !Array.isArray(agg) ? (agg as TeamsAggregatedMap) : undefined;
         for (const cat of ["gyms", "teams"] as const) {
           for (const entity of aggMap?.[cat]?.allTime || []) {
-            const slug = normalizeName(entity?.name || "");
+            const slug = createSlug(entity?.name || "") || normalizeName(entity?.name || "");
             if (slug) urls.push(`${baseUrl}/${cat}/${encodeURIComponent(slug)}`);
           }
         }

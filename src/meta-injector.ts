@@ -407,7 +407,9 @@ export async function getPageMeta(
         (normalizeName(p.name || "") === slug ||
           (rawSlug && createSlug(p.name || "") === rawSlug));
       const player =
-        rankData.find(matchPlayer) || (activeData.data || []).find(matchPlayer);
+        rankData.find(matchPlayer) ||
+        (activeData.data || []).find(matchPlayer) ||
+        (slug ? activeData.atMet?.[slug] : undefined);
 
       if (player) {
         const flags = getCombinedFlags(player).trim();

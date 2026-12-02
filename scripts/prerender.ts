@@ -2,6 +2,8 @@ import fs from "fs/promises";
 import path from "path";
 import {
   CONFIG,
+  createSlug,
+  isPlaceholderPlayer,
   normalizeName,
   slugify,
   getCombinedFlags,
@@ -94,8 +96,26 @@ async function renderOgPng(
   return { backdropMeta, flagMeta };
 }
 
+function buildEntityAliasPaths(
+  prefix: string,
+  canonicalSlug: string,
+  rawName: string,
+): string[] {
+  const aliases = new Set<string>();
+  const legacyNorm = normalizeName(rawName);
+  const altSlug = slugify(rawName);
+  if (legacyNorm && legacyNorm !== canonicalSlug) {
+    aliases.add(`/${prefix}/${encodeURIComponent(legacyNorm)}`);
+  }
+  if (altSlug && altSlug !== canonicalSlug) {
+    aliases.add(`/${prefix}/${encodeURIComponent(altSlug)}`);
+  }
+  return Array.from(aliases);
+}
+
 interface RouteJob {
   routePath: string;
+  aliasPaths?: string[];
   canonicalUrl?: string;
   ogFileName: string;
   title: string;
@@ -127,15 +147,6 @@ async function main() {
   const baseHtmlPath = path.join(DIST_DIR, "index.html");
   const baseHtml = await fs.readFile(baseHtmlPath, "utf-8");
 
-  // Preserve clean SPA fallback for GitHub Pages 404 handling (with noindex guard)
-  const notFoundHtml = injectMetaTags(baseHtml, {
-    title: "Page Not Found — APEX SKILL RUN",
-    description: "The requested Apex Skill Run page could not be found.",
-    canonicalUrl: `${SITE_ORIGIN}/404.html`,
-    ogImageUrl: `${SITE_ORIGIN}/og/home.png`,
-    noIndex: true,
-  });
-  await fs.writeFile(path.join(DIST_DIR, "404.html"), notFoundHtml, "utf-8");
   await fs.writeFile(path.join(DIST_DIR, ".nojekyll"), "", "utf-8");
 
   const [rM, rF, rLive, rSet] = await Promise.all([
@@ -206,12 +217,17 @@ async function main() {
   ]);
 
   const playerDetailSlugs = new Set<string>();
-  for (const player of (computed.data || []) as PlayerProfile[]) {
-    const slug = slugify(player?.name || "") || normalizeName(player?.name || "");
+  for (const player of [
+    ...((computed.data || []) as PlayerProfile[]),
+    ...(Object.values(computed.atMet || {}) as PlayerProfile[]),
+  ]) {
+    if (!player?.name || isPlaceholderPlayer(player.name)) continue;
+    const slug = slugify(player.name) || normalizeName(player.name);
     if (slug) playerDetailSlugs.add(slug);
   }
   for (const setter of (computed.settersWithImpact || []) as SetterProfile[]) {
-    const slug = slugify(setter?.name || "") || normalizeName(setter?.name || "");
+    if (!setter?.name || isPlaceholderPlayer(setter.name)) continue;
+    const slug = slugify(setter.name) || normalizeName(setter.name);
     if (slug) playerDetailSlugs.add(slug);
   }
 
@@ -314,15 +330,20 @@ async function main() {
     },
   ];
 
-  // Players
+  // Players (computed rankings + any additional metadata-only players/setters in atMet)
   const seenPlayerSlugs = new Set<string>();
-  for (const player of (computed.data || []) as PlayerProfile[]) {
-    const slug = normalizeName(player.name || "");
+  const allPrerenderPlayers: PlayerProfile[] = [
+    ...((computed.data || []) as PlayerProfile[]),
+    ...(Object.values(computed.atMet || {}) as PlayerProfile[]),
+  ];
+  for (const player of allPrerenderPlayers) {
+    if (!player?.name || isPlaceholderPlayer(player.name)) continue;
+    const slug = createSlug(player.name) || normalizeName(player.name);
     if (!slug || seenPlayerSlugs.has(slug)) continue;
     seenPlayerSlugs.add(slug);
 
     const gender = player.gender || "M";
-    const pKey = player.pKey || slug;
+    const pKey = player.pKey || normalizeName(player.name);
     const lbEntry = computed.playerLB_AT?.[gender]?.[pKey];
     const rank = lbEntry?.rank || "UR";
     const rating = Number(lbEntry?.rating ?? player.rating ?? 0).toFixed(2);
@@ -335,6 +356,7 @@ async function main() {
 
     jobs.push({
       routePath: `/players/${encodeURIComponent(slug)}`,
+      aliasPaths: buildEntityAliasPaths("players", slug, player.name),
       ogFileName: `players-${safeRouteSegment(slug)}.png`,
       title,
       description: desc,
@@ -360,7 +382,7 @@ async function main() {
   // Challenges
   const seenChallengeSlugs = new Set<string>();
   for (const skill of (computed.masterSkillList || []) as SkillData[]) {
-    const slug = normalizeName(skill.name || "");
+    const slug = createSlug(skill.name || "") || normalizeName(skill.name || "");
     if (!slug || seenChallengeSlugs.has(slug)) continue;
     seenChallengeSlugs.add(slug);
 
@@ -374,6 +396,7 @@ async function main() {
 
     jobs.push({
       routePath: `/challenges/${encodeURIComponent(slug)}`,
+      aliasPaths: buildEntityAliasPaths("challenges", slug, skill.name || ""),
       ogFileName: `challenges-${safeRouteSegment(slug)}.png`,
       title,
       description: desc,
@@ -400,7 +423,8 @@ async function main() {
   // Setters
   const seenSetterSlugs = new Set<string>();
   for (const setter of (computed.settersWithImpact || []) as SetterProfile[]) {
-    const slug = normalizeName(setter.name || "");
+    if (!setter?.name || isPlaceholderPlayer(setter.name)) continue;
+    const slug = createSlug(setter.name) || normalizeName(setter.name);
     if (!slug || seenSetterSlugs.has(slug)) continue;
     seenSetterSlugs.add(slug);
 
@@ -413,6 +437,7 @@ async function main() {
 
     jobs.push({
       routePath: `/setters/${encodeURIComponent(slug)}`,
+      aliasPaths: buildEntityAliasPaths("setters", slug, setter.name),
       ogFileName: `setters-${safeRouteSegment(slug)}.png`,
       title,
       description: desc,
@@ -441,7 +466,7 @@ async function main() {
     const list: TeamProfile[] = teamsAgg?.[cat]?.allTime || [];
     const seen = new Set<string>();
     list.forEach((entity, idx) => {
-      const slug = normalizeName(entity.name || "");
+      const slug = createSlug(entity.name || "") || normalizeName(entity.name || "");
       if (!slug || seen.has(slug)) return;
       seen.add(slug);
       const pts = Number(entity.pts || 0).toFixed(2);
@@ -456,6 +481,7 @@ async function main() {
       const desc = `${label} | POINTS: ${pts} | PLAYERS: ${playersCount} | SENDS: ${sendsCount}`;
       jobs.push({
         routePath: `/${cat}/${encodeURIComponent(slug)}`,
+        aliasPaths: buildEntityAliasPaths(cat, slug, entity.name || ""),
         ogFileName: `${cat}-${safeRouteSegment(slug)}.png`,
         title,
         description: desc,
@@ -474,8 +500,9 @@ async function main() {
     const country = String(skill.country || "").trim();
     if (!country || country === "UNKNOWN") continue;
     const upper = country.toUpperCase();
-    if (seenRegions.has(upper)) continue;
-    seenRegions.add(upper);
+    const slug = createSlug(upper) || normalizeName(upper);
+    if (!slug || seenRegions.has(slug)) continue;
+    seenRegions.add(slug);
 
     const countrySkills = (computed.masterSkillList || []).filter(
       (s) => String(s.country || "").trim().toUpperCase() === upper,
@@ -488,9 +515,16 @@ async function main() {
     const title = `${flagInfo.flag && flagInfo.flag !== "🏳️" ? `${flagInfo.flag} ` : ""}${upper} — APEX SKILL RUN`;
     const desc = `CHALLENGES: ${countrySkills.length} | SENDS: ${Math.round(sends)} | APEX SKILL RUN`;
 
+    const regionAliases = buildEntityAliasPaths("regions", slug, upper);
+    const legacyUpperPath = `/regions/${encodeURIComponent(upper)}`;
+    if (upper !== slug && !regionAliases.includes(legacyUpperPath)) {
+      regionAliases.push(legacyUpperPath);
+    }
+
     jobs.push({
-      routePath: `/regions/${encodeURIComponent(upper)}`,
-      ogFileName: `regions-${safeRouteSegment(upper.toLowerCase())}.png`,
+      routePath: `/regions/${encodeURIComponent(slug)}`,
+      aliasPaths: regionAliases,
+      ogFileName: `regions-${safeRouteSegment(slug)}.png`,
       title,
       description: desc,
       stats: [
@@ -503,14 +537,26 @@ async function main() {
 
   // Update root index.html with home metadata + WebApp JSON-LD
   const homeOgUrl = `${SITE_ORIGIN}/og/home.png`;
+  const homeDescription = `Global skill parkour leaderboards, ${totalChallenges} verified challenges, and ${totalPlayers} players across ${totalCountries} countries.`;
   const rootHtml = injectMetaTags(baseHtml, {
     title: "Apex Skill Run",
-    description: `Global skill parkour leaderboards, ${totalChallenges} verified challenges, and ${totalPlayers} players across ${totalCountries} countries.`,
+    description: homeDescription,
     canonicalUrl: `${SITE_ORIGIN}/`,
     ogImageUrl: homeOgUrl,
     jsonLd: webAppJsonLd,
   });
   await fs.writeFile(baseHtmlPath, rootHtml, "utf-8");
+
+  // GitHub Pages SPA 404 fallback: keep noindex for crawlers, but use neutral OG tags so
+  // brand-new players/challenges shared before the next hourly rebuild never cache "Page Not Found".
+  const notFoundHtml = injectMetaTags(baseHtml, {
+    title: "APEX SKILL RUN",
+    description: homeDescription,
+    canonicalUrl: `${SITE_ORIGIN}/`,
+    ogImageUrl: homeOgUrl,
+    noIndex: true,
+  });
+  await fs.writeFile(path.join(DIST_DIR, "404.html"), notFoundHtml, "utf-8");
 
   // Render static OG cards & HTML files in a controlled pool
   let renderedOgCount = 0;
@@ -567,16 +613,20 @@ async function main() {
       jsonLd: job.jsonLd || webAppJsonLd,
     });
 
-    // Write both clean directory index (/players/slug/index.html)
-    const relDir = job.routePath
-      .replace(/^\/+/, "")
-      .split("/")
-      .map((seg) => decodeURIComponent(seg))
-      .join(path.sep);
-    const outHtmlPath = path.join(DIST_DIR, relDir, "index.html");
-    await fs.mkdir(path.dirname(outHtmlPath), { recursive: true });
-    await fs.writeFile(outHtmlPath, html, "utf-8");
-    renderedHtmlCount++;
+    // Write canonical directory index (/players/franco-noviello/index.html)
+    // plus any legacy alias paths (/players/franconoviello/index.html) sharing the same canonical URL & OG card
+    const writePaths = [job.routePath, ...(job.aliasPaths || [])];
+    for (const targetRoute of writePaths) {
+      const relDir = targetRoute
+        .replace(/^\/+/, "")
+        .split("/")
+        .map((seg) => decodeURIComponent(seg))
+        .join(path.sep);
+      const outHtmlPath = path.join(DIST_DIR, relDir, "index.html");
+      await fs.mkdir(path.dirname(outHtmlPath), { recursive: true });
+      await fs.writeFile(outHtmlPath, html, "utf-8");
+      renderedHtmlCount++;
+    }
   });
 
   // Prune stale Mapbox OG backdrop cache files and write dirty marker if cache changed

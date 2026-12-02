@@ -356,5 +356,28 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     expect(homeMeta.notFound).toBeFalsy();
     expect(homeMeta.description).not.toContain("OPEN STATS");
   });
+
+  it("keeps prerender.ts and server.ts sitemap aligned on canonical hyphenated createSlug() routes", async () => {
+    const [prerenderSrc, serverSrc] = await Promise.all([
+      fs.readFile(path.join(process.cwd(), "scripts", "prerender.ts"), "utf8"),
+      fs.readFile(path.join(process.cwd(), "server.ts"), "utf8"),
+    ]);
+
+    // Must use createSlug (hyphenated) matching navigateToEntity(), never bare normalizeName() for entity routes
+    expect(prerenderSrc).toContain("createSlug(player.name)");
+    expect(prerenderSrc).toContain("createSlug(skill.name");
+    expect(prerenderSrc).toContain("createSlug(setter.name)");
+    expect(prerenderSrc).toContain("createSlug(entity.name");
+    expect(prerenderSrc).toContain("createSlug(upper)");
+    expect(prerenderSrc).toContain("buildEntityAliasPaths");
+    // 404.html must keep noIndex: true while avoiding "Page Not Found" OG title leakage for newly added players
+    expect(prerenderSrc).toContain("noIndex: true");
+    expect(prerenderSrc).not.toContain("Page Not Found — APEX SKILL RUN");
+
+    expect(serverSrc).toContain("createSlug(player.name)");
+    expect(serverSrc).toContain("createSlug(skill?.name");
+    expect(serverSrc).toContain("createSlug(setter.name)");
+    expect(serverSrc).toContain("createSlug(entity?.name");
+  });
 });
 
