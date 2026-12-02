@@ -53,7 +53,7 @@ export const StackedSpotPicker = React.memo(
       >
         <div
           ref={backdropRef}
-          className="absolute inset-0 bg-black/55 backdrop-blur-xs asr-backdrop-in"
+          className="absolute inset-0 bg-black/55 sm:backdrop-blur-xs asr-backdrop-in"
           onClick={onClose}
           aria-hidden="true"
         />
@@ -62,7 +62,7 @@ export const StackedSpotPicker = React.memo(
           ref={containerRef}
           tabIndex={-1}
           className={cn(
-            "relative w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl border shadow-2xl overflow-hidden flex flex-col max-h-[75dvh] outline-none asr-sheet-in pb-[env(safe-area-inset-bottom)]",
+            "relative w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl border shadow-2xl overflow-hidden flex flex-col max-h-[75dvh] outline-none asr-sheet-in pb-[env(safe-area-inset-bottom)]",
             theme === "dark"
               ? "bg-zinc-950 text-zinc-100 border-white/12"
               : "bg-white text-zinc-900 border-black/10",
@@ -72,7 +72,7 @@ export const StackedSpotPicker = React.memo(
           <div
             {...handleProps}
             className={cn(
-              "px-5 pt-2.5 sm:pt-4 pb-3.5 border-b shrink-0 touch-none sm:touch-auto",
+              "px-4 pt-2.5 sm:pt-3.5 pb-3 border-b shrink-0 touch-none sm:touch-auto",
               theme === "dark" ? "border-white/10" : "border-black/8",
             )}
           >
@@ -113,7 +113,10 @@ export const StackedSpotPicker = React.memo(
           {/* Challenge Rows */}
           <div
             ref={scrollRef}
-            className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-1.5"
+            className={cn(
+              "flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y",
+              theme === "dark" ? "divide-white/[0.06]" : "divide-black/[0.06]",
+            )}
           >
             {challenges.map((c) => {
               const upper = (c.name || "").toUpperCase();
@@ -132,15 +135,15 @@ export const StackedSpotPicker = React.memo(
                     onSelect(c);
                   }}
                   className={cn(
-                    "w-full min-h-[54px] px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-3 text-left transition-all active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    "w-full min-h-[54px] px-4 py-2.5 flex items-center justify-between gap-3 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-inset",
                     theme === "dark"
-                      ? "bg-white/[0.03] border-white/8 hover:bg-white/[0.07]"
-                      : "bg-zinc-50 border-black/6 hover:bg-zinc-100",
+                      ? "hover:bg-white/[0.04] active:bg-white/[0.07]"
+                      : "hover:bg-black/[0.03] active:bg-black/[0.05]",
                   )}
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div
-                      className="w-9 h-9 rounded-xl flex items-center justify-center font-mono text-xs font-black text-white shrink-0 shadow-xs"
+                      className="w-8 h-8 rounded-lg flex items-center justify-center font-mono text-xs font-black text-white shrink-0"
                       style={{ backgroundColor: tier.pinHex }}
                     >
                       {lvl > 0 ? lvl : "--"}

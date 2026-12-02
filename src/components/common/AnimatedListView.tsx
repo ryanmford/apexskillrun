@@ -5,7 +5,7 @@ import { PageHeader } from "../common/PageHeader";
 import { ASRSearchInput } from "./ASRSearchInput";
 import { ASRDataTable } from "../list/ASRDataTable";
 import { ErrorBoundary } from "./ErrorBoundary";
-import { normalizeForSearch } from "../../lib/asr-utils";
+import { normalizeForSearch, pruneOrphanedDividers } from "../../lib/asr-utils";
 
 interface ListItemBase {
   isDivider?: boolean;
@@ -35,11 +35,12 @@ interface AnimatedListViewProps<T extends ListItemBase> {
   searchSubtext?: React.ReactNode;
   headerControls?: React.ReactNode;
   topControls?: React.ReactNode;
+  footer?: React.ReactNode;
   isLoading: boolean;
   onItemClick?: (item: T) => void;
   middleLabel?: string;
   columns?: AnimatedListColumn<T>[];
-  viewType?: "card" | "table";
+  viewType?: "hairline" | "card" | "table";
   hideSubtitle?: boolean;
   hideTitle?: boolean;
   categoryName?: "Players" | "Teams" | "Challenges";
@@ -55,11 +56,12 @@ function AnimatedListViewInner<T extends ListItemBase>({
   searchSubtext,
   headerControls,
   topControls,
+  footer,
   isLoading,
   onItemClick,
   middleLabel,
   columns = [],
-  viewType = "card",
+  viewType = "hairline",
   hideSubtitle = false,
   hideTitle = false,
   showVideoColumn = false,
@@ -67,54 +69,42 @@ function AnimatedListViewInner<T extends ListItemBase>({
 }: AnimatedListViewProps<T>) {
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
-  const searchKey = `q_${title}`;
-  const search = searchParams.get("q") || searchParams.get(searchKey) || "";
+  const legacyKey = `q_${title}`;
+  const search = searchParams.get("q") ?? searchParams.get(legacyKey) ?? "";
 
   const setSearch = (val: string) => {
     startTransition(() => {
       setSearchParams(
         (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete(legacyKey);
           if (val) {
-            prev.set(searchKey, val);
-            prev.delete("q");
+            next.set("q", val);
           } else {
-            prev.delete(searchKey);
-            prev.delete("q");
+            next.delete("q");
           }
-          return prev;
+          return next;
         },
         { replace: true, state: location.state },
       );
     });
   };
 
-  const debouncedSearch = useDebounce(search, 300);
+  const debouncedSearch = useDebounce(search, 250);
+  // Bypass debounce when clearing so clearing the search box is instant
+  const effectiveSearch = search.trim() ? debouncedSearch : "";
 
   const searchedData = useMemo<T[]>(() => {
-    const term = normalizeForSearch(String(debouncedSearch || ""));
-    if (!term) return data;
+    const term = normalizeForSearch(String(effectiveSearch || ""));
+    if (!term) return pruneOrphanedDividers(data);
     const searchTerms = term.split(/[\s,]+/).filter(Boolean);
     const rawMatches = data.filter((item) => {
       if (item?.isDivider) return true;
       const key = item?.searchKey || "";
       return searchTerms.every((t: string) => key.includes(t));
     });
-
-    // Remove leading, trailing, and consecutive dividers so empty or single-bucket searches never render orphan dividers
-    const cleaned: T[] = [];
-    for (const item of rawMatches) {
-      if (item?.isDivider) {
-        if (cleaned.length === 0 || cleaned[cleaned.length - 1]?.isDivider) {
-          continue;
-        }
-      }
-      cleaned.push(item);
-    }
-    while (cleaned.length > 0 && cleaned[cleaned.length - 1]?.isDivider) {
-      cleaned.pop();
-    }
-    return cleaned;
-  }, [debouncedSearch, data]);
+    return pruneOrphanedDividers(rawMatches);
+  }, [effectiveSearch, data]);
 
   return (
     <div className="flex flex-col flex-1 w-full max-w-5xl mx-auto">
@@ -154,6 +144,8 @@ function AnimatedListViewInner<T extends ListItemBase>({
           />
         </ErrorBoundary>
       )}
+
+      {footer && <div className="px-3 sm:px-4 pb-8">{footer}</div>}
     </div>
   );
 }

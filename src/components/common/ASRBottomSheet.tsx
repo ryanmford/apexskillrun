@@ -134,6 +134,13 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
     activeSnap !== null &&
     activeSnap <= 0;
 
+  useEffect(() => {
+    const el = containerRef.current as (HTMLDivElement & { inert?: boolean }) | null;
+    if (el) {
+      el.inert = isHidden;
+    }
+  }, [isHidden]);
+
   const initialPositionRef = useRef({
     startSnap: activeSnap !== undefined && activeSnap !== null ? activeSnap : initialSnap,
     getVisualY,
@@ -318,8 +325,8 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
       {/* Optional backdrop: removed from compositor when fully transparent at resting snap */}
       <div
         ref={backdropRef}
-        className="fixed inset-0 z-40 pointer-events-none backdrop-blur-[2px]"
-        style={{ display: "none", opacity: 0, backgroundColor: "rgba(0,0,0,0.3)" }}
+        className="fixed inset-0 z-40 pointer-events-none"
+        style={{ display: "none", opacity: 0, backgroundColor: "rgba(0,0,0,0.35)" }}
       />
 
       <div
@@ -329,7 +336,7 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
         onPointerMove={handlePointerMove}
         onPointerUp={finishDrag}
         onPointerCancel={finishDrag}
-        className={`fixed left-0 right-0 bottom-0 z-50 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-xl border-t border-black/10 dark:border-white/10 shadow-[0_-8px_30px_rgba(0,0,0,0.12)] flex flex-col overflow-hidden will-change-transform ${
+        className={`fixed left-0 right-0 bottom-0 z-50 bg-white/[0.98] dark:bg-[#050507]/[0.98] border-t border-black/[0.08] dark:border-white/[0.08] shadow-[0_-8px_28px_rgba(0,0,0,0.16)] flex flex-col overflow-hidden will-change-transform ${
           isHidden ? "pointer-events-none" : "pointer-events-auto"
         }`}
         style={{
@@ -338,7 +345,7 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
         }}
       >
         <div className="w-full flex justify-center py-3 shrink-0 touch-none cursor-grab active:cursor-grabbing">
-          <div className="w-10 h-1 rounded-full bg-black/15 dark:bg-white/15 shadow-[inset_0_1px_1px_rgba(0,0,0,0.1)] dark:shadow-[inset_0_1px_1px_rgba(255,255,255,0.1)]" />
+          <div className="w-10 h-1 rounded-full bg-black/15 dark:bg-white/15" />
         </div>
 
         <div className="flex-1 w-full overflow-hidden flex flex-col pb-[env(safe-area-inset-bottom)]">

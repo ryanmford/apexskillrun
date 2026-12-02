@@ -79,56 +79,56 @@ export const ASRFooter = React.memo(() => {
         className={cn(
           "w-full py-14 px-6 mt-14 border-t flex flex-col items-center gap-7 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] md:pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))] transition-colors duration-300",
           theme === "dark"
-            ? "bg-zinc-950 text-zinc-400 border-zinc-800/60"
-            : "bg-slate-50 text-slate-500 border-slate-200/70",
+            ? "bg-zinc-950 text-zinc-400 border-white/[0.08]"
+            : "bg-zinc-50 text-zinc-500 border-black/[0.08]",
         )}
       >
         <div className="flex flex-col md:flex-row items-center justify-between w-full max-w-7xl gap-6">
-          <div className="flex items-center gap-4 text-zinc-400">
+          <div className="flex items-center gap-2 text-zinc-400">
             <a
-              href="https://www.instagram.com/apexskillrun/"
+              href={CONFIG.LINKS.INSTAGRAM}
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Apex Skill Run Instagram"
-              className="hover:text-zinc-900 dark:hover:text-white transition-colors"
+              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl hover:text-zinc-900 dark:hover:text-white transition-colors"
             >
               <Instagram className="w-5 h-5" />
             </a>
             <a
-              href="https://www.youtube.com/apexmovement"
+              href={CONFIG.LINKS.YOUTUBE}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="Apex Movement YouTube"
-              className="hover:text-zinc-900 dark:hover:text-white transition-colors"
+              aria-label="Apex Movement CO YouTube"
+              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl hover:text-zinc-900 dark:hover:text-white transition-colors"
             >
               <Youtube className="w-5 h-5" />
             </a>
             <a
-              href="https://beacons.ai/apexskillrun"
+              href={CONFIG.LINKS.BEACONS}
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Apex Skill Run Links"
-              className="hover:text-zinc-900 dark:hover:text-white transition-colors"
+              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl hover:text-zinc-900 dark:hover:text-white transition-colors"
             >
               <Link className="w-5 h-5" />
             </a>
           </div>
 
           {/* Apex Network Ecosystem Cross-Links */}
-          <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[11px] font-bold tracking-widest uppercase">
+          <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-[11px] font-bold tracking-widest uppercase">
             <a
               href={buildSisterAppUrl(CONFIG.LINKS.HQ, { theme })}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 min-h-[36px] hover:text-zinc-900 dark:hover:text-white transition-colors"
+              className="inline-flex items-center gap-1 min-h-[44px] hover:text-zinc-900 dark:hover:text-white transition-colors"
             >
-              Apex Movement <ArrowUpRight className="w-3 h-3 opacity-60" />
+              Apex Movement CO <ArrowUpRight className="w-3 h-3 opacity-60" />
             </a>
             <a
               href={buildSisterAppUrl(CONFIG.LINKS.APW, { theme })}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 min-h-[36px] hover:text-zinc-900 dark:hover:text-white transition-colors"
+              className="inline-flex items-center gap-1 min-h-[44px] hover:text-zinc-900 dark:hover:text-white transition-colors"
             >
               Apex Parkour World <ArrowUpRight className="w-3 h-3 opacity-60" />
             </a>
@@ -136,7 +136,7 @@ export const ASRFooter = React.memo(() => {
               href={buildSisterAppUrl(CONFIG.LINKS.SPEED_RUN, { theme })}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 min-h-[36px] hover:text-zinc-900 dark:hover:text-white transition-colors"
+              className="inline-flex items-center gap-1 min-h-[44px] hover:text-zinc-900 dark:hover:text-white transition-colors"
             >
               Apex Speed Run <ArrowUpRight className="w-3 h-3 opacity-60" />
             </a>

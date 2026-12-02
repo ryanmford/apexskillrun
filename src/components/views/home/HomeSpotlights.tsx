@@ -377,8 +377,8 @@ export const HomeSpotlights = React.memo(() => {
               onMouseEnter={() => feat.onPrefetch?.()}
               onMouseLeave={() => feat.onCancelPrefetch?.()}
               className={cn(
-                "relative text-left w-full flex flex-col items-start justify-between rounded-[2rem] p-6 sm:p-8 cursor-pointer group overflow-hidden transition-all hover:-translate-y-1 active:-translate-y-1 active:scale-[0.98] border border-transparent",
-                "min-h-[160px] bg-black/5 dark:bg-white/5",
+                "relative text-left w-full flex flex-col items-start justify-between rounded-2xl p-5 sm:p-7 cursor-pointer group overflow-hidden transition-colors border",
+                "min-h-[150px] bg-white dark:bg-zinc-950/70 border-black/[0.08] dark:border-white/[0.08] hover:border-black/[0.18] dark:hover:border-white/[0.18]",
               )}
             >
               {/* Primary stretched card trigger (avoids nested interactive elements) */}
@@ -391,7 +391,7 @@ export const HomeSpotlights = React.memo(() => {
                     ? `Watch ${feat.label}: ${feat.videoTitle || feat.displayName}`
                     : `Inspect ${feat.label}: ${feat.displayName}`
                 }
-                className="absolute inset-0 z-10 rounded-[2rem] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500"
+                className="absolute inset-0 z-10 rounded-2xl cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500"
               />
 
               <div className="w-full relative flex flex-col gap-2 pointer-events-none">

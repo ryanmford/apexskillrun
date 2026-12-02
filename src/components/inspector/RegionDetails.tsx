@@ -8,21 +8,37 @@ import {
   getCombinedFlags,
   matchesRegionTarget,
   scrollToTopSmooth,
+  slugify,
 } from "../../lib/asr-utils";
-import { ASRStatCard } from "../common/ASRStatCard";
-import { FallbackAvatar } from "../common/FallbackAvatar";
-import { ProfileHeader, InspectorTabContainer } from "./InspectorComponents";
+import {
+  ProfileHeader,
+  CompactKpiStrip,
+  CompactPromoFooter,
+  InspectorSegmentedControl,
+  InspectorSortMenu,
+  InspectorTabContainer,
+  SectionTitle,
+} from "./InspectorComponents";
 import { ASRRankList } from "../list/ASRRankList";
-
-import { ASRNeonToggle } from "../common/ASRNeonToggle";
 import { ModalScrollContext } from "../common/ASRBaseModal";
 import { ASREmptyState } from "../common/ASREmptyState";
 import { useDataStore } from "../../store/useDataStore";
-
 import { ASRDataContext, PlayerProfile, SkillData } from "../../types";
 
+type RegionTab = "players" | "challenges";
+type RegionDivision = "all-time" | "2026";
+type RegionPlayerSort = "pts" | "sends";
+type RegionSkillSort = "sends" | "level";
+
 interface RegionDetailsProps {
-  region: { name: string; flag?: string; city?: string; country?: string; type?: string };
+  region: {
+    name?: string;
+    flag?: string;
+    city?: string;
+    country?: string;
+    type?: string;
+    [key: string]: unknown;
+  };
   dataContext: ASRDataContext;
   onEntityClick: (
     type: string,
@@ -43,10 +59,12 @@ interface RankedRegionalPlayer extends PlayerProfile {
   rank: number;
 }
 
-const REGION_VALID_TABS = ["players", "challenges"];
+const REGION_VALID_TABS: RegionTab[] = ["players", "challenges"];
+const REGION_VALID_MODES: RegionDivision[] = ["all-time", "2026"];
 
 export const RegionDetails = React.memo(
   ({ region, dataContext, onEntityClick, theme }: RegionDetailsProps) => {
+    const isDark = theme === "dark";
     const { atMet = {} } = dataContext || {};
     const [searchParams, setSearchParams] = useSearchParams();
     const location = useLocation();
@@ -54,195 +72,406 @@ export const RegionDetails = React.memo(
 
     const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
     const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
+    const playerList_M_2026 = useDataStore((s) => s.playerList_M_2026);
+    const playerList_F_2026 = useDataStore((s) => s.playerList_F_2026);
 
-    const allTimeRankedPKeys = useMemo(() => {
+    const urlTab = searchParams.get("tab");
+    const resolvedUrlTab: RegionTab =
+      urlTab && REGION_VALID_TABS.includes(urlTab as RegionTab)
+        ? (urlTab as RegionTab)
+        : "players";
+
+    const urlMode = searchParams.get("mode");
+    const eventTypeMode = searchParams.get("eventType");
+    const resolvedUrlMode: RegionDivision =
+      urlMode && REGION_VALID_MODES.includes(urlMode as RegionDivision)
+        ? (urlMode as RegionDivision)
+        : eventTypeMode &&
+            REGION_VALID_MODES.includes(eventTypeMode as RegionDivision)
+          ? (eventTypeMode as RegionDivision)
+          : "all-time";
+
+    const [uiTab, setUiTab] = useState<RegionTab>(resolvedUrlTab);
+    const [contentTab, setContentTab] = useState<RegionTab>(resolvedUrlTab);
+    const [uiMode, setUiMode] = useState<RegionDivision>(resolvedUrlMode);
+    const [contentMode, setContentMode] =
+      useState<RegionDivision>(resolvedUrlMode);
+
+    // Only sync when URL param actually changes (prevents 1-frame revert flicker)
+    useEffect(() => {
+      setUiTab(resolvedUrlTab);
+      setContentTab(resolvedUrlTab);
+    }, [resolvedUrlTab]);
+
+    useEffect(() => {
+      setUiMode(resolvedUrlMode);
+      setContentMode(resolvedUrlMode);
+    }, [resolvedUrlMode]);
+
+    const urlSort = searchParams.get("sort");
+    const urlDir = searchParams.get("dir");
+    const playerSort: RegionPlayerSort = urlSort === "sends" ? "sends" : "pts";
+    const skillSort: RegionSkillSort = urlSort === "level" ? "level" : "sends";
+    const sortDir: "asc" | "desc" = urlDir === "asc" ? "asc" : "desc";
+
+    const updateSort = (nextSort: string, nextDir: "asc" | "desc") => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set("sort", nextSort);
+          next.set("dir", nextDir);
+          return next;
+        },
+        { replace: true, state: location.state, preventScrollReset: true },
+      );
+    };
+
+    const scrollRef = React.useContext(ModalScrollContext);
+    const scrollToTop = () => {
+      if (scrollRef?.current && scrollRef.current.scrollTop > 150) {
+        scrollToTopSmooth(scrollRef.current);
+      }
+    };
+
+    const regionNameStr = String(region?.name || "").trim();
+    const regionNameUpper = regionNameStr
+      .toUpperCase()
+      .replace(/[\uD83C][\uDDE6-\uDDFF]|\p{Extended_Pictographic}/gu, "")
+      .trim();
+    const parts = regionNameUpper
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const potentialCountry = parts[parts.length - 1] || "";
+    const computedFlagInfo = fixCountryEntity(
+      potentialCountry,
+      String(region?.flag || ""),
+    );
+    const finalFlag =
+      computedFlagInfo.flag && computedFlagInfo.flag !== "🏳️"
+        ? computedFlagInfo.flag
+        : getCombinedFlags(regionNameStr);
+
+    const matchRegion = React.useCallback(
+      (obj: Record<string, unknown>): boolean =>
+        matchesRegionTarget(
+          {
+            name: regionNameStr,
+            city: region?.city,
+            country: region?.country,
+            flag: region?.flag,
+          },
+          obj,
+        ),
+      [regionNameStr, region?.city, region?.country, region?.flag],
+    );
+
+    const divisionRankedPKeys = useMemo(() => {
+      const source =
+        contentMode === "2026"
+          ? [...(playerList_M_2026 || []), ...(playerList_F_2026 || [])]
+          : [...(playerList_M_AT || []), ...(playerList_F_AT || [])];
       const pKeys = new Set<string>();
-      [...(playerList_M_AT || []), ...(playerList_F_AT || [])].forEach((p) => {
+      source.forEach((p) => {
         if (p && p.currentRank !== "UR" && !p.isDivider) {
           pKeys.add(p.pKey || normalizeName(p.name));
         }
       });
       return pKeys;
-    }, [playerList_M_AT, playerList_F_AT]);
-
-    const urlTab = searchParams.get("tab");
-    const initialTabSafe = REGION_VALID_TABS.includes(urlTab || "") ? (urlTab as string) : "players";
-    const [uiTab, setUiTab] = useState(initialTabSafe);
-    const [contentTab, setContentTab] = useState(initialTabSafe);
-
-    useEffect(() => {
-      if (urlTab && REGION_VALID_TABS.includes(urlTab)) {
-        setUiTab(urlTab);
-        setContentTab(urlTab);
-      }
-    }, [urlTab]);
-
-    const scrollRef = React.useContext(ModalScrollContext);
-
-    const scrollToTop = () => {
-      if (scrollRef?.current) {
-        if (scrollRef.current.scrollTop > 150) {
-          scrollToTopSmooth(scrollRef.current);
-        }
-      }
-    };
-
-    const regionNameUpper = region.name
-      .toUpperCase()
-      .replace(/[\uD83C][\uDDE6-\uDDFF]|\p{Extended_Pictographic}/gu, "")
-      .trim();
-    const parts = regionNameUpper.split(",").map((s) => s.trim()).filter(Boolean);
-    const potentialCountry = parts[parts.length - 1] || "";
-    const computedFlagInfo = fixCountryEntity(potentialCountry, region.flag || "");
-    const finalFlag =
-      computedFlagInfo.flag && computedFlagInfo.flag !== "🏳️"
-        ? computedFlagInfo.flag
-        : getCombinedFlags(region.name);
-
-    const matchRegion = React.useCallback(
-      (obj: Record<string, unknown>): boolean => matchesRegionTarget(region, obj),
-      [region],
-    );
+    }, [
+      contentMode,
+      playerList_M_AT,
+      playerList_F_AT,
+      playerList_M_2026,
+      playerList_F_2026,
+    ]);
 
     const regionalSkills = useMemo<RankedRegionalSkill[]>(() => {
       const allSkills = dataContext.masterSkillList || [];
-      const sorted = allSkills
-        .filter((c) => !c.isDivider && matchRegion(c as unknown as Record<string, unknown>))
-        .map((c) => ({
-          ...c,
-          sends: Number(c.totalAllTimeRuns || c.totalRuns || 0),
-          pKey: normalizeName(c.name),
-          rank: 1,
-        }))
-        .sort((a, b) => b.sends - a.sends);
+      const recordsMMap =
+        contentMode === "2026"
+          ? dataContext.skillRecords_M_2026
+          : dataContext.skillRecords_M_AT;
+      const recordsFMap =
+        contentMode === "2026"
+          ? dataContext.skillRecords_F_2026
+          : dataContext.skillRecords_F_AT;
 
-      let currentRank = 1;
-      return sorted.map((c, i) => {
-        if (i > 0 && c.sends !== sorted[i - 1].sends) {
-          currentRank = i + 1;
-        }
-        return { ...c, rank: currentRank };
+      const filtered = allSkills
+        .filter((c) => {
+          if (c.isDivider) return false;
+          if (contentMode === "2026" && !c.is2026Skill) return false;
+          return matchRegion(c as unknown as Record<string, unknown>);
+        })
+        .map((c) => {
+          const upper = String(c.name || "").toUpperCase();
+          const divSends =
+            contentMode === "all-time"
+              ? Number(c.totalAllTimeRuns || c.totalRuns || 0)
+              : (recordsMMap?.[upper]?.filter((r) => !r.isInterim).length || 0) +
+                (recordsFMap?.[upper]?.filter((r) => !r.isInterim).length || 0);
+          return {
+            ...c,
+            sends: divSends,
+            pKey: normalizeName(c.name),
+            rank: 1,
+          };
+        });
+
+      const canonicalOrder = [...filtered].sort((a, b) => b.sends - a.sends);
+      const rankByKey = new Map<string, number>();
+      let cRank = 1;
+      canonicalOrder.forEach((c, i) => {
+        if (i > 0 && c.sends !== canonicalOrder[i - 1].sends) cRank = i + 1;
+        rankByKey.set(c.pKey, cRank);
       });
-    }, [dataContext.masterSkillList, matchRegion]);
 
-    const handleViewOnMap = React.useCallback(() => {
-      const params = new URLSearchParams();
-      if (region.city) {
-        params.set("city", region.city.toUpperCase());
-      } else if (parts.length >= 2) {
-        params.set("city", parts[0]);
-      }
-      if (region.country) {
-        params.set("country", fixCountryEntity(region.country, region.flag || "").name.toUpperCase());
-      } else if (computedFlagInfo.name) {
-        params.set("country", computedFlagInfo.name.toUpperCase());
-      } else if (potentialCountry) {
-        params.set("country", potentialCountry);
-      }
-      const qs = params.toString();
-      navigate(qs ? `/challenges?${qs}` : "/challenges");
-    }, [computedFlagInfo.name, navigate, parts, potentialCountry, region.city, region.country, region.flag]);
+      const sorted = [...filtered].sort((a, b) => {
+        const aVal = skillSort === "level" ? Number(a.points || 0) : a.sends;
+        const bVal = skillSort === "level" ? Number(b.points || 0) : b.sends;
+        if (aVal !== bVal) return sortDir === "desc" ? bVal - aVal : aVal - bVal;
+        return String(a.name || "").localeCompare(String(b.name || ""));
+      });
+
+      return sorted.map((c) => ({
+        ...c,
+        rank: rankByKey.get(c.pKey) || 1,
+      }));
+    }, [
+      dataContext.masterSkillList,
+      dataContext.skillRecords_M_AT,
+      dataContext.skillRecords_F_AT,
+      dataContext.skillRecords_M_2026,
+      dataContext.skillRecords_F_2026,
+      contentMode,
+      matchRegion,
+      skillSort,
+      sortDir,
+    ]);
 
     const regionalPlayers = useMemo<RankedRegionalPlayer[]>(() => {
       const regionStats: Record<string, { sends: number; pts: number }> = {};
+      const recordsMMap =
+        contentMode === "2026"
+          ? dataContext.skillRecords_M_2026
+          : dataContext.skillRecords_M_AT;
+      const recordsFMap =
+        contentMode === "2026"
+          ? dataContext.skillRecords_F_2026
+          : dataContext.skillRecords_F_AT;
 
       regionalSkills.forEach((c) => {
-        const mRecord = c.allTimeMRecord || c.mRecord;
-        const fRecord = c.allTimeFRecord || c.fRecord;
+        const upper = String(c.name || "").toUpperCase();
+        const pts = Number(c.points || 0);
+        const recM = recordsMMap?.[upper] || [];
+        const recF = recordsFMap?.[upper] || [];
 
-        const mMAll = c.allTimeAthletesM || c.athletesMAll;
-        if (Array.isArray(mMAll) && mRecord) {
-          mMAll.forEach((a) => {
-            if (a && a[0]) {
-              const pKey = normalizeName(a[0]);
-              if (!regionStats[pKey]) regionStats[pKey] = { sends: 0, pts: 0 };
-              regionStats[pKey].sends += 1;
-              regionStats[pKey].pts += Number(c.points || 0);
-            }
+        if (recM.length > 0 || recF.length > 0) {
+          [...recM, ...recF].forEach((rec) => {
+            if (!rec || rec.isInterim) return;
+            const pKey = rec.pKey || normalizeName(String(rec.name || ""));
+            if (!pKey) return;
+            if (!regionStats[pKey]) regionStats[pKey] = { sends: 0, pts: 0 };
+            regionStats[pKey].sends += 1;
+            regionStats[pKey].pts += pts;
           });
-        }
-
-        const fFAll = c.allTimeAthletesF || c.athletesFAll;
-        if (Array.isArray(fFAll) && fRecord) {
-          fFAll.forEach((a) => {
+        } else if (contentMode === "all-time") {
+          const mAll = c.allTimeAthletesM || c.athletesMAll || [];
+          const fAll = c.allTimeAthletesF || c.athletesFAll || [];
+          [...mAll, ...fAll].forEach((a) => {
             if (a && a[0]) {
               const pKey = normalizeName(a[0]);
               if (!regionStats[pKey]) regionStats[pKey] = { sends: 0, pts: 0 };
               regionStats[pKey].sends += 1;
-              regionStats[pKey].pts += Number(c.points || 0);
+              regionStats[pKey].pts += pts;
             }
           });
         }
       });
 
-      const atPlayersMap = new Map<string, PlayerProfile>();
-      (dataContext.data || []).forEach((p) => {
+      const divPlayers =
+        contentMode === "2026"
+          ? dataContext.season26Data || []
+          : dataContext.data || [];
+
+      const livePlayersMap = new Map<string, PlayerProfile>();
+      divPlayers.forEach((p) => {
         const k = p.pKey || normalizeName(p.name);
-        if (k) atPlayersMap.set(k, p);
+        if (k) livePlayersMap.set(k, p);
       });
 
-      const sorted = Object.values(atMet)
+      const matched = Object.values(atMet)
         .filter((p) => {
           const pKey = p.pKey || normalizeName(p.name);
-          if (!allTimeRankedPKeys.has(pKey)) return false;
-          const isFromRegion = matchRegion(p as unknown as Record<string, unknown>);
+          if (!divisionRankedPKeys.has(pKey)) return false;
+          const isFromRegion = matchRegion(
+            p as unknown as Record<string, unknown>,
+          );
           const competedHere = Boolean(regionStats[pKey]);
           return isFromRegion || competedHere;
         })
         .map((p) => {
           const pKey = p.pKey || normalizeName(p.name);
-          const liveP = atPlayersMap.get(pKey);
+          const liveP = livePlayersMap.get(pKey);
           const stats = regionStats[pKey] || { sends: 0, pts: 0 };
-          const effectivePts = stats.sends > 0 ? stats.pts : Number(liveP?.pts ?? p.pts ?? 0);
+          const effectivePts =
+            stats.sends > 0 ? stats.pts : Number(liveP?.pts ?? p.pts ?? 0);
           return {
             ...p,
             sends: stats.sends,
             pts: effectivePts,
             rank: 1,
           };
-        })
-        .sort((a, b) => (b.pts || 0) - (a.pts || 0) || (b.sends || 0) - (a.sends || 0));
+        });
 
-      let currentRank = 1;
-      return sorted.map((p, i) => {
+      const canonical = [...matched].sort(
+        (a, b) => (b.pts || 0) - (a.pts || 0) || (b.sends || 0) - (a.sends || 0),
+      );
+      const rankByKey = new Map<string, number>();
+      let cRank = 1;
+      canonical.forEach((p, i) => {
         if (i > 0) {
-          const prev = sorted[i - 1];
-          const samePts = Math.round((p.pts || 0) * 100) === Math.round((prev.pts || 0) * 100);
+          const prev = canonical[i - 1];
+          const samePts =
+            Math.round((p.pts || 0) * 100) === Math.round((prev.pts || 0) * 100);
           const sameSends = (p.sends || 0) === (prev.sends || 0);
-          if (!samePts || !sameSends) {
-            currentRank = i + 1;
-          }
+          if (!samePts || !sameSends) cRank = i + 1;
         }
-        return { ...p, rank: currentRank };
+        rankByKey.set(p.pKey || normalizeName(p.name), cRank);
       });
-    }, [atMet, dataContext.data, matchRegion, regionalSkills, allTimeRankedPKeys]);
+
+      const sorted = [...matched].sort((a, b) => {
+        const aVal = playerSort === "sends" ? a.sends : a.pts;
+        const bVal = playerSort === "sends" ? b.sends : b.pts;
+        if (Math.abs(aVal - bVal) > 1e-6) {
+          return sortDir === "desc" ? bVal - aVal : aVal - bVal;
+        }
+        return String(a.name || "").localeCompare(String(b.name || ""));
+      });
+
+      return sorted.map((p) => ({
+        ...p,
+        rank: rankByKey.get(p.pKey || normalizeName(p.name)) || 1,
+      }));
+    }, [
+      atMet,
+      contentMode,
+      dataContext.data,
+      dataContext.season26Data,
+      dataContext.skillRecords_M_AT,
+      dataContext.skillRecords_F_AT,
+      dataContext.skillRecords_M_2026,
+      dataContext.skillRecords_F_2026,
+      matchRegion,
+      regionalSkills,
+      divisionRankedPKeys,
+      playerSort,
+      sortDir,
+    ]);
+
+    // Memoize player tuples so ASRRankList pagination does not reset on re-renders
+    const regionalPlayerTuples = useMemo(
+      () =>
+        regionalPlayers.map(
+          (p) =>
+            [
+              p.pKey || normalizeName(p.name),
+              playerSort === "sends" ? p.sends : p.pts || 0,
+              undefined,
+              p.rank,
+            ] as [string, number, undefined, number],
+        ),
+      [regionalPlayers, playerSort],
+    );
+
+    const totalRegionalSends = useMemo(
+      () => regionalSkills.reduce((sum, c) => sum + (c.sends || 0), 0),
+      [regionalSkills],
+    );
+
+    const handleViewOnMap = React.useCallback(() => {
+      const params = new URLSearchParams();
+      const actualCity =
+        region.city || (parts.length >= 2 ? parts[0] : undefined);
+      const actualCountry = region.country
+        ? fixCountryEntity(region.country, String(region.flag || "")).name.toUpperCase()
+        : computedFlagInfo.name
+          ? computedFlagInfo.name.toUpperCase()
+          : potentialCountry || undefined;
+
+      if (actualCity) params.set("city", String(actualCity).toUpperCase());
+      if (actualCountry) params.set("country", actualCountry);
+      if (contentMode !== "all-time") params.set("eventType", contentMode);
+      const qs = params.toString();
+      navigate(qs ? `/challenges?${qs}` : "/challenges");
+    }, [
+      computedFlagInfo.name,
+      contentMode,
+      navigate,
+      parts,
+      potentialCountry,
+      region.city,
+      region.country,
+      region.flag,
+    ]);
+
+    const handleTabChange = (nextTab: RegionTab) => {
+      setUiTab(nextTab);
+      React.startTransition(() => {
+        setContentTab(nextTab);
+      });
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set("tab", nextTab);
+          return next;
+        },
+        { replace: true, state: location.state, preventScrollReset: true },
+      );
+      scrollToTop();
+    };
+
+    const handleModeChange = (nextMode: RegionDivision) => {
+      setUiMode(nextMode);
+      React.startTransition(() => {
+        setContentMode(nextMode);
+      });
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set("mode", nextMode);
+          return next;
+        },
+        { replace: true, state: location.state, preventScrollReset: true },
+      );
+      scrollToTop();
+    };
 
     return (
       <div
         className={cn(
-          "flex flex-col relative pb-32 transition-colors",
-          theme === "dark" ? "bg-[#030303]" : "bg-white",
+          "flex flex-col relative pb-16 transition-colors",
+          isDark ? "bg-[#030303]" : "bg-white",
         )}
       >
         <ProfileHeader
           theme={theme}
-          avatar={<FallbackAvatar name={region.name} sizeCls="text-3xl" />}
           title={
             <span className="flex items-center gap-2">
               <span className="shrink-0 leading-none">{finalFlag}</span>
-              <span className="truncate">{region.name}</span>
+              <span className="truncate">{regionNameStr}</span>
             </span>
           }
           subtitle={
             regionalSkills.length > 0 ? (
-              <div className="mt-2">
+              <div className="mt-1">
                 <button
                   type="button"
                   onClick={handleViewOnMap}
                   className={cn(
-                    "inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[10px] font-black uppercase tracking-widest transition-all active:scale-95",
-                    theme === "dark"
-                      ? "bg-purple-500/15 border-purple-500/40 text-purple-300 hover:bg-purple-500/25"
+                    "inline-flex items-center gap-1.5 px-2.5 min-h-[32px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    isDark
+                      ? "bg-purple-500/12 border-purple-500/35 text-purple-300 hover:bg-purple-500/20"
                       : "bg-purple-50 border-purple-500/35 text-purple-700 hover:bg-purple-100",
                   )}
                 >
@@ -252,119 +481,193 @@ export const RegionDetails = React.memo(
               </div>
             ) : undefined
           }
+          extra={
+            <div className="flex flex-col gap-3">
+              <InspectorSegmentedControl
+                ariaLabel="Regional division"
+                theme={theme}
+                fullWidth
+                value={uiMode}
+                onChange={handleModeChange}
+                options={[
+                  { value: "all-time", label: "ALL-TIME" },
+                  { value: "2026", label: "2026" },
+                ]}
+              />
+
+              <CompactKpiStrip
+                theme={theme}
+                items={[
+                  {
+                    label: "RANKED",
+                    value: regionalPlayers.length,
+                    hint: "Qualified players (3+ unique challenges sent) from or active in this region.",
+                  },
+                  {
+                    label: "CHALLENGES",
+                    value: regionalSkills.length,
+                    hint: "Official challenges located in this region.",
+                  },
+                  {
+                    label: "SENDS",
+                    value: totalRegionalSends,
+                    hint: "Verified sends logged on challenges in this region.",
+                  },
+                ]}
+              />
+            </div>
+          }
         />
 
+        {/* Single sticky tab bar */}
         <div
           className={cn(
-            "flex items-center justify-center border-y sticky top-0 z-40 backdrop-blur-3xl transition-colors py-2",
-            theme === "dark"
-              ? "border-white/5 bg-zinc-950/80 shadow-[0_4px_30px_rgba(0,0,0,0.1)]"
-              : "border-black/5 bg-white/90 shadow-[0_4px_30px_rgba(0,0,0,0.03)]",
+            "sticky top-0 z-40 px-4 py-2.5 border-b transition-colors",
+            isDark
+              ? "bg-[#030303]/95 border-white/[0.08]"
+              : "bg-white/95 border-black/[0.08]",
           )}
         >
-          <div className="flex w-full max-w-2xl px-4">
-            <ASRNeonToggle
-              options={[
-                { label: "PLAYERS", value: "players" },
-                { label: "CHALLENGES", value: "challenges" },
-              ]}
-              activeOption={uiTab}
-              onChange={(t) => {
-                setUiTab(t);
-                React.startTransition(() => {
-                  setContentTab(t);
-                });
-                setSearchParams(
-                  (prev) => {
-                    const next = new URLSearchParams(prev);
-                    next.set("tab", t);
-                    return next;
-                  },
-                  { replace: true, state: location.state, preventScrollReset: true },
-                );
-                scrollToTop();
-              }}
-              layoutId="region-tabs"
-              theme={theme}
-              className="w-full"
-            />
-          </div>
+          <InspectorSegmentedControl
+            roleVariant="tablist"
+            ariaLabel="Region sections"
+            theme={theme}
+            fullWidth
+            value={uiTab}
+            onChange={handleTabChange}
+            options={[
+              { value: "players", label: `PLAYERS (${regionalPlayers.length})` },
+              {
+                value: "challenges",
+                label: `CHALLENGES (${regionalSkills.length})`,
+              },
+            ]}
+          />
         </div>
 
-        <div
-          className={cn(
-            "flex flex-col flex-1 transition-colors",
-            theme === "dark" ? "bg-[#050505]" : "bg-[#FAFAFA]",
-          )}
-        >
+        <div className="flex flex-col flex-1">
           {contentTab === "players" && (
-            <InspectorTabContainer>
-              <div className="grid grid-cols-2 gap-4">
-                <ASRStatCard label="PLAYERS" value={regionalPlayers.length} />
-                <ASRStatCard
-                  label="SENDS"
-                  value={regionalPlayers.reduce((sum, p) => sum + (p.sends || 0), 0)}
+            <InspectorTabContainer tight>
+              <div className="flex items-center justify-between gap-2">
+                <SectionTitle noPadding>RANKED PLAYERS</SectionTitle>
+                <InspectorSortMenu
+                  theme={theme}
+                  ariaLabel="Sort regional players"
+                  value={playerSort}
+                  direction={sortDir}
+                  onSelect={(next) => updateSort(next, "desc")}
+                  onToggleDirection={() =>
+                    updateSort(playerSort, sortDir === "desc" ? "asc" : "desc")
+                  }
+                  options={[
+                    {
+                      value: "pts",
+                      label: "POINTS",
+                      desc: "Points scored in region",
+                    },
+                    {
+                      value: "sends",
+                      label: "SENDS",
+                      desc: "Sends logged in region",
+                    },
+                  ]}
                 />
               </div>
 
-              {regionalPlayers.length > 0 ? (
-                <div className="mt-4">
-                  <ASRRankList
-                    athletes={regionalPlayers.map((p) => [
-                      p.pKey || normalizeName(p.name),
-                      p.pts || 0,
-                      undefined,
-                      p.rank,
-                    ])}
-                    valueLabel="PTS"
-                    dataContext={dataContext}
-                    onEntityClick={onEntityClick}
-                    entityType="player"
-                    hideSubtitle={true}
-                  />
-                </div>
+              {regionalPlayerTuples.length > 0 ? (
+                <ASRRankList
+                  athletes={regionalPlayerTuples}
+                  valueLabel={playerSort === "sends" ? "SENDS" : "PTS"}
+                  dataContext={dataContext}
+                  onEntityClick={onEntityClick}
+                  entityType="player"
+                  hideSubtitle={true}
+                />
               ) : (
-                <div className="mt-4">
-                  <ASREmptyState
-                    theme={theme}
-                    title="NO REGIONAL PLAYERS"
-                    message="THERE ARE NO ALL-TIME RANKED PLAYERS REGISTERED IN THIS LOCATION YET."
-                  />
-                </div>
+                <ASREmptyState
+                  theme={theme}
+                  title="NO REGIONAL PLAYERS"
+                  message="No qualified players are registered in this location for this division yet."
+                  actionLabel={
+                    contentMode !== "all-time" ? "VIEW ALL-TIME" : undefined
+                  }
+                  onAction={
+                    contentMode !== "all-time"
+                      ? () => handleModeChange("all-time")
+                      : undefined
+                  }
+                />
               )}
             </InspectorTabContainer>
           )}
 
           {contentTab === "challenges" && (
-            <InspectorTabContainer>
-              <div className="grid grid-cols-2 gap-4">
-                <ASRStatCard label="CHALLENGES" value={regionalSkills.length} />
-                <ASRStatCard
-                  label="SENDS"
-                  value={regionalSkills.reduce((sum, c) => sum + (c.sends || 0), 0)}
+            <InspectorTabContainer tight>
+              <div className="flex items-center justify-between gap-2">
+                <SectionTitle noPadding>REGIONAL CHALLENGES</SectionTitle>
+                <InspectorSortMenu
+                  theme={theme}
+                  ariaLabel="Sort regional challenges"
+                  value={skillSort}
+                  direction={sortDir}
+                  onSelect={(next) => updateSort(next, "desc")}
+                  onToggleDirection={() =>
+                    updateSort(skillSort, sortDir === "desc" ? "asc" : "desc")
+                  }
+                  options={[
+                    {
+                      value: "sends",
+                      label: "SENDS",
+                      desc: "Most verified sends",
+                    },
+                    {
+                      value: "level",
+                      label: "LEVEL",
+                      desc: "Highest challenge level",
+                    },
+                  ]}
                 />
               </div>
 
-              <div className="flex flex-col gap-4 mt-4 mb-8">
-                {regionalSkills.length > 0 ? (
-                  <ASRRankList
-                    athletes={regionalSkills}
-                    valueLabel="SENDS"
-                    onEntityClick={onEntityClick}
-                    dataContext={dataContext}
-                    hideSubtitle={true}
-                    entityType="challenge"
-                  />
-                ) : (
-                  <ASREmptyState
-                    theme={theme}
-                    title="NO REGIONAL CHALLENGES"
-                    message="THERE ARE NO OFFICIAL CHALLENGES REGISTERED IN THIS LOCATION YET."
-                  />
-                )}
-              </div>
+              {regionalSkills.length > 0 ? (
+                <ASRRankList
+                  athletes={regionalSkills}
+                  valueLabel={skillSort === "level" ? "LVL" : "SENDS"}
+                  onEntityClick={onEntityClick}
+                  dataContext={dataContext}
+                  hideSubtitle={true}
+                  entityType="challenge"
+                />
+              ) : (
+                <ASREmptyState
+                  theme={theme}
+                  title="NO REGIONAL CHALLENGES"
+                  message="No official challenges are registered in this location for this division yet."
+                  actionLabel={
+                    contentMode !== "all-time" ? "VIEW ALL-TIME" : undefined
+                  }
+                  onAction={
+                    contentMode !== "all-time"
+                      ? () => handleModeChange("all-time")
+                      : undefined
+                  }
+                />
+              )}
             </InspectorTabContainer>
           )}
+
+          <div className="px-4 pt-2 pb-4">
+            <CompactPromoFooter
+              scope="page"
+              entityKey={`region:${regionNameStr}`}
+              entityKind="region"
+              entityName={regionNameStr}
+              entitySlug={slugify(regionNameStr)}
+              entityCountry={region.country || computedFlagInfo.name}
+              entityLocation={regionNameStr}
+              theme={theme}
+            />
+          </div>
         </div>
       </div>
     );

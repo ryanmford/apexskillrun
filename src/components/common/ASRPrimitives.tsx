@@ -1,0 +1,927 @@
+import React, { useState, useEffect, useRef, useMemo } from "react";
+import {
+  ArrowUpRight,
+  MapPin,
+  Network,
+  ArrowUp,
+  ArrowDown,
+  ChevronDown,
+  Check,
+  UploadCloud,
+  Zap,
+  Globe,
+  TrendingUp,
+  Dumbbell,
+  ShoppingBag,
+  Compass,
+} from "lucide-react";
+import { cn, trackEvent } from "../../lib/asr-utils";
+import {
+  getAdoptChallengeHref,
+  getEligiblePromos,
+  pickRandomPromo,
+  type PromoAccent,
+  type PromoIconName,
+  type PromoId,
+  type PromoScope,
+} from "../../lib/promo-policy";
+import { useAppStore } from "../../store/useAppStore";
+
+export interface KpiStripItem {
+  label: string;
+  value: string | number | React.ReactNode;
+  hint?: string;
+  accentClass?: string;
+  onClick?: () => void;
+  active?: boolean;
+}
+
+export const CompactKpiStrip = React.memo(
+  ({
+    items,
+    theme,
+    className,
+  }: {
+    items: KpiStripItem[];
+    theme: "light" | "dark";
+    className?: string;
+  }) => {
+    const [activeHint, setActiveHint] = useState<string | null>(null);
+    const isDark = theme === "dark";
+    const resolvedHint = activeHint
+      ? items.find((i) => i.label === activeHint && i.hint)?.hint || null
+      : null;
+
+    return (
+      <div className={cn("flex flex-col", className)}>
+        <div
+          className={cn(
+            "grid border rounded-2xl overflow-hidden divide-x",
+            items.length === 2
+              ? "grid-cols-2"
+              : items.length === 3
+                ? "grid-cols-3"
+                : "grid-cols-4",
+            isDark
+              ? "bg-zinc-950/70 border-white/[0.08] divide-white/[0.06]"
+              : "bg-zinc-50/80 border-black/[0.08] divide-black/[0.06]",
+          )}
+        >
+          {items.map((item) => {
+            const hasAction = Boolean(item.onClick);
+            const hasHintOnly = !hasAction && Boolean(item.hint);
+            const clickable = hasAction || hasHintOnly;
+            const isSelected = hasAction
+              ? Boolean(item.active)
+              : activeHint === item.label;
+
+            const inner = (
+              <>
+                <span
+                  className={cn(
+                    "text-[10px] font-black uppercase tracking-[0.14em] leading-none truncate max-w-full transition-colors",
+                    item.active
+                      ? "text-purple-500"
+                      : hasAction
+                        ? isDark
+                          ? "text-zinc-400 group-hover:text-zinc-200 underline decoration-zinc-700 underline-offset-4"
+                          : "text-zinc-600 group-hover:text-zinc-900 underline decoration-zinc-300 underline-offset-4"
+                        : "text-zinc-500",
+                    hasHintOnly &&
+                      (isDark
+                        ? "underline decoration-dotted decoration-zinc-700 underline-offset-4"
+                        : "underline decoration-dotted decoration-zinc-300 underline-offset-4"),
+                  )}
+                >
+                  {item.label}
+                </span>
+                <span
+                  className={cn(
+                    "text-[15px] sm:text-base font-black tabular-nums tracking-tight leading-none mt-1.5 truncate max-w-full",
+                    item.accentClass ||
+                      (isDark ? "text-white" : "text-zinc-950"),
+                  )}
+                >
+                  {item.value}
+                </span>
+                {item.active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute bottom-0 inset-x-3 h-[2px] rounded-full bg-purple-500"
+                  />
+                )}
+              </>
+            );
+
+            if (clickable) {
+              return (
+                <button
+                  key={item.label}
+                  type="button"
+                  title={item.hint}
+                  onClick={() => {
+                    if (item.onClick) {
+                      setActiveHint(null);
+                      item.onClick();
+                    } else if (item.hint) {
+                      setActiveHint((prev) =>
+                        prev === item.label ? null : item.label,
+                      );
+                    }
+                  }}
+                  aria-pressed={hasAction ? Boolean(item.active) : undefined}
+                  aria-expanded={
+                    hasHintOnly ? activeHint === item.label : undefined
+                  }
+                  className={cn(
+                    "group relative flex flex-col items-center justify-center py-3 px-2 min-h-[58px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500 cursor-pointer",
+                    isSelected
+                      ? isDark
+                        ? "bg-white/[0.04]"
+                        : "bg-black/[0.03]"
+                      : isDark
+                        ? "hover:bg-white/[0.03]"
+                        : "hover:bg-black/[0.02]",
+                  )}
+                >
+                  {inner}
+                </button>
+              );
+            }
+
+            return (
+              <div
+                key={item.label}
+                title={item.hint}
+                className="relative flex flex-col items-center justify-center py-3 px-2 min-h-[58px]"
+              >
+                {inner}
+              </div>
+            );
+          })}
+        </div>
+        {resolvedHint && activeHint && (
+          <div
+            className={cn(
+              "mt-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold flex items-center justify-between gap-2",
+              isDark
+                ? "bg-zinc-900/90 text-zinc-300 border border-white/[0.06]"
+                : "bg-zinc-100 text-zinc-700 border border-black/[0.06]",
+            )}
+          >
+            <span>
+              <strong className="uppercase tracking-wider mr-1.5">
+                {activeHint}:
+              </strong>
+              {resolvedHint}
+            </span>
+            <button
+              type="button"
+              onClick={() => setActiveHint(null)}
+              className="min-h-[44px] min-w-[44px] -my-2 -mr-2 flex items-center justify-center text-[10px] font-black uppercase tracking-wider opacity-60 hover:opacity-100 shrink-0 cursor-pointer rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+            >
+              OK
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  },
+);
+
+export interface CompactPromoFooterProps {
+  scope: PromoScope;
+  entityKey?: string;
+  entityKind?: "player" | "setter" | "challenge" | "gym" | "team" | "region";
+  entityName?: string;
+  entitySlug?: string;
+  entityCountry?: string;
+  entityState?: string;
+  entityLocation?: string;
+  hasPaidSponsor?: boolean;
+  isCertifiedSetter?: boolean;
+  onSubmitSend?: () => void;
+  theme: "light" | "dark";
+  className?: string;
+}
+
+const PROMO_ICON_MAP: Record<PromoIconName, React.ReactNode> = {
+  upload: <UploadCloud size={15} />,
+  network: <Network size={15} />,
+  "map-pin": <MapPin size={15} />,
+  zap: <Zap size={15} />,
+  globe: <Globe size={15} />,
+  "trending-up": <TrendingUp size={15} />,
+  dumbbell: <Dumbbell size={15} />,
+  "shopping-bag": <ShoppingBag size={15} />,
+  compass: <Compass size={15} />,
+};
+
+const PROMO_ACCENT_STYLES: Record<
+  PromoAccent,
+  { badge: string; hoverDark: string; hoverLight: string; ctaText: string }
+> = {
+  purple: {
+    badge: "bg-purple-500/12 text-purple-500",
+    hoverDark: "hover:border-purple-500/35 hover:bg-purple-500/[0.05]",
+    hoverLight: "hover:border-purple-500/40 hover:bg-purple-50/60",
+    ctaText: "text-purple-500",
+  },
+  blue: {
+    badge: "bg-blue-500/12 text-blue-500",
+    hoverDark: "hover:border-blue-500/35 hover:bg-blue-500/[0.05]",
+    hoverLight: "hover:border-blue-500/40 hover:bg-blue-50/60",
+    ctaText: "text-blue-500",
+  },
+  emerald: {
+    badge: "bg-emerald-500/12 text-emerald-500",
+    hoverDark: "hover:border-emerald-500/35 hover:bg-emerald-500/[0.05]",
+    hoverLight: "hover:border-emerald-500/40 hover:bg-emerald-50/60",
+    ctaText: "text-emerald-500",
+  },
+  amber: {
+    badge: "bg-amber-500/12 text-amber-500",
+    hoverDark: "hover:border-amber-500/35 hover:bg-amber-500/[0.05]",
+    hoverLight: "hover:border-amber-500/40 hover:bg-amber-50/60",
+    ctaText: "text-amber-500",
+  },
+  zinc: {
+    badge: "bg-zinc-500/12 text-zinc-500 dark:text-zinc-300",
+    hoverDark: "hover:border-white/20 hover:bg-white/[0.03]",
+    hoverLight: "hover:border-black/20 hover:bg-zinc-100/70",
+    ctaText: "text-zinc-500 dark:text-zinc-300",
+  },
+};
+
+export const AdoptChallengeStrip = React.memo(
+  ({
+    challengeName,
+    theme,
+    className,
+  }: {
+    challengeName?: string;
+    theme: "light" | "dark";
+    className?: string;
+  }) => {
+    const isDark = theme === "dark";
+    const href = getAdoptChallengeHref(challengeName);
+
+    return (
+      <a
+        href={href}
+        onClick={() => {
+          trackEvent("outbound_click", {
+            link_url: href,
+            link_type: "promo_adopt_challenge",
+            promo_scope: "challenge",
+          });
+        }}
+        className={cn(
+          "w-full min-h-[44px] px-3.5 py-2 rounded-xl border flex items-center justify-between gap-2.5 transition-colors group outline-none focus-visible:ring-2 focus-visible:ring-amber-500",
+          isDark
+            ? "bg-amber-500/[0.06] border-amber-500/20 hover:bg-amber-500/[0.11] hover:border-amber-500/35"
+            : "bg-amber-50/75 border-amber-500/25 hover:bg-amber-100/70 hover:border-amber-500/40",
+          className,
+        )}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <span
+            className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0"
+            aria-hidden="true"
+          />
+          <span
+            className={cn(
+              "text-[11px] font-black uppercase tracking-wider truncate",
+              isDark ? "text-zinc-100" : "text-zinc-900",
+            )}
+          >
+            Adopt This Challenge
+          </span>
+          <span className="hidden sm:inline text-[11px] opacity-55 truncate">
+            · Fund upkeep &amp; showcase your brand
+          </span>
+        </div>
+        <span className="text-[10px] font-black uppercase tracking-wider text-amber-500 inline-flex items-center gap-1 shrink-0">
+          <span>Inquire</span>
+          <ArrowUpRight size={13} />
+        </span>
+      </a>
+    );
+  },
+);
+
+const CompactPromoFooterInner = React.memo(
+  ({
+    scope,
+    entityKind,
+    entityName,
+    entitySlug,
+    entityCountry,
+    entityState,
+    entityLocation,
+    hasPaidSponsor,
+    isCertifiedSetter,
+    onSubmitSend,
+    theme,
+    className,
+  }: Omit<CompactPromoFooterProps, "entityKey">) => {
+    const openSubmitModal = useAppStore((s) => s.openSubmitModal);
+    const userLocation = useAppStore((s) => s.userLocation);
+    const isDark = theme === "dark";
+
+    const [chosenId] = useState<PromoId>(
+      () =>
+        pickRandomPromo({
+          scope,
+          theme,
+          entityKind,
+          entityName,
+          entitySlug,
+          entityCountry,
+          entityState,
+          entityLocation,
+          userLocation,
+          hasPaidSponsor,
+          isCertifiedSetter,
+        }).id,
+    );
+
+    const promo = useMemo(() => {
+      const eligible = getEligiblePromos({
+        scope,
+        theme,
+        entityKind,
+        entityName,
+        entitySlug,
+        entityCountry,
+        entityState,
+        entityLocation,
+        userLocation,
+        hasPaidSponsor,
+        isCertifiedSetter,
+      });
+      return eligible.find((p) => p.id === chosenId) || eligible[0];
+    }, [
+      chosenId,
+      scope,
+      theme,
+      entityKind,
+      entityName,
+      entitySlug,
+      entityCountry,
+      entityState,
+      entityLocation,
+      userLocation,
+      hasPaidSponsor,
+      isCertifiedSetter,
+    ]);
+
+    if (!promo) return null;
+
+    const accent = PROMO_ACCENT_STYLES[promo.accent];
+    const baseClasses = cn(
+      "w-full min-h-[52px] px-3.5 py-3 rounded-xl border flex items-center justify-between gap-3 transition-colors group text-left outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+      isDark
+        ? cn("bg-zinc-950/70 border-white/[0.08]", accent.hoverDark)
+        : cn("bg-zinc-50 border-black/[0.08]", accent.hoverLight),
+      className,
+    );
+
+    const innerContent = (
+      <>
+        <div className="flex items-center gap-3 min-w-0">
+          <div
+            className={cn(
+              "w-8 h-8 rounded-lg flex items-center justify-center shrink-0",
+              accent.badge,
+            )}
+          >
+            {PROMO_ICON_MAP[promo.icon]}
+          </div>
+          <div className="flex flex-col min-w-0">
+            <span
+              className={cn(
+                "text-xs font-black uppercase tracking-tight truncate",
+                isDark ? "text-zinc-100" : "text-zinc-900",
+              )}
+            >
+              {promo.title}
+            </span>
+            <span className="text-[11px] opacity-60 truncate">
+              {promo.subtitle}
+            </span>
+          </div>
+        </div>
+        {promo.ctaLabel ? (
+          <span
+            className={cn(
+              "text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1 shrink-0",
+              accent.ctaText,
+            )}
+          >
+            <span>{promo.ctaLabel}</span>
+            <ArrowUpRight size={13} />
+          </span>
+        ) : (
+          <ArrowUpRight
+            size={15}
+            className="opacity-50 group-hover:opacity-100 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0"
+          />
+        )}
+      </>
+    );
+
+    if (promo.action === "submit") {
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            trackEvent("promo_click", {
+              promo_id: promo.id,
+              promo_scope: scope,
+            });
+            if (onSubmitSend) {
+              onSubmitSend();
+            } else {
+              openSubmitModal();
+            }
+          }}
+          className={cn(baseClasses, "cursor-pointer")}
+        >
+          {innerContent}
+        </button>
+      );
+    }
+
+    const href = promo.href || "#";
+    const isMailto = href.startsWith("mailto:");
+
+    return (
+      <a
+        href={href}
+        target={isMailto ? undefined : "_blank"}
+        rel={isMailto ? undefined : "noopener noreferrer"}
+        onClick={() => {
+          trackEvent("outbound_click", {
+            link_url: href,
+            link_type: promo.analyticsType,
+            promo_scope: scope,
+          });
+        }}
+        className={baseClasses}
+      >
+        {innerContent}
+      </a>
+    );
+  },
+);
+
+export const CompactPromoFooter = React.memo(
+  ({ entityKey, ...rest }: CompactPromoFooterProps) => {
+    const rotationKey = `${rest.scope}|${entityKey || ""}|${rest.hasPaidSponsor ? "1" : "0"}`;
+    return <CompactPromoFooterInner key={rotationKey} {...rest} />;
+  },
+);
+
+export const SectionTitle = React.memo(
+  ({
+    children,
+    className,
+    noPadding,
+  }: {
+    children: React.ReactNode;
+    className?: string;
+    noPadding?: boolean;
+  }) => (
+    <span
+      className={cn(
+        "text-[11px] font-black uppercase tracking-[0.16em] text-zinc-500",
+        !noPadding && "pl-0.5",
+        className,
+      )}
+    >
+      {children}
+    </span>
+  ),
+);
+
+export interface SegmentedOption<T extends string> {
+  value: T;
+  label: React.ReactNode;
+  ariaLabel?: string;
+}
+
+export function InspectorSegmentedControl<T extends string>({
+  options,
+  value,
+  onChange,
+  theme,
+  ariaLabel,
+  className,
+  fullWidth = false,
+  roleVariant = "group",
+}: {
+  options: ReadonlyArray<SegmentedOption<T>>;
+  value: T;
+  onChange: (next: T) => void;
+  theme: "light" | "dark";
+  ariaLabel: string;
+  className?: string;
+  fullWidth?: boolean;
+  roleVariant?: "group" | "tablist";
+}) {
+  const isDark = theme === "dark";
+  const isTablist = roleVariant === "tablist";
+  const btnRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const handleKeyDown = (e: React.KeyboardEvent, idx: number) => {
+    if (!isTablist || options.length < 2) return;
+    let nextIdx = -1;
+    if (e.key === "ArrowRight") nextIdx = (idx + 1) % options.length;
+    else if (e.key === "ArrowLeft")
+      nextIdx = (idx - 1 + options.length) % options.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = options.length - 1;
+    if (nextIdx !== -1) {
+      e.preventDefault();
+      onChange(options[nextIdx].value);
+      btnRefs.current[nextIdx]?.focus();
+    }
+  };
+
+  return (
+    <div
+      role={isTablist ? "tablist" : "group"}
+      aria-label={ariaLabel}
+      className={cn(
+        "items-center rounded-xl p-0.5 border",
+        fullWidth ? "flex w-full" : "inline-flex",
+        isDark
+          ? "bg-zinc-900 border-white/[0.08]"
+          : "bg-zinc-100 border-black/[0.08]",
+        className,
+      )}
+    >
+      {options.map((opt, idx) => {
+        const isActive = value === opt.value;
+        return (
+          <button
+            key={opt.value}
+            ref={(el) => {
+              btnRefs.current[idx] = el;
+            }}
+            type="button"
+            role={isTablist ? "tab" : undefined}
+            aria-selected={isTablist ? isActive : undefined}
+            aria-pressed={!isTablist ? isActive : undefined}
+            tabIndex={isTablist ? (isActive ? 0 : -1) : undefined}
+            aria-label={opt.ariaLabel}
+            onClick={() => onChange(opt.value)}
+            onKeyDown={(e) => handleKeyDown(e, idx)}
+            className={cn(
+              "px-2.5 sm:px-3 min-h-[44px] sm:min-h-[36px] rounded-[10px] text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-purple-500 truncate",
+              fullWidth && "flex-1 min-w-0 flex items-center justify-center",
+              isActive
+                ? isDark
+                  ? "bg-white text-black shadow-xs"
+                  : "bg-zinc-900 text-white shadow-xs"
+                : isDark
+                  ? "text-zinc-400 hover:text-white"
+                  : "text-zinc-600 hover:text-zinc-950",
+            )}
+          >
+            {opt.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export interface InspectorSpecItem {
+  label: string;
+  value: React.ReactNode;
+  fullWidth?: boolean;
+}
+
+export const InspectorSpecGrid = React.memo(
+  ({
+    items,
+    theme,
+    className,
+  }: {
+    items: ReadonlyArray<InspectorSpecItem>;
+    theme: "light" | "dark";
+    className?: string;
+  }) => {
+    const isDark = theme === "dark";
+    if (!items?.length) return null;
+    const regular = items.filter((item) => !item.fullWidth);
+    const wide = items.filter((item) => item.fullWidth);
+
+    return (
+      <div
+        className={cn(
+          "rounded-2xl border overflow-hidden",
+          isDark
+            ? "bg-zinc-950/70 border-white/[0.08]"
+            : "bg-zinc-50/80 border-black/[0.08]",
+          className,
+        )}
+      >
+        {regular.length > 0 && (
+          <div className="grid grid-cols-2">
+            {regular.map((item, idx) => {
+              const isLeftCol = idx % 2 === 0;
+              const isOddTotal = regular.length % 2 === 1;
+              const isOrphanLast = isOddTotal && idx === regular.length - 1;
+              const isLastRow =
+                wide.length === 0 &&
+                (isOrphanLast || idx >= regular.length - (isOddTotal ? 1 : 2));
+              return (
+                <div
+                  key={item.label}
+                  className={cn(
+                    "px-3.5 py-2.5 flex flex-col gap-0.5 min-w-0",
+                    isOrphanLast && "col-span-2",
+                    isLeftCol &&
+                      !isOrphanLast &&
+                      (isDark
+                        ? "border-r border-white/[0.06]"
+                        : "border-r border-black/[0.06]"),
+                    !isLastRow &&
+                      (isDark
+                        ? "border-b border-white/[0.06]"
+                        : "border-b border-black/[0.06]"),
+                  )}
+                >
+                  <span className="text-[10px] font-black uppercase tracking-[0.14em] text-zinc-500 truncate">
+                    {item.label}
+                  </span>
+                  <span
+                    className={cn(
+                      "text-sm font-black uppercase tracking-tight tabular-nums break-words",
+                      isDark ? "text-zinc-100" : "text-zinc-900",
+                    )}
+                  >
+                    {item.value}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {wide.length > 0 && (
+          <div
+            className={cn(
+              "divide-y",
+              isDark ? "divide-white/[0.06]" : "divide-black/[0.06]",
+            )}
+          >
+            {wide.map((item) => (
+              <div
+                key={item.label}
+                className="px-3.5 py-2.5 flex flex-col gap-0.5 min-w-0"
+              >
+                <span className="text-[10px] font-black uppercase tracking-[0.14em] text-zinc-500">
+                  {item.label}
+                </span>
+                <span
+                  className={cn(
+                    "text-sm font-black uppercase tracking-tight break-words",
+                    isDark ? "text-zinc-100" : "text-zinc-900",
+                  )}
+                >
+                  {item.value}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  },
+);
+
+export interface InspectorSortOption<T extends string> {
+  value: T;
+  label: string;
+  desc?: string;
+}
+
+export function InspectorSortMenu<T extends string>({
+  options,
+  value,
+  direction,
+  onSelect,
+  onToggleDirection,
+  theme,
+  ariaLabel = "Sort order",
+}: {
+  options: ReadonlyArray<InspectorSortOption<T>>;
+  value: T;
+  direction: "asc" | "desc";
+  onSelect: (next: T) => void;
+  onToggleDirection: () => void;
+  theme: "light" | "dark";
+  ariaLabel?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [alignLeft, setAlignLeft] = useState(false);
+  const [openUpward, setOpenUpward] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const isDark = theme === "dark";
+
+  const activeLabel =
+    options.find((o) => o.value === value)?.label || String(value);
+
+  const openMenu = (focusFirst = false) => {
+    if (containerRef.current) {
+      const rect = containerRef.current.getBoundingClientRect();
+      setAlignLeft(rect.right < 224);
+      setOpenUpward(window.innerHeight - rect.bottom < 220 && rect.top > 220);
+    }
+    setOpen(true);
+    if (focusFirst) {
+      requestAnimationFrame(() => {
+        const activeIdx = Math.max(
+          0,
+          options.findIndex((o) => o.value === value),
+        );
+        itemRefs.current[activeIdx]?.focus();
+      });
+    }
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(e.target as Node)
+      ) {
+        setOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown, true);
+    };
+  }, [open]);
+
+  const handleMenuKeyDown = (e: React.KeyboardEvent, idx: number) => {
+    if (options.length === 0) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      itemRefs.current[(idx + 1) % options.length]?.focus();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      itemRefs.current[(idx - 1 + options.length) % options.length]?.focus();
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      itemRefs.current[0]?.focus();
+    } else if (e.key === "End") {
+      e.preventDefault();
+      itemRefs.current[options.length - 1]?.focus();
+    }
+  };
+
+  return (
+    <div ref={containerRef} className="relative flex items-center shrink-0">
+      <div
+        className={cn(
+          "inline-flex items-center rounded-xl border overflow-hidden",
+          isDark
+            ? "bg-zinc-900 border-white/[0.08]"
+            : "bg-zinc-100 border-black/[0.08]",
+        )}
+      >
+        <button
+          ref={triggerRef}
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-label={`${ariaLabel}: ${activeLabel}`}
+          onClick={() => (open ? setOpen(false) : openMenu(false))}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              openMenu(true);
+            }
+          }}
+          className={cn(
+            "pl-2.5 pr-2 min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500",
+            isDark
+              ? "text-zinc-200 hover:bg-white/[0.06]"
+              : "text-zinc-800 hover:bg-black/[0.05]",
+          )}
+        >
+          <span>{activeLabel}</span>
+          <ChevronDown
+            size={12}
+            className={cn(
+              "opacity-60 transition-transform duration-150",
+              open && "rotate-180",
+            )}
+          />
+        </button>
+        <button
+          type="button"
+          onClick={onToggleDirection}
+          aria-label={`Sort direction: ${direction === "asc" ? "ascending" : "descending"}`}
+          title={direction === "asc" ? "Ascending" : "Descending"}
+          className={cn(
+            "min-w-[40px] sm:min-w-[34px] min-h-[44px] sm:min-h-[36px] flex items-center justify-center border-l transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500",
+            isDark
+              ? "border-white/[0.08] text-zinc-300 hover:bg-white/[0.06]"
+              : "border-black/[0.08] text-zinc-700 hover:bg-black/[0.05]",
+          )}
+        >
+          {direction === "asc" ? (
+            <ArrowUp size={13} strokeWidth={2.5} />
+          ) : (
+            <ArrowDown size={13} strokeWidth={2.5} />
+          )}
+        </button>
+      </div>
+      {open && (
+        <div
+          role="menu"
+          aria-label={ariaLabel}
+          className={cn(
+            "absolute z-50 min-w-[208px] rounded-2xl border p-1.5 shadow-2xl asr-fade-in",
+            openUpward ? "bottom-full mb-1.5" : "top-full mt-1.5",
+            alignLeft ? "left-0" : "right-0",
+            isDark
+              ? "bg-zinc-950 border-white/15"
+              : "bg-white border-black/12",
+          )}
+        >
+          {options.map((opt, idx) => {
+            const isSelected = value === opt.value;
+            return (
+              <button
+                key={opt.value}
+                ref={(el) => {
+                  itemRefs.current[idx] = el;
+                }}
+                type="button"
+                role="menuitemradio"
+                aria-checked={isSelected}
+                onKeyDown={(e) => handleMenuKeyDown(e, idx)}
+                onClick={() => {
+                  if (!isSelected) {
+                    onSelect(opt.value);
+                  }
+                  setOpen(false);
+                  triggerRef.current?.focus();
+                }}
+                className={cn(
+                  "w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center justify-between gap-3 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                  isSelected
+                    ? isDark
+                      ? "bg-white text-black"
+                      : "bg-zinc-900 text-white"
+                    : isDark
+                      ? "text-zinc-200 hover:bg-white/[0.07]"
+                      : "text-zinc-800 hover:bg-black/[0.05]",
+                )}
+              >
+                <div className="flex flex-col min-w-0">
+                  <span className="text-[11px] font-black uppercase tracking-wider leading-tight">
+                    {opt.label}
+                  </span>
+                  {opt.desc && (
+                    <span
+                      className={cn(
+                        "text-[10px] font-medium leading-tight mt-0.5 truncate",
+                        isSelected ? "opacity-75" : "opacity-55",
+                      )}
+                    >
+                      {opt.desc}
+                    </span>
+                  )}
+                </div>
+                {isSelected && (
+                  <Check size={14} strokeWidth={3} className="shrink-0" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

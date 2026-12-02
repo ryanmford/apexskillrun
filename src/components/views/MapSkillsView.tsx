@@ -1,12 +1,13 @@
 import React, { useMemo, startTransition, useRef } from "react";
 import { useSearchParams, useLocation } from "react-router-dom";
-import { ASRDataTable } from "../list/ASRDataTable";
+import { ASRDataTable, type ASRDataTableRef } from "../list/ASRDataTable";
 import { ErrorBoundary } from "../common/ErrorBoundary";
 import { ASRBottomSheet } from "../common/ASRBottomSheet";
 import { PlayerProfile, SkillData } from "../../types";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppNavigation, useSkillList, useURLState } from "../../hooks/useDerivedData";
 import { useDebounce } from "../../hooks/useDataHooks";
+import { fetchPlayerDetail } from "../../hooks/useASRData";
 import { useAppStore } from "../../store/useAppStore";
 import {
   cn,
@@ -102,8 +103,8 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
   const cityParam = searchParams.get("city") || "";
 
   const [isSidebarOpen, setIsSidebarOpen] = React.useState(true);
-  const listRefDesktop = useRef<HTMLDivElement | null>(null);
-  const listRefMobile = useRef<HTMLDivElement | null>(null);
+  const listRefDesktop = useRef<ASRDataTableRef | null>(null);
+  const listRefMobile = useRef<ASRDataTableRef | null>(null);
   const scrollContainerRefDesktop = React.useRef<HTMLDivElement>(null);
   const scrollContainerRefMobile = React.useRef<HTMLDivElement>(null);
   const mapRef = useRef<ASRMapHandle | null>(null);
@@ -140,12 +141,13 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
       startTransition(() => {
         setSearchParams(
           (prev) => {
+            const next = new URLSearchParams(prev);
             if (nextMode === "all") {
-              prev.delete("filter");
+              next.delete("filter");
             } else {
-              prev.set("filter", nextMode);
+              next.set("filter", nextMode);
             }
-            return prev;
+            return next;
           },
           { replace: true, state: location.state },
         );
@@ -154,10 +156,16 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
     [setMapFilterMode, setSearchParams, location.state],
   );
 
+  const snapshotKind = useDataStore(s => s.snapshotKind);
+  const hydratedPlayers = useDataStore(s => s.hydratedPlayers);
   const playerList_M_AT = useDataStore(s => s.playerList_M_AT);
   const playerList_F_AT = useDataStore(s => s.playerList_F_AT);
+  const playerList_M_2026 = useDataStore(s => s.playerList_M_2026);
+  const playerList_F_2026 = useDataStore(s => s.playerList_F_2026);
   const atPerfs = useDataStore(s => s.atPerfs);
+  const season26Perfs = useDataStore(s => s.season26Perfs);
   const lbAT = useDataStore(s => s.lbAT);
+  const lbSeason26 = useDataStore(s => s.lbSeason26);
   const cMet = useDataStore(s => s.cMet);
   const setterMet = useDataStore(s => s.setterMet);
   const atMet = useDataStore(s => s.atMet);
@@ -184,8 +192,9 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
       startTransition(() => {
         setSearchParams(
           (prev) => {
-            prev.delete(key);
-            return prev;
+            const next = new URLSearchParams(prev);
+            next.delete(key);
+            return next;
           },
           { replace: true, state: location.state },
         );
@@ -193,6 +202,14 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
     },
     [setSearchParams, location.state],
   );
+
+  // Hydrate pinned player's perfs automatically when running on directory snapshot
+  React.useEffect(() => {
+    if (!pinnedPlayerKey || snapshotKind !== "directory") return;
+    const normKey = normalizeName(pinnedPlayerKey);
+    if (!normKey || hydratedPlayers[normKey]) return;
+    fetchPlayerDetail(pinnedPlayerKey).catch(() => {});
+  }, [pinnedPlayerKey, snapshotKind, hydratedPlayers]);
 
   const {
     pinnedPlayerName,
@@ -212,10 +229,20 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
         remainingToQualify: 0,
       };
     }
-    const all = [...(playerList_M_AT || []), ...(playerList_F_AT || [])];
-    const player = all.find(
-      (p: PlayerProfile) => p && !p.isDivider && (p.pKey === pinnedPlayerKey || p.name === pinnedPlayerKey),
-    );
+
+    const divPlayers =
+      eventType === "2026"
+        ? [...(playerList_M_2026 || []), ...(playerList_F_2026 || [])]
+        : [...(playerList_M_AT || []), ...(playerList_F_AT || [])];
+    const allPlayers = [...(playerList_M_AT || []), ...(playerList_F_AT || [])];
+
+    const matchPlayer = (list: PlayerProfile[]) =>
+      list.find(
+        (p: PlayerProfile) => p && !p.isDivider && (p.pKey === pinnedPlayerKey || p.name === pinnedPlayerKey),
+      );
+
+    const divPlayer = matchPlayer(divPlayers);
+    const player = divPlayer || matchPlayer(allPlayers);
     if (!player) {
       return {
         pinnedPlayerName: null,
@@ -226,10 +253,14 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
         remainingToQualify: 0,
       };
     }
+
+    const activePerfs = eventType === "2026" ? season26Perfs : atPerfs;
+    const activeLb = eventType === "2026" ? lbSeason26 : lbAT;
+
     const { cleared, scores } = extractPlayerClearedSkills(
       player.pKey,
-      atPerfs,
-      lbAT,
+      activePerfs,
+      activeLb,
       cMet,
     );
     const upgrade = computeRatingUpgradeMetrics(scores);
@@ -243,7 +274,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
       const delta = upgrade.simulateNewSendDelta(lvl);
       if (delta > 0) deltaMap.set(upper, delta);
     });
-    const uniqueCount = Math.max(player.challenges || 0, cleared.size);
+    const uniqueCount = Math.max(divPlayer?.challenges || 0, cleared.size);
     return {
       pinnedPlayerName: player.name as string,
       pinnedPlayerObj: player,
@@ -252,7 +283,20 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
       pinnedUniqueCount: uniqueCount,
       remainingToQualify: Math.max(0, 3 - uniqueCount),
     };
-  }, [pinnedPlayerKey, playerList_M_AT, playerList_F_AT, atPerfs, lbAT, cMet, skillList]);
+  }, [
+    pinnedPlayerKey,
+    eventType,
+    playerList_M_AT,
+    playerList_F_AT,
+    playerList_M_2026,
+    playerList_F_2026,
+    atPerfs,
+    season26Perfs,
+    lbAT,
+    lbSeason26,
+    cMet,
+    skillList,
+  ]);
 
   const sortMode: MapSortMode =
     (rawSort === "nearest" || (!rawSort && skillSortMode === "nearest")) && userLocation
@@ -271,15 +315,17 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
       if (skillSortMode === "nearest" && rawSort !== "nearest") {
         startTransition(() => {
           setSearchParams(prev => {
-            prev.set("sort", "nearest");
-            return prev;
+            const next = new URLSearchParams(prev);
+            next.set("sort", "nearest");
+            return next;
           }, { replace: true, state: location.state });
         });
       } else if (skillSortMode === "runs" && rawSort === "nearest") {
         startTransition(() => {
           setSearchParams(prev => {
-            prev.delete("sort");
-            return prev;
+            const next = new URLSearchParams(prev);
+            next.delete("sort");
+            return next;
           }, { replace: true, state: location.state });
         });
       }
@@ -331,19 +377,20 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
     });
   }, [validSkillList, userLocation, clearedSet, upgradeDeltaMap]);
 
-  const runKey = isAllTimeContext ? "totalAllTimeRuns" : (eventType === "2026" ? "season26Runs" : eventType === "open" ? "openRuns" : "totalAllTimeRuns");
+  const runKey = isAllTimeContext ? "totalAllTimeRuns" : (eventType === "2026" ? "season26Runs" : "totalAllTimeRuns");
 
   const setSearch = (val: string) => {
     startTransition(() => {
       setSearchParams(prev => {
+        const next = new URLSearchParams(prev);
         if (val) {
-          prev.set(searchKey, val);
-          prev.delete("q");
+          next.set(searchKey, val);
+          next.delete("q");
         } else {
-          prev.delete(searchKey);
-          prev.delete("q");
+          next.delete(searchKey);
+          next.delete("q");
         }
-        return prev;
+        return next;
       }, { replace: true, state: location.state });
     });
   };
@@ -351,14 +398,15 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
   const setRatingFilter = React.useCallback((clickedTier: SkillRatingTierId) => {
     startTransition(() => {
       setSearchParams(prev => {
-        const current = prev.get("rating") || "all";
+        const next = new URLSearchParams(prev);
+        const current = next.get("rating") || "all";
         const nextVal = toggleRatingTierParam(current, clickedTier);
         if (nextVal === "all") {
-          prev.delete("rating");
+          next.delete("rating");
         } else {
-          prev.set("rating", nextVal);
+          next.set("rating", nextVal);
         }
-        return prev;
+        return next;
       }, { replace: true, state: location.state });
     });
     if (typeof window !== "undefined" && window.innerWidth < 768) {
@@ -374,12 +422,13 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
     }
     startTransition(() => {
       setSearchParams(prev => {
+        const next = new URLSearchParams(prev);
         if (nextSort === "sends_desc") {
-          prev.delete("sort");
+          next.delete("sort");
         } else {
-          prev.set("sort", nextSort);
+          next.set("sort", nextSort);
         }
-        return prev;
+        return next;
       }, { replace: true, state: location.state });
     });
     if (typeof window !== "undefined" && window.innerWidth < 768) {
@@ -408,16 +457,17 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
     setMapFilterMode("all");
     startTransition(() => {
       setSearchParams(prev => {
-        prev.delete(searchKey);
-        prev.delete("q");
-        prev.delete("rating");
-        prev.delete("tier");
-        prev.delete("minLvl");
-        prev.delete("setter");
-        prev.delete("country");
-        prev.delete("city");
-        prev.delete("filter");
-        return prev;
+        const next = new URLSearchParams(prev);
+        next.delete(searchKey);
+        next.delete("q");
+        next.delete("rating");
+        next.delete("tier");
+        next.delete("minLvl");
+        next.delete("setter");
+        next.delete("country");
+        next.delete("city");
+        next.delete("filter");
+        return next;
       }, { replace: true, state: location.state });
     });
   }, [setActiveSkillId, setMapFilterMode, setSearchParams, location.state, searchKey]);
@@ -491,17 +541,18 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
       setMapFilterMode("all");
       startTransition(() => {
         setSearchParams(prev => {
-          prev.delete(searchKey);
-          prev.delete("q");
-          prev.delete("rating");
-          prev.delete("tier");
-          prev.delete("minLvl");
-          prev.delete("sort");
-          prev.delete("setter");
-          prev.delete("country");
-          prev.delete("city");
-          prev.delete("filter");
-          return prev;
+          const next = new URLSearchParams(prev);
+          next.delete(searchKey);
+          next.delete("q");
+          next.delete("rating");
+          next.delete("tier");
+          next.delete("minLvl");
+          next.delete("sort");
+          next.delete("setter");
+          next.delete("country");
+          next.delete("city");
+          next.delete("filter");
+          return next;
         }, { replace: true, state: location.state });
       });
       setActiveSkillId(null);
@@ -521,11 +572,12 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
   }, [refreshTrigger, setActiveSkillId, setIsNavCompact, setSearchParams, location.state, searchKey, setSkillSortMode, setMapFilterMode]);
 
   const debouncedSearch = useDebounce(search, 300);
+  const effectiveSearch = search === "" ? "" : debouncedSearch;
 
   // Parse power-syntax rating operators from search input (e.g. "<30", "10-40", ">75")
   const { textQuery, ratingRange: searchRatingRange } = useMemo(
-    () => parseSearchQueryWithRating(String(debouncedSearch || "")),
-    [debouncedSearch]
+    () => parseSearchQueryWithRating(String(effectiveSearch || "")),
+    [effectiveSearch]
   );
 
   const urlRatingRanges = useMemo(
@@ -635,10 +687,21 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
 
   const nearestOverallSkill = useMemo(() => {
     if (!userLocation) return null;
+    // Do not hijack zero-match search/filter queries with an unrelated GPS pin
+    const hasFilterQuery = Boolean(
+      String(effectiveSearch || "").trim() ||
+      activeRatingRanges.length > 0 ||
+      minLvlParam !== null ||
+      setterParam ||
+      countryParam ||
+      cityParam ||
+      (pinnedPlayerName && mapFilterMode !== "all"),
+    );
     type SkillWithDist = SkillData & { distanceKm: number };
     const isWithDist = (c: SkillData): c is SkillWithDist =>
       Boolean(c && !c.isDivider && c.parsedCoords && typeof c.distanceKm === "number");
     const source = searchedData.filter(isWithDist);
+    if (source.length === 0 && hasFilterQuery) return null;
     const pool = source.length > 0 ? source : skillsWithDistance.filter(isWithDist);
     if (pool.length === 0) return null;
     let best = pool[0];
@@ -648,7 +711,19 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
       }
     }
     return best;
-  }, [userLocation, searchedData, skillsWithDistance]);
+  }, [
+    userLocation,
+    searchedData,
+    skillsWithDistance,
+    effectiveSearch,
+    activeRatingRanges.length,
+    minLvlParam,
+    setterParam,
+    countryParam,
+    cityParam,
+    pinnedPlayerName,
+    mapFilterMode,
+  ]);
 
   const bestNextUpgrade = useMemo(() => {
     if (!pinnedPlayerName || !upgradeDeltaMap || upgradeDeltaMap.size === 0) return null;
@@ -814,7 +889,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
   const renderListContent = (
     currentSnap: number,
     scrollRef: React.RefObject<HTMLDivElement | null>,
-    dRef: React.RefObject<HTMLDivElement | null>,
+    dRef: React.RefObject<ASRDataTableRef | null>,
   ) => {
     const skillCount = validSkillList.length;
     const visibleRealSkillsCount = visibleData.length;
@@ -822,10 +897,11 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
     const hasActiveFilter =
       activeRatingRanges.length > 0 ||
       minLvlParam !== null ||
-      !!debouncedSearch ||
+      !!effectiveSearch ||
       !!setterParam ||
       !!countryParam ||
-      !!cityParam;
+      !!cityParam ||
+      (!!pinnedPlayerName && mapFilterMode !== "all");
 
     const headerMiddleLabel = (
       <div className="flex items-center gap-2 min-w-0">
@@ -1278,7 +1354,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
               scrollElementRef={scrollRef}
               data={visibleData}
               isLoading={isLoading}
-              viewType="card"
+              viewType="hairline"
               isCompact={true}
               onItemClick={handleItemClick}
               middleLabel={headerMiddleLabel}
@@ -1308,7 +1384,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
             ref={mapRef}
             challenges={searchedData}
             totalSkills={validSkillList.length}
-            searchQuery={String(debouncedSearch || "").trim()}
+            searchQuery={String(effectiveSearch || "").trim()}
             theme={theme}
             onSkillClick={handleItemClick}
             onPinClick={handlePinClick}
@@ -1337,27 +1413,29 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
           {/* Desktop Panel (Collapsible Glass Sidebar) */}
           <div
             className={cn(
-              "hidden md:flex flex-col absolute top-4 bottom-4 left-4 z-10 shadow-2xl rounded-3xl overflow-hidden border transition-all duration-500 ease-in-out",
+              "hidden md:flex flex-col absolute top-4 bottom-4 left-4 z-10 shadow-xl rounded-2xl overflow-hidden border transition-all duration-300 ease-in-out",
               isSidebarOpen ? "w-[400px] lg:w-[450px]" : "w-[0px] opacity-0 -translate-x-full pointer-events-none",
               theme === "dark"
-                ? "bg-zinc-950/70 border-white/10 backdrop-blur-xl"
-                : "bg-white/70 border-black/10 backdrop-blur-xl"
+                ? "bg-zinc-950/90 border-white/10 backdrop-blur-md"
+                : "bg-white/92 border-black/10 backdrop-blur-md"
             )}
           >
-            <div className="flex-1 overflow-hidden h-full rounded-3xl">
+            <div className="flex-1 overflow-hidden h-full rounded-2xl">
               {renderListContent(1, scrollContainerRefDesktop, listRefDesktop)}
             </div>
           </div>
 
           {/* Desktop Sidebar Toggle Button */}
           <button
+            type="button"
+            aria-label={isSidebarOpen ? "Collapse challenge list" : "Expand challenge list"}
             onClick={() => setIsSidebarOpen(!isSidebarOpen)}
             className={cn(
-              "hidden md:flex absolute top-6 z-20 items-center justify-center w-8 h-12 rounded-r-xl border border-l-0 shadow-lg transition-all duration-500 ease-in-out backdrop-blur-xl hover:bg-opacity-100",
+              "hidden md:flex absolute top-6 z-20 items-center justify-center w-8 h-12 rounded-r-xl border border-l-0 shadow-md transition-all duration-300 ease-in-out backdrop-blur-md hover:bg-opacity-100",
               isSidebarOpen ? "left-[416px] lg:left-[466px]" : "left-0",
               theme === "dark"
-                ? "bg-zinc-900/80 border-white/10 text-white hover:bg-zinc-800"
-                : "bg-white/80 border-black/10 text-zinc-900 hover:bg-zinc-100"
+                ? "bg-zinc-900/90 border-white/10 text-white hover:bg-zinc-800"
+                : "bg-white/92 border-black/10 text-zinc-900 hover:bg-zinc-100"
             )}
           >
             {isSidebarOpen ? <ChevronLeft size={20} /> : <ChevronRight size={20} />}

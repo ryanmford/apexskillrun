@@ -1,11 +1,29 @@
 import React from "react";
-import { Building2, ArrowRight } from "lucide-react";
-import { cn, trackEvent } from "../../lib/asr-utils";
-import { ASRPremiumButton } from "../common/ASRPremiumButton";
+import { ArrowRight } from "lucide-react";
+import { cn, isSafeHttpUrl, trackEvent } from "../../lib/asr-utils";
 import { FittingHeader } from "../common/FittingHeader";
 
+export {
+  CompactKpiStrip,
+  AdoptChallengeStrip,
+  CompactPromoFooter,
+  SectionTitle,
+  InspectorSegmentedControl,
+  InspectorSpecGrid,
+  InspectorSortMenu,
+} from "../common/ASRPrimitives";
+export type {
+  KpiStripItem,
+  KpiStripItem as KpiItem,
+  SegmentedOption,
+  InspectorSpecItem,
+  InspectorSpecItem as SpecItem,
+  InspectorSortOption,
+  InspectorSortOption as SortMenuOption,
+} from "../common/ASRPrimitives";
+
 interface ProfileHeaderProps {
-  avatar: React.ReactNode;
+  avatar?: React.ReactNode;
   title: React.ReactNode;
   subtitle?: React.ReactNode;
   theme: "light" | "dark";
@@ -13,218 +31,150 @@ interface ProfileHeaderProps {
 }
 
 export const ProfileHeader = React.memo(
-  ({ avatar, title, subtitle, extra, theme }: ProfileHeaderProps) => (
-    <div
-      className={cn(
-        "px-4 py-5 flex flex-col gap-4 relative overflow-hidden transition-colors border-b",
-        "bg-white border-black/5 dark:bg-[#030303] dark:border-white/5"
-      )}
-    >
-      {/* Subtle Depth Gradient */}
+  ({ avatar, title, subtitle, extra, theme }: ProfileHeaderProps) => {
+    const isDark = theme === "dark";
+    return (
       <div
         className={cn(
-          "absolute inset-0 pointer-events-none opacity-40",
-          "bg-[radial-gradient(circle_at_top_left,rgba(168,85,247,0.05),transparent_60%)] dark:bg-[radial-gradient(circle_at_top_left,rgba(168,85,247,0.07),transparent_60%)]",
+          "px-4 py-4 flex flex-col gap-3.5 relative overflow-hidden transition-colors border-b",
+          isDark
+            ? "bg-[#030303] border-white/[0.08]"
+            : "bg-white border-black/[0.08]",
         )}
-      />
-
-      {/* Top Row: Avatar + Name/Bio */}
-      <div className="flex items-center gap-5 relative z-10 w-full pl-1">
-        <div className="relative shrink-0 group">
-          <div
-            className={cn(
-              "w-[76px] h-[76px] rounded-full p-[3px] relative z-10 transition-all duration-500 overflow-hidden",
-              "bg-zinc-200 dark:bg-zinc-800",
-            )}
-          >
-            <div
-              className={cn(
-                "w-full h-full rounded-full overflow-hidden flex items-center justify-center p-0.5",
-                "bg-white dark:bg-[#030303]"
-              )}
-            >
-              {avatar}
-            </div>
-          </div>
-          {/* Subtle ring outline around avatar */}
-          <div
-            className={cn(
-              "absolute -inset-1 rounded-full border opacity-10 pointer-events-none",
-              "border-black dark:border-white",
-            )}
-          />
-        </div>
-
-        <div className="flex flex-col items-start justify-center flex-1 min-w-0 pr-2">
-          <FittingHeader
-            align="left"
-            theme={theme}
-            className={cn(
-              "w-full border-none justify-start m-0 p-0 text-left -ml-1 h-auto min-h-0 bg-transparent flex items-center",
-              "theme-text-base",
-            )}
-          >
-            {title}
-          </FittingHeader>
-
-          {subtitle && (
-            <div className="flex flex-wrap items-center w-full">
-              {typeof subtitle === "string" ? (
-                <FittingHeader
-                  align="left"
-                  theme={theme}
-                  baseSize="0.85rem"
-                  textClassName="font-bold tracking-widest opacity-80"
+      >
+        <div className="flex items-center gap-3.5 relative z-10 w-full">
+          {avatar && (
+            <div className="relative shrink-0">
+              <div
+                className={cn(
+                  "w-[52px] h-[52px] rounded-full p-[2px] overflow-hidden border",
+                  isDark
+                    ? "bg-zinc-900 border-white/[0.1]"
+                    : "bg-zinc-100 border-black/[0.08]",
+                )}
+              >
+                <div
                   className={cn(
-                    "w-full border-none justify-start m-0 p-0 text-left -ml-1 h-auto min-h-0 bg-transparent flex items-center",
-                    "theme-text-base",
+                    "w-full h-full rounded-full overflow-hidden flex items-center justify-center",
+                    isDark ? "bg-[#030303]" : "bg-white",
                   )}
                 >
-                  {subtitle}
-                </FittingHeader>
-              ) : (
-                subtitle
-              )}
+                  {avatar}
+                </div>
+              </div>
             </div>
           )}
-        </div>
-      </div>
 
-      <div className="flex flex-col relative z-10 w-full">
-        {/* Extra Bottom Tags/Features */}
-        {extra && (
-          <div className="w-full animate-in fade-in slide-in-from-bottom-2 duration-300 mt-2 pl-1">
-            {extra}
+          <div className="flex flex-col items-start justify-center flex-1 min-w-0">
+            <FittingHeader
+              align="left"
+              theme={theme}
+              className={cn(
+                "w-full border-none justify-start m-0 p-0 text-left h-auto min-h-0 bg-transparent flex items-center",
+                "theme-text-base",
+              )}
+            >
+              {title}
+            </FittingHeader>
+
+            {subtitle && (
+              <div className="flex flex-wrap items-center w-full mt-0.5">
+                {typeof subtitle === "string" ? (
+                  <FittingHeader
+                    align="left"
+                    theme={theme}
+                    baseSize="0.82rem"
+                    textClassName="font-bold tracking-widest opacity-70"
+                    className={cn(
+                      "w-full border-none justify-start m-0 p-0 text-left h-auto min-h-0 bg-transparent flex items-center",
+                      "theme-text-base",
+                    )}
+                  >
+                    {subtitle}
+                  </FittingHeader>
+                ) : (
+                  subtitle
+                )}
+              </div>
+            )}
           </div>
+        </div>
+
+        {extra && (
+          <div className="flex flex-col relative z-10 w-full">{extra}</div>
         )}
       </div>
-    </div>
-  ),
+    );
+  },
 );
 
+export const ASRPatronPill = React.memo(
+  ({
+    challenge,
+    theme,
+    isBanner,
+  }: {
+    challenge: Record<string, unknown> & { asrPatron?: string };
+    theme: "light" | "dark";
+    isBanner?: boolean;
+  }) => {
+    const rawSponsorName = challenge.sponsorName;
+    const sponsorName =
+      typeof rawSponsorName === "string" ? rawSponsorName.trim() : "";
+    if (!sponsorName) return null;
 
+    const rawLink =
+      typeof challenge.sponsorLink === "string" ? challenge.sponsorLink.trim() : "";
+    const fallbackMailto = `mailto:apexmovement@gmail.com?subject=${encodeURIComponent(
+      `Challenge Sponsorship Enquiry: ${String(challenge.name || "")}`,
+    )}`;
+    const sponsorLink =
+      isSafeHttpUrl(rawLink) || rawLink.startsWith("mailto:")
+        ? rawLink
+        : fallbackMailto;
 
-export const ASRPatronPill = React.memo(({ challenge, theme, isBanner }: { challenge: Record<string, unknown> & { asrPatron?: string }; theme: "light" | "dark"; isBanner?: boolean }) => {
-  const hasSponsor = !!challenge.sponsorName;
-  const sponsorName = challenge.sponsorName;
-  const sponsorLink =
-    challenge.sponsorLink ||
-    `mailto:apexmovement@gmail.com?subject=Challenge Sponsorship Enquiry: ${challenge.name}`;
+    const initial = sponsorName[0]?.toUpperCase() || "A";
+    const isDark = theme === "dark";
 
-  const getInitials = (n: string) => {
-    if (!n) return "A";
-    const clean = String(n).trim();
-    return clean.length > 0 ? clean[0].toUpperCase() : "A";
-  };
-
-  if (hasSponsor) {
     return (
-      <ASRPremiumButton
-        href={sponsorLink as string}
+      <a
+        href={sponsorLink}
+        target={sponsorLink.startsWith("mailto:") ? undefined : "_blank"}
+        rel={sponsorLink.startsWith("mailto:") ? undefined : "noopener noreferrer"}
         onClick={() => {
           trackEvent("outbound_click", {
             link_url: sponsorLink,
             link_type: "sponsor",
           });
         }}
-        target="_blank"
-        rel="noopener noreferrer"
-        variant="solid"
-        color="gold"
-        theme={theme}
-        radius={isBanner ? "none" : "2xl"}
-        effect="metallic"
         className={cn(
-          "w-full flex items-center px-6 h-[64px]",
-          theme === "dark"
-            ? "shadow-[0_0_30px_rgba(251,191,36,0.15)] group-hover:shadow-[0_0_40px_rgba(251,191,36,0.25)]"
-            : "shadow-[0_10px_30px_rgba(251,191,36,0.15)]",
+          "group w-full flex items-center justify-between gap-3 px-4 min-h-[48px] py-2.5 border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-amber-500 cursor-pointer",
+          isBanner ? "rounded-none border-x-0 border-t-0" : "rounded-2xl",
+          isDark
+            ? "bg-amber-500/[0.08] border-amber-500/25 hover:bg-amber-500/[0.13] text-amber-100"
+            : "bg-amber-50/90 border-amber-500/30 hover:bg-amber-100/75 text-amber-950",
         )}
       >
-        <div className="flex items-center justify-between w-full opacity-90 group-hover:opacity-100 transition-opacity">
-          <div className="flex items-center gap-4">
-            <div
-              className={cn(
-                "w-10 h-10 rounded-full flex items-center justify-center text-[12px] font-black italic shadow-sm uppercase shrink-0 transition-opacity",
-                "bg-amber-500 text-white",
-              )}
-            >
-              {getInitials(sponsorName as string)}
-            </div>
-            <div className="flex flex-col text-left">
-              <span className="text-[8px] font-black uppercase tracking-widest opacity-80 leading-none">
-                OFFICIAL CHALLENGE SPONSOR
-              </span>
-              <span
-                className={cn(
-                  "text-[14px] font-black uppercase tracking-widest mt-0.5",
-                )}
-              >
-                {sponsorName}
-              </span>
-            </div>
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-black uppercase shrink-0 bg-amber-500 text-black">
+            {initial}
           </div>
-          <ArrowRight
-            size={16}
-            className="shrink-0 opacity-80 group-hover:opacity-100 transition-all group-hover:translate-x-1"
-          />
-        </div>
-      </ASRPremiumButton>
-    );
-  }
-
-  return (
-    <ASRPremiumButton
-      href={sponsorLink as string}
-      target="_blank"
-      rel="noopener noreferrer"
-      variant="solid"
-      color="gold"
-      theme={theme}
-      radius={isBanner ? "none" : "2xl"}
-      className={cn(
-        "w-full flex items-center px-6 h-[64px]",
-        theme === "dark"
-          ? "shadow-[0_0_20px_rgba(255,255,255,0.05)] hover:shadow-[0_0_30px_rgba(255,255,255,0.1)]"
-          : "shadow-[0_4px_10px_rgba(0,0,0,0.1)]",
-      )}
-    >
-      <div className="flex items-center justify-between w-full opacity-80 group-hover:opacity-100 transition-opacity min-w-0">
-        <div className="flex items-center gap-3 min-w-0 pr-2">
-          <Building2 className="w-5 h-5 shrink-0" />
-          <span className="text-[9px] font-black uppercase tracking-wider transition-colors text-left break-words whitespace-normal leading-tight">
-            ADOPT A CHALLENGE, SUPPORT THE PROJECT
-          </span>
+          <div className="flex flex-col text-left min-w-0">
+            <span className="text-[9px] font-black uppercase tracking-widest opacity-70 leading-none">
+              OFFICIAL CHALLENGE SPONSOR
+            </span>
+            <span className="font-display text-xs font-black uppercase tracking-wide truncate mt-0.5">
+              {sponsorName}
+            </span>
+          </div>
         </div>
         <ArrowRight
-          size={16}
-          className="shrink-0 transition-all group-hover:translate-x-1"
+          size={15}
+          className="shrink-0 opacity-70 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all"
         />
-      </div>
-    </ASRPremiumButton>
-  );
-});
-
-export const SectionTitle = React.memo(
-  ({
-    children,
-    className,
-    noPadding,
-  }: {
-    children: React.ReactNode;
-    className?: string;
-    noPadding?: boolean;
-  }) => (
-    <span
-      className={cn(
-        "text-[10px] font-black uppercase tracking-[0.2em] text-zinc-500",
-        !noPadding && "pl-1",
-        className,
-      )}
-    >
-      {children}
-    </span>
-  ),
+      </a>
+    );
+  },
 );
 
 export const InspectorTabContainer = React.memo(
@@ -239,8 +189,8 @@ export const InspectorTabContainer = React.memo(
   }) => (
     <div
       className={cn(
-        "animate-in fade-in duration-300 flex flex-col",
-        tight ? "p-4 gap-6" : "p-6 gap-10",
+        "flex flex-col",
+        tight ? "p-4 gap-5" : "p-4 sm:p-5 gap-6",
         className,
       )}
     >
@@ -248,4 +198,3 @@ export const InspectorTabContainer = React.memo(
     </div>
   ),
 );
-

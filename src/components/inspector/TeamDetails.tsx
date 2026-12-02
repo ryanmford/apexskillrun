@@ -1,35 +1,51 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { Globe, Instagram, Youtube } from "lucide-react";
-import { cn, formatLocation, getCombinedFlags, scrollToTopSmooth } from "../../lib/asr-utils";
-import { ASRStatCard } from "../common/ASRStatCard";
-import { BioStat, BioRow } from "./BioComponents";
+import {
+  cn,
+  formatLocation,
+  getCombinedFlags,
+  normalizeName,
+  normalizeSocialUrl,
+  scrollToTopSmooth,
+  slugify,
+} from "../../lib/asr-utils";
+import { useOnlineStatus } from "../../hooks/useOnlineStatus";
+import { BioRow } from "./BioComponents";
 import { FallbackAvatar } from "../common/FallbackAvatar";
 import {
   ProfileHeader,
+  CompactKpiStrip,
+  CompactPromoFooter,
+  InspectorSegmentedControl,
+  InspectorSpecGrid,
+  InspectorSortMenu,
   InspectorTabContainer,
   SectionTitle,
 } from "./InspectorComponents";
 import { ASRRankList } from "../list/ASRRankList";
-import { ASRPromotionBanner, PromoType } from "../common/ASRPromotionBanner";
-
-import { ASRNeonToggle } from "../common/ASRNeonToggle";
+import { ASREmptyState } from "../common/ASREmptyState";
+import { ListSkeleton } from "../common/Skeletons";
 import { ModalScrollContext } from "../common/ASRBaseModal";
 import { TokenChip } from "./VaultComponents";
-
 import { TeamProfile, ASRDataContext } from "../../types";
 import { useTeamDetailsData } from "../../hooks/useInspectorFormatting";
+
+type TeamTab = "players" | "setters" | "bio" | "vault";
+type TeamDivision = "all-time" | "2026";
+type TeamPlayerSort = "points" | "sends" | "rating";
+type TeamSetterSort = "impact" | "sets";
 
 interface TeamDetailsProps {
   team: TeamProfile & Record<string, unknown>;
   dataContext: ASRDataContext;
   onEntityClick: (type: string, data: Record<string, unknown>) => void;
   theme: "light" | "dark";
-  initialMode?: "all-time";
+  initialMode?: "all-time" | "2026";
 }
 
 const TEAM_VALID_TABS = ["players", "athletes", "setters", "vault", "bio"];
-const TEAM_VALID_MODES = ["open", "all-time", "2026"];
+const TEAM_VALID_MODES: TeamDivision[] = ["all-time", "2026"];
 
 export const TeamDetails = React.memo(
   ({
@@ -39,305 +55,513 @@ export const TeamDetails = React.memo(
     theme,
     initialMode,
   }: TeamDetailsProps) => {
+    const isDark = theme === "dark";
+    const isOnline = useOnlineStatus();
     const [searchParams, setSearchParams] = useSearchParams();
     const location = useLocation();
 
     const urlTab = searchParams.get("tab");
-    const initialTabSafe = TEAM_VALID_TABS.includes(urlTab as string)
+    const resolvedUrlTab: TeamTab =
+      urlTab && TEAM_VALID_TABS.includes(urlTab)
         ? urlTab === "athletes"
           ? "players"
-          : (urlTab as string)
+          : (urlTab as TeamTab)
         : "players";
-    const [uiTab, setUiTab] = useState<string>(initialTabSafe);
-    const [contentTab, setContentTab] = useState<string>(initialTabSafe);
-    
+
+    const [uiTab, setUiTab] = useState<TeamTab>(resolvedUrlTab);
+    const [contentTab, setContentTab] = useState<TeamTab>(resolvedUrlTab);
+
     const urlMode = searchParams.get("mode");
     const eventTypeMode = searchParams.get("eventType");
-    
-    let initialModeSafe: "open" | "all-time" | "2026" = "all-time";
-    if (TEAM_VALID_MODES.includes(urlMode as string)) {
-      initialModeSafe = urlMode as "open" | "all-time" | "2026";
-    } else if (TEAM_VALID_MODES.includes(eventTypeMode as string)) {
-      initialModeSafe = eventTypeMode as "open" | "all-time" | "2026";
-    } else if (initialMode && TEAM_VALID_MODES.includes(initialMode)) {
-      initialModeSafe = initialMode as "open" | "all-time" | "2026";
-    }
-    const [uiMode, setUiMode] = useState<"open" | "all-time" | "2026">(initialModeSafe);
-    const [contentMode, setContentMode] = useState<"open" | "all-time" | "2026">(initialModeSafe);
+    const resolvedUrlMode: TeamDivision =
+      urlMode && TEAM_VALID_MODES.includes(urlMode as TeamDivision)
+        ? (urlMode as TeamDivision)
+        : eventTypeMode &&
+            TEAM_VALID_MODES.includes(eventTypeMode as TeamDivision)
+          ? (eventTypeMode as TeamDivision)
+          : initialMode && TEAM_VALID_MODES.includes(initialMode)
+            ? initialMode
+            : "all-time";
+
+    const [uiMode, setUiMode] = useState<TeamDivision>(resolvedUrlMode);
+    const [contentMode, setContentMode] =
+      useState<TeamDivision>(resolvedUrlMode);
 
     useEffect(() => {
-      if (urlTab && TEAM_VALID_TABS.includes(urlTab)) {
-        const normalizedTab = urlTab === "athletes" ? "players" : urlTab;
-        setUiTab(normalizedTab);
-        setContentTab(normalizedTab);
-      }
-    }, [urlTab]);
+      setUiTab(resolvedUrlTab);
+      setContentTab(resolvedUrlTab);
+    }, [resolvedUrlTab]);
 
     useEffect(() => {
-      const nextMode = TEAM_VALID_MODES.includes(urlMode as string)
-        ? (urlMode as "open" | "all-time" | "2026")
-        : TEAM_VALID_MODES.includes(eventTypeMode as string)
-          ? (eventTypeMode as "open" | "all-time" | "2026")
-          : null;
-      if (nextMode) {
-        setUiMode(nextMode);
-        setContentMode(nextMode);
-      }
-    }, [urlMode, eventTypeMode]);
+      setUiMode(resolvedUrlMode);
+      setContentMode(resolvedUrlMode);
+    }, [resolvedUrlMode]);
+
+    const urlSort = searchParams.get("sort");
+    const urlDir = searchParams.get("dir");
+    const playerSort: TeamPlayerSort =
+      urlSort === "sends" || urlSort === "rating" ? urlSort : "points";
+    const setterSort: TeamSetterSort = urlSort === "sets" ? "sets" : "impact";
+    const sortDir: "asc" | "desc" = urlDir === "asc" ? "asc" : "desc";
+
+    const updateSort = (nextSort: string, nextDir: "asc" | "desc") => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set("sort", nextSort);
+          next.set("dir", nextDir);
+          return next;
+        },
+        { replace: true, state: location.state, preventScrollReset: true },
+      );
+    };
 
     const {
       tMeta,
+      resolvedCategory,
       players,
+      allTimePlayers,
       setters,
       playerStats,
       setterStats,
-      playerTuples,
-      setterTuples,
       vaultItems,
-    } = useTeamDetailsData(team, contentMode, dataContext);
+    } = useTeamDetailsData(
+      team,
+      contentMode,
+      dataContext,
+      contentTab === "vault",
+    );
 
-    const randomPlayersPromo = useMemo(() => {
-      const types: PromoType[] = ["skool"];
-      return types[Math.floor(Math.random() * types.length)];
-    }, []);
+    // Canonical ranks computed on default descending metric before applying user sort/direction
+    const sortedPlayerTuples = useMemo(() => {
+      const canonicalRanks = new Map<string, number>();
+      let cRank = 1;
+      players.forEach((p, i) => {
+        const val = Math.round((p.contribution || 0) * 100);
+        const prevVal =
+          i > 0 ? Math.round((players[i - 1].contribution || 0) * 100) : val;
+        if (i > 0 && val !== prevVal) cRank = i + 1;
+        canonicalRanks.set(p.pKey || normalizeName(p.name), cRank);
+      });
+
+      const list = [...players];
+      list.sort((a, b) => {
+        const getVal = (p: (typeof players)[number]) =>
+          playerSort === "sends"
+            ? Number(p.sends || 0)
+            : playerSort === "rating"
+              ? Number(p.rating || 0)
+              : Number(p.contribution || 0);
+        const diff = getVal(a) - getVal(b);
+        if (Math.abs(diff) > 1e-6) return sortDir === "desc" ? -diff : diff;
+        return String(a.name || "").localeCompare(String(b.name || ""));
+      });
+
+      return list.map((p) => {
+        const key = p.pKey || normalizeName(p.name);
+        const metricVal =
+          playerSort === "sends"
+            ? Number(p.sends || 0)
+            : playerSort === "rating"
+              ? Number(p.rating || 0)
+              : Number(p.contribution || 0);
+        return [key, metricVal, undefined, canonicalRanks.get(key) || 1] as [
+          string,
+          number,
+          undefined,
+          number,
+        ];
+      });
+    }, [players, playerSort, sortDir]);
+
+    const sortedSetterTuples = useMemo(() => {
+      const canonicalRanks = new Map<string, number>();
+      let cRank = 1;
+      setters.forEach((s, i) => {
+        const val = Number(s.impact || 0);
+        const prevVal = i > 0 ? Number(setters[i - 1].impact || 0) : val;
+        if (i > 0 && val !== prevVal) cRank = i + 1;
+        canonicalRanks.set(s.pKey || normalizeName(s.name), cRank);
+      });
+
+      const list = [...setters];
+      list.sort((a, b) => {
+        const getVal = (s: (typeof setters)[number]) =>
+          setterSort === "sets" ? Number(s.sets || 0) : Number(s.impact || 0);
+        const diff = getVal(a) - getVal(b);
+        if (diff !== 0) return sortDir === "desc" ? -diff : diff;
+        return String(a.name || "").localeCompare(String(b.name || ""));
+      });
+
+      return list.map((s) => {
+        const key = s.pKey || normalizeName(s.name);
+        const metricVal =
+          setterSort === "sets" ? Number(s.sets || 0) : Number(s.impact || 0);
+        return [key, metricVal, undefined, canonicalRanks.get(key) || 1] as [
+          string,
+          number,
+          undefined,
+          number,
+        ];
+      });
+    }, [setters, setterSort, sortDir]);
 
     const scrollRef = React.useContext(ModalScrollContext);
-
     const scrollToTop = () => {
-      if (scrollRef?.current) {
-        if (scrollRef.current.scrollTop > 150) {
-          scrollToTopSmooth(scrollRef.current);
-        }
+      if (scrollRef?.current && scrollRef.current.scrollTop > 150) {
+        scrollToTopSmooth(scrollRef.current);
       }
     };
+
+    const handleTabChange = (nextTab: TeamTab) => {
+      setUiTab(nextTab);
+      React.startTransition(() => {
+        setContentTab(nextTab);
+      });
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set("tab", nextTab);
+          return next;
+        },
+        { replace: true, state: location.state, preventScrollReset: true },
+      );
+      scrollToTop();
+    };
+
+    const handleModeChange = (nextMode: TeamDivision) => {
+      setUiMode(nextMode);
+      React.startTransition(() => {
+        setContentMode(nextMode);
+      });
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set("mode", nextMode);
+          return next;
+        },
+        { replace: true, state: location.state, preventScrollReset: true },
+      );
+      scrollToTop();
+    };
+
+    const entityName = tMeta?.name || team.name;
+    const entitySlug = slugify(entityName);
+    const isGym = resolvedCategory !== "teams";
+    const websiteHref = normalizeSocialUrl(
+      "website",
+      String(tMeta?.website || team?.website || ""),
+    );
+    const igRaw = String(tMeta?.instagram || team?.instagram || "").trim();
+    const igHref = normalizeSocialUrl("instagram", igRaw);
+    const ytRaw = String(tMeta?.youtube || team?.youtube || "").trim();
+    const ytHref = normalizeSocialUrl("youtube", ytRaw);
+
+    const isWaitingHydration =
+      isOnline &&
+      Boolean(dataContext.isDirectoryOnly && dataContext.isLoading) &&
+      players.length === 0 &&
+      setters.length === 0;
 
     return (
       <div
         className={cn(
-          "flex flex-col relative pb-32 transition-colors",
-          theme === "dark" ? "bg-[#030303]" : "bg-white",
+          "flex flex-col relative pb-16 transition-colors",
+          isDark ? "bg-[#030303]" : "bg-white",
         )}
       >
         <ProfileHeader
           theme={theme}
-          avatar={<FallbackAvatar name={tMeta?.name || team.name} sizeCls="text-3xl" />}
+          avatar={<FallbackAvatar name={entityName} sizeCls="text-xl" />}
           title={
             <span className="flex items-center gap-2">
-              <span className="shrink-0 leading-none">{getCombinedFlags(tMeta || team) || "🏳️"}</span>
-              <span className="truncate">{tMeta?.name || team.name}</span>
+              <span className="shrink-0 leading-none">
+                {getCombinedFlags(tMeta || team) || "🏳️"}
+              </span>
+              <span className="truncate">{entityName}</span>
             </span>
           }
           subtitle={
-            <div className="flex items-center gap-1.5 opacity-60 font-black text-[11px] uppercase tracking-widest mt-1 w-full min-w-0">
+            <div className="flex items-center gap-1.5 opacity-60 font-black text-[11px] uppercase tracking-widest mt-0.5 w-full min-w-0">
               <Globe size={12} className="shrink-0" />
-              <span className="truncate">{formatLocation(tMeta || team) || "UNKNOWN LOC"}</span>
+              <span className="truncate">
+                {formatLocation(tMeta || team) || "UNKNOWN LOC"}
+              </span>
+            </div>
+          }
+          extra={
+            <div className="flex flex-col gap-3">
+              {uiTab === "players" && (
+                <InspectorSegmentedControl
+                  ariaLabel="Division"
+                  theme={theme}
+                  fullWidth
+                  value={uiMode}
+                  onChange={handleModeChange}
+                  options={[
+                    { value: "all-time", label: "ALL-TIME" },
+                    { value: "2026", label: "2026" },
+                  ]}
+                />
+              )}
+
+              {uiTab === "setters" ? (
+                <CompactKpiStrip
+                  theme={theme}
+                  items={[
+                    {
+                      label: "IMPACT",
+                      value: Math.round(Number(setterStats.impact || 0)),
+                    },
+                    {
+                      label: "SETS",
+                      value: Number(setterStats.sets || 0),
+                    },
+                    {
+                      label: "SETTERS",
+                      value: setters.length,
+                    },
+                  ]}
+                />
+              ) : (
+                <CompactKpiStrip
+                  theme={theme}
+                  items={[
+                    {
+                      label: "POINTS",
+                      value: Number(playerStats.points || 0).toFixed(2),
+                    },
+                    {
+                      label: "SENDS",
+                      value: Number(playerStats.sends || 0),
+                    },
+                    {
+                      label: "PLAYERS",
+                      value: players.length,
+                    },
+                  ]}
+                />
+              )}
             </div>
           }
         />
 
+        {/* Single sticky tab bar */}
         <div
           className={cn(
-            "flex items-center justify-center border-b sticky top-0 z-40 backdrop-blur-3xl transition-colors py-2",
-            theme === "dark"
-              ? "border-white/5 bg-zinc-950/80 shadow-[0_4px_30px_rgba(0,0,0,0.1)]"
-              : "border-black/5 bg-white/90 shadow-[0_4px_30px_rgba(0,0,0,0.03)]",
+            "sticky top-0 z-40 px-4 py-2.5 border-b transition-colors",
+            isDark
+              ? "bg-[#030303]/95 border-white/[0.08]"
+              : "bg-white/95 border-black/[0.08]",
           )}
         >
-          <div className="flex w-full max-w-2xl px-4">
-            <ASRNeonToggle
-              options={
-                tMeta?.website ||
-                team?.website ||
-                tMeta?.instagram ||
-                team?.instagram ||
-                tMeta?.youtube ||
-                team?.youtube
-                  ? [
-                      { label: "PLAYERS", value: "players" },
-                      { label: "SETTERS", value: "setters" },
-                      { label: "BIO", value: "bio" },
-                    ]
-                  : [
-                      { label: "PLAYERS", value: "players" },
-                      { label: "SETTERS", value: "setters" },
-                    ]
-              }
-              activeOption={uiTab}
-              onChange={(t) => {
-                setUiTab(t);
-                React.startTransition(() => {
-                  setContentTab(t);
-                });
-                setSearchParams(
-                  (prev) => {
-                    const next = new URLSearchParams(prev);
-                    next.set("tab", t);
-                    return next;
-                  },
-                  { replace: true, state: location.state, preventScrollReset: true },
-                );
-                scrollToTop();
-              }}
-              layoutId="team-tabs"
-              theme={theme}
-              className="w-full"
-            />
-          </div>
+          <InspectorSegmentedControl
+            roleVariant="tablist"
+            ariaLabel="Organization sections"
+            theme={theme}
+            fullWidth
+            value={uiTab === "vault" ? "bio" : uiTab}
+            onChange={(t) => handleTabChange(t as TeamTab)}
+            options={[
+              { value: "players", label: `PLAYERS (${players.length})` },
+              { value: "setters", label: `SETTERS (${setters.length})` },
+              { value: "bio", label: "BIO" },
+            ]}
+          />
         </div>
 
-        <div
-          className={cn(
-            "flex flex-col flex-1 transition-colors",
-            theme === "dark" ? "bg-[#030303]" : "bg-white",
-          )}
-        >
-          {contentTab === "bio" && (
-            <InspectorTabContainer>
-              <div className="flex flex-col gap-4">
-                <SectionTitle>
-                  {(tMeta?.category || team?.category) === "teams"
-                    ? "TEAM PROFILE"
-                    : "GYM PROFILE"}
-                </SectionTitle>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {(tMeta?.website || team?.website) && (
-                    <BioRow
-                      theme={theme}
-                      icon={<Globe size={18} />}
-                      label="WEBSITE"
-                      value={String(tMeta?.website || team?.website).replace(/^https?:\/\//, '')}
-                      href={String(tMeta?.website || team?.website).startsWith('http') ? String(tMeta?.website || team?.website) : `https://${tMeta?.website || team?.website}`}
-                    />
-                  )}
-                  {(tMeta?.instagram || team?.instagram) && (
-                    <BioRow
-                      theme={theme}
-                      icon={<Instagram size={18} />}
-                      label="INSTAGRAM"
-                      value={`@${(tMeta?.instagram || team?.instagram)}`}
-                      href={`https://instagram.com/${(tMeta?.instagram || team?.instagram)}`}
-                    />
-                  )}
-                  {(tMeta?.youtube || team?.youtube) && (
-                    <BioRow
-                      theme={theme}
-                      icon={<Youtube size={18} />}
-                      label="YOUTUBE"
-                      value={String(tMeta?.youtube || team?.youtube)}
-                      href={`https://youtube.com/${String(tMeta?.youtube || team?.youtube)}`}
-                    />
-                  )}
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-4">
-                <SectionTitle>ROSTER</SectionTitle>
-                <div className="grid grid-cols-2 gap-3">
-                  <BioStat
-                    theme={theme}
-                    label="PLAYERS"
-                    value={players.length}
-                  />
-                  <BioStat
-                    theme={theme}
-                    label="SETTERS"
-                    value={setters.length}
-                  />
-                </div>
-              </div>
-            </InspectorTabContainer>
-          )}
+        <div className="flex flex-col flex-1">
           {contentTab === "players" && (
-            <div className="animate-in fade-in duration-300 flex flex-col h-full overflow-visible">
-              <div
-                className={cn(
-                  "flex justify-center border-b transition-colors overflow-visible sticky top-[46px] z-30 py-3",
-                  theme === "dark"
-                    ? "border-white/[0.05] bg-zinc-950/80 backdrop-blur-xl"
-                    : "border-black/[0.05] bg-white/90 backdrop-blur-xl",
-                )}
-              >
-                <ASRNeonToggle
-                  options={[
-                    { label: "ALL-TIME", value: "all-time" },
-                    { label: "2026", value: "2026" },
-                    
-                  ]}
-                  activeOption={uiMode}
-                  onChange={(m) => {
-                    const nextMode = m as "all-time" | "2026";
-                    setUiMode(nextMode);
-                    React.startTransition(() => {
-                      setContentMode(nextMode);
-                    });
-                    setSearchParams(
-                      (prev) => {
-                        const next = new URLSearchParams(prev);
-                        next.set("mode", nextMode);
-                        return next;
-                      },
-                      { replace: true, state: location.state, preventScrollReset: true },
-                    );
-                    scrollToTop();
-                  }}
-                  layoutId="team-mode-pill"
+            <InspectorTabContainer tight>
+              <div className="flex items-center justify-between gap-2">
+                <SectionTitle noPadding>VERIFIED PLAYERS</SectionTitle>
+                <InspectorSortMenu
                   theme={theme}
-                  className="w-full max-w-[280px]"
+                  ariaLabel="Sort players"
+                  value={playerSort}
+                  direction={sortDir}
+                  onSelect={(next) => updateSort(next, "desc")}
+                  onToggleDirection={() =>
+                    updateSort(playerSort, sortDir === "desc" ? "asc" : "desc")
+                  }
+                  options={[
+                    {
+                      value: "points",
+                      label: "POINTS",
+                      desc: "Total points contributed",
+                    },
+                    {
+                      value: "sends",
+                      label: "SENDS",
+                      desc: "Verified sends logged",
+                    },
+                    {
+                      value: "rating",
+                      label: "RATING",
+                      desc: "Top-10 average level",
+                    },
+                  ]}
                 />
               </div>
 
-              <div className="flex flex-col p-6 gap-10">
-                <div className="grid grid-cols-2 gap-4">
-                  <ASRStatCard label="POINTS" value={(playerStats.points || 0).toFixed(2)} />
-                  <ASRStatCard label="SENDS" value={playerStats.sends} />
-                </div>
-
-                <div className="flex flex-col gap-6 pt-2">
-                  <SectionTitle>VERIFIED PLAYERS</SectionTitle>
-                  <ASRRankList
-                    athletes={playerTuples}
-                    valueLabel="PTS"
-                    dataContext={dataContext}
-                    onEntityClick={onEntityClick}
-                    entityType="player"
-                    hideSubtitle={true}
-                  />
-                </div>
-                <div className="pt-8">
-                  <ASRPromotionBanner type={randomPlayersPromo} theme={theme} />
-                </div>
-              </div>
-            </div>
-          )}
-          {contentTab === "setters" && (
-            <InspectorTabContainer>
-              <div className="grid grid-cols-2 gap-4">
-                <ASRStatCard label="IMPACT" value={Math.round(setterStats.impact || 0)} />
-                <ASRStatCard label="SETS" value={setterStats.sets} />
-              </div>
-
-              <div className="flex flex-col gap-6 pt-2">
-                <SectionTitle>VERIFIED SETTERS</SectionTitle>
+              {isWaitingHydration ? (
+                <ListSkeleton count={4} />
+              ) : sortedPlayerTuples.length > 0 ? (
                 <ASRRankList
-                  athletes={setterTuples}
-                  valueLabel="IMPACT"
+                  athletes={sortedPlayerTuples}
+                  valueLabel={
+                    playerSort === "sends"
+                      ? "SENDS"
+                      : playerSort === "rating"
+                        ? "RTG"
+                        : "PTS"
+                  }
+                  dataContext={dataContext}
+                  onEntityClick={onEntityClick}
+                  entityType="player"
+                  hideSubtitle={true}
+                />
+              ) : (
+                <ASREmptyState
+                  theme={theme}
+                  title="NO VERIFIED PLAYERS"
+                  message="No players from this roster have logged sends in this division."
+                  actionLabel={
+                    contentMode !== "all-time" ? "VIEW ALL-TIME" : undefined
+                  }
+                  onAction={
+                    contentMode !== "all-time"
+                      ? () => handleModeChange("all-time")
+                      : undefined
+                  }
+                />
+              )}
+            </InspectorTabContainer>
+          )}
+
+          {contentTab === "setters" && (
+            <InspectorTabContainer tight>
+              <div className="flex items-center justify-between gap-2">
+                <SectionTitle noPadding>VERIFIED SETTERS</SectionTitle>
+                <InspectorSortMenu
+                  theme={theme}
+                  ariaLabel="Sort setters"
+                  value={setterSort}
+                  direction={sortDir}
+                  onSelect={(next) => updateSort(next, "desc")}
+                  onToggleDirection={() =>
+                    updateSort(setterSort, sortDir === "desc" ? "asc" : "desc")
+                  }
+                  options={[
+                    {
+                      value: "impact",
+                      label: "IMPACT",
+                      desc: "Community sends on sets",
+                    },
+                    {
+                      value: "sets",
+                      label: "SETS",
+                      desc: "Total challenges set",
+                    },
+                  ]}
+                />
+              </div>
+
+              {isWaitingHydration ? (
+                <ListSkeleton count={4} />
+              ) : sortedSetterTuples.length > 0 ? (
+                <ASRRankList
+                  athletes={sortedSetterTuples}
+                  valueLabel={setterSort === "sets" ? "SETS" : "IMPACT"}
                   dataContext={dataContext}
                   onEntityClick={onEntityClick}
                   entityType="setter"
                   hideSubtitle={true}
                 />
+              ) : (
+                <ASREmptyState
+                  theme={theme}
+                  title="NO VERIFIED SETTERS"
+                  message="No setters are affiliated with this roster yet."
+                />
+              )}
+            </InspectorTabContainer>
+          )}
+
+          {contentTab === "bio" && (
+            <InspectorTabContainer tight>
+              <div className="flex flex-col gap-2">
+                <SectionTitle>
+                  {isGym ? "ALL-TIME GYM ROSTER" : "ALL-TIME TEAM ROSTER"}
+                </SectionTitle>
+                <InspectorSpecGrid
+                  theme={theme}
+                  items={[
+                    {
+                      label: "Players",
+                      value: String(allTimePlayers.length),
+                    },
+                    {
+                      label: "Setters",
+                      value: String(setters.length),
+                    },
+                    {
+                      label: "Setter Impact",
+                      value: String(Math.round(Number(setterStats.impact || 0))),
+                    },
+                    {
+                      label: "Total Sets",
+                      value: String(Number(setterStats.sets || 0)),
+                    },
+                  ]}
+                />
               </div>
-              <div className="pt-8">
-                <ASRPromotionBanner type="setter" theme={theme} />
-              </div>
+
+              {(websiteHref || igHref || ytHref) && (
+                <div className="flex flex-col gap-2">
+                  <SectionTitle>LINKS</SectionTitle>
+                  <div className="grid grid-cols-1 gap-2.5">
+                    {websiteHref && (
+                      <BioRow
+                        theme={theme}
+                        icon={<Globe size={16} />}
+                        label="WEBSITE"
+                        value={String(tMeta?.website || team?.website).replace(
+                          /^https?:\/\//,
+                          "",
+                        )}
+                        href={websiteHref}
+                      />
+                    )}
+                    {igHref && (
+                      <BioRow
+                        theme={theme}
+                        icon={<Instagram size={16} />}
+                        label="INSTAGRAM"
+                        value={`@${igRaw.replace(/^@/, "")}`}
+                        href={igHref}
+                      />
+                    )}
+                    {ytHref && (
+                      <BioRow
+                        theme={theme}
+                        icon={<Youtube size={16} />}
+                        label="YOUTUBE"
+                        value={ytRaw}
+                        href={ytHref}
+                      />
+                    )}
+                  </div>
+                </div>
+              )}
             </InspectorTabContainer>
           )}
 
           {contentTab === "vault" && (
-            <InspectorTabContainer className="gap-14 text-center">
-              <div className="flex flex-col gap-5">
+            <InspectorTabContainer tight className="text-center">
+              <div className="flex flex-col gap-4">
                 <SectionTitle noPadding>BONUSES</SectionTitle>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {vaultItems.tokens.map((token) => (
                     <TokenChip key={token.id} token={token} theme={theme} />
                   ))}
@@ -345,6 +569,18 @@ export const TeamDetails = React.memo(
               </div>
             </InspectorTabContainer>
           )}
+
+          <div className="px-4 pt-2 pb-4">
+            <CompactPromoFooter
+              scope="page"
+              entityKey={`${resolvedCategory}:${entityName}`}
+              entityKind={isGym ? "gym" : "team"}
+              entityName={entityName}
+              entitySlug={entitySlug}
+              entityLocation={formatLocation(tMeta || team)}
+              theme={theme}
+            />
+          </div>
         </div>
       </div>
     );

@@ -6,8 +6,8 @@ import {
   cleanNumeric,
   getCombinedFlags,
   formatYYYYMMDD,
+  parseCalendarDate,
 } from "../../lib/asr-utils";
-import { parseSafeDate } from "../../lib/asr-data";
 import { ThemeContext } from "../../theme-context";
 import { ModalScrollContext } from "../common/ASRBaseModal";
 import { ASRSectionHeading } from "../common/ASRSectionHeading";
@@ -18,7 +18,6 @@ import {
   prefetchChallengeDetail,
   cancelPrefetchChallengeDetail,
 } from "../../hooks/useASRData";
-
 import { ASRDataContext } from "../../types";
 
 interface RankListSkillRef {
@@ -80,6 +79,8 @@ interface ASRRankListProps {
   isCompact?: boolean;
   hideStats?: boolean;
   hideRank?: boolean;
+  hideMapPin?: boolean;
+  rowVariant?: "hairline" | "card";
   scrollElementRef?: React.RefObject<HTMLElement | null>;
 }
 
@@ -99,14 +100,17 @@ export const ASRRankList = ({
   isCompact = true,
   hideStats = false,
   hideRank,
+  hideMapPin = false,
+  rowVariant = "hairline",
   scrollElementRef,
 }: ASRRankListProps) => {
   const shouldHideRank = hideRank ?? entityType === "challenge";
   const theme = useContext(ThemeContext);
+  const isDark = theme === "dark";
   const modalScrollRef = useContext(ModalScrollContext);
   const { atMet = {}, cMet = {} } = dataContext;
 
-  const { finalAthletes, listRenderKey } = React.useMemo(() => {
+  const finalAthletes = React.useMemo(() => {
     const displayAthletes = [...athletes];
     if (padTo > 0 && displayAthletes.length < padTo) {
       const padCount = padTo - displayAthletes.length;
@@ -117,25 +121,32 @@ export const ASRRankList = ({
         } as unknown);
       }
     }
-
-    const _finalAthletes = limit
-      ? displayAthletes.slice(0, limit)
-      : displayAthletes;
-
-    let _listRenderKey = "empty";
-    if (displayAthletes && displayAthletes.length > 0) {
-      const firstItem = displayAthletes[0] as
-        Record<string, unknown> | unknown[];
-      const topKey = Array.isArray(firstItem)
-        ? firstItem[0]
-        : (firstItem as Record<string, unknown>).pKey ||
-          (firstItem as Record<string, unknown>).label ||
-          "unknown";
-      _listRenderKey = `${topKey}`;
-    }
-
-    return { finalAthletes: _finalAthletes, listRenderKey: _listRenderKey };
+    return limit ? displayAthletes.slice(0, limit) : displayAthletes;
   }, [athletes, limit, padTo]);
+
+  // Auto-hide dead 44px video gutter when no row in this list has a video link
+  const anyRowHasVideo = React.useMemo(() => {
+    for (const rawItem of finalAthletes) {
+      const item = rawItem as RankListItem;
+      const isArray = Array.isArray(item);
+      if (isArray) {
+        if (item[2]) return true;
+        const pKey = String(item[0] ?? "");
+        const sk = cMet[pKey.toUpperCase()] as RankListSkillRef | undefined;
+        if (sk?.demoVideo || sk?.videoUrl) return true;
+      } else if (item) {
+        const pKey = String(item.pKey || item.label || item.id || "");
+        const sk =
+          (cMet[pKey.toUpperCase()] as RankListSkillRef | undefined) ||
+          item.skillMeta ||
+          item.rawSkill;
+        if (item.videoUrl || item.demoVideo || sk?.demoVideo || sk?.videoUrl) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }, [finalAthletes, cMet]);
 
   const [visibleCount, setVisibleCount] = React.useState(20);
   const loaderRef = React.useRef<HTMLDivElement>(null);
@@ -163,7 +174,6 @@ export const ASRRankList = ({
   React.useEffect(() => {
     if (visibleCount >= finalAthletes.length) return;
 
-    // Dynamically resolve the scroll container from refs or DOM hierarchy
     const getScrollContainer = (): HTMLElement | Window => {
       if (scrollElementRef?.current) return scrollElementRef.current;
       if (modalScrollRef?.current) return modalScrollRef.current;
@@ -211,7 +221,6 @@ export const ASRRankList = ({
       }
     };
 
-    // 1. Setup IntersectionObserver
     let observer: IntersectionObserver | null = null;
     try {
       observer = new IntersectionObserver(
@@ -230,10 +239,9 @@ export const ASRRankList = ({
         observer.observe(loaderRef.current);
       }
     } catch {
-      // Fallback to scroll/timer if IntersectionObserver fails
+      // Fallback to scroll listeners
     }
 
-    // 2. Setup scroll & touch event listeners for immediate responsiveness during rapid scrolling
     let rafId: number | null = null;
     const onScrollOrTouch = () => {
       if (rafId !== null) return;
@@ -251,7 +259,6 @@ export const ASRRankList = ({
     container.addEventListener("touchmove", onScrollOrTouch, { passive: true });
     container.addEventListener("touchend", onScrollOrTouch, { passive: true });
 
-    // 3. Initial check right after mount / visibleCount increment
     checkVisibility();
 
     return () => {
@@ -273,285 +280,291 @@ export const ASRRankList = ({
     scrollElementRef,
   ]);
 
+  const isWholeNumber = [
+    "IMPACT",
+    "SETS",
+    "RANK",
+    "SENDS",
+    "1ST SENDS",
+    "CHALLENGES",
+    "FILMS",
+    "LVL",
+    "LEVEL",
+  ].includes(String(valueLabel || "").toUpperCase());
+
   return (
-    <div className={cn("space-y-6 text-left overflow-visible", className)}>
-      {title && (
-        <ASRSectionHeading title={title} theme={theme as "dark" | "light"} />
-      )}
-      <div
-        key={listRenderKey}
-        className="flex flex-col gap-3 overflow-visible"
-      >
-        {finalAthletes && finalAthletes.length > 0 ? (
-          <div className="flex flex-col">
-            {finalAthletes.slice(0, visibleCount).map((rawItem, i) => {
-              const item = rawItem as RankListItem;
-              const isArray = Array.isArray(item);
-              const obj: RankListRowObject = isArray ? {} : item;
-              const pKey = isArray
-                ? String(item[0] ?? "")
-                : String(obj.pKey || obj.label || obj.id || "");
-              const points = isArray ? undefined : (obj.pts ?? obj.points);
-              const time = isArray
-                ? item[1]
-                : (obj.time ?? obj.value ?? obj.num);
-              const explicitVideoUrl = isArray ? item[2] : obj.videoUrl;
+    <div className={cn("space-y-3 text-left overflow-visible", className)}>
+      {title && <ASRSectionHeading title={title} theme={theme} />}
 
-              const meta: RankListRowObject =
-                (atMet[pKey] as RankListRowObject | undefined) ||
-                (cMet[String(pKey).toUpperCase()] as RankListRowObject | undefined) ||
-                (isArray ? { name: pKey } : obj);
-              if (
-                isPlaceholderPlayer(meta.name) &&
-                pKey !== "UNCLAIMED RANK" &&
-                !obj.isInterim
-              )
-                return null;
+      {finalAthletes && finalAthletes.length > 0 ? (
+        <div
+          className={cn(
+            "overflow-hidden",
+            rowVariant === "hairline"
+              ? cn(
+                  "rounded-2xl border divide-y",
+                  isDark
+                    ? "bg-[#050507] border-white/[0.08] divide-white/[0.06]"
+                    : "bg-white border-black/[0.08] divide-black/[0.06]",
+                )
+              : cn(
+                  "rounded-2xl border divide-y",
+                  isDark
+                    ? "bg-[#050507] border-white/[0.08] divide-white/[0.06]"
+                    : "bg-white border-black/[0.08] divide-black/[0.06]",
+                ),
+          )}
+        >
+          {finalAthletes.slice(0, visibleCount).map((rawItem, i) => {
+            const item = rawItem as RankListItem;
+            const isArray = Array.isArray(item);
+            const obj: RankListRowObject = isArray ? {} : item;
+            const pKey = isArray
+              ? String(item[0] ?? "")
+              : String(obj.pKey || obj.label || obj.id || "");
+            const points = isArray ? undefined : (obj.pts ?? obj.points);
+            const time = isArray ? item[1] : (obj.time ?? obj.value ?? obj.num);
+            const explicitVideoUrl = isArray ? item[2] : obj.videoUrl;
 
-              const stats = [];
-              const isUnclaimedItem = Boolean(obj.isUnclaimed);
+            const meta: RankListRowObject =
+              (atMet[pKey] as RankListRowObject | undefined) ||
+              (cMet[String(pKey).toUpperCase()] as RankListRowObject | undefined) ||
+              (isArray ? { name: pKey } : obj);
+            if (
+              isPlaceholderPlayer(meta.name) &&
+              pKey !== "UNCLAIMED RANK" &&
+              !obj.isInterim
+            ) {
+              return null;
+            }
 
-              if (!hideStats) {
-                const isWholeNumber = [
-                  "IMPACT",
-                  "SETS",
-                  "RANK",
-                  "SENDS",
-                  "1ST SENDS",
-                  "CHALLENGES",
-                  "FILMS",
-                  "LVL",
-                  "LEVEL",
-                ].includes(String(valueLabel || "").toUpperCase());
+            const stats = [];
+            const isUnclaimedItem = Boolean(obj.isUnclaimed);
 
-                if (isUnclaimedItem) {
-                  stats.push({ value: "---", label: valueLabel });
-                } else if (
-                  !isArray &&
-                  points !== undefined &&
-                  time !== undefined
-                ) {
-                  const numPts = cleanNumeric(points) || 0;
-                  stats.push({
-                    value: isWholeNumber
-                      ? Math.round(numPts).toLocaleString()
-                      : numPts.toLocaleString(undefined, {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2,
-                        }),
-                    label: valueLabel,
-                  });
-                } else {
-                  const value = isArray
-                    ? item[1]
-                    : (obj.pts ??
-                      obj.points ??
-                      obj.value ??
-                      obj.impact ??
-                      obj.sends ??
-                      obj.num);
-                  stats.push({
-                    value:
-                      typeof value === "number"
-                        ? isWholeNumber
-                          ? Math.round(value).toLocaleString()
-                          : value.toLocaleString(undefined, {
-                              minimumFractionDigits: 2,
-                              maximumFractionDigits: 2,
-                            })
-                        : value || "--",
-                    label: valueLabel,
-                  });
-                }
+            if (!hideStats) {
+              if (isUnclaimedItem) {
+                stats.push({ value: "---", label: valueLabel });
+              } else if (!isArray && points !== undefined && time !== undefined) {
+                const numPts = cleanNumeric(points) || 0;
+                stats.push({
+                  value: isWholeNumber
+                    ? Math.round(numPts).toLocaleString()
+                    : numPts.toLocaleString(undefined, {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      }),
+                  label: valueLabel,
+                });
+              } else {
+                const value = isArray
+                  ? item[1]
+                  : (obj.pts ??
+                    obj.points ??
+                    obj.value ??
+                    obj.impact ??
+                    obj.sends ??
+                    obj.num);
+                stats.push({
+                  value:
+                    typeof value === "number"
+                      ? isWholeNumber
+                        ? Math.round(value).toLocaleString()
+                        : value.toLocaleString(undefined, {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })
+                      : value || "--",
+                  label: valueLabel,
+                });
               }
+            }
 
-              const skillMeta: RankListSkillRef =
-                (cMet[String(pKey).toUpperCase()] as RankListSkillRef | undefined) ||
-                obj.skillMeta ||
-                obj.rawSkill ||
-                {};
+            const skillMeta: RankListSkillRef =
+              (cMet[String(pKey).toUpperCase()] as RankListSkillRef | undefined) ||
+              obj.skillMeta ||
+              obj.rawSkill ||
+              {};
 
-              const titleStr = isUnclaimedItem
-                ? "--"
-                : obj.isInterim
-                  ? "INTERIM TOP TIME"
-                  : String(
-                      isArray
-                        ? meta.name || pKey
-                        : obj.label ||
-                            obj.name ||
-                            meta.name ||
-                            pKey ||
-                            "UNKNOWN",
-                    ).toUpperCase();
+            const titleStr = isUnclaimedItem
+              ? "--"
+              : obj.isInterim
+                ? "INTERIM ENTRY"
+                : String(
+                    isArray
+                      ? meta.name || pKey
+                      : obj.label ||
+                          obj.name ||
+                          meta.name ||
+                          pKey ||
+                          "UNKNOWN",
+                  ).toUpperCase();
 
-              return (
-                <div
-                  key={`${pKey}-${i}`}
-                  data-index={i}
-                  className={
-                    obj.isInterim
-                      ? "opacity-60 grayscale pointer-events-none"
-                      : ""
-                  }
-                >
-                  <div className="pb-3">
-                    <ASRListItem
-                      variant="card"
-                      isCompact={isCompact}
-                      rank={
-                        shouldHideRank
-                          ? null
-                          : isArray
-                            ? (item[3] ?? i + 1)
-                            : obj.rank ||
-                              obj.currentRank ||
-                              (isUnclaimedItem ? i + 1 : "UR")
-                      }
-                      title={titleStr}
-                      isUnclaimed={isUnclaimedItem || Boolean(obj.isInterim)}
-                      shouldFade={isUnclaimedItem || Boolean(obj.shouldFade)}
-                      subtitle={
-                        isUnclaimedItem ? (
-                          "--"
-                        ) : hideSubtitle ? null : showDateSubtitle ? (
-                          (() => {
-                            const rawDate = obj.date || obj.dateSet;
-                            const parsedDate = rawDate ? parseSafeDate(String(rawDate)) : null;
-                            if (!parsedDate) return null;
-                            return (
-                              <span className="inline-flex items-center gap-1.5 tabular-nums leading-none">
-                                <Calendar size={11} className="opacity-70 shrink-0" />
-                                <span>{formatYYYYMMDD(parsedDate)}</span>
-                              </span>
-                            );
-                          })()
-                        ) : (
-                          (() => {
-                            const locText = isArray
-                              ? meta.location || meta.countryName || null
-                              : obj.city ||
-                                obj.location ||
-                                meta.location ||
-                                meta.city;
-                            if (!locText || locText === "UNKNOWN") return null;
-                            return (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onEntityClick("region", {
-                                    name: String(locText),
-                                  });
-                                }}
-                                className="hover:underline active:opacity-50 transition-all text-left truncate"
-                              >
-                                {locText}
-                              </button>
-                            );
-                          })()
-                        )
-                      }
-                      flag={getCombinedFlags(isArray ? undefined : obj, meta)}
-                      stats={stats}
-                      videoUrl={
-                        explicitVideoUrl ||
-                        obj.videoUrl ||
-                        obj.demoVideo ||
-                        skillMeta.demoVideo ||
-                        skillMeta.videoUrl
-                      }
-                      mapUrl={
-                        obj.mapUrl ||
-                        obj.coordinates ||
-                        meta.coordinates ||
-                        meta.mapUrl ||
-                        skillMeta.coordinates ||
-                        skillMeta.mapUrl
-                      }
-                      onHover={(isHovering) => {
-                        if (isUnclaimedItem || obj.isInterim) return;
-                        const isChallengeRow =
-                          entityType === "challenge" ||
-                          (!entityType && !isArray && (Boolean(obj.label) || (Boolean(obj.name) && valueLabel === "IMPACT")));
-                        const isPlayerOrSetterRow =
-                          entityType === "player" ||
-                          entityType === "setter" ||
-                          (!entityType && !isChallengeRow);
+            const resolvedVideoUrl =
+              explicitVideoUrl ||
+              obj.videoUrl ||
+              obj.demoVideo ||
+              skillMeta.demoVideo ||
+              skillMeta.videoUrl;
 
-                        if (isChallengeRow) {
-                          const name = String(obj.label || obj.name || meta.name || pKey || "");
-                          if (name) {
-                            if (isHovering) prefetchChallengeDetail(name);
-                            else cancelPrefetchChallengeDetail(name);
-                          }
-                        } else if (isPlayerOrSetterRow) {
-                          const key = String(meta.pKey || meta.name || pKey || "");
-                          if (key) {
-                            if (isHovering) prefetchPlayerDetail(key);
-                            else cancelPrefetchPlayerDetail(key);
-                          }
-                        }
-                      }}
-                      onClick={() => {
-                        if (entityType) onEntityClick(entityType, meta);
-                        else if (!isArray && obj.label)
-                          onEntityClick("challenge", { name: obj.label });
-                        else if (
-                          !isArray &&
-                          obj.name &&
-                          valueLabel === "IMPACT"
-                        )
-                          onEntityClick("challenge", { name: obj.name });
-                        else if (onPlayerClick) onPlayerClick(meta);
-                        else onEntityClick("player", meta);
-                      }}
-                      showVideoIcon={true}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-            {visibleCount < finalAthletes.length && (
+            return (
               <div
-                ref={loaderRef}
-                onClick={loadMore}
-                className="h-20 w-full flex flex-col items-center justify-center cursor-pointer select-none py-4 group active:scale-95 transition-transform"
-                role="button"
-                tabIndex={0}
-                aria-label="Load more records"
-                title="Tap to load more records"
+                key={`${pKey}-${i}`}
+                data-index={i}
+                className={
+                  obj.isInterim ? "opacity-60 grayscale pointer-events-none" : ""
+                }
               >
-                <div className="w-8 h-8 rounded-full border-2 border-zinc-600/30 border-t-zinc-400 dark:border-zinc-700/40 dark:border-t-zinc-200 animate-spin" />
+                <ASRListItem
+                  variant="hairline"
+                  isCompact={isCompact}
+                  hideMapPin={hideMapPin}
+                  rank={
+                    shouldHideRank
+                      ? null
+                      : isArray
+                        ? (item[3] ?? i + 1)
+                        : obj.rank ||
+                          obj.currentRank ||
+                          (isUnclaimedItem ? i + 1 : "UR")
+                  }
+                  title={titleStr}
+                  isUnclaimed={isUnclaimedItem || Boolean(obj.isInterim)}
+                  shouldFade={isUnclaimedItem || Boolean(obj.shouldFade)}
+                  subtitle={
+                    isUnclaimedItem ? (
+                      "--"
+                    ) : hideSubtitle ? null : showDateSubtitle ? (
+                      (() => {
+                        const rawDate = obj.date || obj.dateSet;
+                        const parsedDate = rawDate
+                          ? parseCalendarDate(String(rawDate))
+                          : null;
+                        if (!parsedDate) return null;
+                        return (
+                          <span className="inline-flex items-center gap-1.5 font-mono tabular-nums leading-none">
+                            <Calendar size={11} className="opacity-70 shrink-0" />
+                            <span>{formatYYYYMMDD(parsedDate)}</span>
+                          </span>
+                        );
+                      })()
+                    ) : (
+                      (() => {
+                        const locText = isArray
+                          ? meta.location || meta.countryName || null
+                          : obj.city ||
+                            obj.location ||
+                            meta.location ||
+                            meta.city;
+                        if (!locText || locText === "UNKNOWN") return null;
+                        return (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onEntityClick("region", {
+                                name: String(locText),
+                              });
+                            }}
+                            className="pointer-events-auto hover:underline active:opacity-50 transition-all text-left truncate cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded"
+                          >
+                            {locText}
+                          </button>
+                        );
+                      })()
+                    )
+                  }
+                  flag={getCombinedFlags(isArray ? undefined : obj, meta)}
+                  stats={stats}
+                  videoUrl={resolvedVideoUrl}
+                  videoTitle={titleStr}
+                  mapUrl={
+                    obj.mapUrl ||
+                    obj.coordinates ||
+                    meta.coordinates ||
+                    meta.mapUrl ||
+                    skillMeta.coordinates ||
+                    skillMeta.mapUrl
+                  }
+                  onHover={(isHovering) => {
+                    if (isUnclaimedItem || obj.isInterim) return;
+                    const isChallengeRow =
+                      entityType === "challenge" ||
+                      (!entityType &&
+                        !isArray &&
+                        (Boolean(obj.label) ||
+                          (Boolean(obj.name) && valueLabel === "IMPACT")));
+                    const isPlayerOrSetterRow =
+                      entityType === "player" ||
+                      entityType === "setter" ||
+                      (!entityType && !isChallengeRow);
+
+                    if (isChallengeRow) {
+                      const name = String(
+                        obj.label || obj.name || meta.name || pKey || "",
+                      );
+                      if (name) {
+                        if (isHovering) prefetchChallengeDetail(name);
+                        else cancelPrefetchChallengeDetail(name);
+                      }
+                    } else if (isPlayerOrSetterRow) {
+                      const key = String(meta.pKey || meta.name || pKey || "");
+                      if (key) {
+                        if (isHovering) prefetchPlayerDetail(key);
+                        else cancelPrefetchPlayerDetail(key);
+                      }
+                    }
+                  }}
+                  onClick={() => {
+                    if (entityType) onEntityClick(entityType, meta);
+                    else if (!isArray && obj.label)
+                      onEntityClick("challenge", { name: obj.label });
+                    else if (!isArray && obj.name && valueLabel === "IMPACT")
+                      onEntityClick("challenge", { name: obj.name });
+                    else if (onPlayerClick) onPlayerClick(meta);
+                    else onEntityClick("player", meta);
+                  }}
+                  showVideoIcon={anyRowHasVideo}
+                />
               </div>
-            )}
-          </div>
-        ) : (
-          <div
-            className={cn(
-              "p-8 sm:p-12 w-full max-w-sm mx-auto mt-4 rounded-[2rem] border border-dashed flex flex-col items-center justify-center text-center gap-4 transition-colors",
-              "theme-panel",
-            )}
-          >
+            );
+          })}
+          {visibleCount < finalAthletes.length && (
             <div
-              className={cn(
-                "w-14 h-14 rounded-full flex items-center justify-center mb-1",
-                "bg-black/5 dark:bg-white/5",
-              )}
+              ref={loaderRef}
+              onClick={loadMore}
+              className="h-16 w-full flex flex-col items-center justify-center cursor-pointer select-none py-3 active:scale-95 transition-transform"
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  loadMore();
+                }
+              }}
+              aria-label="Load more records"
+              title="Tap to load more records"
             >
-              <Activity size={24} className={"theme-text-faint"} />
+              <div className="w-6 h-6 rounded-full border-2 border-zinc-600/30 border-t-zinc-400 dark:border-zinc-700/40 dark:border-t-zinc-200 animate-spin" />
             </div>
-            <h2
-              className={cn(
-                "text-sm sm:text-base font-black uppercase tracking-widest",
-                "theme-text-base",
-              )}
-            >
-              NO ENTRIES FOUND
-            </h2>
+          )}
+        </div>
+      ) : (
+        <div
+          className={cn(
+            "p-8 w-full max-w-sm mx-auto mt-2 rounded-2xl border border-dashed flex flex-col items-center justify-center text-center gap-3",
+            isDark
+              ? "bg-white/[0.02] border-white/[0.08]"
+              : "bg-black/[0.02] border-black/[0.08]",
+          )}
+        >
+          <div className="w-11 h-11 rounded-full flex items-center justify-center bg-black/5 dark:bg-white/5">
+            <Activity size={20} className="text-zinc-500" />
           </div>
-        )}
-      </div>
+          <h2 className="font-display text-xs sm:text-sm font-black uppercase tracking-widest text-zinc-500">
+            NO ENTRIES FOUND
+          </h2>
+        </div>
+      )}
     </div>
   );
 };

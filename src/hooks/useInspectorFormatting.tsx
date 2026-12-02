@@ -10,16 +10,16 @@ const EMPTY_LB = { M: {}, F: {} };
 
 export const usePlayerDetailsData = (
   player: PlayerProfile,
-  activeMode: "open" | "all-time" | "2026",
+  activeMode: "all-time" | "2026",
   dataContext: ASRDataContext,
 ) => {
-  const lbAT = dataContext.lbAT || EMPTY_LB;
-  const lbOP = dataContext.lbOP || EMPTY_LB;
+  const playerLB_AT = dataContext.playerLB_AT || EMPTY_LB;
+  const playerLB_2026 = dataContext.playerLB_2026 || EMPTY_LB;
   const atMet = dataContext.atMet || EMPTY_OBJ;
   const cMet = dataContext.cMet || EMPTY_OBJ;
   const pRaw = dataContext.pRaw || EMPTY_OBJ;
   const setterMet = dataContext.setterMet || EMPTY_OBJ;
-  const lbAT_Skills = dataContext.lbAT_Skills || EMPTY_LB;
+  const lbAT_Skills = dataContext.lbAT_Skills || dataContext.lbAT || EMPTY_LB;
   const skillRunsHistory = dataContext.skillRunsHistory || EMPTY_OBJ;
   const masterSkillList = dataContext.masterSkillList || EMPTY_ARR;
 
@@ -27,25 +27,25 @@ export const usePlayerDetailsData = (
   const meta = atMet[pKey] || player;
 
   const stats = useMemo(() => {
-    const lbSeason26 = dataContext.lbSeason26;
-    const lb = (activeMode === "all-time" ? lbAT : activeMode === "2026" ? lbSeason26 : lbOP) || { M: {}, F: {} };
-    const allStats = { ...(lb.M || {}), ...(lb.F || {}) };
-    const pData = allStats[pKey] || {};
+    const lb =
+      (activeMode === "2026" ? playerLB_2026 : playerLB_AT) || EMPTY_LB;
+    const allStats = { ...(lb.M || {}), ...(lb.F || {}) } as Record<string, PlayerProfile>;
+    const pData = allStats[pKey] || ({} as Partial<PlayerProfile>);
 
     return {
       rank: pData.rank || "UR",
-      rating: pData.rating || 0,
-      pts: pData.pts || 0,
-      challenges: pData.challenges || 0,
-      sends: pData.sends || 0,
+      rating: Number(pData.rating || 0),
+      pts: Number(pData.pts || 0),
+      challenges: Number(pData.challenges || 0),
+      sends: Number(pData.sends || 0),
       firstSends:
         pData.firstSends !== undefined
-          ? pData.firstSends
+          ? Number(pData.firstSends)
           : activeMode === "all-time"
-            ? meta.firstSends || 0
+            ? Number(meta.firstSends || 0)
             : 0,
     };
-  }, [lbAT, lbOP, dataContext.lbSeason26, activeMode, pKey, meta]);
+  }, [playerLB_AT, playerLB_2026, activeMode, pKey, meta]);
 
   const sends = useMemo(() => {
     const sourceData = pRaw || {};
@@ -232,14 +232,14 @@ export const usePlayerDetailsData = (
   }, [sends]);
 
   const vaultItems = useMemo(() => {
-    const allTimeStats = { ...(lbAT?.M || {}), ...(lbAT?.F || {}) };
-    const vaultAtData = allTimeStats[pKey] || {};
+    const allTimeStats = { ...(playerLB_AT?.M || {}), ...(playerLB_AT?.F || {}) } as Record<string, PlayerProfile>;
+    const vaultAtData = allTimeStats[pKey] || ({} as Partial<PlayerProfile>);
 
     const golds = allRuns.filter((r: { rank?: number }) => r.rank === 1).length;
     const silvers = allRuns.filter((r: { rank?: number }) => r.rank === 2).length;
     const bronzes = allRuns.filter((r: { rank?: number }) => r.rank === 3).length;
-    const impact = setterInfo?.impact || 0;
-    const rating = vaultAtData.rating || 0;
+    const impact = Number(setterInfo?.impact || 0);
+    const rating = Number(vaultAtData.rating || 0);
 
     const podium = { gold: golds, silver: silvers, bronze: bronzes };
 
@@ -253,7 +253,7 @@ export const usePlayerDetailsData = (
       },
     ];
 
-    const trophies: Record<string, unknown>[] = [];
+    const trophies: { id: string; tier: number; title: string; metric: string | number; metricLabel?: string; date?: string }[] = [];
 
     const cards = [
       {
@@ -279,7 +279,7 @@ export const usePlayerDetailsData = (
       cards.push({
         id: "c3",
         title: "Architect",
-        metric: impact,
+        metric: String(impact),
         metricLabel: "SETTER IMPACT",
         tier: impact >= 1000 ? 3 : impact >= 500 ? 2 : 1,
         maxTier: 3,
@@ -297,7 +297,7 @@ export const usePlayerDetailsData = (
     }
 
     return { podium, tokens, trophies, cards };
-  }, [meta, allRuns, setterInfo, pKey, lbAT]);
+  }, [meta, allRuns, setterInfo, pKey, playerLB_AT]);
 
   return {
     meta,
@@ -320,16 +320,19 @@ export const usePlayerDetailsData = (
 
 export const useTeamDetailsData = (
   team: TeamProfile,
-  mode: "open" | "all-time" | "2026",
+  mode: "all-time" | "2026",
   dataContext: ASRDataContext,
+  includeVault = false,
 ) => {
   const atMet = dataContext?.atMet || EMPTY_OBJ;
-  const openData = dataContext?.openData || EMPTY_ARR;
-  const settersWithImpact = dataContext?.settersWithImpact || EMPTY_ARR;
+  const settersWithImpact = (dataContext?.settersWithImpact || EMPTY_ARR) as SetterProfile[];
   const pRaw = dataContext?.pRaw || EMPTY_OBJ;
-  const teamsAggregated = dataContext?.teamsAggregated || EMPTY_OBJ;
+  const teamsAggregated = (dataContext?.teamsAggregated || EMPTY_OBJ) as Record<
+    string,
+    Record<string, TeamProfile[] | undefined>
+  >;
 
-  const contextStr = mode === "all-time" ? "allTime" : mode === "2026" ? "season26" : "open";
+  const contextStr = mode === "2026" ? "season26" : "allTime";
   const targetUpper = (team?.name || "").toUpperCase();
 
   const resolvedCategory = useMemo(() => {
@@ -346,6 +349,7 @@ export const useTeamDetailsData = (
   const teamsAggregatedMap =
     teamsAggregated?.[resolvedCategory] || teamsAggregated?.["gyms"];
   const teamsAgg = teamsAggregatedMap?.[contextStr] || [];
+  const allTimeTeamsAgg = teamsAggregatedMap?.["allTime"] || [];
 
   const tMeta = Array.isArray(teamsAgg)
     ? teamsAgg.find(
@@ -354,15 +358,22 @@ export const useTeamDetailsData = (
       ) || team
     : team;
 
-  const players = useMemo(() => {
+  const allTimeTMeta = Array.isArray(allTimeTeamsAgg)
+    ? allTimeTeamsAgg.find(
+        (t: { name?: string }) =>
+          (t.name || "").toUpperCase() === targetUpper,
+      ) || team
+    : team;
+
+  const players = useMemo<Array<PlayerProfile & { contribution?: number }>>(() => {
     if (tMeta?.players) {
       return [...tMeta.players].sort(
         (a: PlayerProfile & { contribution?: number }, b: PlayerProfile & { contribution?: number }) => (b.contribution || 0) - (a.contribution || 0),
       );
     }
     const season26Data = dataContext.season26Data;
-    const allTimeData = dataContext.data && dataContext.data.length > 0 ? dataContext.data : Object.values(atMet);
-    const source = mode === "all-time" ? allTimeData : mode === "2026" ? (season26Data || []) : openData;
+    const allTimeData = (dataContext.data && dataContext.data.length > 0 ? dataContext.data : Object.values(atMet)) as PlayerProfile[];
+    const source = mode === "2026" ? (season26Data || []) : allTimeData;
     return source
       .filter((p: PlayerProfile) => {
         if (!targetUpper) return false;
@@ -377,7 +388,30 @@ export const useTeamDetailsData = (
       })
       .map((p: PlayerProfile & { pts?: number }) => ({ ...p, contribution: p.pts || 0 }))
       .sort((a: PlayerProfile & { contribution?: number }, b: PlayerProfile & { contribution?: number }) => (b.contribution || 0) - (a.contribution || 0));
-  }, [atMet, dataContext.data, dataContext.season26Data, openData, mode, targetUpper, tMeta]);
+  }, [atMet, dataContext.data, dataContext.season26Data, mode, targetUpper, tMeta]);
+
+  const allTimePlayers = useMemo<Array<PlayerProfile & { contribution?: number }>>(() => {
+    if (allTimeTMeta?.players) {
+      return [...allTimeTMeta.players].sort(
+        (a: PlayerProfile & { contribution?: number }, b: PlayerProfile & { contribution?: number }) => (b.contribution || 0) - (a.contribution || 0),
+      );
+    }
+    const allTimeData = (dataContext.data && dataContext.data.length > 0 ? dataContext.data : Object.values(atMet)) as PlayerProfile[];
+    return allTimeData
+      .filter((p: PlayerProfile) => {
+        if (!targetUpper) return false;
+        const gymMatch =
+          p.homeGym && p.homeGym.toUpperCase() === targetUpper;
+        const teamsMatch =
+          p.teams &&
+          p.teams.some(
+            (t: { name?: string } | string) => (typeof t === "string" ? t : (t?.name || "")).toUpperCase() === targetUpper,
+          );
+        return gymMatch || teamsMatch;
+      })
+      .map((p: PlayerProfile & { pts?: number }) => ({ ...p, contribution: p.pts || 0 }))
+      .sort((a: PlayerProfile & { contribution?: number }, b: PlayerProfile & { contribution?: number }) => (b.contribution || 0) - (a.contribution || 0));
+  }, [allTimeTMeta, atMet, dataContext.data, targetUpper]);
 
   const setters = useMemo(() => {
     return settersWithImpact
@@ -451,13 +485,19 @@ export const useTeamDetailsData = (
   }, [setters]);
 
   const vaultItems = useMemo(() => {
+    if (!includeVault) {
+      return {
+        podium: { gold: 0, silver: 0, bronze: 0 },
+        tokens: [],
+      };
+    }
     let golds = 0,
       silvers = 0,
       bronzes = 0,
       coins = 0;
-    const uniqueMembers = new Map();
+    const uniqueMembers = new Map<string, Record<string, unknown>>();
 
-    players.forEach((p: PlayerProfile) => {
+    allTimePlayers.forEach((p: PlayerProfile) => {
       const pKey = p.pKey || normalizeName(p.name);
       uniqueMembers.set(pKey, {
         ...uniqueMembers.get(pKey),
@@ -483,7 +523,7 @@ export const useTeamDetailsData = (
       silvers += allRuns.filter((r: { rank?: number }) => r.rank === 2).length;
       bronzes += allRuns.filter((r: { rank?: number }) => r.rank === 3).length;
 
-      const meta = atMet?.[pKey] || member;
+      const meta = (atMet?.[pKey] || member) as { contributionScore?: number };
 
       coins += Number(meta.contributionScore || 0);
     });
@@ -500,11 +540,13 @@ export const useTeamDetailsData = (
         },
       ],
     };
-  }, [players, setters, pRaw, atMet]);
+  }, [includeVault, allTimePlayers, setters, pRaw, atMet]);
 
   return {
     tMeta,
+    resolvedCategory,
     players,
+    allTimePlayers,
     setters,
     playerStats,
     setterStats,

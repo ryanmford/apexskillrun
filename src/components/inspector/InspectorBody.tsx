@@ -5,6 +5,12 @@ import { useLeaderboards } from "../../hooks/useAppCalculations";
 import { DetailsSkeleton } from "../common/Skeletons";
 import { cn } from "../../lib/asr-utils";
 import { SearchX, AlertCircle } from "lucide-react";
+import type {
+  ASRDataContext,
+  PlayerProfile,
+  SkillData,
+  TeamProfile,
+} from "../../types";
 
 const PlayerDetails = React.lazy(() =>
   import("./PlayerDetails").then((m) => ({ default: m.PlayerDetails })),
@@ -26,7 +32,7 @@ interface InspectorBodyProps {
   options?: Record<string, unknown>;
   onEntityClick: (type: string, data: Record<string, unknown>) => void;
   theme: "light" | "dark";
-  initialMode?: "open" | "all-time";
+  initialMode?: "all-time" | "2026";
   isNotFound?: boolean;
   requestedId?: string;
 }
@@ -44,9 +50,11 @@ export const InspectorBody = React.memo(
     requestedId,
   }: InspectorBodyProps) => {
     const isLoading = useDataStore((s) => s.isLoading);
+    const snapshotKind = useDataStore((s) => s.snapshotKind);
     const dataCore = useDataStore((s) => s.data);
     const atPerfs = useDataStore((s) => s.atPerfs);
     const opPerfs = useDataStore((s) => s.opPerfs);
+    const season26Perfs = useDataStore((s) => s.season26Perfs);
     const atMet = useDataStore((s) => s.atMet);
     const openData = useDataStore((s) => s.openData);
     const cMet = useDataStore((s) => s.cMet);
@@ -54,6 +62,7 @@ export const InspectorBody = React.memo(
     const opRawBest = useDataStore((s) => s.opRawBest);
     const lbAT = useDataStore((s) => s.lbAT);
     const lbOpen = useDataStore((s) => s.lbOpen);
+    const lbSeason26 = useDataStore((s) => s.lbSeason26);
     const teamsAggregated = useDataStore((s) => s.teamsAggregated);
     const skillRunsHistory = useDataStore((s) => s.skillRunsHistory);
     const masterSkillList = useDataStore((s) => s.masterSkillList);
@@ -69,43 +78,79 @@ export const InspectorBody = React.memo(
     const { pRaw, playerLB_AT, playerLB_OP, playerLB_2026 } = useLeaderboards();
     const season26Data = useDataStore((s) => s.season26Data);
 
-    const dataContext = React.useMemo(() => ({
-      data: dataCore,
-      atPerfs: atPerfs,
-      opPerfs: opPerfs,
-      atMet: atMet,
-      openData: openData,
-      cMet: cMet,
-      lbAT: playerLB_AT,
-      lbOP: playerLB_OP,
-      lbSeason26: playerLB_2026,
-      season26Data: season26Data,
-      setterMet: setterMet,
-      pRaw: pRaw,
-      settersWithImpact: settersWithImpact,
-      atRawBest: atRawBest,
-      opRawBest: opRawBest,
-      lbAT_Skills: lbAT,
-      lbOP_Skills: lbOpen,
-      teamsAggregated: teamsAggregated,
-      skillRunsHistory: skillRunsHistory,
-      masterSkillList: masterSkillList,
-      skillRecords_M_AT: skillRecords_M_AT,
-      skillRecords_F_AT: skillRecords_F_AT,
-      skillRecords_M_OP: skillRecords_M_OP,
-      skillRecords_F_OP: skillRecords_F_OP,
-      skillRecords_M_2026: skillRecords_M_2026,
-      skillRecords_F_2026: skillRecords_F_2026,
-    }), [
-      dataCore, atPerfs, opPerfs, atMet, openData, cMet, 
-      playerLB_AT, playerLB_OP, playerLB_2026, season26Data, setterMet, pRaw, 
-      settersWithImpact, atRawBest, opRawBest, lbAT, 
-      lbOpen, teamsAggregated, skillRunsHistory, masterSkillList,
-      skillRecords_M_AT, skillRecords_F_AT, skillRecords_M_OP, skillRecords_F_OP, skillRecords_M_2026, skillRecords_F_2026
-    ]);
+    const dataContext = React.useMemo<ASRDataContext>(
+      () => ({
+        data: dataCore,
+        atPerfs,
+        opPerfs,
+        season26Perfs,
+        atMet,
+        openData,
+        cMet,
+        lbAT,
+        lbOpen,
+        lbSeason26,
+        playerLB_AT,
+        playerLB_OP,
+        playerLB_2026,
+        season26Data,
+        setterMet,
+        pRaw,
+        settersWithImpact,
+        atRawBest,
+        opRawBest,
+        lbAT_Skills: lbAT,
+        lbOP_Skills: lbOpen,
+        teamsAggregated,
+        skillRunsHistory,
+        masterSkillList,
+        skillRecords_M_AT,
+        skillRecords_F_AT,
+        skillRecords_M_OP,
+        skillRecords_F_OP,
+        skillRecords_M_2026,
+        skillRecords_F_2026,
+        isDirectoryOnly: snapshotKind === "directory",
+      }),
+      [
+        dataCore,
+        atPerfs,
+        opPerfs,
+        season26Perfs,
+        atMet,
+        openData,
+        cMet,
+        playerLB_AT,
+        playerLB_OP,
+        playerLB_2026,
+        season26Data,
+        setterMet,
+        pRaw,
+        settersWithImpact,
+        atRawBest,
+        opRawBest,
+        lbAT,
+        lbOpen,
+        lbSeason26,
+        teamsAggregated,
+        skillRunsHistory,
+        masterSkillList,
+        skillRecords_M_AT,
+        skillRecords_F_AT,
+        skillRecords_M_OP,
+        skillRecords_F_OP,
+        skillRecords_M_2026,
+        skillRecords_F_2026,
+        snapshotKind,
+      ],
+    );
 
-    const finalData = data || item;
-    const finalMode = initialMode || options?.initialMode;
+    const finalData = (data || item || {}) as Record<string, unknown>;
+    const rawMode = initialMode || options?.initialMode;
+    const finalMode: "all-time" | "2026" | undefined =
+      rawMode === "all-time" || rawMode === "2026"
+        ? rawMode
+        : undefined;
 
     const isHydrating =
       isLoading &&
@@ -121,15 +166,17 @@ export const InspectorBody = React.memo(
         <div className="flex flex-col items-center justify-center p-6 sm:p-10 text-center min-h-[60vh]">
           <div
             className={cn(
-              "p-8 sm:p-12 w-full max-w-sm rounded-[2rem] border border-dashed flex flex-col items-center justify-center text-center gap-4 transition-colors",
-              "theme-panel",
+              "p-8 sm:p-10 w-full max-w-sm rounded-2xl border border-dashed flex flex-col items-center justify-center text-center gap-4 transition-colors",
+              theme === "dark"
+                ? "bg-white/[0.02] border-white/[0.08]"
+                : "bg-black/[0.02] border-black/[0.08]",
             )}
           >
-            <div className={cn("w-16 h-16 rounded-full flex items-center justify-center mb-2", "bg-black/5 dark:bg-white/5")}>
-              <SearchX size={28} className={"theme-text-faint"} />
+            <div className="w-14 h-14 rounded-full flex items-center justify-center mb-1 bg-black/5 dark:bg-white/5">
+              <SearchX size={26} className="text-zinc-500" />
             </div>
-            
-            <h2 className={cn("text-lg sm:text-xl font-black uppercase tracking-widest", "theme-text-base")}>
+
+            <h2 className="font-display text-lg font-black uppercase tracking-widest theme-text-base">
               {type === "player"
                 ? "Player Not Found"
                 : type === "challenge"
@@ -142,12 +189,7 @@ export const InspectorBody = React.memo(
                         ? "Team Not Found"
                         : "Entity Not Found"}
             </h2>
-            <p
-              className={cn(
-                "text-[10px] font-bold uppercase tracking-widest opacity-50 px-2 line-clamp-2",
-                "theme-text-muted",
-              )}
-            >
+            <p className="text-[11px] font-mono font-bold uppercase tracking-widest opacity-55 px-2 line-clamp-2 theme-text-muted">
               ID: {requestedId}
             </p>
           </div>
@@ -160,7 +202,7 @@ export const InspectorBody = React.memo(
       case "player":
         content = (
           <PlayerDetails
-            player={finalData}
+            player={finalData as unknown as PlayerProfile & Record<string, unknown>}
             dataContext={dataContext}
             onEntityClick={onEntityClick}
             theme={theme}
@@ -171,7 +213,7 @@ export const InspectorBody = React.memo(
       case "setter":
         content = (
           <PlayerDetails
-            player={finalData}
+            player={finalData as unknown as PlayerProfile & Record<string, unknown>}
             dataContext={dataContext}
             onEntityClick={onEntityClick}
             theme={theme}
@@ -182,7 +224,7 @@ export const InspectorBody = React.memo(
       case "challenge":
         content = (
           <SkillDetails
-            challenge={finalData}
+            challenge={finalData as unknown as SkillData & Record<string, unknown>}
             dataContext={dataContext}
             onEntityClick={onEntityClick}
             theme={theme}
@@ -193,7 +235,7 @@ export const InspectorBody = React.memo(
       case "gym":
         content = (
           <TeamDetails
-            team={finalData}
+            team={finalData as unknown as TeamProfile & Record<string, unknown>}
             dataContext={dataContext}
             onEntityClick={onEntityClick}
             theme={theme}
@@ -204,7 +246,7 @@ export const InspectorBody = React.memo(
       case "region":
         content = (
           <RegionDetails
-            region={finalData}
+            region={finalData as { name?: string; flag?: string; [key: string]: unknown }}
             dataContext={dataContext}
             onEntityClick={onEntityClick}
             theme={theme}
@@ -214,15 +256,10 @@ export const InspectorBody = React.memo(
       case "info":
         content = (
           <div className="p-10 text-center flex flex-col gap-4 items-center justify-center min-h-[50vh]">
-            <h2 className="text-2xl font-black uppercase tracking-widest">
-              {finalData?.name || "INFORMATION"}
+            <h2 className="font-display text-xl font-black uppercase tracking-widest">
+              {String(finalData?.name || "INFORMATION")}
             </h2>
-            <p
-              className={cn(
-                "max-w-md mx-auto text-sm opacity-60",
-                "theme-text-base",
-              )}
-            >
+            <p className="max-w-md mx-auto text-sm opacity-60 theme-text-base">
               Detailed information will be available soon.
             </p>
           </div>
@@ -233,14 +270,16 @@ export const InspectorBody = React.memo(
           <div className="p-10 flex flex-col items-center justify-center min-h-[50vh]">
             <div
               className={cn(
-                "p-8 sm:p-12 w-full max-w-sm rounded-[2rem] border border-dashed flex flex-col items-center justify-center text-center gap-4 transition-colors",
-                "theme-panel",
+                "p-8 sm:p-10 w-full max-w-sm rounded-2xl border border-dashed flex flex-col items-center justify-center text-center gap-4",
+                theme === "dark"
+                  ? "bg-white/[0.02] border-white/[0.08]"
+                  : "bg-black/[0.02] border-black/[0.08]",
               )}
             >
-              <div className={cn("w-16 h-16 rounded-full flex items-center justify-center mb-2", "bg-black/5 dark:bg-white/5")}>
-                <AlertCircle size={28} className={"theme-text-faint"} />
+              <div className="w-14 h-14 rounded-full flex items-center justify-center mb-1 bg-black/5 dark:bg-white/5">
+                <AlertCircle size={26} className="text-zinc-500" />
               </div>
-              <h2 className={cn("text-lg sm:text-xl font-black uppercase tracking-widest", "theme-text-base")}>
+              <h2 className="font-display text-lg font-black uppercase tracking-widest theme-text-base">
                 NO DATA FOUND
               </h2>
             </div>

@@ -6,54 +6,74 @@ export const ASREmptyState = ({
   theme,
   title,
   message,
+  description,
+  icon,
+  action,
+  actionLabel,
+  onAction,
+  className,
 }: {
   theme: "light" | "dark";
   title: string;
-  message: string;
+  message?: string;
+  description?: string;
+  icon?: React.ReactNode;
+  action?: React.ReactNode;
+  actionLabel?: string;
+  onAction?: () => void;
+  className?: string;
 }) => {
+  const isDark = theme === "dark";
+  const body = message || description || "";
   return (
     <div
       className={cn(
-        "flex flex-col items-center justify-center py-16 text-center rounded-[32px] border relative overflow-hidden animate-in fade-in duration-300",
-        theme === "dark"
-          ? "bg-zinc-900/40 border-zinc-800"
-          : "bg-slate-50 border-slate-200",
+        "flex flex-col items-center justify-center py-12 px-5 text-center rounded-2xl border relative overflow-hidden asr-fade-in",
+        isDark
+          ? "bg-zinc-950/70 border-white/[0.08]"
+          : "bg-zinc-50/80 border-black/[0.08]",
+        className,
       )}
     >
       <div
         className={cn(
-          "absolute inset-0 opacity-[0.02] pointer-events-none",
-          theme === "dark"
-            ? "bg-[radial-gradient(circle_at_center,white_1px,transparent_1px)] [background-size:16px_16px]"
-            : "bg-[radial-gradient(circle_at_center,black_1px,transparent_1px)] [background-size:16px_16px]",
-        )}
-      />
-      <div
-        className={cn(
-          "w-16 h-16 rounded-full flex items-center justify-center mb-4 relative z-10",
-          theme === "dark"
-            ? "bg-zinc-800/80 shadow-[0_0_30px_rgba(255,255,255,0.05)] text-zinc-400"
-            : "bg-white shadow-[0_4px_20px_rgba(0,0,0,0.05)] text-slate-400",
+          "w-12 h-12 rounded-2xl flex items-center justify-center mb-3.5 border",
+          isDark
+            ? "bg-zinc-900 border-white/[0.08] text-zinc-400"
+            : "bg-white border-black/[0.08] text-zinc-500",
         )}
       >
-        <ShieldAlert size={28} strokeWidth={1.5} />
+        {icon || <ShieldAlert size={22} strokeWidth={1.75} />}
       </div>
       <h4
         className={cn(
-          "text-base font-black tracking-widest uppercase mb-2 relative z-10",
-          theme === "dark" ? "text-zinc-300" : "text-zinc-600",
+          "text-sm font-black tracking-wider uppercase mb-1.5",
+          isDark ? "text-zinc-200" : "text-zinc-800",
         )}
       >
         {title}
       </h4>
-      <p
-        className={cn(
-          "text-xs font-medium tracking-wide max-w-[240px] leading-relaxed relative z-10",
-          theme === "dark" ? "text-zinc-500" : "text-slate-500",
-        )}
-      >
-        {message}
-      </p>
+      {body && (
+        <p
+          className={cn(
+            "text-xs font-medium max-w-[260px] leading-relaxed",
+            isDark ? "text-zinc-400" : "text-zinc-600",
+          )}
+        >
+          {body}
+        </p>
+      )}
+      {action ? (
+        <div className="mt-4">{action}</div>
+      ) : actionLabel && onAction ? (
+        <button
+          type="button"
+          onClick={onAction}
+          className="mt-4 min-h-[40px] px-4 py-2 rounded-full bg-purple-600 hover:bg-purple-500 text-white text-[10px] font-black uppercase tracking-widest transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+        >
+          {actionLabel}
+        </button>
+      ) : null}
     </div>
   );
 };

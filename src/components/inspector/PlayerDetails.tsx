@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useSearchParams, useLocation, useNavigate } from "react-router-dom";
-import { ASRWeeklyActivityChart } from "./ASRWeeklyActivityChart";
 import {
   Calendar,
   Instagram,
@@ -9,9 +8,10 @@ import {
   Users,
   X,
   MapPin,
-  ArrowDown,
   ArrowUpRight,
-  Loader2,
+  Pin,
+  Scale,
+  Footprints,
 } from "lucide-react";
 import {
   cn,
@@ -23,39 +23,48 @@ import {
   getSetterLevel,
   formatYYYYMMDD,
   normalizeName,
+  normalizeSocialUrl,
+  parseCalendarDate,
   slugify,
   fixCountryEntity,
   scrollToTopSmooth,
 } from "../../lib/asr-utils";
-import { parseSafeDate } from "../../lib/asr-data";
 import { useDataStore } from "../../store/useDataStore";
+import { useAppStore } from "../../store/useAppStore";
 import { fetchPlayerDetail } from "../../hooks/useASRData";
+import { useOnlineStatus } from "../../hooks/useOnlineStatus";
 import { ASRLocationsCard } from "./ASRLocationsCard";
-import { ASRStatCard } from "../common/ASRStatCard";
 import { BioRow } from "./BioComponents";
-import { ASRNeonToggle } from "../common/ASRNeonToggle";
 import { FallbackAvatar } from "../common/FallbackAvatar";
 import {
   ProfileHeader,
+  CompactKpiStrip,
+  CompactPromoFooter,
+  InspectorSegmentedControl,
+  InspectorSpecGrid,
+  InspectorSortMenu,
   SectionTitle,
   InspectorTabContainer,
 } from "./InspectorComponents";
 import { TokenChip, TrophyStand, FlatCard } from "./VaultComponents";
-import { ASRPromotionBanner, PromoType } from "../common/ASRPromotionBanner";
 import {
   InteractiveCard,
   InteractiveTrophy,
   InteractiveToken,
 } from "./InteractiveCollectibles";
 import { ASRRankList } from "../list/ASRRankList";
-
 import { ASREmptyState } from "../common/ASREmptyState";
+import { ListSkeleton } from "../common/Skeletons";
 import { ModalScrollContext } from "../common/ASRBaseModal";
-
-import { PlayerProfile, ASRDataContext } from "../../types";
-import { usePlayerDetailsData } from "../../hooks/useInspectorFormatting";
+import { ASRWeeklyActivityChart } from "./ASRWeeklyActivityChart";
 import { ASRCompareDrawer } from "./ASRCompareDrawer";
 import { ASRRatingSimulator } from "./ASRRatingSimulator";
+import { PlayerProfile, ASRDataContext } from "../../types";
+import { usePlayerDetailsData } from "../../hooks/useInspectorFormatting";
+
+type PlayerTab = "sends" | "sets" | "bio" | "vault";
+type PlayerDivision = "all-time" | "2026";
+type PlayerSortKey = "points" | "date";
 
 interface PlayerDetailsProps {
   player: PlayerProfile & Record<string, unknown>;
@@ -65,8 +74,13 @@ interface PlayerDetailsProps {
   initialTab?: string;
 }
 
-const PLAYER_VALID_TABS = ["sends", "sets", "vault", "bio"];
-const PLAYER_VALID_MODES = ["open", "all-time", "2026"];
+const PLAYER_VALID_TABS: PlayerTab[] = ["sends", "sets", "vault", "bio"];
+const PLAYER_VALID_MODES: PlayerDivision[] = ["all-time", "2026"];
+
+type SelectedVaultItem =
+  | { type: "card"; item: React.ComponentProps<typeof InteractiveCard>["card"] }
+  | { type: "trophy"; item: React.ComponentProps<typeof InteractiveTrophy>["trophy"] }
+  | { type: "token"; item: React.ComponentProps<typeof InteractiveToken>["token"] };
 
 export const PlayerDetails = React.memo(
   ({
@@ -76,16 +90,27 @@ export const PlayerDetails = React.memo(
     theme,
     initialTab = "sends",
   }: PlayerDetailsProps) => {
+    const isDark = theme === "dark";
+    const isOnline = useOnlineStatus();
     const [searchParams, setSearchParams] = useSearchParams();
     const location = useLocation();
     const navigate = useNavigate();
 
+    const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
+    const setPinnedPlayerKey = useAppStore((s) => s.setPinnedPlayerKey);
     const snapshotKind = useDataStore((s) => s.snapshotKind);
     const hydratedPlayers = useDataStore((s) => s.hydratedPlayers);
     const detailLoading = useDataStore((s) => s.detailLoading);
 
-    const playerNormKey = normalizeName(String(player?.pKey || player?.name || ""));
+    const playerNormKey = normalizeName(
+      String(player?.pKey || player?.name || ""),
+    );
     const isHydratingPlayer = Boolean(detailLoading[`player:${playerNormKey}`]);
+    const isAwaitingDirectoryDetail =
+      isOnline &&
+      (isHydratingPlayer ||
+        (Boolean(dataContext.isDirectoryOnly || snapshotKind === "directory") &&
+          !hydratedPlayers[playerNormKey]));
 
     useEffect(() => {
       if (
@@ -95,7 +120,13 @@ export const PlayerDetails = React.memo(
       ) {
         fetchPlayerDetail(player.pKey || player.name);
       }
-    }, [playerNormKey, player.pKey, player.name, snapshotKind, hydratedPlayers]);
+    }, [
+      playerNormKey,
+      player.pKey,
+      player.name,
+      snapshotKind,
+      hydratedPlayers,
+    ]);
 
     const [locationFilter, setLocationFilter] = useState<{
       country: string | null;
@@ -103,56 +134,65 @@ export const PlayerDetails = React.memo(
     }>({ country: null, city: null });
 
     const urlTab = searchParams.get("tab");
-    const initialTabSafe = PLAYER_VALID_TABS.includes(urlTab as string) ? (urlTab as string) : initialTab || "sends";
-    const [uiTab, setUiTab] = useState<string>(initialTabSafe);
-    const [contentTab, setContentTab] = useState<string>(initialTabSafe);
+    const defaultTabSafe: PlayerTab = PLAYER_VALID_TABS.includes(
+      initialTab as PlayerTab,
+    )
+      ? (initialTab as PlayerTab)
+      : "sends";
+    const resolvedUrlTab: PlayerTab =
+      urlTab && PLAYER_VALID_TABS.includes(urlTab as PlayerTab)
+        ? (urlTab as PlayerTab)
+        : defaultTabSafe;
+
+    const [uiTab, setUiTab] = useState<PlayerTab>(resolvedUrlTab);
+    const [contentTab, setContentTab] = useState<PlayerTab>(resolvedUrlTab);
 
     const urlMode = searchParams.get("mode");
     const eventTypeMode = searchParams.get("eventType");
-    
-    let initialModeSafe: "open" | "all-time" | "2026" = "all-time";
-    if (PLAYER_VALID_MODES.includes(urlMode as string)) {
-      initialModeSafe = urlMode as "open" | "all-time" | "2026";
-    } else if (PLAYER_VALID_MODES.includes(eventTypeMode as string)) {
-      initialModeSafe = eventTypeMode as "open" | "all-time" | "2026";
-    }
-    const [uiMode, setUiMode] = useState<"open" | "all-time" | "2026">(initialModeSafe);
-    const [contentMode, setContentMode] = useState<"open" | "all-time" | "2026">(initialModeSafe);
+    const resolvedUrlMode: PlayerDivision =
+      urlMode && PLAYER_VALID_MODES.includes(urlMode as PlayerDivision)
+        ? (urlMode as PlayerDivision)
+        : eventTypeMode &&
+            PLAYER_VALID_MODES.includes(eventTypeMode as PlayerDivision)
+          ? (eventTypeMode as PlayerDivision)
+          : "all-time";
+
+    const [uiMode, setUiMode] = useState<PlayerDivision>(resolvedUrlMode);
+    const [contentMode, setContentMode] =
+      useState<PlayerDivision>(resolvedUrlMode);
+
+    // Sync URL Back/Forward & /setters/:slug -> /players/:slug default tab
+    useEffect(() => {
+      setUiTab(resolvedUrlTab);
+      setContentTab(resolvedUrlTab);
+    }, [resolvedUrlTab]);
 
     useEffect(() => {
-      if (urlTab && PLAYER_VALID_TABS.includes(urlTab)) {
-        setUiTab(urlTab);
-        setContentTab(urlTab);
-      }
-    }, [urlTab]);
+      setUiMode(resolvedUrlMode);
+      setContentMode(resolvedUrlMode);
+    }, [resolvedUrlMode]);
 
+    // Reset location filter when switching player or division
     useEffect(() => {
-      const nextMode = PLAYER_VALID_MODES.includes(urlMode as string)
-        ? (urlMode as "open" | "all-time" | "2026")
-        : PLAYER_VALID_MODES.includes(eventTypeMode as string)
-          ? (eventTypeMode as "open" | "all-time" | "2026")
-          : null;
-      if (nextMode) {
-        setUiMode(nextMode);
-        setContentMode(nextMode);
-      }
-    }, [urlMode, eventTypeMode]);
+      setLocationFilter({ country: null, city: null });
+    }, [playerNormKey, contentMode]);
 
     const urlSort = searchParams.get("sort");
     const urlDir = searchParams.get("dir");
-    const validSorts = ["points", "date"];
-    const validDirs = ["desc", "asc"];
+    const sortCategory: PlayerSortKey =
+      urlSort === "date" ? "date" : "points";
+    const sortDirection: "desc" | "asc" = urlDir === "asc" ? "asc" : "desc";
 
-    const sortCategory = validSorts.includes(urlSort as string) ? (urlSort as "points" | "date") : "points";
-    const sortDirection = validDirs.includes(urlDir as string) ? (urlDir as "desc" | "asc") : "desc";
-
-    const setSortState = (cat: string, dir: string) => {
-      setSearchParams(prev => {
-        const next = new URLSearchParams(prev);
-        next.set("sort", cat);
-        next.set("dir", dir);
-        return next;
-      }, { replace: true, state: location.state, preventScrollReset: true });
+    const setSortState = (cat: PlayerSortKey, dir: "desc" | "asc") => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set("sort", cat);
+          next.set("dir", dir);
+          return next;
+        },
+        { replace: true, state: location.state, preventScrollReset: true },
+      );
     };
 
     const compareParam = searchParams.get("compare");
@@ -171,20 +211,13 @@ export const PlayerDetails = React.memo(
       );
     };
 
-    const [selectedItem, setSelectedItem] = useState<{ type: string; item: unknown } | null>(null);
-
-    const randomRunsPromo = useMemo(() => {
-      const types: PromoType[] = ["skool"];
-      return types[Math.floor(Math.random() * types.length)];
-    }, []);
+    const [selectedItem, setSelectedItem] =
+      useState<SelectedVaultItem | null>(null);
 
     const scrollRef = React.useContext(ModalScrollContext);
-
     const scrollToTop = () => {
-      if (scrollRef?.current) {
-        if (scrollRef.current.scrollTop > 150) {
-          scrollToTopSmooth(scrollRef.current);
-        }
+      if (scrollRef?.current && scrollRef.current.scrollTop > 150) {
+        scrollToTopSmooth(scrollRef.current);
       }
     };
 
@@ -202,26 +235,37 @@ export const PlayerDetails = React.memo(
       vaultItems,
     } = usePlayerDetailsData(player, contentMode, dataContext);
 
+    const displayName = meta?.name || player.name;
+    const pSlug = slugify(displayName);
+    const canonicalPinKey = player.pKey || playerNormKey;
+    const isPinned =
+      Boolean(pinnedPlayerKey) &&
+      (pinnedPlayerKey === canonicalPinKey ||
+        normalizeName(pinnedPlayerKey || "") === playerNormKey);
+
+    const handleTogglePin = () => {
+      if (isPinned) {
+        setPinnedPlayerKey(null);
+      } else {
+        setPinnedPlayerKey(canonicalPinKey);
+      }
+    };
+
     const assignedShoe = useMemo(() => {
       const rawShoe = vitals.shoe;
-      const hasShoe = rawShoe && rawShoe !== "-";
-      
-      if (hasShoe) {
-        return {
-          model: rawShoe,
-          hasDetails: true
-        };
-      }
-
+      const hasShoe = Boolean(rawShoe && rawShoe !== "-");
       return {
-        model: "SHOES UNKNOWN",
-        hasDetails: false
+        model: hasShoe ? rawShoe : "SHOES UNKNOWN",
+        hasDetails: hasShoe,
       };
     }, [vitals.shoe]);
 
     const affiliateLink = useMemo(() => {
       const modelLower = (assignedShoe.model || "").toLowerCase();
-      if (modelLower.includes("strike movement") || modelLower.includes("strike mvmnt")) {
+      if (
+        modelLower.includes("strike movement") ||
+        modelLower.includes("strike mvmnt")
+      ) {
         return "https://strike-mvmnt.com/";
       }
       return `https://www.amazon.com/s?k=${encodeURIComponent(assignedShoe.model)}&tag=apexskillrun-20`;
@@ -230,8 +274,12 @@ export const PlayerDetails = React.memo(
     const matchesLocationFilter = React.useCallback(
       (item: Record<string, unknown>) => {
         if (!locationFilter.country && !locationFilter.city) return true;
-        const cNameKey = String(item?.challenge || item?.label || item?.name || "").toUpperCase();
-        const metaItem = ((cNameKey && dataContext?.cMet?.[cNameKey]) || item || {}) as Record<string, unknown>;
+        const cNameKey = String(
+          item?.challenge || item?.label || item?.name || "",
+        ).toUpperCase();
+        const metaItem = ((cNameKey && dataContext?.cMet?.[cNameKey]) ||
+          item ||
+          {}) as Record<string, unknown>;
         if (locationFilter.country) {
           const itemCountry = fixCountryEntity(
             String(item?.country || metaItem?.country || ""),
@@ -240,7 +288,9 @@ export const PlayerDetails = React.memo(
           if (itemCountry !== locationFilter.country) return false;
         }
         if (locationFilter.city) {
-          const itemCity = String(item?.city || metaItem?.city || "").trim().toUpperCase();
+          const itemCity = String(item?.city || metaItem?.city || "")
+            .trim()
+            .toUpperCase();
           if (itemCity !== locationFilter.city) return false;
         }
         return true;
@@ -249,10 +299,14 @@ export const PlayerDetails = React.memo(
     );
 
     const handleOpenLocationsOnMap = React.useCallback(
-      (tabMode: "sends" | "sets", country?: string | null, city?: string | null) => {
+      (
+        tabMode: "sends" | "sets",
+        country?: string | null,
+        city?: string | null,
+      ) => {
         const params = new URLSearchParams();
         if (tabMode === "sets") {
-          const setterSlug = slugify(meta?.name || player.name) || playerNormKey;
+          const setterSlug = pSlug || playerNormKey;
           if (setterSlug) params.set("setter", setterSlug);
         }
         if (country) params.set("country", country);
@@ -260,158 +314,302 @@ export const PlayerDetails = React.memo(
         const qs = params.toString();
         navigate(qs ? `/challenges?${qs}` : "/challenges");
       },
-      [meta?.name, navigate, player.name, playerNormKey],
+      [navigate, pSlug, playerNormKey],
     );
 
     const sortedRankListRuns = useMemo(() => {
-      const filtered = rankListRuns.filter((item) => matchesLocationFilter(item as Record<string, unknown>));
+      const filtered = rankListRuns.filter((item) =>
+        matchesLocationFilter(item as Record<string, unknown>),
+      );
       const sorted = [...filtered];
       sorted.sort((a: Record<string, unknown>, b: Record<string, unknown>) => {
-        const aDate = a.date ? (parseSafeDate(String(a.date))?.getTime() || 0) : 0;
-        const bDate = b.date ? (parseSafeDate(String(b.date))?.getTime() || 0) : 0;
+        const aDate = a.date ? parseCalendarDate(String(a.date))?.getTime() || 0 : 0;
+        const bDate = b.date ? parseCalendarDate(String(b.date))?.getTime() || 0 : 0;
         const aPts = Number(a.pts ?? a.points ?? 0);
         const bPts = Number(b.pts ?? b.points ?? 0);
 
         if (sortCategory === "date") {
           const primary = aDate - bDate;
-          if (primary !== 0) return sortDirection === "desc" ? -primary : primary;
+          if (primary !== 0)
+            return sortDirection === "desc" ? -primary : primary;
           return bPts - aPts;
-        } else {
-          const primary = aPts - bPts;
-          if (primary !== 0) return sortDirection === "desc" ? -primary : primary;
-          return bDate - aDate;
         }
+        const primary = aPts - bPts;
+        if (primary !== 0)
+          return sortDirection === "desc" ? -primary : primary;
+        return bDate - aDate;
       });
       return sorted;
     }, [rankListRuns, matchesLocationFilter, sortCategory, sortDirection]);
 
     const sortedRankListSets = useMemo(() => {
-      const filtered = rankListSets.filter((item) => matchesLocationFilter(item as Record<string, unknown>));
+      const filtered = rankListSets.filter((item) =>
+        matchesLocationFilter(item as Record<string, unknown>),
+      );
       const sorted = [...filtered];
       sorted.sort((a: Record<string, unknown>, b: Record<string, unknown>) => {
         const rawDateA = a.date || a.dateSet;
         const rawDateB = b.date || b.dateSet;
-        const aDate = rawDateA ? (parseSafeDate(String(rawDateA))?.getTime() || 0) : 0;
-        const bDate = rawDateB ? (parseSafeDate(String(rawDateB))?.getTime() || 0) : 0;
+        const aDate = rawDateA
+          ? parseCalendarDate(String(rawDateA))?.getTime() || 0
+          : 0;
+        const bDate = rawDateB
+          ? parseCalendarDate(String(rawDateB))?.getTime() || 0
+          : 0;
         const aPts = Number(a.pts ?? a.points ?? 0);
         const bPts = Number(b.pts ?? b.points ?? 0);
 
         if (sortCategory === "date") {
           const primary = aDate - bDate;
-          if (primary !== 0) return sortDirection === "desc" ? -primary : primary;
+          if (primary !== 0)
+            return sortDirection === "desc" ? -primary : primary;
           if (bPts !== aPts) return bPts - aPts;
           return String(a.name || "").localeCompare(String(b.name || ""));
-        } else {
-          const primary = aPts - bPts;
-          if (primary !== 0) return sortDirection === "desc" ? -primary : primary;
-          if (bDate !== aDate) return bDate - aDate;
-          return String(a.name || "").localeCompare(String(b.name || ""));
         }
+        const primary = aPts - bPts;
+        if (primary !== 0)
+          return sortDirection === "desc" ? -primary : primary;
+        if (bDate !== aDate) return bDate - aDate;
+        return String(a.name || "").localeCompare(String(b.name || ""));
       });
       return sorted;
     }, [rankListSets, matchesLocationFilter, sortCategory, sortDirection]);
 
+    // Non-fabricated Joined date: only compute from real dated sends/sets
     const memberSince = useMemo(() => {
       const dates: Date[] = [];
       allRuns.forEach((r: Record<string, unknown>) => {
         if (r.date) {
-          const d = parseSafeDate(r.date as string);
-          if (d) {
-            dates.push(d);
-          }
+          const d = parseCalendarDate(String(r.date));
+          if (d) dates.push(d);
         }
       });
       rankListSets.forEach((s: Record<string, unknown>) => {
         const dateVal = (s.dateSet || s.date) as string | undefined;
         if (dateVal) {
-          const d = parseSafeDate(dateVal);
-          if (d) {
-            dates.push(d);
-          }
+          const d = parseCalendarDate(dateVal);
+          if (d) dates.push(d);
         }
       });
-
-      if (dates.length === 0) {
-        return "2024-03-01"; // fallback for default members
-      }
-
+      if (dates.length === 0) return null;
       dates.sort((a, b) => a.getTime() - b.getTime());
-      const earliestDate = dates[0];
-      return formatYYYYMMDD(earliestDate);
+      return formatYYYYMMDD(dates[0]);
     }, [allRuns, rankListSets]);
+
+    const setterLevel = getSetterLevel(
+      setterInfo?.impact || 0,
+      setterInfo?.sets || 0,
+    );
+    const setterLeads =
+      setterInfo?.leads ||
+      skillsSet.filter((c) => c.role === "LEAD").length;
+    const setterAssists =
+      setterInfo?.assists ||
+      skillsSet.filter((c) => c.role === "ASSIST").length;
+
+    const handleTabChange = (nextTab: PlayerTab) => {
+      setUiTab(nextTab);
+      setLocationFilter({ country: null, city: null });
+      React.startTransition(() => {
+        setContentTab(nextTab);
+      });
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set("tab", nextTab);
+          return next;
+        },
+        { replace: true, state: location.state, preventScrollReset: true },
+      );
+      scrollToTop();
+    };
+
+    const handleModeChange = (nextMode: PlayerDivision) => {
+      setUiMode(nextMode);
+      React.startTransition(() => {
+        setContentMode(nextMode);
+      });
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set("mode", nextMode);
+          return next;
+        },
+        { replace: true, state: location.state, preventScrollReset: true },
+      );
+      scrollToTop();
+    };
+
+    const hasActiveLocationFilter = Boolean(
+      locationFilter.country || locationFilter.city,
+    );
+
+    const apwUrl = pSlug
+      ? buildSisterAppUrl(CONFIG.LINKS.APW, {
+          path: buildApwEntityPath(
+            uiTab === "sets" ? "setter" : "player",
+            pSlug,
+          ),
+          theme,
+        })
+      : null;
+
+    const speedUrl = pSlug
+      ? buildSisterAppUrl(CONFIG.LINKS.SPEED_RUN, {
+          path: `players/${pSlug}`,
+          theme,
+        })
+      : null;
+
+    const igUrl = meta.igHandle
+      ? normalizeSocialUrl("instagram", String(meta.igHandle))
+      : null;
 
     return (
       <div
         className={cn(
-          "flex flex-col relative pb-32 transition-colors",
-          theme === "dark" ? "bg-[#030303]" : "bg-white",
+          "flex flex-col relative pb-16 transition-colors",
+          isDark ? "bg-[#030303]" : "bg-white",
         )}
       >
         <ProfileHeader
           theme={theme}
-          avatar={<FallbackAvatar name={meta?.name || player.name} sizeCls="text-3xl" />}
+          avatar={<FallbackAvatar name={displayName} sizeCls="text-xl" />}
           title={
             <span className="flex items-center gap-2">
-              <span className="shrink-0 leading-none">{getCombinedFlags(meta || player)}</span>
-              <span className="truncate">{meta?.name || player.name}</span>
+              <span className="shrink-0 leading-none">
+                {getCombinedFlags(meta || player)}
+              </span>
+              <span className="truncate">{displayName}</span>
             </span>
           }
           subtitle={
-            <div className="flex flex-col gap-2 mt-1 w-full min-w-0">
-              <div className="flex items-center gap-1.5 opacity-60 font-black text-[11px] uppercase tracking-widest w-full min-w-0">
-                <MapPin size={12} className="shrink-0" />
-                <span className="truncate">{formatLocation(meta || player)}</span>
+            <div className="flex items-center gap-1.5 opacity-60 font-black text-[11px] uppercase tracking-widest mt-0.5 w-full min-w-0">
+              <MapPin size={12} className="shrink-0" />
+              <span className="truncate">{formatLocation(meta || player)}</span>
+            </div>
+          }
+          extra={
+            <div className="flex flex-col gap-3">
+              {/* Clean 2-button Pin + Compare row */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleTogglePin}
+                  aria-pressed={isPinned}
+                  className={cn(
+                    "min-h-[44px] px-3 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    isPinned
+                      ? "bg-purple-600 border-purple-500 text-white"
+                      : isDark
+                        ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
+                        : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200/80",
+                  )}
+                >
+                  <Pin size={13} strokeWidth={2.5} />
+                  <span>{isPinned ? "PINNED" : "PIN"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCompareOpponent(compareParam ? null : "open")
+                  }
+                  aria-pressed={Boolean(compareParam)}
+                  className={cn(
+                    "min-h-[44px] px-3 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    compareParam
+                      ? "bg-purple-600 border-purple-500 text-white"
+                      : isDark
+                        ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
+                        : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200/80",
+                  )}
+                >
+                  <Scale size={13} strokeWidth={2.5} />
+                  <span>{compareParam ? "CLOSE H2H" : "COMPARE"}</span>
+                </button>
               </div>
-              {(() => {
-                const pSlug = slugify(meta?.name || player.name);
-                if (!pSlug) return null;
-                const apwUrl = buildSisterAppUrl(CONFIG.LINKS.APW, {
-                  path: buildApwEntityPath(uiTab === "sets" ? "setter" : "player", pSlug),
-                  theme,
-                });
-                const speedUrl = buildSisterAppUrl(CONFIG.LINKS.SPEED_RUN, {
-                  path: `players/${pSlug}`,
-                  theme,
-                });
-                return (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <a
-                      href={apwUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={cn(
-                        "inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[10px] font-mono font-black uppercase tracking-wider transition-colors",
-                        theme === "dark"
-                          ? "bg-white/[0.04] border-white/12 text-zinc-200 hover:border-purple-400/50 hover:text-white"
-                          : "bg-black/[0.03] border-black/10 text-zinc-700 hover:border-purple-500/40 hover:text-zinc-950",
-                      )}
-                    >
-                      <span>APW PASSPORT</span>
-                      <ArrowUpRight size={11} />
-                    </a>
-                    <a
-                      href={speedUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={cn(
-                        "inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[10px] font-mono font-black uppercase tracking-wider transition-colors",
-                        theme === "dark"
-                          ? "bg-white/[0.04] border-white/12 text-zinc-200 hover:border-blue-400/50 hover:text-white"
-                          : "bg-black/[0.03] border-black/10 text-zinc-700 hover:border-blue-500/40 hover:text-zinc-950",
-                      )}
-                    >
-                      <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
-                      <span>SPEED RUN</span>
-                      <ArrowUpRight size={11} />
-                    </a>
-                  </div>
-                );
-              })()}
+
+              {!compareParam && uiTab === "sends" && (
+                <>
+                  <InspectorSegmentedControl
+                    ariaLabel="Player division"
+                    theme={theme}
+                    fullWidth
+                    value={uiMode}
+                    onChange={handleModeChange}
+                    options={[
+                      { value: "all-time", label: "ALL-TIME" },
+                      { value: "2026", label: "2026" },
+                    ]}
+                  />
+                  <CompactKpiStrip
+                    theme={theme}
+                    items={[
+                      {
+                        label: "RANK",
+                        value:
+                          stats.rank === "UR" ? "UR" : `#${stats.rank}`,
+                        hint: "Requires 3+ unique challenges sent in this division to qualify.",
+                      },
+                      {
+                        label: "RATING",
+                        value: stats.rating.toFixed(2),
+                        hint: "Mean level of the player's Top 10 highest-rated unique challenges.",
+                      },
+                      {
+                        label: "POINTS",
+                        value: stats.pts.toFixed(2),
+                        hint: "Total points across all unique challenges sent.",
+                      },
+                      {
+                        label: "SENDS",
+                        value: stats.sends,
+                        hint: `${stats.firstSends} first send${stats.firstSends === 1 ? "" : "s"} in this division.`,
+                      },
+                    ]}
+                  />
+                </>
+              )}
+
+              {!compareParam && uiTab === "sets" && (
+                <CompactKpiStrip
+                  theme={theme}
+                  items={[
+                    {
+                      label: "LEVEL",
+                      value: setterLevel ? (
+                        <span className="inline-flex items-center justify-center bg-red-600 text-white rounded px-1.5 py-0.5 text-xs leading-none">
+                          L{setterLevel}
+                        </span>
+                      ) : (
+                        "-"
+                      ),
+                      hint: "Setter certification tier (L1: 10+ impact & 3+ sets).",
+                    },
+                    {
+                      label: "IMPACT",
+                      value: setterInfo?.impact || 0,
+                      hint: "Total verified community sends across challenges set.",
+                    },
+                    {
+                      label: "SETS",
+                      value: skillsSet.length,
+                      hint: `${setterLeads} leads · ${setterAssists} assists`,
+                    },
+                    {
+                      label: "🪙",
+                      value: (meta.contributionScore || 0).toFixed(2),
+                      hint: "Contribution score: sends × 0.1 + leads × 0.2 + assists × 0.1.",
+                    },
+                  ]}
+                />
+              )}
             </div>
           }
         />
 
-        {compareParam && (
+        {/* Full-body Head-to-Head takeover when compare param is active */}
+        {compareParam ? (
           <ASRCompareDrawer
             basePlayer={player}
             opponentSlug={compareParam}
@@ -420,551 +618,521 @@ export const PlayerDetails = React.memo(
             dataContext={dataContext}
             theme={theme}
           />
-        )}
-
-        <div
-          className={cn(
-            "flex items-center justify-center border-b sticky top-0 z-40 backdrop-blur-3xl transition-colors py-2",
-            theme === "dark"
-              ? "border-white/5 bg-zinc-950/80 shadow-[0_4px_30px_rgba(0,0,0,0.1)]"
-              : "border-black/5 bg-white/90 shadow-[0_4px_30px_rgba(0,0,0,0.03)]",
-          )}
-        >
-          <div className="flex w-full max-w-2xl px-4">
-            <ASRNeonToggle
-              options={[
-                { label: "SENDS", value: "sends" },
-                { label: "SETS", value: "sets" },
-                { label: "BIO", value: "bio" },
-              ]}
-              activeOption={uiTab}
-              onChange={(t) => {
-                setUiTab(t);
-                setLocationFilter({ country: null, city: null });
-                React.startTransition(() => {
-                  setContentTab(t);
-                });
-                setSearchParams(
-                  (prev) => {
-                    const next = new URLSearchParams(prev);
-                    next.set("tab", t);
-                    return next;
-                  },
-                  { replace: true, state: location.state, preventScrollReset: true },
-                );
-                scrollToTop();
-              }}
-              layoutId="profile-tabs"
-              theme={theme}
-              className="w-full"
-            />
-          </div>
-        </div>
-
-        <div
-          className={cn(
-            "flex flex-col flex-1 transition-colors",
-            theme === "dark" ? "bg-[#050505]" : "bg-[#FAFAFA]",
-          )}
-        >
-          {contentTab === "sends" && (
-            <div className="animate-in fade-in duration-300 flex flex-col h-full overflow-visible">
-              <div
-                className={cn(
-                  "flex justify-center border-b transition-colors overflow-visible sticky top-[46px] z-30 py-3",
-                  theme === "dark"
-                    ? "border-white/[0.05] bg-zinc-950/80 backdrop-blur-xl"
-                    : "border-black/[0.05] bg-white/90 backdrop-blur-xl",
-                )}
-              >
-                <ASRNeonToggle
-                  options={[
-                    { label: "ALL-TIME", value: "all-time" },
-                    { label: "2026", value: "2026" },
-                    
-                  ]}
-                  activeOption={uiMode}
-                  onChange={(m) => {
-                    const nextMode = m as "all-time" | "2026";
-                    setUiMode(nextMode);
-                    React.startTransition(() => {
-                      setContentMode(nextMode);
-                    });
-                    setSearchParams(
-                      (prev) => {
-                        const next = new URLSearchParams(prev);
-                        next.set("mode", nextMode);
-                        return next;
-                      },
-                      { replace: true, state: location.state, preventScrollReset: true },
-                    );
-                    scrollToTop();
-                  }}
-                  layoutId="player-mode-pill"
-                  theme={theme}
-                  className="w-full max-w-[280px]"
-                />
-              </div>
-
-              <div
-                className={cn(
-                  "flex flex-col border-b transition-colors overflow-visible",
-                  theme === "dark"
-                    ? "border-white/[0.05]"
-                    : "border-black/[0.05]",
-                )}
-              >
-                <div className="grid grid-cols-2 gap-2.5 px-4 py-6 overflow-visible">
-                  {[
-                    {
-                      label: "RANK",
-                      value: stats.rank,
-                      glow: "",
-                    },
-                    { label: "RATING", value: stats.rating.toFixed(2) },
-                    { label: "POINTS", value: (stats.pts || 0).toFixed(2) },
-                    { label: "SENDS", value: stats.sends },
-                    { label: "1ST SENDS", value: stats.firstSends },
-                  ].map((s) => (
-                    <div key={s.label} className="flex">
-                      <ASRStatCard
-                        label={s.label}
-                        value={s.value}
-                        glowClass={s.glow}
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {contentMode === "all-time" && (
-                <>
-                  <ASRRatingSimulator
-                    player={player}
-                    playerNormKey={playerNormKey}
-                    onEntityClick={onEntityClick}
-                    theme={theme}
-                  />
-                  <div className="px-6 pb-2 pt-2">
-                    <ASRWeeklyActivityChart sends={allRuns} themeColor="pink" />
-                  </div>
-                </>
+        ) : (
+          <>
+            {/* Single sticky tab bar */}
+            <div
+              className={cn(
+                "sticky top-0 z-40 px-4 py-2.5 border-b transition-colors",
+                isDark
+                  ? "bg-[#030303]/95 border-white/[0.08]"
+                  : "bg-white/95 border-black/[0.08]",
               )}
-
-              {rankListRuns.length > 0 && (
-                <div className="px-6 pt-4">
-                  <ASRLocationsCard
-                    items={rankListRuns}
-                    cMet={dataContext?.cMet}
-                    mode="sends"
-                    theme={theme}
-                    selectedCountry={locationFilter.country}
-                    selectedCity={locationFilter.city}
-                    onSelectFilter={(country, city) =>
-                      setLocationFilter({ country, city })
-                    }
-                    onOpenMap={(country, city) =>
-                      handleOpenLocationsOnMap("sends", country, city)
-                    }
-                  />
-                </div>
-              )}
-
-              <div className="p-6 flex flex-col gap-6 pt-6 relative min-h-[300px]">
-                <div className="flex items-center justify-between">
-                  <SectionTitle noPadding>VERIFIED SENDS</SectionTitle>
-                  <div
-                    className={cn(
-                      "flex items-center rounded-full border text-[10px] font-black uppercase tracking-widest",
-                      theme === "dark" ? "border-white/10 bg-zinc-900/50" : "border-black/10 bg-zinc-100/50"
-                    )}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setSortState(sortCategory === "points" ? "date" : "points", "desc")}
-                      className="px-3 py-1.5 hover:opacity-70 active:scale-95 transition-all uppercase"
-                    >
-                      {sortCategory === "points" ? "LEVEL" : "DATE"}
-                    </button>
-                    <div className={cn("w-px h-3", theme === "dark" ? "bg-white/20" : "bg-black/20")} />
-                    <button
-                      type="button"
-                      onClick={() => setSortState(sortCategory, sortDirection === "desc" ? "asc" : "desc")}
-                      className="px-2 py-1.5 hover:opacity-70 active:scale-95 transition-all flex items-center justify-center"
-                    >
-                      <ArrowDown size={14} className={cn("transition-transform duration-200", sortDirection === "asc" ? "rotate-180" : "")} />
-                    </button>
-                  </div>
-                </div>
-                {sortedRankListRuns.length > 0 ? (
-                  <ASRRankList
-                    athletes={sortedRankListRuns}
-                    valueLabel="LVL"
-                    onEntityClick={onEntityClick}
-                    dataContext={dataContext}
-                    hideSubtitle={false}
-                    showDateSubtitle={true}
-                    entityType="challenge"
-                  />
-                ) : isHydratingPlayer && rankListRuns.length === 0 ? (
-                  <div className="flex items-center justify-center gap-2.5 py-12 text-xs font-black uppercase tracking-widest opacity-60">
-                    <Loader2 size={16} className="animate-spin text-purple-500" />
-                    <span>LOADING VERIFIED SENDS...</span>
-                  </div>
-                ) : (
-                  <ASREmptyState 
-                    theme={theme}
-                    title="NO VERIFIED SENDS"
-                    message={
-                      locationFilter.country || locationFilter.city
-                        ? "NO VERIFIED SENDS MATCH THE SELECTED LOCATION."
-                        : "THIS PLAYER HAS NOT LOGGED ANY OFFICIAL SENDS IN THIS DIVISION."
-                    }
-                  />
-                )}
-                <div className="pt-8 relative z-10">
-                  <ASRPromotionBanner type={randomRunsPromo} theme={theme} />
-                </div>
-              </div>
+            >
+              <InspectorSegmentedControl
+                roleVariant="tablist"
+                ariaLabel="Player sections"
+                theme={theme}
+                fullWidth
+                value={uiTab === "vault" ? "bio" : uiTab}
+                onChange={(t) => handleTabChange(t as PlayerTab)}
+                options={[
+                  { value: "sends", label: "SENDS" },
+                  { value: "sets", label: `SETS (${skillsSet.length})` },
+                  { value: "bio", label: "BIO" },
+                ]}
+              />
             </div>
-          )}
 
-          {contentTab === "sets" && (
-            <div className="animate-in fade-in duration-300 flex flex-col h-full overflow-visible">
-              <div
-                className={cn(
-                  "flex flex-col border-b transition-colors overflow-visible",
-                  theme === "dark"
-                    ? "border-white/[0.05] bg-zinc-950/50"
-                    : "border-black/[0.05] bg-white",
-                )}
-              >
-                <div className="grid grid-cols-2 gap-2.5 px-4 py-6 overflow-visible">
-                  {[
-                    (() => {
-                      const computedLevel = getSetterLevel(setterInfo?.impact || 0, setterInfo?.sets || 0);
-                      return { 
-                        label: "LEVEL", 
-                        value: computedLevel ? (
-                          <span className="inline-flex items-center justify-center bg-red-600 text-white rounded-[4px] px-1.5 py-0.5 min-w-[24px] shadow-[0_0_8px_rgba(220,38,38,0.3)] leading-none border border-red-500/50">
-                            {computedLevel}
-                          </span>
-                        ) : "-"
-                      };
-                    })(),
-                    {
-                      label: "IMPACT",
-                      value: setterInfo?.impact || 0,
-                    },
-                    { label: "SETS", value: skillsSet.length },
-                    {
-                      label: "LEADS",
-                      value:
-                        setterInfo?.leads ||
-                        skillsSet.filter((c) => c.role === "LEAD").length,
-                    },
-                    {
-                      label: "ASSISTS",
-                      value:
-                        setterInfo?.assists ||
-                        skillsSet.filter((c) => c.role === "ASSIST").length,
-                    },
-                    { label: "FILMS", value: meta.films || 0 },
-                    {
-                      label: "AVG LEN",
-                      value: `${calculatedAvgLength.toFixed(2)}m`,
-                    },
-                    {
-                      label: "🪙",
-                      value: (meta.contributionScore || 0).toFixed(2),
-                    },
-                  ].map((s) => (
-                    <div key={s.label} className="flex">
-                      <ASRStatCard label={s.label} value={s.value} />
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="px-6 pb-2">
-                <ASRWeeklyActivityChart sends={mappedSetsChartData} type="set" themeColor="emerald" />
-              </div>
-
-              {rankListSets.length > 0 && (
-                <div className="px-6 pt-4">
-                  <ASRLocationsCard
-                    items={rankListSets}
-                    cMet={dataContext?.cMet}
-                    mode="sets"
-                    theme={theme}
-                    selectedCountry={locationFilter.country}
-                    selectedCity={locationFilter.city}
-                    onSelectFilter={(country, city) =>
-                      setLocationFilter({ country, city })
-                    }
-                    onOpenMap={(country, city) =>
-                      handleOpenLocationsOnMap("sets", country, city)
-                    }
-                  />
-                </div>
-              )}
-
-              <div className="p-6 flex flex-col gap-6 pt-6 relative min-h-[300px]">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5 flex-wrap">
-                    <SectionTitle noPadding>VERIFIED SETS</SectionTitle>
-                    {skillsSet.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleOpenLocationsOnMap(
-                            "sets",
-                            locationFilter.country,
-                            locationFilter.city,
-                          )
-                        }
-                        className={cn(
-                          "inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[9px] font-black uppercase tracking-widest transition-all active:scale-95",
-                          theme === "dark"
-                            ? "bg-purple-500/15 border-purple-500/35 text-purple-300 hover:bg-purple-500/25"
-                            : "bg-purple-50 border-purple-500/35 text-purple-700 hover:bg-purple-100",
-                        )}
-                      >
-                        <MapPin size={10} strokeWidth={2.5} />
-                        <span>VIEW ON MAP ({sortedRankListSets.length})</span>
-                      </button>
-                    )}
-                  </div>
-                  <div
-                    className={cn(
-                      "flex items-center rounded-full border text-[10px] font-black uppercase tracking-widest",
-                      theme === "dark" ? "border-white/10 bg-zinc-900/50" : "border-black/10 bg-zinc-100/50"
-                    )}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setSortState(sortCategory === "points" ? "date" : "points", "desc")}
-                      className="px-3 py-1.5 hover:opacity-70 active:scale-95 transition-all uppercase"
-                    >
-                      {sortCategory === "points" ? "LEVEL" : "DATE"}
-                    </button>
-                    <div className={cn("w-px h-3", theme === "dark" ? "bg-white/20" : "bg-black/20")} />
-                    <button
-                      type="button"
-                      onClick={() => setSortState(sortCategory, sortDirection === "desc" ? "asc" : "desc")}
-                      className="px-2 py-1.5 hover:opacity-70 active:scale-95 transition-all flex items-center justify-center"
-                    >
-                      <ArrowDown size={14} className={cn("transition-transform duration-200", sortDirection === "asc" ? "rotate-180" : "")} />
-                    </button>
-                  </div>
-                </div>
-                {sortedRankListSets.length > 0 ? (
-                  <ASRRankList
-                    athletes={sortedRankListSets}
-                    valueLabel="LVL"
-                    onEntityClick={onEntityClick}
-                    dataContext={dataContext}
-                    hideSubtitle={false}
-                    showDateSubtitle={true}
-                    entityType="challenge"
-                  />
-                ) : (
-                  <ASREmptyState 
-                    theme={theme}
-                    title="NO VERIFIED SETS"
-                    message={
-                      locationFilter.country || locationFilter.city
-                        ? "NO VERIFIED SETS MATCH THE SELECTED LOCATION."
-                        : "THIS PLAYER HAS NOT SET ANY OFFICIAL CHALLENGES YET."
-                    }
-                  />
-                )}
-                <div className="pt-8 relative z-10">
-                  <ASRPromotionBanner type="setter" theme={theme} />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {contentTab === "vault" && (
-            <InspectorTabContainer className="gap-14 text-center">
-              <div className="flex flex-col gap-8">
-                <SectionTitle noPadding>TOKENS</SectionTitle>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {vaultItems.tokens.map((token) => (
-                    <TokenChip
-                      key={token.id}
+            <div className="flex flex-col flex-1">
+              {contentTab === "sends" && (
+                <InspectorTabContainer tight>
+                  {contentMode === "all-time" && (
+                    <ASRRatingSimulator
+                      player={player}
+                      playerNormKey={playerNormKey}
+                      onEntityClick={onEntityClick}
                       theme={theme}
-                      token={token}
-                      onClick={() =>
-                        token.count > 0 &&
-                        setSelectedItem({ type: "token", item: token })
+                    />
+                  )}
+
+                  {rankListRuns.length > 0 && (
+                    <ASRLocationsCard
+                      items={rankListRuns}
+                      cMet={dataContext?.cMet}
+                      mode="sends"
+                      theme={theme}
+                      selectedCountry={locationFilter.country}
+                      selectedCity={locationFilter.city}
+                      onSelectFilter={(country, city) =>
+                        setLocationFilter({ country, city })
                       }
-                    />
-                  ))}
-                </div>
-              </div>
-
-              {vaultItems.trophies.length > 0 && (
-                <div className="flex flex-col gap-5 items-center">
-                  <SectionTitle noPadding>TROPHIES</SectionTitle>
-                  <div className="flex flex-wrap justify-center sm:justify-start gap-4 sm:gap-6">
-                    {vaultItems.trophies.map((trophy) => (
-                      <TrophyStand
-                        key={trophy.id}
-                        trophy={trophy}
-                        theme={theme}
-                        onClick={() =>
-                          setSelectedItem({ type: "trophy", item: trophy })
-                        }
-                      />
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <div className="flex flex-col gap-5">
-                <SectionTitle noPadding>CARDS</SectionTitle>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {vaultItems.cards.map((card) => (
-                    <FlatCard
-                      key={card.id}
-                      card={card}
-                      theme={theme}
-                      onClick={() =>
-                        setSelectedItem({ type: "card", item: card })
-                      }
-                    />
-                  ))}
-                </div>
-              </div>
-            </InspectorTabContainer>
-          )}
-
-          {contentTab === "bio" && (
-            <InspectorTabContainer>
-              {/* Profile Channels / Networks */}
-              {meta.igHandle ? (
-                <div className="flex flex-col gap-4">
-                  <SectionTitle>SOCIALS</SectionTitle>
-                  <div className="grid grid-cols-1 gap-4">
-                    <BioRow
-                      theme={theme}
-                      icon={<Instagram size={18} />}
-                      label="INSTAGRAM"
-                      value={`@${meta.igHandle}`}
-                      href={`https://instagram.com/${meta.igHandle}`}
-                    />
-                  </div>
-                </div>
-              ) : null}
-
-              {/* Gym and team affiliations (AFFILIATIONS) */}
-              <div className="flex flex-col gap-4">
-                <SectionTitle>AFFILIATIONS</SectionTitle>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {meta.homeGym && meta.homeGym !== "UNAFFILIATED" && (
-                    <BioRow
-                      theme={theme}
-                      icon={<Building2 size={18} />}
-                      label="GYM"
-                      value={String(meta.homeGym)}
-                      onClick={() =>
-                        onEntityClick("gym", {
-                          name: String(meta.homeGym),
-                          category: "gyms",
-                        })
+                      onOpenMap={(country, city) =>
+                        handleOpenLocationsOnMap("sends", country, city)
                       }
                     />
                   )}
-                  {meta.teams && meta.teams.length > 0
-                    ? meta.teams.map((t: Record<string, unknown> | string, i: number) => {
-                        const teamName = typeof t === "string" ? t : t?.name;
-                        return (
-                          <BioRow
-                            key={i}
-                            theme={theme}
-                            icon={<Users size={18} />}
-                            label={meta.teams && meta.teams.length > 1 ? `TEAM ${i + 1}` : "TEAM"}
-                            value={String(teamName)}
+
+                  <div className="flex flex-col gap-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <SectionTitle noPadding>
+                        VERIFIED SENDS ({sortedRankListRuns.length})
+                      </SectionTitle>
+                      <InspectorSortMenu
+                        theme={theme}
+                        ariaLabel="Sort sends"
+                        value={sortCategory}
+                        direction={sortDirection}
+                        onSelect={(next) => setSortState(next, "desc")}
+                        onToggleDirection={() =>
+                          setSortState(
+                            sortCategory,
+                            sortDirection === "desc" ? "asc" : "desc",
+                          )
+                        }
+                        options={[
+                          {
+                            value: "points",
+                            label: "LEVEL",
+                            desc: "Sort by challenge level",
+                          },
+                          {
+                            value: "date",
+                            label: "DATE",
+                            desc: "Sort by send date",
+                          },
+                        ]}
+                      />
+                    </div>
+
+                    {sortedRankListRuns.length > 0 ? (
+                      <ASRRankList
+                        athletes={sortedRankListRuns}
+                        valueLabel="LVL"
+                        onEntityClick={onEntityClick}
+                        dataContext={dataContext}
+                        hideSubtitle={false}
+                        showDateSubtitle={true}
+                        entityType="challenge"
+                      />
+                    ) : isAwaitingDirectoryDetail &&
+                      rankListRuns.length === 0 ? (
+                      <ListSkeleton count={4} />
+                    ) : (
+                      <ASREmptyState
+                        theme={theme}
+                        title="NO VERIFIED SENDS"
+                        message={
+                          hasActiveLocationFilter
+                            ? "No verified sends match the selected location."
+                            : "This player has not logged any official sends in this division."
+                        }
+                        actionLabel={
+                          hasActiveLocationFilter ? "CLEAR FILTER" : undefined
+                        }
+                        onAction={
+                          hasActiveLocationFilter
+                            ? () =>
+                                setLocationFilter({ country: null, city: null })
+                            : undefined
+                        }
+                      />
+                    )}
+                  </div>
+                </InspectorTabContainer>
+              )}
+
+              {contentTab === "sets" && (
+                <InspectorTabContainer tight>
+                  <InspectorSpecGrid
+                    theme={theme}
+                    items={[
+                      { label: "Leads", value: String(setterLeads) },
+                      { label: "Assists", value: String(setterAssists) },
+                      { label: "Films", value: String(meta.films || 0) },
+                      {
+                        label: "Avg Length",
+                        value:
+                          calculatedAvgLength > 0
+                            ? `${Math.round(calculatedAvgLength)}m`
+                            : "-",
+                      },
+                    ]}
+                  />
+
+                  <ASRWeeklyActivityChart
+                    sends={mappedSetsChartData}
+                    type="set"
+                    themeColor="emerald"
+                    hideWhenEmpty={true}
+                  />
+
+                  {rankListSets.length > 0 && (
+                    <ASRLocationsCard
+                      items={rankListSets}
+                      cMet={dataContext?.cMet}
+                      mode="sets"
+                      theme={theme}
+                      selectedCountry={locationFilter.country}
+                      selectedCity={locationFilter.city}
+                      onSelectFilter={(country, city) =>
+                        setLocationFilter({ country, city })
+                      }
+                      onOpenMap={(country, city) =>
+                        handleOpenLocationsOnMap("sets", country, city)
+                      }
+                    />
+                  )}
+
+                  <div className="flex flex-col gap-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <SectionTitle noPadding>
+                          VERIFIED SETS ({sortedRankListSets.length})
+                        </SectionTitle>
+                        {skillsSet.length > 0 && (
+                          <button
+                            type="button"
                             onClick={() =>
-                              onEntityClick("team", {
-                                name: String(teamName),
-                                category: "teams",
-                              })
+                              handleOpenLocationsOnMap(
+                                "sets",
+                                locationFilter.country,
+                                locationFilter.city,
+                              )
+                            }
+                            className={cn(
+                              "inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                              isDark
+                                ? "bg-purple-500/12 border-purple-500/30 text-purple-300 hover:bg-purple-500/20"
+                                : "bg-purple-50 border-purple-500/30 text-purple-700 hover:bg-purple-100",
+                            )}
+                          >
+                            <MapPin size={10} strokeWidth={2.5} />
+                            <span>MAP ({sortedRankListSets.length})</span>
+                          </button>
+                        )}
+                      </div>
+
+                      <InspectorSortMenu
+                        theme={theme}
+                        ariaLabel="Sort sets"
+                        value={sortCategory}
+                        direction={sortDirection}
+                        onSelect={(next) => setSortState(next, "desc")}
+                        onToggleDirection={() =>
+                          setSortState(
+                            sortCategory,
+                            sortDirection === "desc" ? "asc" : "desc",
+                          )
+                        }
+                        options={[
+                          {
+                            value: "points",
+                            label: "LEVEL",
+                            desc: "Sort by challenge level",
+                          },
+                          {
+                            value: "date",
+                            label: "DATE",
+                            desc: "Sort by date set",
+                          },
+                        ]}
+                      />
+                    </div>
+
+                    {sortedRankListSets.length > 0 ? (
+                      <ASRRankList
+                        athletes={sortedRankListSets}
+                        valueLabel="LVL"
+                        onEntityClick={onEntityClick}
+                        dataContext={dataContext}
+                        hideSubtitle={false}
+                        showDateSubtitle={true}
+                        entityType="challenge"
+                      />
+                    ) : (
+                      <ASREmptyState
+                        theme={theme}
+                        title="NO VERIFIED SETS"
+                        message={
+                          hasActiveLocationFilter
+                            ? "No verified sets match the selected location."
+                            : "This player has not set any official challenges yet."
+                        }
+                        actionLabel={
+                          hasActiveLocationFilter ? "CLEAR FILTER" : undefined
+                        }
+                        onAction={
+                          hasActiveLocationFilter
+                            ? () =>
+                                setLocationFilter({ country: null, city: null })
+                            : undefined
+                        }
+                      />
+                    )}
+                  </div>
+                </InspectorTabContainer>
+              )}
+
+              {contentTab === "vault" && (
+                <InspectorTabContainer tight className="text-center">
+                  <div className="flex flex-col gap-4">
+                    <SectionTitle noPadding>TOKENS</SectionTitle>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {vaultItems.tokens.map((token) => (
+                        <TokenChip
+                          key={token.id}
+                          theme={theme}
+                          token={token}
+                          onClick={() =>
+                            Number(token.count) > 0 &&
+                            setSelectedItem({ type: "token", item: token })
+                          }
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  {vaultItems.trophies.length > 0 && (
+                    <div className="flex flex-col gap-4 items-center">
+                      <SectionTitle noPadding>TROPHIES</SectionTitle>
+                      <div className="flex flex-wrap justify-center gap-4">
+                        {vaultItems.trophies.map((trophy) => (
+                          <TrophyStand
+                            key={trophy.id}
+                            trophy={trophy}
+                            theme={theme}
+                            onClick={() =>
+                              setSelectedItem({ type: "trophy", item: trophy })
                             }
                           />
-                        );
-                      })
-                    : (!meta.homeGym || meta.homeGym === "UNAFFILIATED") && (
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex flex-col gap-4">
+                    <SectionTitle noPadding>CARDS</SectionTitle>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {vaultItems.cards.map((card) => (
+                        <FlatCard
+                          key={card.id}
+                          card={card}
+                          theme={theme}
+                          onClick={() =>
+                            setSelectedItem({ type: "card", item: card })
+                          }
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </InspectorTabContainer>
+              )}
+
+              {contentTab === "bio" && (
+                <InspectorTabContainer tight>
+                  {/* Weekly activity locked to All-Time sends */}
+                  <ASRWeeklyActivityChart
+                    sends={allRuns}
+                    type="send"
+                    themeColor="purple"
+                    hideWhenEmpty={true}
+                  />
+
+                  {/* Career Details locked to All-Time */}
+                  <div className="flex flex-col gap-2">
+                    <SectionTitle>CAREER DETAILS</SectionTitle>
+                    <InspectorSpecGrid
+                      theme={theme}
+                      items={[
+                        {
+                          label: "All-Time Sends",
+                          value: String(allRuns.length),
+                        },
+                        {
+                          label: "1st Sends",
+                          value: String(meta.firstSends || 0),
+                        },
+                        {
+                          label: "Sets",
+                          value: String(skillsSet.length),
+                        },
+                        {
+                          label: "Films",
+                          value: String(meta.films || 0),
+                        },
+                        ...(memberSince
+                          ? [{ label: "Joined", value: memberSince }]
+                          : []),
+                        {
+                          label: "🪙 Score",
+                          value: (meta.contributionScore || 0).toFixed(2),
+                        },
+                      ]}
+                    />
+                  </div>
+
+                  {/* Affiliations */}
+                  <div className="flex flex-col gap-2">
+                    <SectionTitle>AFFILIATIONS</SectionTitle>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {meta.homeGym && meta.homeGym !== "UNAFFILIATED" && (
                         <BioRow
                           theme={theme}
-                          icon={<ShieldAlert size={18} />}
-                          label="STATUS"
-                          value="UNAFFILIATED"
+                          icon={<Building2 size={16} />}
+                          label="HOME GYM"
+                          value={String(meta.homeGym)}
+                          onClick={() =>
+                            onEntityClick("gym", {
+                              name: String(meta.homeGym),
+                              category: "gyms",
+                            })
+                          }
                         />
                       )}
-                </div>
-              </div>
-
-              {/* Official Footwear Spec Section */}
-              <div className="flex flex-col gap-4">
-                <SectionTitle>FOOTWEAR</SectionTitle>
-                {assignedShoe.hasDetails ? (
-                  <a
-                    href={affiliateLink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={cn(
-                      "p-[1.5rem] rounded-[1.5rem] border relative overflow-hidden transition-all flex flex-col justify-center shadow-sm group hover:scale-[1.01] duration-300 pointer-events-auto",
-                      theme === "dark"
-                        ? "bg-zinc-950/40 border-white/5 hover:border-white/10 hover:bg-zinc-950/60"
-                        : "bg-zinc-50/60 border-black/5 hover:border-black/10 hover:bg-zinc-50/80"
-                    )}
-                  >
-                    <span className={cn(
-                      "text-base font-black uppercase tracking-tight truncate group-hover:text-purple-500 transition-colors",
-                      theme === "dark" ? "text-white" : "text-zinc-900"
-                    )}>
-                      {assignedShoe.model}
-                    </span>
-                  </a>
-                ) : (
-                  <div
-                    className={cn(
-                      "p-[1.5rem] rounded-[1.5rem] border relative overflow-hidden flex flex-col justify-center shadow-sm",
-                      theme === "dark"
-                        ? "bg-zinc-950/10 border-white/5"
-                        : "bg-zinc-50/20 border-black/5"
-                    )}
-                  >
-                    <span className="text-sm font-black uppercase tracking-tight text-zinc-400 dark:text-zinc-600">
-                      {assignedShoe.model}
-                    </span>
+                      {meta.teams && meta.teams.length > 0
+                        ? meta.teams.map(
+                            (t: Record<string, unknown> | string, i: number) => {
+                              const teamName =
+                                typeof t === "string" ? t : t?.name;
+                              return (
+                                <BioRow
+                                  key={`${String(teamName)}-${i}`}
+                                  theme={theme}
+                                  icon={<Users size={16} />}
+                                  label={
+                                    meta.teams && meta.teams.length > 1
+                                      ? `TEAM ${i + 1}`
+                                      : "TEAM"
+                                  }
+                                  value={String(teamName)}
+                                  onClick={() =>
+                                    onEntityClick("team", {
+                                      name: String(teamName),
+                                      category: "teams",
+                                    })
+                                  }
+                                />
+                              );
+                            },
+                          )
+                        : (!meta.homeGym ||
+                            meta.homeGym === "UNAFFILIATED") && (
+                            <BioRow
+                              theme={theme}
+                              icon={<ShieldAlert size={16} />}
+                              label="STATUS"
+                              value="UNAFFILIATED"
+                            />
+                          )}
+                    </div>
                   </div>
-                )}
-              </div>
 
-              {/* Membership Registration */}
-              <div className="flex flex-col gap-4">
-                <SectionTitle>JOINED</SectionTitle>
-                <BioRow
+                  {/* Footwear */}
+                  <div className="flex flex-col gap-2">
+                    <SectionTitle>FOOTWEAR</SectionTitle>
+                    <BioRow
+                      theme={theme}
+                      icon={<Footprints size={16} />}
+                      label="SHOE"
+                      value={assignedShoe.model}
+                      href={assignedShoe.hasDetails ? affiliateLink : undefined}
+                    />
+                  </div>
+
+                  {/* Socials */}
+                  {igUrl && meta.igHandle && (
+                    <div className="flex flex-col gap-2">
+                      <SectionTitle>SOCIALS</SectionTitle>
+                      <BioRow
+                        theme={theme}
+                        icon={<Instagram size={16} />}
+                        label="INSTAGRAM"
+                        value={`@${String(meta.igHandle).replace(/^@/, "")}`}
+                        href={igUrl}
+                      />
+                    </div>
+                  )}
+
+                  {/* Cross-Ecosystem Profiles */}
+                  {(apwUrl || speedUrl) && (
+                    <div className="flex flex-col gap-2">
+                      <SectionTitle>APEX ECOSYSTEM</SectionTitle>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {speedUrl && (
+                          <a
+                            href={speedUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={cn(
+                              "min-h-[44px] px-3.5 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-display font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                              isDark
+                                ? "bg-zinc-950/70 border-white/[0.08] text-zinc-200 hover:border-blue-500/40 hover:text-white"
+                                : "bg-zinc-50/80 border-black/[0.08] text-zinc-800 hover:border-blue-500/40 hover:text-zinc-950",
+                            )}
+                          >
+                            <span className="inline-flex items-center gap-2 truncate">
+                              <span className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />
+                              <span className="truncate">APEX SPEED RUN</span>
+                            </span>
+                            <ArrowUpRight size={13} className="opacity-60 shrink-0" />
+                          </a>
+                        )}
+                        {apwUrl && (
+                          <a
+                            href={apwUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={cn(
+                              "min-h-[44px] px-3.5 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-display font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                              isDark
+                                ? "bg-zinc-950/70 border-white/[0.08] text-zinc-200 hover:border-emerald-500/40 hover:text-white"
+                                : "bg-zinc-50/80 border-black/[0.08] text-zinc-800 hover:border-emerald-500/40 hover:text-zinc-950",
+                            )}
+                          >
+                            <span className="inline-flex items-center gap-2 truncate">
+                              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                              <span className="truncate">APEX PARKOUR WORLD</span>
+                            </span>
+                            <ArrowUpRight size={13} className="opacity-60 shrink-0" />
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {memberSince && (
+                    <div className="hidden" aria-hidden="true">
+                      <Calendar size={14} />
+                    </div>
+                  )}
+                </InspectorTabContainer>
+              )}
+
+              {/* Player footer: strictly FREE-ONLY ecosystem promos */}
+              <div className="px-4 pt-2 pb-4">
+                <CompactPromoFooter
+                  scope="player"
+                  entityKey={playerNormKey}
+                  entityKind={uiTab === "sets" ? "setter" : "player"}
+                  entityName={displayName}
+                  entitySlug={pSlug}
+                  entityCountry={meta?.countryName || meta?.country}
+                  entityLocation={formatLocation(meta || player)}
+                  isCertifiedSetter={Boolean(setterLevel)}
                   theme={theme}
-                  icon={<Calendar size={18} />}
-                  label=""
-                  value={memberSince}
                 />
               </div>
-            </InspectorTabContainer>
-          )}
-        </div>
+            </div>
+          </>
+        )}
 
-        {/* Interactive Modal */}
+        {/* Interactive Vault Modal */}
         {selectedItem && (
           <div
             className={cn(
-              "fixed inset-0 z-[130] flex items-center justify-center p-4 backdrop-blur-xl asr-backdrop-in",
-              theme === "dark" ? "bg-black/90" : "bg-white/80"
+              "fixed inset-0 z-[130] flex items-center justify-center p-4 sm:backdrop-blur-md asr-backdrop-in",
+              isDark ? "bg-black/90" : "bg-white/85",
             )}
           >
             <div
@@ -977,23 +1145,35 @@ export const PlayerDetails = React.memo(
                 onClick={() => setSelectedItem(null)}
                 aria-label="Close preview"
                 className={cn(
-                  "absolute -top-12 right-0 p-2 rounded-full transition-all active:scale-95 outline-none focus-visible:ring-2",
-                  theme === "dark"
+                  "absolute -top-12 right-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full transition-colors cursor-pointer outline-none focus-visible:ring-2",
+                  isDark
                     ? "bg-white/10 hover:bg-white/20 text-white focus-visible:ring-white"
-                    : "bg-black/10 hover:bg-black/20 text-black focus-visible:ring-black"
+                    : "bg-black/10 hover:bg-black/20 text-black focus-visible:ring-black",
                 )}
               >
-                <X size={24} />
+                <X size={22} />
               </button>
 
               {selectedItem.type === "card" && (
-                <InteractiveCard card={selectedItem.item} player={meta} theme={theme} />
+                <InteractiveCard
+                  card={selectedItem.item}
+                  player={meta}
+                  theme={theme}
+                />
               )}
               {selectedItem.type === "trophy" && (
-                <InteractiveTrophy trophy={selectedItem.item} player={meta} theme={theme} />
+                <InteractiveTrophy
+                  trophy={selectedItem.item}
+                  player={meta}
+                  theme={theme}
+                />
               )}
               {selectedItem.type === "token" && (
-                <InteractiveToken token={selectedItem.item} player={meta} theme={theme} />
+                <InteractiveToken
+                  token={selectedItem.item}
+                  player={meta}
+                  theme={theme}
+                />
               )}
             </div>
           </div>

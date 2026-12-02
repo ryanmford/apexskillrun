@@ -66,12 +66,29 @@ export const ASRHeader = React.memo(
     const openSubmitModal = useAppStore((s) => s.openSubmitModal);
     const [isNetworkOpen, setIsNetworkOpen] = useState(false);
     const [isScrolled, setIsScrolled] = useState(false);
+    const headerRef = useRef<HTMLElement>(null);
     const networkRef = useRef<HTMLDivElement>(null);
     const triggerRef = useRef<HTMLButtonElement>(null);
     const menuRef = useRef<HTMLDivElement>(null);
     const focusFirstOnOpenRef = useRef(false);
 
     const shortcutLabel = getSearchShortcutLabel();
+
+    useEffect(() => {
+      const el = headerRef.current;
+      if (!el || typeof window === "undefined") return;
+      const syncHeight = () => {
+        const h = Math.round(el.getBoundingClientRect().height);
+        if (h > 0) {
+          document.documentElement.style.setProperty("--asr-header-h", `${h}px`);
+        }
+      };
+      syncHeight();
+      if (typeof ResizeObserver === "undefined") return;
+      const ro = new ResizeObserver(syncHeight);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }, []);
 
     useEffect(() => {
       if (typeof overDarkHeroProp === "boolean") return;
@@ -195,15 +212,16 @@ export const ASRHeader = React.memo(
 
     return (
       <header
+        ref={headerRef}
         className={cn(
           "z-[60] w-full px-3 sm:px-5 pt-[max(0.5rem,var(--safe-top))] sm:pt-[max(0.75rem,var(--safe-top))] pb-2.5 sm:pb-3 flex flex-col gap-2.5 pointer-events-auto transition-[background-color,border-color,box-shadow,color] duration-300 select-none",
           isOverDarkHero
             ? "bg-gradient-to-b from-black/75 via-black/35 to-transparent bg-no-repeat border-b-0 shadow-none text-white"
             : cn(
-                "backdrop-blur-xl border-b",
+                "sm:backdrop-blur-md border-b",
                 theme === "dark"
-                  ? "bg-zinc-950/90 border-white/[0.06] text-white"
-                  : "bg-white/92 border-black/[0.08] text-zinc-950 shadow-xs",
+                  ? "bg-zinc-950/95 sm:bg-zinc-950/90 border-white/[0.08] text-white"
+                  : "bg-white/95 sm:bg-white/90 border-black/[0.08] text-zinc-950 shadow-xs",
               ),
         )}
       >
@@ -421,7 +439,7 @@ export const ASRHeader = React.memo(
                       aria-hidden="true"
                     />
                     <span className="font-display text-xs font-bold uppercase tracking-tight truncate">
-                      APEX MOVEMENT
+                      APEX MOVEMENT CO
                     </span>
                   </div>
                   <ArrowUpRight className="w-3.5 h-3.5 text-zinc-400 shrink-0" aria-hidden="true" />
@@ -444,11 +462,12 @@ export const ASRHeader = React.memo(
                 <button
                   key={item.id}
                   type="button"
+                  aria-current={isActive ? "page" : undefined}
                   onPointerEnter={() => preloadRouteChunk(item.id)}
                   onFocus={() => preloadRouteChunk(item.id)}
                   onClick={() => onNavigateView(item.id)}
                   className={cn(
-                    "min-h-[44px] px-3.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors relative outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    "min-h-[44px] px-3.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors relative outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer",
                     isActive
                       ? useDarkSurface
                         ? "text-white bg-white/[0.12]"
@@ -533,9 +552,10 @@ export const ASRHeader = React.memo(
               ]}
               activeOption={eventType}
               onChange={(t) => setEventType(t as "all-time" | "2026")}
-              layoutId="header-pill"
               theme={theme}
-              className="w-full max-w-[260px] sm:max-w-[320px]"
+              roleVariant="tablist"
+              ariaLabel="Division"
+              className="w-full max-w-[228px] sm:max-w-[256px]"
             />
           </div>
         )}

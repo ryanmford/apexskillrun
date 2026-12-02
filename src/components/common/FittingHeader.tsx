@@ -1,80 +1,96 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useLayoutEffect, useEffect, useRef, useCallback } from "react";
 import { cn } from "../../lib/asr-utils";
 
 interface FittingHeaderProps {
- children: React.ReactNode;
- className?: string;
- textClassName?: string;
- theme?: "light" | "dark";
- align?: "left" | "center" | "right";
- baseSize?: string;
+  children: React.ReactNode;
+  className?: string;
+  textClassName?: string;
+  theme?: "light" | "dark";
+  align?: "left" | "center" | "right";
+  baseSize?: string;
 }
 
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
 export const FittingHeader = React.memo(
- ({ children, className, textClassName, align = "center", baseSize = "2rem" }: FittingHeaderProps) => {
- const containerRef = useRef<HTMLHeadingElement>(null);
- const textRef = useRef<HTMLDivElement>(null);
- const [scale, setScale] = useState(1);
+  ({
+    children,
+    className,
+    textClassName,
+    align = "center",
+    baseSize = "2rem",
+  }: FittingHeaderProps) => {
+    const containerRef = useRef<HTMLHeadingElement>(null);
+    const textRef = useRef<HTMLDivElement>(null);
+    const [scale, setScale] = useState(1);
 
- useEffect(() => {
- const handleResize = () => {
- if (containerRef.current && textRef.current) {
- const containerWidth = containerRef.current.clientWidth;
- const textWidth = textRef.current.scrollWidth;
+    const measure = useCallback(() => {
+      const container = containerRef.current;
+      const text = textRef.current;
+      if (!container || !text) return;
+      const containerWidth = container.clientWidth;
+      const textWidth = text.scrollWidth;
+      if (textWidth > 0 && containerWidth > 0) {
+        const ratio = (containerWidth * 0.96) / textWidth;
+        const nextScale = Math.min(1.0, ratio);
+        setScale((prev) => (Math.abs(prev - nextScale) > 0.005 ? nextScale : prev));
+      }
+    }, []);
 
- if (textWidth > 0 && containerWidth > 0) {
- const ratio = (containerWidth * 0.95) / textWidth; // Use slightly more width for better fill
- setScale(Math.min(1.0, ratio));
- }
- }
- };
+    useIsomorphicLayoutEffect(() => {
+      measure();
+    }, [children, measure]);
 
- handleResize();
- const observer = new ResizeObserver(handleResize);
- if (containerRef.current) observer.observe(containerRef.current);
- return () => observer.disconnect();
- }, [children]);
+    useEffect(() => {
+      const container = containerRef.current;
+      if (!container || typeof ResizeObserver === "undefined") return;
+      const observer = new ResizeObserver(() => measure());
+      observer.observe(container);
+      return () => observer.disconnect();
+    }, [measure]);
 
- const alignmentClasses = {
- left: "justify-start",
- center: "justify-center",
- right: "justify-end"
- };
+    const alignmentClasses = {
+      left: "justify-start",
+      center: "justify-center",
+      right: "justify-end",
+    };
 
- const transformOriginMap = {
- left: "left center",
- center: "center center",
- right: "right center"
- };
+    const transformOriginMap = {
+      left: "left center",
+      center: "center center",
+      right: "right center",
+    };
 
- return (
- <h1
- ref={containerRef}
- className={cn(
- "w-full flex items-center relative overflow-hidden",
- alignmentClasses[align],
- className,
- "theme-text-base",
- )}
- >
- <div
- ref={textRef}
- style={{
- transform: `scale(${scale}) translateZ(0)`,
- fontSize: baseSize,
- lineHeight: "1.2",
- transition: "transform 0.2s cubic-bezier(0.2, 0, 0, 1)",
- transformOrigin: transformOriginMap[align],
- width: "max-content",
- padding: "0.15em 0",
- backfaceVisibility: "hidden",
- WebkitFontSmoothing: "antialiased"
- }}
- className={cn("whitespace-nowrap flex items-center gap-3 font-black uppercase tracking-tighter", textClassName)}
- >
- {children}
- </div>
- </h1>
- );
- },
+    return (
+      <h1
+        ref={containerRef}
+        className={cn(
+          "w-full flex items-center relative overflow-hidden theme-text-base",
+          alignmentClasses[align],
+          className,
+        )}
+      >
+        <div
+          ref={textRef}
+          style={{
+            transform: `scale(${scale}) translateZ(0)`,
+            fontSize: baseSize,
+            lineHeight: "1.2",
+            transformOrigin: transformOriginMap[align],
+            width: "max-content",
+            padding: "0.1em 0",
+            backfaceVisibility: "hidden",
+            WebkitFontSmoothing: "antialiased",
+          }}
+          className={cn(
+            "whitespace-nowrap flex items-center gap-3 font-black uppercase tracking-tighter",
+            textClassName,
+          )}
+        >
+          {children}
+        </div>
+      </h1>
+    );
+  },
 );

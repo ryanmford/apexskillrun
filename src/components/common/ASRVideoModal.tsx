@@ -130,7 +130,7 @@ export const ASRVideoModal = () => {
     >
       <div
         ref={backdropRef}
-        className="absolute inset-0 bg-black/88 backdrop-blur-md asr-backdrop-in"
+        className="absolute inset-0 bg-black/90 sm:backdrop-blur-md asr-backdrop-in"
         onClick={handleClose}
         aria-hidden="true"
       />
@@ -139,14 +139,14 @@ export const ASRVideoModal = () => {
         ref={containerRef}
         tabIndex={-1}
         className={cn(
-          "relative mx-auto overflow-hidden flex flex-col pointer-events-auto bg-zinc-950 text-white rounded-2xl sm:rounded-3xl border border-white/10 shadow-[0_25px_80px_rgba(0,0,0,0.75)] outline-none asr-dialog-in",
+          "relative mx-auto overflow-hidden flex flex-col pointer-events-auto bg-[#050507] text-white rounded-2xl border border-white/[0.08] shadow-[0_25px_80px_rgba(0,0,0,0.75)] outline-none asr-dialog-in",
           frameSizeClass,
         )}
       >
         {/* Top Controls Bar */}
         <div
           {...handleProps}
-          className="flex flex-col px-4 pt-2 sm:pt-3 pb-3 border-b border-white/10 bg-zinc-950/95 shrink-0 touch-none sm:touch-auto"
+          className="flex flex-col px-4 pt-2 sm:pt-3 pb-3 border-b border-white/[0.08] bg-[#050507] shrink-0 touch-none sm:touch-auto"
         >
           <div className="sm:hidden flex justify-center pb-2">
             <div className="w-10 h-1 rounded-full bg-white/20" />

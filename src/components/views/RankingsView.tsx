@@ -1,18 +1,26 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { useLocation } from "react-router-dom";
+import { Pin, ArrowUpRight } from "lucide-react";
 import { ASRNeonToggle } from "../common/ASRNeonToggle";
 import { AnimatedListView } from "../common/AnimatedListView";
+import { CompactPromoFooter } from "../common/ASRPrimitives";
 import { PlayerProfile, TeamProfile } from "../../types";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
 import { useAppNavigation, usePlayerList, useTeamList, useURLState } from "../../hooks/useDerivedData";
-import { scrollToTopSmooth } from "../../lib/asr-utils";
+import { cn, scrollToTopSmooth } from "../../lib/asr-utils";
 
 export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) => {
   const isLoading = useDataStore(s => s.isLoading);
+  const playerList_M_AT = useDataStore(s => s.playerList_M_AT);
+  const playerList_F_AT = useDataStore(s => s.playerList_F_AT);
+  const playerList_M_2026 = useDataStore(s => s.playerList_M_2026);
+  const playerList_F_2026 = useDataStore(s => s.playerList_F_2026);
+
   const gen = useAppStore(s => s.gen);
   const setGen = useAppStore(s => s.setGen);
   const setTeamCategory = useAppStore(s => s.setTeamCategory);
+  const pinnedPlayerKey = useAppStore(s => s.pinnedPlayerKey);
   const { navigateToEntity, prefetchEntity } = useAppNavigation();
   const { eventType, searchParams, setSearchParams } = useURLState();
   const location = useLocation();
@@ -52,6 +60,30 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
 
   const playerList = usePlayerList();
   const teamList = useTeamList();
+
+  const pinnedEntry = useMemo<{ player: PlayerProfile; gender: "M" | "F" } | null>(() => {
+    if (!pinnedPlayerKey) return null;
+    const mDiv = eventType === "2026" ? playerList_M_2026 : playerList_M_AT;
+    const fDiv = eventType === "2026" ? playerList_F_2026 : playerList_F_AT;
+    const match = (list: PlayerProfile[]) =>
+      list.find((p) => p && !p.isDivider && (p.pKey === pinnedPlayerKey || p.name === pinnedPlayerKey));
+    const inM = match(mDiv || []);
+    if (inM) return { player: inM, gender: "M" };
+    const inF = match(fDiv || []);
+    if (inF) return { player: inF, gender: "F" };
+    const inMAll = match(playerList_M_AT || []);
+    if (inMAll) return { player: inMAll, gender: "M" };
+    const inFAll = match(playerList_F_AT || []);
+    if (inFAll) return { player: inFAll, gender: "F" };
+    return null;
+  }, [
+    pinnedPlayerKey,
+    eventType,
+    playerList_M_AT,
+    playerList_F_AT,
+    playerList_M_2026,
+    playerList_F_2026,
+  ]);
 
   const handlePlayerClick = React.useCallback((p: PlayerProfile) => {
     navigateToEntity("player", p);
@@ -97,8 +129,9 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
       setContentMode(nextMode);
       setSearchParams(
         (prev) => {
-          prev.set("mode", nextMode);
-          return prev;
+          const next = new URLSearchParams(prev);
+          next.set("mode", nextMode);
+          return next;
         },
         { replace: true, preventScrollReset: true }
       );
@@ -108,54 +141,92 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
     }
   }, [setSearchParams]);
 
-  const listData = React.useMemo(() => {
-    if (contentMode === "teams" || contentMode === "gyms") return teamList;
-    if (eventType === "open") {
-      return playerList.map((p) => {
-        const rank = p.currentRank;
-        if (typeof rank === "number" && rank >= 1 && rank <= 6) {
-          if (rank <= 3) {
-            return { ...p, displayName: `${p.name} * *` };
-          } else {
-            return { ...p, displayName: `${p.name} *` };
-          }
-        }
-        return p;
+  const handleJumpToPinned = React.useCallback(() => {
+    if (!pinnedEntry) return;
+    if (pinnedEntry.gender !== uiGen) {
+      setUiGen(pinnedEntry.gender);
+      React.startTransition(() => {
+        setGen(pinnedEntry.gender);
       });
     }
-    return playerList;
-  }, [contentMode, eventType, playerList, teamList]);
+    navigateToEntity("player", pinnedEntry.player);
+  }, [pinnedEntry, uiGen, setGen, navigateToEntity]);
 
-  const listColumns = contentMode === "players" ? playerColumns : teamColumns;
-  const itemClick = contentMode === "players" ? handlePlayerClick : handleTeamClick;
+  const listData = React.useMemo(() => {
+    if (contentMode === "teams" || contentMode === "gyms") return teamList;
+    return playerList;
+  }, [contentMode, playerList, teamList]);
+
+  const listColumns = React.useMemo(() => {
+    if (contentMode === "players") {
+      return playerColumns.map((col) => ({
+        ...col,
+        getValue: (item: PlayerProfile | TeamProfile) => col.getValue(item as PlayerProfile),
+        getSubValue: (item: PlayerProfile | TeamProfile) => col.getSubValue(item as PlayerProfile),
+      }));
+    }
+    return teamColumns.map((col) => ({
+      ...col,
+      getValue: (item: PlayerProfile | TeamProfile) => col.getValue(item as TeamProfile),
+    }));
+  }, [contentMode, playerColumns, teamColumns]);
+
+  const itemClick = React.useCallback(
+    (item: PlayerProfile | TeamProfile) => {
+      if (contentMode === "players") {
+        handlePlayerClick(item as PlayerProfile);
+      } else {
+        handleTeamClick(item as TeamProfile);
+      }
+    },
+    [contentMode, handlePlayerClick, handleTeamClick],
+  );
   const searchPlaceholder = contentMode === "players" ? "search players..." : (contentMode === "gyms" ? "search gyms..." : "search teams...");
   const middleLabel = contentMode === "players" ? "PLAYER" : (contentMode === "gyms" ? "GYM" : "TEAM");
+  const isDark = theme === "dark";
 
   const searchSubtext = (contentMode === "players") ? (
-    <div className="flex flex-col gap-1 mt-2 mb-1 w-full">
-      {eventType === "open" ? (
-        <>
+    <div className="flex flex-col gap-1.5 mt-2 mb-1 w-full">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-col gap-0.5">
           <p className="text-[10px] sm:text-[11px] font-bold text-zinc-500/80 dark:text-zinc-500/80 tracking-widest uppercase">
-            * * QUALIFIED FOR USPK NATIONALS & PKE WORLDS
+            * SEND 3+ CHALLENGES TO GET RANKED
           </p>
-          <p className="text-[10px] sm:text-[11px] font-bold text-zinc-500/80 dark:text-zinc-500/80 tracking-widest uppercase">
-            * QUALIFIED FOR PKE WORLDS
-          </p>
-        </>
-      ) : (eventType === "2026" || eventType === "all-time") ? (
-        <p className="text-[10px] sm:text-[11px] font-bold text-zinc-500/80 dark:text-zinc-500/80 tracking-widest uppercase">
-          * SEND 3+ CHALLENGES TO GET RANKED
-        </p>
-      ) : null}
+        </div>
+        {pinnedEntry && (
+          <button
+            type="button"
+            onClick={handleJumpToPinned}
+            className={cn(
+              "inline-flex items-center gap-1.5 min-h-[32px] px-2.5 py-1 rounded-full border text-[10px] font-mono font-black uppercase tracking-wider transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+              isDark
+                ? "bg-purple-500/12 border-purple-500/30 text-purple-300 hover:bg-purple-500/20"
+                : "bg-purple-50 border-purple-500/25 text-purple-700 hover:bg-purple-100/80",
+            )}
+          >
+            <Pin size={10} className="fill-current shrink-0" />
+            <span className="truncate max-w-[140px]">
+              {typeof pinnedEntry.player.currentRank === "number"
+                ? `#${pinnedEntry.player.currentRank} `
+                : ""}
+              {pinnedEntry.player.name}
+            </span>
+            {pinnedEntry.gender !== uiGen && (
+              <span className="opacity-70">({pinnedEntry.gender === "M" ? "M" : "W"})</span>
+            )}
+            <ArrowUpRight size={11} className="shrink-0 opacity-75" />
+          </button>
+        )}
+      </div>
     </div>
   ) : undefined;
 
   return (
-    <AnimatedListView
+    <AnimatedListView<PlayerProfile | TeamProfile>
       title="RANKINGS"
       hideTitle={true}
       theme={theme}
-      data={listData}
+      data={listData as (PlayerProfile | TeamProfile)[]}
       searchPlaceholder={searchPlaceholder}
       searchSubtext={searchSubtext}
       isLoading={isLoading}
@@ -192,6 +263,7 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
           />
         ) : undefined
       }
+      footer={<CompactPromoFooter scope="page" entityKey="rankings" theme={theme} />}
     />
   );
 });

@@ -13,9 +13,12 @@ import {
   fixCountryEntity,
   getCombinedFlags,
   getSkillRating,
+  parseCalendarDate,
 } from "../../../lib/asr-utils";
 import { PlayerProfile, SkillData } from "../../../types";
 import { ASRWeeklyActivityChart } from "../../inspector/ASRWeeklyActivityChart";
+import { ASREmptyState } from "../../common/ASREmptyState";
+import { ThemeContext } from "../../../theme-context";
 
 interface RecentSetItem extends SkillData {
   timestamp: number;
@@ -39,6 +42,7 @@ interface HistoryRunEntry {
 }
 
 export const HomeRecentFeeds = React.memo(() => {
+    const theme = React.useContext(ThemeContext);
     const masterSkillList = useDataStore((s) => s.masterSkillList);
     const recentFeed = useDataStore((s) => s.recentFeed);
     const weeklySendActivity = useDataStore((s) => s.weeklySendActivity);
@@ -93,9 +97,9 @@ export const HomeRecentFeeds = React.memo(() => {
       return (masterSkillList as SkillData[])
         .reduce<RecentSetItem[]>((acc, c) => {
           if (c.dateSet) {
-            const timestamp = new Date(c.dateSet).getTime();
-            if (!isNaN(timestamp)) {
-              acc.push({ ...c, timestamp });
+            const parsed = parseCalendarDate(c.dateSet);
+            if (parsed) {
+              acc.push({ ...c, timestamp: parsed.getTime() });
             }
           }
           return acc;
@@ -107,8 +111,8 @@ export const HomeRecentFeeds = React.memo(() => {
     return (
       <>
         {/* Unified Sets Section */}
-        <div className="mt-8 sm:mt-12 mb-8 sm:mb-12 w-full max-w-4xl mx-auto px-2">
-          <div className="flex flex-col bg-black/5 dark:bg-white/5 border border-black/5 dark:border-white/5 rounded-[2rem] p-4 sm:p-8 relative overflow-hidden backdrop-blur-md">
+        <div className="mt-6 sm:mt-10 mb-6 sm:mb-10 w-full max-w-4xl mx-auto px-2">
+          <div className="flex flex-col bg-white dark:bg-zinc-950/70 border border-black/[0.08] dark:border-white/[0.08] rounded-2xl p-4 sm:p-7 relative overflow-hidden">
             <div className="flex items-center gap-3 mb-6 px-2 sm:px-0">
               <div className="p-2 bg-emerald-500/10 rounded-xl">
                 <MapPin className="w-5 h-5 sm:w-6 sm:h-6 text-emerald-500" />
@@ -378,16 +382,23 @@ export const HomeRecentFeeds = React.memo(() => {
                           Load More
                         </button>
                       </div>
-                    )}
+                  )}
                 </div>
               </div>
+            )}
+            {!isLoading && (!recentSets || recentSets.length === 0) && (
+              <ASREmptyState
+                theme={theme}
+                title="NO RECENT SETS"
+                message="New challenges will appear here once logged."
+              />
             )}
           </div>
         </div>
 
         {/* Unified Sends Section */}
-        <div className="mt-8 sm:mt-12 mb-8 sm:mb-12 w-full max-w-4xl mx-auto px-2">
-          <div className="flex flex-col bg-black/5 dark:bg-white/5 border border-black/5 dark:border-white/5 rounded-[2rem] p-4 sm:p-8 relative overflow-hidden backdrop-blur-md">
+        <div className="mt-6 sm:mt-10 mb-6 sm:mb-10 w-full max-w-4xl mx-auto px-2">
+          <div className="flex flex-col bg-white dark:bg-zinc-950/70 border border-black/[0.08] dark:border-white/[0.08] rounded-2xl p-4 sm:p-7 relative overflow-hidden">
             <div className="flex items-center gap-3 mb-6 px-2 sm:px-0">
               <div className="p-2 bg-pink-500/10 rounded-xl">
                 <Activity className="w-5 h-5 sm:w-6 sm:h-6 text-pink-500" />
@@ -444,10 +455,10 @@ export const HomeRecentFeeds = React.memo(() => {
 
                               const dateObj =
                                 item.timeString && item.timeString !== "LATEST"
-                                  ? new Date(item.timeString)
+                                  ? parseCalendarDate(item.timeString)
                                   : null;
                               const dayStr =
-                                dateObj && !isNaN(dateObj.getTime())
+                                dateObj
                                   ? dateObj.getDate().toString()
                                   : "";
                               const monthStr =
@@ -558,8 +569,21 @@ export const HomeRecentFeeds = React.memo(() => {
                                                   className="truncate uppercase tracking-wider text-[10px] sm:text-[11px] text-zinc-500 hover:!text-pink-500 transition-colors cursor-pointer"
                                                   onClick={(e) => {
                                                     e.stopPropagation();
+                                                    const locStr = [
+                                                      item.challenge?.city,
+                                                      item.challenge?.stateProv,
+                                                      item.challenge?.country,
+                                                    ]
+                                                      .filter(
+                                                        (v) =>
+                                                          v &&
+                                                          v.toUpperCase() !== "UNKNOWN",
+                                                      )
+                                                      .join(", ");
                                                     navigateToEntity("region", {
-                                                      name: item.challenge.city,
+                                                      name: locStr || item.challenge?.city,
+                                                      city: item.challenge?.city,
+                                                      country: item.challenge?.country,
                                                     });
                                                   }}
                                                 >
@@ -623,9 +647,16 @@ export const HomeRecentFeeds = React.memo(() => {
                           Load More
                         </button>
                       </div>
-                    )}
+                  )}
                 </div>
               </div>
+            )}
+            {!isLoading && (!recentFeed || recentFeed.length === 0) && (
+              <ASREmptyState
+                theme={theme}
+                title="NO RECENT SENDS"
+                message="Verified sends will appear here once logged."
+              />
             )}
           </div>
         </div>

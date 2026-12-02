@@ -26,6 +26,16 @@ export const CONFIG = {
     APW: "https://ryanmford.github.io/apexparkourworld",
     SPEED_RUN: "https://apexspeedrun.com",
     SKILL_RUN: "https://apexskillrun.com",
+    SCALING_SKOOL: "https://apexmovement.co/coach",
+    DENVER: "https://apexdenver.com",
+    SHOP: "https://shop.apexmovement.com/",
+    INSTAGRAM: "https://www.instagram.com/apexskillrun/",
+    YOUTUBE: "https://www.youtube.com/apexmovement",
+    BEACONS: "https://beacons.ai/apexskillrun",
+    DRIVE_UPLOAD:
+      "https://drive.google.com/drive/folders/1EPR8ZK09w8PtZ9XrC7N7lW7P8nPJ-anN?usp=sharing",
+    SKOOL_AUDIT:
+      "https://www.skool.com/apexmovement/share-verify-asr-clips-here",
   },
 };
 
@@ -87,9 +97,20 @@ export const THEME = {
 
 export const cn = (...classes: (string | undefined | null | false)[]) => classes.filter(Boolean).join(" ");
 
+export const foldSpecialLatin = (s: string): string =>
+  s
+    .replace(/ø/g, "o")
+    .replace(/ł/g, "l")
+    .replace(/đ/g, "d")
+    .replace(/æ/g, "ae")
+    .replace(/œ/g, "oe")
+    .replace(/ß/g, "ss");
+
 export const normalizeForSearch = (str: string | null | undefined): string => {
   if (!str) return "";
-  return str.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  return foldSpecialLatin(str.toLowerCase())
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
 };
 
 const ALIAS_MAP: Record<string, string> = {
@@ -98,8 +119,7 @@ const ALIAS_MAP: Record<string, string> = {
 
 export const createSlug = (n: string) => {
   if (!n) return "";
-  return String(n)
-    .toLowerCase()
+  return foldSpecialLatin(String(n).toLowerCase())
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9\s-]/g, "") // remove anything that's not a letter, number, space, or hyphen
@@ -109,8 +129,7 @@ export const createSlug = (n: string) => {
 
 export const normalizeName = (n: string) => {
   if (!n) return "";
-  const raw = String(n)
-    .toLowerCase()
+  const raw = foldSpecialLatin(String(n).toLowerCase())
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]/g, "")
@@ -120,8 +139,7 @@ export const normalizeName = (n: string) => {
 
 export const slugify = (value: string): string => {
   if (!value) return "";
-  return String(value)
-    .toLowerCase()
+  return foldSpecialLatin(String(value).toLowerCase())
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
@@ -840,18 +858,20 @@ const stripRegionEmoji = (val: string) =>
 const normalizeLocationTokens = (raw: string): string[] => {
   const tokens = stripRegionEmoji(raw)
     .split(",")
-    .map((s) => s.trim())
+    .map((s) => normalizeForSearch(s).toUpperCase().trim())
     .filter(Boolean);
   if (tokens.length > 0) {
     const last = tokens[tokens.length - 1];
-    const normCountry = normalizeCountryName(last).toUpperCase().trim();
+    const normCountry = normalizeForSearch(normalizeCountryName(last))
+      .toUpperCase()
+      .trim();
     if (normCountry) tokens[tokens.length - 1] = normCountry;
   }
   return tokens;
 };
 
 export const matchesRegionTarget = (
-  region: { name: string; flag?: string; type?: string },
+  region: { name: string; flag?: string; type?: string; city?: string; country?: string },
   obj: RegionMatchable,
 ): boolean => {
   const locStr = formatLocation(obj);
@@ -1674,12 +1694,21 @@ export interface ActivityStreakSummary {
   bestMonthStreak: number;
 }
 
-const parseActivityDate = (raw: string | null | undefined): Date | null => {
-  if (!raw) return null;
+export const parseCalendarDate = (
+  raw: string | number | Date | null | undefined,
+): Date | null => {
+  if (raw === null || raw === undefined || raw === "") return null;
+  if (raw instanceof Date) {
+    return Number.isNaN(raw.getTime()) ? null : raw;
+  }
+  if (typeof raw === "number") {
+    const d = new Date(raw);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
   const s = String(raw).trim();
   if (!s || s === "-" || s.toUpperCase() === "N/A") return null;
 
-  const isoMatch = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  const isoMatch = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s].*)?$/.exec(s);
   if (isoMatch) {
     const y = Number(isoMatch[1]);
     const m = Number(isoMatch[2]) - 1;
@@ -1688,7 +1717,7 @@ const parseActivityDate = (raw: string | null | undefined): Date | null => {
     return Number.isNaN(dt.getTime()) ? null : dt;
   }
 
-  const slashMatch = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
+  const slashMatch = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/.exec(s);
   if (slashMatch) {
     let y = Number(slashMatch[3]);
     if (y < 100) y += 2000;
@@ -1700,6 +1729,64 @@ const parseActivityDate = (raw: string | null | undefined): Date | null => {
 
   const fallback = new Date(s);
   return Number.isNaN(fallback.getTime()) ? null : fallback;
+};
+
+export const normalizeSocialUrl = (
+  platform: "youtube" | "instagram" | "website",
+  raw: string | null | undefined,
+): string | null => {
+  if (!raw) return null;
+  const trimmed = String(raw).trim();
+  if (!trimmed) return null;
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    return isSafeHttpUrl(trimmed) ? trimmed : null;
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) {
+    return null;
+  }
+  if (platform === "website") {
+    const candidate = `https://${trimmed.replace(/^\/+/, "")}`;
+    return isSafeHttpUrl(candidate) ? candidate : null;
+  }
+  if (
+    /^(?:www\.)?(?:instagram\.com|instagr\.am|youtube\.com|youtu\.be)\//i.test(
+      trimmed,
+    )
+  ) {
+    const candidate = `https://${trimmed}`;
+    return isSafeHttpUrl(candidate) ? candidate : null;
+  }
+
+  const cleaned = trimmed.replace(/^@+/, "").replace(/^\/+/, "").trim();
+  if (!cleaned) return null;
+
+  if (platform === "instagram") {
+    return `https://instagram.com/${encodeURIComponent(cleaned)}`;
+  }
+  if (/^(?:channel|c|user)\//i.test(cleaned)) {
+    const candidate = `https://youtube.com/${cleaned}`;
+    return isSafeHttpUrl(candidate) ? candidate : null;
+  }
+  return `https://youtube.com/@${encodeURIComponent(cleaned)}`;
+};
+
+export const pruneOrphanedDividers = <T extends { isDivider?: boolean }>(
+  items: ReadonlyArray<T>,
+): T[] => {
+  const result: T[] = [];
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (!item?.isDivider) {
+      result.push(item);
+      continue;
+    }
+    const next = items[i + 1];
+    if (next && !next.isDivider) {
+      result.push(item);
+    }
+  }
+  return result;
 };
 
 /**
@@ -1731,7 +1818,7 @@ export const computeActivityStreaks = (
   const monthIndices = new Set<number>();
 
   for (const item of items) {
-    const dt = parseActivityDate(item?.date);
+    const dt = parseCalendarDate(item?.date);
     if (!dt) continue;
     const ts = dt.getTime();
     if (ts > refEndOfDay + 24 * 60 * 60 * 1000) continue;

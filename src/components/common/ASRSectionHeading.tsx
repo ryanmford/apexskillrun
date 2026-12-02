@@ -69,8 +69,10 @@ export const ASRSectionHeading = React.memo(
                 <button
                   type="button"
                   onClick={() => setShowInfo(!showInfo)}
+                  aria-expanded={showInfo}
+                  aria-label="Toggle section info"
                   className={cn(
-                    "p-1 rounded-full transition-colors flex items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    "min-w-[32px] min-h-[32px] rounded-full transition-colors flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                     showInfo
                       ? theme === "dark"
                         ? "bg-white/10 text-white"

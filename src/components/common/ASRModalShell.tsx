@@ -48,7 +48,7 @@ export const ASRModalShell = ({
       aria-labelledby={title ? titleId : undefined}
     >
       <div
-        className="absolute inset-0 bg-black/65 backdrop-blur-sm asr-backdrop-in"
+        className="absolute inset-0 bg-black/70 sm:backdrop-blur-sm asr-backdrop-in"
         onClick={onClose}
         aria-hidden="true"
       />
@@ -56,18 +56,18 @@ export const ASRModalShell = ({
         ref={containerRef}
         tabIndex={-1}
         className={cn(
-          "relative w-full rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] outline-none asr-dialog-in border",
+          "relative w-full rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] outline-none asr-dialog-in border",
           maxWidthClass,
           theme === "dark"
-            ? "bg-zinc-950 text-zinc-100 border-white/10"
-            : "bg-white text-zinc-900 border-black/10",
+            ? "bg-[#050507] text-zinc-100 border-white/[0.08]"
+            : "bg-white text-zinc-900 border-black/[0.08]",
         )}
       >
         {!hideHeader && (
           <div
             className={cn(
-              "flex items-center justify-between gap-3 px-4 sm:px-6 py-3 sm:py-3.5 border-b shrink-0",
-              theme === "dark" ? "border-white/10" : "border-black/5",
+              "flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b shrink-0",
+              theme === "dark" ? "border-white/[0.08]" : "border-black/[0.08]",
             )}
           >
             <div className="min-w-0">

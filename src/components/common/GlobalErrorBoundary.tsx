@@ -16,14 +16,10 @@ export class GlobalErrorBoundary extends React.Component<
   ErrorBoundaryProps,
   ErrorBoundaryState
 > {
-  public state: ErrorBoundaryState;
-  public props: ErrorBoundaryProps;
-
-  constructor(props: ErrorBoundaryProps) {
-    super(props);
-    this.state = { hasError: false, error: null };
-    this.props = props;
-  }
+  public state: ErrorBoundaryState = {
+    hasError: false,
+    error: null,
+  };
 
   static getDerivedStateFromError(error: Error) {
     return { hasError: true, error };
@@ -42,7 +38,7 @@ export class GlobalErrorBoundary extends React.Component<
             this.props.theme === "light" && "bg-zinc-50 text-black",
           )}
         >
-          <div className="max-w-md w-full flex flex-col items-center gap-6 animate-in fade-in zoom-in duration-500">
+          <div className="max-w-md w-full flex flex-col items-center gap-6 asr-fade-in">
             <div
               className={cn(
                 "w-16 h-16 rounded-full flex items-center justify-center mb-2",

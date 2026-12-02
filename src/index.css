@@ -44,6 +44,7 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 
   /* Fixed Layout Heights used in your React component logic */
+  --asr-header-h: 64px;
   --announcement-height: 28px;
   --nav-height-mobile: 68px;
   --nav-height-desktop: 76px;
@@ -93,7 +94,7 @@ nav,
    where the address bar might expand or collapse.
 */
 html {
-  scroll-padding-top: calc(var(--nav-height-desktop) + 20px);
+  scroll-padding-top: calc(var(--asr-header-h, 64px) + 20px);
   background-color: #FAFAFA;
 }
 html.dark {
@@ -192,50 +193,9 @@ video::-webkit-media-controls-start-playback-button {
   text-shadow: 0 0 12px rgba(206, 137, 70, 0.6);
 }
 
-@keyframes border-shift {
-  0% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
-  100% { background-position: 0% 50%; }
-}
-.animate-border-shift {
-  animation: border-shift 5s ease-in-out infinite;
-  background-size: 200% 100%;
-}
-.neon-gradient-base {
-  background: linear-gradient(90deg, #52525b, #a1a1aa, #f4f4f5, #a1a1aa, #52525b);
-  background-size: 200% 100%;
-}
-
-@keyframes border-rotate {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-.neon-border-rotate {
-  animation: border-rotate 4s linear infinite;
-  will-change: transform;
-}
-.neon-border-rotate-slow {
-  animation: border-rotate 8s linear infinite;
-}
-.neon-border-rotate-x-slow {
-  animation: border-rotate 12s linear infinite;
-}
-
-@keyframes sweep {
-  0% { transform: translateX(-200%); }
-  50% { transform: translateX(400%); }
-  100% { transform: translateX(400%); }
-}
 @keyframes shimmer {
   0% { transform: translateX(-100%); }
   100% { transform: translateX(100%); }
-}
-.metallic-sweep {
-  animation: sweep 3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 .num-col {

@@ -16,7 +16,7 @@ The codebase migrated its user-facing vocabulary from "Skills/Runs" to **"Challe
 | **A Competitor** | **PLAYER** / **PLAYERS** (`MEN` / `WOMEN`) | `PlayerProfile`, `athleteMetadata`, `atMet`, `pKey` |
 | **Course Creator** | **SETTER** (`SETS`, `LEADS`, `ASSISTS`) | `SetterProfile`, `setterMet`, `settersWithImpact` |
 | **Challenge Difficulty** | **LEVEL** (`LVL 1` – `LVL 100`) | `points`, `skillPoints`, `difficulty`, `SKILL_RATING_TIERS` |
-| **Active Divisions** | **ALL-TIME**, **2026**, **OPEN** | `all-time` (`AT`), `2026` (`season26`), `open` (`OP`) |
+| **Active Divisions** | **ALL-TIME**, **2026** | `all-time` (`AT`), `2026` (`season26`) |
 
 ## 3. Brand Voice & Editorial Philosophy
 * **Brand Name:** Always spell as **APEX SKILL RUN**, Apex Skill Run, or **ASR**.
@@ -60,14 +60,17 @@ All ranking and stat math lives in `src/lib/asr-data.ts`, `src/lib/asr-data-comp
 * **Contribution Coins (`🪙 contributionScore`):**
   * Real-time formula: `(sends * 0.1) + (leads * 0.2) + (assists * 0.1)`.
 * **Decimal Precision Rules:**
-  * Format continuous and composite metrics (`rating`, `pts`, `contributionScore`, `length` in meters, `elevation` in meters, and user distance in `KM`) to **EXACTLY 2 decimal places** (`.toFixed(2)`). (The stat simulator tool is the sole exception and may use 3 decimal places).
-  * Format discrete counts (`sends`, `1st sends`, `challenges`, `sets`, `leads`, `assists`, `impact`, `films`, and Challenge `LVL 1–100`) as **integers**.
+  * Format continuous and composite metrics (`rating`, `pts`, `contributionScore`, and user distance in `KM`) to **EXACTLY 2 decimal places** (`.toFixed(2)`). (The stat simulator tool is the sole exception and may use 3 decimal places).
+  * Format discrete counts (`sends`, `1st sends`, `challenges`, `sets`, `leads`, `assists`, `impact`, `films`, Challenge `LVL 1–100`, and Challenge `length`/`elevation` in meters) as **integers**.
 
 ## 5. Ecosystem Flywheels, Attribution & Verification
 * **Verification & Video Proof:** Self-officiated and community-audited via the **Apex Skool** community (`CONFIG.SKOOL_LINK`). High-quality raw video proof (4K, 24–60fps preferred) is mandatory; obstructed angles or poor quality are rejected.
 * **Demo Video Fallback:** A Challenge's `DEMO` button prioritizes the earliest dated verified send video (`firstRunVideoUrl`) and falls back to `meta.demoVideo`.
 * **Micro-Narratives & Attribution:** Always credit Players, Lead Setters, Assistant Setters, Filmers (`films`), Home Gyms (`gyms`), and Teams (`teams`). Exclude `"UNAFFILIATED"` and placeholder/interim entries (`isPlaceholderPlayer`) from official rankings and counts.
-* **Challenge Sponsors (`ASRPatronPill` & `ASRPromotionBanner`):** Render sponsor attribution (`sponsorName`, `sponsorLink`) and direct external bounty/tip links on Challenge and Setter views to minimize friction and bypass platform fees.
+* **Ecosystem Profile Promo & Commercialization Policy (`src/lib/promo-policy.ts`, `CompactPromoFooter`, `AdoptChallengeStrip`, `ASRPatronPill`):**
+  * **Personal Profiles (`scope="player"` — Players & Setters):** Strictly **FREE-ONLY** promos (`Submit a Send`, `Apex Parkour Skool`, and `Challenge Setter Certification` excluded if already certified). Never render paid programs, challenge sponsorships, gym ads, or merch on personal profiles. Preserve compact inline `Apex Speed Run` & `Apex Parkour World` identity rows in Bio.
+  * **Challenges (`scope="challenge"`):** Primary commercial surface. Unsponsored challenges render a slim `AdoptChallengeStrip` plus 1 rotated `CompactPromoFooter`; already-sponsored challenges render their top flat `ASRPatronPill` plus 1 rotated `CompactPromoFooter` (no `Adopt` strip, no redundant Submit CTA).
+  * **Pages & Community Entities (`scope="page"` — Home, Rankings, HOF, Gyms/Teams, Regions):** Strictly 1 non-repeating rotated `CompactPromoFooter` across commercial + ecosystem + free offers (`Apex Denver` geo-targeted to Colorado/US + 150km GPS radius, `3×` CO weight, self-excluded on Apex Denver's own profile; `Apex Parkour Scaling Skool` `3×` weighted on Gyms; automatic `utm_source=apexskillrun` on outbound HTTP links; standardized `Apex Movement CO` branding).
 * **Footwear Attribution & Filtering:**
   * Player bios display footwear (`vitals.shoe`) linked directly to Strike MVMNT or Amazon affiliate search (`tag=apexskillrun-20`).
   * Footwear brands must always be excluded from Team leaderboards via `isFootwearTeam()` in `src/lib/asr-data.ts`.

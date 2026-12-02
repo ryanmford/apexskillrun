@@ -1,10 +1,10 @@
 import React, { useContext, useCallback } from "react";
 import { ThemeContext } from "../../theme-context";
 import { useAppStore } from "../../store/useAppStore";
-import { useDataStore } from "../../store/useDataStore";
 import { useAppNavigation } from "../../hooks/useDerivedData";
 import { scrollIntoViewSmooth, scrollToTopSmooth } from "../../lib/asr-utils";
 import { ASRLiveTicker } from "../common/ASRLiveTicker";
+import { CompactPromoFooter } from "../common/ASRPrimitives";
 import { HomeHero } from "./home/HomeHero";
 import { HomePinnedCard } from "./home/HomePinnedCard";
 import { HomeSpotlights } from "./home/HomeSpotlights";
@@ -12,9 +12,8 @@ import { HomeKpiGrid } from "./home/HomeKpiGrid";
 import { HomeRecentFeeds } from "./home/HomeRecentFeeds";
 
 export const HomeView = React.memo(() => {
-  const theme = useContext(ThemeContext) as "light" | "dark";
+  const theme = useContext(ThemeContext);
   const setShowOnboarding = useAppStore((s) => s.setShowOnboarding);
-  const isLoading = useDataStore((s) => s.isLoading);
   const { navigateToEntity } = useAppNavigation();
 
   const handleGetStarted = useCallback(() => {
@@ -31,31 +30,32 @@ export const HomeView = React.memo(() => {
   }, []);
 
   return (
-    <div className="flex-1 flex flex-col w-full max-w-7xl mx-auto px-4 pt-0 pb-24 gap-2 sm:gap-4 asr-fade-in">
-      {/* Full-bleed Hero + Broadcast Lower-Third Live Ticker Seam */}
-      <div className="flex flex-col w-[100vw] ml-[calc(50%-50vw)] mr-[calc(50%-50vw)]">
+    <div className="flex-1 flex flex-col w-full pb-24 asr-fade-in">
+      {/* Full-bleed Hero + Unconditional Live Ticker Seam (zero CLS, no 100vw hack) */}
+      <div className="flex flex-col w-full">
         <HomeHero
           theme={theme}
           onGetStarted={handleGetStarted}
           onJumpToContent={handleJumpToContent}
         />
-        {!isLoading && (
-          <ASRLiveTicker
-            theme={theme}
-            onEntityClick={navigateToEntity}
-          />
-        )}
+        <ASRLiveTicker theme={theme} onEntityClick={navigateToEntity} />
       </div>
 
-      <div id="home-content" className="scroll-mt-20 sm:scroll-mt-24" />
+      <div className="w-full max-w-7xl mx-auto px-4 pt-2 sm:pt-4 flex flex-col gap-2 sm:gap-4">
+        <div id="home-content" className="scroll-mt-20 sm:scroll-mt-24" />
 
-      <HomePinnedCard theme={theme} />
+        <HomePinnedCard theme={theme} />
 
-      <HomeSpotlights />
+        <HomeSpotlights />
 
-      <HomeKpiGrid theme={theme} />
+        <HomeKpiGrid theme={theme} />
 
-      <HomeRecentFeeds />
+        <HomeRecentFeeds />
+
+        <div className="w-full max-w-4xl mx-auto px-2 mt-2">
+          <CompactPromoFooter scope="page" entityKey="home" theme={theme} />
+        </div>
+      </div>
     </div>
   );
 });

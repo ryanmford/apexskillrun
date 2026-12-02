@@ -1,6 +1,7 @@
 import React from "react";
 import { Search, X } from "lucide-react";
 import { cn } from "../../lib/asr-utils";
+import { hasBlockingModalForSearch } from "../../hooks/useModalBehavior";
 
 interface ASRSearchInputProps {
   value: string;
@@ -34,6 +35,8 @@ export const ASRSearchInput = React.memo(
   }: ASRSearchInputProps) => {
     const [isFocused, setIsFocused] = React.useState(false);
     const inputRef = React.useRef<HTMLInputElement>(null);
+    const isDark = theme === "dark";
+
     const radiusClass =
       variant === "docked"
         ? "rounded-none"
@@ -44,10 +47,11 @@ export const ASRSearchInput = React.memo(
     React.useEffect(() => {
       if (!enableFocusShortcut) return;
       const handleKeyDown = (e: KeyboardEvent) => {
+        if (hasBlockingModalForSearch()) return;
         if (
           enableFocusShortcut === "cmd-k" &&
           (e.metaKey || e.ctrlKey) &&
-          e.key === "k"
+          e.key.toLowerCase() === "k"
         ) {
           e.preventDefault();
           inputRef.current?.focus();
@@ -55,11 +59,11 @@ export const ASRSearchInput = React.memo(
           enableFocusShortcut === "slash" &&
           e.key === "/" &&
           document.activeElement?.tagName !== "INPUT" &&
-          document.activeElement?.tagName !== "TEXTAREA"
+          document.activeElement?.tagName !== "TEXTAREA" &&
+          !(document.activeElement as HTMLElement | null)?.isContentEditable
         ) {
           e.preventDefault();
           inputRef.current?.focus();
-          // Select all text if it was already focused to easily overwrite
           setTimeout(() => inputRef.current?.select(), 0);
         }
       };
@@ -68,59 +72,29 @@ export const ASRSearchInput = React.memo(
     }, [enableFocusShortcut]);
 
     return (
-      <div
-        className={cn("relative group", className)}
-      >
+      <div className={cn("relative group", className)}>
         <div
           className={cn(
-            `relative flex items-center h-12 ${radiusClass} border transition-all duration-300 overflow-hidden`,
-            theme === "dark"
-              ? "bg-zinc-900/80 border-white/10 focus-within:border-white/20 focus-within:bg-zinc-900 shadow-[0_4px_24px_rgba(0,0,0,0.5)] backdrop-blur-md"
-              : "bg-white border-slate-200 focus-within:border-slate-300 focus-within:bg-white shadow-sm shadow-black/5 backdrop-blur-md",
-            (variant === "pill" || variant === "docked") && "shadow-none",
+            `relative flex items-center h-12 ${radiusClass} border transition-colors overflow-hidden`,
+            isDark
+              ? "bg-zinc-950/90 border-white/[0.08] focus-within:border-purple-500/50 focus-within:bg-zinc-950"
+              : "bg-white border-black/[0.08] focus-within:border-purple-500/50",
             variant === "docked" &&
-              "border-x-0 border-t-0 bg-transparent dark:bg-transparent backdrop-blur-none",
+              "border-x-0 border-t-0 bg-transparent dark:bg-transparent",
           )}
         >
-          {/* Moving Neon Border Effect when focused */}
           <div
-            className={`absolute inset-0 ${radiusClass} z-0 pointer-events-none opacity-0 group-focus-within:opacity-100 transition-opacity duration-300`}
-          >
-            {/* Ambient Glow */}
-            <div
-              className={`absolute inset-0 neon-gradient-base animate-border-shift blur-[8px] opacity-40 ${radiusClass}`}
-            />
-            {/* Outline gradient */}
-            <div
-              className={`absolute inset-0 neon-gradient-base animate-border-shift opacity-80 ${radiusClass}`}
-            />
-            {/* Inner Surface Fill */}
-            <div
-              className={cn(
-                `absolute inset-[1.5px] ${radiusClass} backdrop-blur-xl z-20`,
-                theme === "dark" ? "bg-zinc-950/90" : "bg-white",
-              )}
-            />
-          </div>
-
-          <div
+            aria-hidden="true"
             className={cn(
-              "absolute left-4 opacity-40 group-focus-within:opacity-100 transition-all z-30 pointer-events-none",
-              theme === "dark"
+              "absolute left-3.5 opacity-45 group-focus-within:opacity-100 transition-opacity z-20 pointer-events-none",
+              isDark
                 ? "group-focus-within:text-white"
-                : "group-focus-within:text-zinc-900",
+                : "group-focus-within:text-zinc-950",
             )}
           >
-            <Search size={16} strokeWidth={3} />
+            <Search size={16} strokeWidth={2.5} />
           </div>
-          <style>{`
-            input[type="search"]::-webkit-search-decoration,
-            input[type="search"]::-webkit-search-cancel-button,
-            input[type="search"]::-webkit-search-results-button,
-            input[type="search"]::-webkit-search-results-decoration {
-              -webkit-appearance:none;
-            }
-          `}</style>
+
           <input
             ref={inputRef}
             type="search"
@@ -133,8 +107,13 @@ export const ASRSearchInput = React.memo(
             onChange={onChange}
             onKeyDown={(e) => {
               if (e.key === "Escape") {
-                onChange({ target: { value: "" } });
-                inputRef.current?.blur();
+                e.preventDefault();
+                e.stopPropagation();
+                if (value) {
+                  onChange({ target: { value: "" } });
+                } else {
+                  inputRef.current?.blur();
+                }
               }
               if (onKeyDown) onKeyDown(e);
             }}
@@ -150,18 +129,21 @@ export const ASRSearchInput = React.memo(
             placeholder={isFocused ? "" : placeholder}
             aria-label={placeholder || "Search"}
             className={cn(
-              "w-full h-full pl-10 bg-transparent outline-none text-[16px] placeholder:text-[16px] font-black uppercase tracking-widest placeholder:opacity-40 placeholder:normal-case placeholder:font-medium placeholder:tracking-normal z-30 relative appearance-none",
-              theme === "dark"
-                ? "text-white placeholder:text-white"
-                : "text-zinc-900 placeholder:text-zinc-900",
+              "w-full h-full pl-10 bg-transparent outline-none text-[16px] placeholder:text-[16px] font-bold uppercase tracking-wider placeholder:opacity-45 placeholder:normal-case placeholder:font-medium placeholder:tracking-normal z-20 relative appearance-none [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none",
+              isDark
+                ? "text-white placeholder:text-zinc-400"
+                : "text-zinc-950 placeholder:text-zinc-500",
               rightElement
                 ? "pr-24"
-                : enableFocusShortcut
-                  ? "pr-4 sm:pr-12"
-                  : "pr-4",
+                : value
+                  ? "pr-12"
+                  : enableFocusShortcut
+                    ? "pr-4 sm:pr-12"
+                    : "pr-4",
             )}
           />
-          <div className="absolute right-1 flex items-center gap-1 z-30">
+
+          <div className="absolute right-0.5 flex items-center gap-0.5 z-20">
             {value && (
               <button
                 type="button"
@@ -171,17 +153,17 @@ export const ASRSearchInput = React.memo(
                 }}
                 aria-label="Clear search"
                 className={cn(
-                  "w-8 h-8 mr-1 flex flex-shrink-0 items-center justify-center rounded-full opacity-40 hover:opacity-80 transition-all outline-none focus-visible:ring-2 focus-visible:ring-zinc-500 active:scale-95 asr-fade-in",
-                  theme === "dark"
+                  "min-w-[44px] min-h-[44px] flex flex-shrink-0 items-center justify-center rounded-xl opacity-55 hover:opacity-100 transition-opacity cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                  isDark
                     ? "text-white hover:bg-white/10"
                     : "text-zinc-900 hover:bg-black/5",
                 )}
               >
-                <X size={14} strokeWidth={2.5} />
+                <X size={15} strokeWidth={2.5} />
               </button>
             )}
             {enableFocusShortcut && !value && !isFocused && (
-              <div className="hidden sm:flex items-center justify-center px-1.5 h-6 rounded bg-zinc-100 dark:bg-zinc-800 text-[10px] font-bold text-zinc-500 dark:text-zinc-400 mr-2 border border-b-2 border-black/5 dark:border-white/10 pointer-events-none shadow-sm">
+              <div className="hidden sm:flex items-center justify-center px-1.5 h-6 rounded bg-zinc-100 dark:bg-zinc-800 text-[10px] font-bold text-zinc-500 dark:text-zinc-400 mr-2 border border-black/[0.08] dark:border-white/[0.08] pointer-events-none">
                 {enableFocusShortcut === "cmd-k" ? "⌘K" : "/"}
               </div>
             )}

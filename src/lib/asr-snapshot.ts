@@ -1179,8 +1179,12 @@ export function filterChallengesByLocationAndSetter<T extends SkillData>(
   },
 ): T[] {
   const normSetter = filters.setter ? normalizeName(filters.setter) : "";
-  const normCountry = filters.country ? filters.country.trim().toUpperCase() : "";
-  const normCity = filters.city ? filters.city.trim().toUpperCase() : "";
+  const normCountry = filters.country
+    ? normalizeForSearch(filters.country.trim()).toUpperCase()
+    : "";
+  const normCity = filters.city
+    ? normalizeForSearch(filters.city.trim()).toUpperCase()
+    : "";
 
   if (!normSetter && !normCountry && !normCity) return challenges;
 
@@ -1208,12 +1212,18 @@ export function filterChallengesByLocationAndSetter<T extends SkillData>(
     }
 
     if (normCountry) {
-      const targetCanonical = fixCountryEntity(normCountry, "").name.toUpperCase();
-      const rawItemCountry = String(item.country || "").trim().toUpperCase();
-      const canonicalItemCountry = fixCountryEntity(
-        String(item.country || ""),
-        String(item.flag || ""),
-      ).name.toUpperCase();
+      const targetCanonical = normalizeForSearch(
+        fixCountryEntity(normCountry, "").name,
+      ).toUpperCase();
+      const rawItemCountry = normalizeForSearch(
+        String(item.country || "").trim(),
+      ).toUpperCase();
+      const canonicalItemCountry = normalizeForSearch(
+        fixCountryEntity(
+          String(item.country || ""),
+          String(item.flag || ""),
+        ).name,
+      ).toUpperCase();
       if (
         rawItemCountry !== normCountry &&
         canonicalItemCountry !== targetCanonical &&
@@ -1224,7 +1234,9 @@ export function filterChallengesByLocationAndSetter<T extends SkillData>(
     }
 
     if (normCity) {
-      const itemCity = String(item.city || "").trim().toUpperCase();
+      const itemCity = normalizeForSearch(
+        String(item.city || "").trim(),
+      ).toUpperCase();
       if (itemCity !== normCity) return false;
     }
 

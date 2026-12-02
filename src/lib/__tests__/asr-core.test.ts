@@ -15,9 +15,16 @@ import {
   buildApwEntityPath,
   buildSpeedRunEntityPath,
   computeActivityStreaks,
+  foldSpecialLatin,
+  createSlug,
+  normalizeName,
+  parseCalendarDate,
+  normalizeSocialUrl,
+  pruneOrphanedDividers,
 } from "../asr-utils";
 import { parseSafeDate, validateMinimumFeedIntegrity, calculateWofStats } from "../asr-data";
 import { computeAllState } from "../asr-data-compute";
+import { getInspectorDataForPath } from "../../hooks/useDerivedData";
 
 describe("ASR Scoring, Rating & Upgrade Threshold Math", () => {
   it("computes Top-10 rating mean and upgrade threshold when player has < 10 challenges", () => {
@@ -403,5 +410,119 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
     expect(broken.bestMonthStreak).toBe(4);
     expect(broken.sendsYear).toBe(1);
     expect(broken.sends30d).toBe(0);
+  });
+
+  it("folds special Latin & diacritics cleanly and resolves /challenges/evry-1 -> ÉVRY 1", () => {
+    expect(foldSpecialLatin("søren østergaard")).toBe("soren ostergaard");
+    expect(foldSpecialLatin("łukasz straße")).toBe("lukasz strasse");
+    expect(createSlug("ÉVRY 1")).toBe("evry-1");
+    expect(createSlug("Søren Østergaard")).toBe("soren-ostergaard");
+    expect(createSlug("Łukasz Straße")).toBe("lukasz-strasse");
+    expect(normalizeName("ÉVRY 1")).toBe(normalizeName("evry-1"));
+
+    const evryChallenge = { name: "ÉVRY 1", points: 55, city: "Évry", country: "France" };
+    const sorenPlayer = { name: "Søren Østergaard", pKey: "soren ostergaard", country: "Denmark" };
+    const lukaszSetter = { name: "Łukasz Kowalski", pKey: "lukasz kowalski" };
+
+    const viaMaster = getInspectorDataForPath(
+      "/challenges/evry-1",
+      { "soren ostergaard": sorenPlayer as never },
+      [evryChallenge as never],
+      [lukaszSetter as never],
+      {},
+      {},
+    );
+    expect(viaMaster?.isNotFound).toBe(false);
+    expect(viaMaster?.data?.name).toBe("ÉVRY 1");
+
+    const viaEncoded = getInspectorDataForPath(
+      "/challenges/%C3%89VRY%201",
+      {},
+      [evryChallenge as never],
+      [],
+      {},
+      {},
+    );
+    expect(viaEncoded?.isNotFound).toBe(false);
+    expect(viaEncoded?.data?.name).toBe("ÉVRY 1");
+
+    const viaCMetFallback = getInspectorDataForPath(
+      "/challenges/evry-1",
+      {},
+      [],
+      [],
+      {},
+      { "ÉVRY 1": evryChallenge },
+    );
+    expect(viaCMetFallback?.isNotFound).toBe(false);
+    expect(viaCMetFallback?.data?.name).toBe("ÉVRY 1");
+
+    const playerHit = getInspectorDataForPath(
+      "/players/soren-ostergaard",
+      { "soren ostergaard": sorenPlayer as never },
+      [],
+      [],
+      {},
+      {},
+    );
+    expect(playerHit?.isNotFound).toBe(false);
+    expect(playerHit?.data?.name).toBe("Søren Østergaard");
+
+    const setterHit = getInspectorDataForPath(
+      "/setters/lukasz-kowalski",
+      {},
+      [],
+      [lukaszSetter as never],
+      {},
+      {},
+    );
+    expect(setterHit?.isNotFound).toBe(false);
+    expect(setterHit?.data?.name).toBe("Łukasz Kowalski");
+
+    // Malformed percent encoding must not throw
+    expect(
+      getInspectorDataForPath("/challenges/%E0%A4%A", {}, [evryChallenge as never], [], {}, {}),
+    ).toBeNull();
+  });
+
+  it("parses calendar dates without UTC drift, normalizes social links, and prunes orphaned dividers", () => {
+    const iso = parseCalendarDate("2026-07-04");
+    expect(iso?.getFullYear()).toBe(2026);
+    expect(iso?.getMonth()).toBe(6);
+    expect(iso?.getDate()).toBe(4);
+
+    const us = parseCalendarDate("7/4/2026");
+    expect(us?.getFullYear()).toBe(2026);
+    expect(us?.getMonth()).toBe(6);
+    expect(us?.getDate()).toBe(4);
+    expect(parseCalendarDate("invalid")).toBeNull();
+
+    expect(normalizeSocialUrl("instagram", "@ryanford")).toBe("https://instagram.com/ryanford");
+    expect(normalizeSocialUrl("instagram", "https://instagram.com/ryanford")).toBe(
+      "https://instagram.com/ryanford",
+    );
+    expect(normalizeSocialUrl("instagram", "javascript:alert(1)")).toBeNull();
+
+    const pruned = pruneOrphanedDividers([
+      { isDivider: true, label: "EMPTY_FIRST" },
+      { isDivider: true, label: "SECTION_A" },
+      { name: "Alice" },
+      { isDivider: true, label: "UNRANKED" },
+      { isDivider: true, label: "TRAILING" },
+    ]);
+    expect(pruned).toEqual([{ isDivider: true, label: "SECTION_A" }, { name: "Alice" }]);
+
+    const onlyTrailing = pruneOrphanedDividers([
+      { name: "Alice" },
+      { isDivider: true, label: "UNRANKED" },
+    ]);
+    expect(onlyTrailing).toEqual([{ name: "Alice" }]);
+
+    const kept = pruneOrphanedDividers([
+      { name: "Alice" },
+      { isDivider: true, label: "UNRANKED" },
+      { name: "Carl" },
+    ]);
+    expect(kept).toHaveLength(3);
   });
 });

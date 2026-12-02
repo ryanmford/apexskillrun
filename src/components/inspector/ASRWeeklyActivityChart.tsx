@@ -1,6 +1,10 @@
 import React, { useMemo, useContext, useState, useRef } from "react";
-import { cn, computeActivityStreaks, getSkillTierConfig } from "../../lib/asr-utils";
-import { parseSafeDate } from "../../lib/asr-data";
+import {
+  cn,
+  computeActivityStreaks,
+  getSkillTierConfig,
+  parseCalendarDate,
+} from "../../lib/asr-utils";
 import { ThemeContext } from "../../theme-context";
 import { ASREmptyState } from "../common/ASREmptyState";
 
@@ -14,8 +18,9 @@ interface ActivityItem {
 interface ActivityChartProps {
   sends: ActivityItem[];
   type?: "send" | "set" | "challenge";
-  themeColor?: "blue" | "emerald" | "pink";
+  themeColor?: "purple" | "blue" | "emerald" | "pink";
   isLoading?: boolean;
+  hideWhenEmpty?: boolean;
 }
 
 interface WeekBucket {
@@ -35,16 +40,19 @@ const TIER_META = [
 export const ASRWeeklyActivityChart = ({
   sends,
   type = "send",
-  themeColor = "blue",
+  themeColor = "purple",
   isLoading = false,
+  hideWhenEmpty = false,
 }: ActivityChartProps) => {
   const theme = useContext(ThemeContext);
   const containerRef = useRef<HTMLDivElement>(null);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const [pinnedIdx, setPinnedIdx] = useState<number | null>(null);
 
+  // Only attach outside-click listener while a tooltip cell is actively pinned
   React.useEffect(() => {
-    const handleGlobalClick = (e: MouseEvent | TouchEvent) => {
+    if (pinnedIdx === null) return;
+    const handleGlobalPointer = (e: PointerEvent) => {
       if (
         containerRef.current &&
         !containerRef.current.contains(e.target as Node)
@@ -52,19 +60,15 @@ export const ASRWeeklyActivityChart = ({
         setPinnedIdx(null);
       }
     };
-
-    document.addEventListener("mousedown", handleGlobalClick);
-    document.addEventListener("touchstart", handleGlobalClick, { passive: true });
+    document.addEventListener("pointerdown", handleGlobalPointer);
     return () => {
-      document.removeEventListener("mousedown", handleGlobalClick);
-      document.removeEventListener("touchstart", handleGlobalClick);
+      document.removeEventListener("pointerdown", handleGlobalPointer);
     };
-  }, []);
+  }, [pinnedIdx]);
 
   const { weeks, totalRuns, t1, t2, t3 } = useMemo(() => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-
     const finalTotalWeeks = 52;
 
     const weekCounts: WeekBucket[] = new Array(finalTotalWeeks)
@@ -75,25 +79,28 @@ export const ASRWeeklyActivityChart = ({
         wStart.setDate(today.getDate() - today.getDay() - diffWeeks * 7);
         return {
           count: 0,
-          dateStr: `week of ${wStart.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`,
+          dateStr: `week of ${wStart.toLocaleDateString("en-US", {
+            month: "short",
+            day: "numeric",
+          })}`,
           tierCounts: {},
         };
       });
 
     let runCount = 0;
 
+    const todayStartOfWeek = new Date(today);
+    todayStartOfWeek.setDate(today.getDate() - today.getDay());
+
     sends.forEach((r) => {
       if (!r?.date) return;
-      const parsed = parseSafeDate(r.date);
+      const parsed = parseCalendarDate(r.date);
       if (!parsed) return;
       const d = new Date(parsed);
       d.setHours(0, 0, 0, 0);
 
       const runStartOfWeek = new Date(d);
       runStartOfWeek.setDate(d.getDate() - d.getDay());
-
-      const todayStartOfWeek = new Date(today);
-      todayStartOfWeek.setDate(today.getDate() - today.getDay());
 
       const diffTime = todayStartOfWeek.getTime() - runStartOfWeek.getTime();
       if (diffTime >= 0) {
@@ -125,7 +132,6 @@ export const ASRWeeklyActivityChart = ({
       t1Val = nonZero[Math.max(0, Math.ceil(nonZero.length * 0.25) - 1)];
       t2Val = nonZero[Math.max(0, Math.ceil(nonZero.length * 0.5) - 1)];
       t3Val = nonZero[Math.max(0, Math.ceil(nonZero.length * 0.75) - 1)];
-
       if (t2Val <= t1Val) t2Val = t1Val + 1;
       if (t3Val <= t2Val) t3Val = t2Val + 1;
     }
@@ -141,31 +147,43 @@ export const ASRWeeklyActivityChart = ({
 
   const streaks = useMemo(() => computeActivityStreaks(sends), [sends]);
 
-  const unitMap = {
-    send: "send",
-    set: "set",
-    challenge: "challenge",
-  };
-
+  const unitMap = { send: "send", set: "set", challenge: "challenge" } as const;
   const pluralMap = {
     send: "sends",
     set: "sets",
     challenge: "challenges",
-  };
+  } as const;
 
-  const unit = unitMap[type as keyof typeof unitMap] || "send";
-  const unitPlural = pluralMap[type as keyof typeof pluralMap] || "sends";
+  const unit = unitMap[type] || "send";
+  const unitPlural = pluralMap[type] || "sends";
 
   const cssColors = {
+    purple: {
+      dark: [
+        "bg-white/[0.05]",
+        "bg-purple-900/60",
+        "bg-purple-700/80",
+        "bg-purple-500",
+      ],
+      light: [
+        "bg-black/[0.05]",
+        "bg-purple-200",
+        "bg-purple-400",
+        "bg-purple-600",
+      ],
+      text: "text-purple-500",
+      ring: "ring-purple-500",
+      hoverRing: "md:hover:ring-purple-500",
+    },
     blue: {
       dark: [
-        "bg-black/5 dark:bg-white/5",
+        "bg-white/[0.05]",
         "bg-blue-900/60",
         "bg-blue-700/80",
         "bg-blue-500",
       ],
       light: [
-        "bg-black/5 dark:bg-white/5",
+        "bg-black/[0.05]",
         "bg-blue-200",
         "bg-blue-400",
         "bg-blue-500",
@@ -176,13 +194,13 @@ export const ASRWeeklyActivityChart = ({
     },
     emerald: {
       dark: [
-        "bg-black/5 dark:bg-white/5",
+        "bg-white/[0.05]",
         "bg-emerald-900/60",
         "bg-emerald-700/80",
         "bg-emerald-500",
       ],
       light: [
-        "bg-black/5 dark:bg-white/5",
+        "bg-black/[0.05]",
         "bg-emerald-200",
         "bg-emerald-400",
         "bg-emerald-500",
@@ -193,13 +211,13 @@ export const ASRWeeklyActivityChart = ({
     },
     pink: {
       dark: [
-        "bg-black/5 dark:bg-white/5",
+        "bg-white/[0.05]",
         "bg-pink-900/60",
         "bg-pink-700/80",
         "bg-pink-500",
       ],
       light: [
-        "bg-black/5 dark:bg-white/5",
+        "bg-black/[0.05]",
         "bg-pink-200",
         "bg-pink-400",
         "bg-pink-500",
@@ -210,9 +228,10 @@ export const ASRWeeklyActivityChart = ({
     },
   };
 
-  const currentColors = cssColors[themeColor] || cssColors.blue;
+  const currentColors = cssColors[themeColor] || cssColors.purple;
   const activeColorSet =
     theme === "dark" ? currentColors.dark : currentColors.light;
+  const isDark = theme === "dark";
 
   const activeWeekIdx = hoveredIdx !== null ? hoveredIdx : pinnedIdx;
   const activeWeek = activeWeekIdx !== null ? weeks[activeWeekIdx] : null;
@@ -222,64 +241,72 @@ export const ASRWeeklyActivityChart = ({
 
   if (isLoading) {
     return (
-      <div className="flex flex-col gap-2 relative mt-4">
-        <div className="flex justify-between items-end mb-1">
-          <div className="flex items-center gap-3">
-            <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest pl-1">
-              52-WEEK ACTIVITY
-            </span>
-          </div>
+      <div
+        className={cn(
+          "flex flex-col gap-2 p-3.5 rounded-2xl border",
+          isDark
+            ? "bg-[#050507] border-white/[0.08]"
+            : "bg-white border-black/[0.08]",
+        )}
+      >
+        <div className="flex justify-between items-center">
+          <span className="text-[10px] font-black text-zinc-500 uppercase tracking-widest">
+            52-WEEK ACTIVITY
+          </span>
           <div className="w-16 h-3 bg-black/10 dark:bg-white/10 rounded animate-pulse" />
         </div>
-        <div className="w-full relative pb-1">
-          <div
-            className="grid gap-[2px] sm:gap-1 relative w-full"
-            style={{ gridTemplateColumns: `repeat(13, minmax(0, 1fr))` }}
-          >
-            {Array.from({ length: 52 }).map((_, i) => (
-              <div
-                key={i}
-                className="w-full aspect-square rounded-[2px] bg-black/5 dark:bg-white/5 animate-pulse"
-                style={{ animationDelay: `${i * 0.02}s` }}
-              />
-            ))}
-          </div>
+        <div
+          className="grid gap-[2px] sm:gap-1 w-full"
+          style={{ gridTemplateColumns: `repeat(13, minmax(0, 1fr))` }}
+        >
+          {Array.from({ length: 52 }).map((_, i) => (
+            <div
+              key={i}
+              className="w-full aspect-square rounded-[2px] bg-black/5 dark:bg-white/5 animate-pulse"
+            />
+          ))}
         </div>
       </div>
     );
   }
 
   if (totalRuns === 0) {
+    if (hideWhenEmpty) return null;
     return (
-      <div className="mt-4">
-        <ASREmptyState
-          theme={theme || "light"}
-          title="No Activity"
-          message={`No ${unitPlural} recorded in this 52-week period.`}
-        />
-      </div>
+      <ASREmptyState
+        theme={theme}
+        title="No Activity"
+        message={`No ${unitPlural} recorded in this 52-week period.`}
+      />
     );
   }
 
   return (
-    <div ref={containerRef} className="flex flex-col gap-2 relative mt-4">
-      {/* Inline Header & Touch/Pin Readout Bar (Zero Clipping) */}
-      <div className="flex flex-wrap justify-between items-center gap-2 mb-1 min-h-[20px]">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest pl-1 shrink-0">
+    <div
+      ref={containerRef}
+      className={cn(
+        "flex flex-col gap-2.5 p-3.5 rounded-2xl border relative",
+        isDark
+          ? "bg-[#050507] border-white/[0.08]"
+          : "bg-white border-black/[0.08]",
+      )}
+    >
+      <div className="flex flex-wrap justify-between items-center gap-2 min-h-[20px]">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-[10px] font-black text-zinc-500 uppercase tracking-widest shrink-0">
             52-WEEK ACTIVITY
           </span>
           {activeWeek && (
             <span
               className={cn(
                 "text-[10px] font-mono tabular-nums font-bold uppercase tracking-tight truncate",
-                theme === "dark" ? "text-zinc-200" : "text-zinc-800",
+                isDark ? "text-zinc-200" : "text-zinc-800",
               )}
             >
               <span className={currentColors.text}>
                 {activeWeek.count} {activeWeek.count === 1 ? unit : unitPlural}
               </span>
-              <span className="opacity-50"> · {activeWeek.dateStr}</span>
+              <span className="opacity-55"> · {activeWeek.dateStr}</span>
             </span>
           )}
         </div>
@@ -290,7 +317,7 @@ export const ASRWeeklyActivityChart = ({
               {activeTierBreakdown.map((tm) => (
                 <span
                   key={tm.id}
-                  className="inline-flex items-center gap-1 text-[9px] font-mono tabular-nums font-black uppercase"
+                  className="inline-flex items-center gap-1 text-[10px] font-mono tabular-nums font-black uppercase"
                   title={`${tm.label}: ${activeWeek!.tierCounts[tm.id]}`}
                 >
                   <span className={cn("w-1.5 h-1.5 rounded-full", tm.dot)} />
@@ -299,19 +326,17 @@ export const ASRWeeklyActivityChart = ({
               ))}
             </div>
           ) : (
-            <span className="text-[10px] font-mono tabular-nums text-zinc-400">
+            <span className="text-[10px] font-mono tabular-nums text-zinc-500">
               {totalRuns} {totalRuns === 1 ? unit : unitPlural}
             </span>
           )}
         </div>
       </div>
 
-      <div className="w-full relative pb-1 no-scrollbar">
+      <div className="w-full relative pb-0.5">
         <div
           className="grid gap-[2px] sm:gap-1 relative w-full"
-          style={{
-            gridTemplateColumns: `repeat(13, minmax(0, 1fr))`,
-          }}
+          style={{ gridTemplateColumns: `repeat(13, minmax(0, 1fr))` }}
           onPointerLeave={(e) => {
             if (e.pointerType === "mouse") setHoveredIdx(null);
           }}
@@ -335,13 +360,16 @@ export const ASRWeeklyActivityChart = ({
                   "w-full aspect-square rounded-[2px] transition-all duration-150 cursor-pointer z-10 outline-none focus-visible:ring-2",
                   "md:hover:ring-2 md:hover:ring-opacity-60 md:hover:scale-125 md:hover:z-20",
                   currentColors.hoverRing,
-                  isActive && `ring-2 ring-opacity-80 scale-125 z-20 ${currentColors.ring}`,
+                  isActive &&
+                    `ring-2 ring-opacity-80 scale-125 z-20 ${currentColors.ring}`,
                   isPinned && "ring-offset-1 ring-offset-transparent",
                   activeColorSet[levelIdx],
                 )}
                 onClick={() => {
                   setPinnedIdx((prev) => (prev === i ? null : i));
                 }}
+                onFocus={() => setHoveredIdx(i)}
+                onBlur={() => setHoveredIdx(null)}
                 onPointerEnter={(e) => {
                   if (e.pointerType === "mouse") {
                     setHoveredIdx(i);
@@ -353,35 +381,59 @@ export const ASRWeeklyActivityChart = ({
         </div>
       </div>
 
-      <div className="flex items-center justify-between text-[9px] font-mono uppercase tracking-widest opacity-45 px-0.5">
+      <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-zinc-500">
         <span>52W AGO</span>
         <div className="flex items-center gap-1">
           <span>LESS</span>
           <span className={cn("w-2 h-2 rounded-[1px]", activeColorSet[0])} />
           <span className={cn("w-2 h-2 rounded-[1px]", activeColorSet[1])} />
           <span className={cn("w-2 h-2 rounded-[1px]", activeColorSet[2])} />
-          <span className={cn("w-2 h-2 rounded-[1px]", activeColorSet[3])} title={`${t3}+`} />
+          <span
+            className={cn("w-2 h-2 rounded-[1px]", activeColorSet[3])}
+            title={`${t3}+`}
+          />
           <span>MORE</span>
         </div>
         <span>NOW</span>
       </div>
 
-      {type === "send" && (streaks.sends30d > 0 || streaks.currentMonthStreak > 0 || streaks.bestMonthStreak > 0) && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 border-t border-current/10 text-[10px] font-mono tabular-nums uppercase tracking-wider px-0.5">
-          <span className="opacity-65">
-            30D <strong className={cn("font-black opacity-100", currentColors.text)}>{streaks.sends30d}</strong>
-          </span>
-          <span className="opacity-65">
-            STREAK{" "}
-            <strong className={cn("font-black opacity-100", streaks.currentMonthStreak > 0 ? "text-emerald-500" : "")}>
-              {streaks.currentMonthStreak}MO
-            </strong>
-          </span>
-          <span className="opacity-65">
-            BEST <strong className="font-black opacity-100">{streaks.bestMonthStreak}MO</strong>
-          </span>
-        </div>
-      )}
+      {type === "send" &&
+        (streaks.sends30d > 0 ||
+          streaks.currentMonthStreak > 0 ||
+          streaks.bestMonthStreak > 0) && (
+          <div
+            className={cn(
+              "flex flex-wrap items-center gap-x-3 gap-y-1 pt-2 border-t text-[10px] font-mono tabular-nums uppercase tracking-wider",
+              isDark ? "border-white/[0.06]" : "border-black/[0.06]",
+            )}
+          >
+            <span className="text-zinc-500">
+              30D{" "}
+              <strong className={cn("font-black", currentColors.text)}>
+                {streaks.sends30d}
+              </strong>
+            </span>
+            <span className="text-zinc-500">
+              STREAK{" "}
+              <strong
+                className={cn(
+                  "font-black",
+                  streaks.currentMonthStreak > 0
+                    ? "text-emerald-500"
+                    : "theme-text-base",
+                )}
+              >
+                {streaks.currentMonthStreak}MO
+              </strong>
+            </span>
+            <span className="text-zinc-500">
+              BEST{" "}
+              <strong className="font-black theme-text-base">
+                {streaks.bestMonthStreak}MO
+              </strong>
+            </span>
+          </div>
+        )}
     </div>
   );
 };

@@ -4,15 +4,13 @@ import {
   MapPin,
   Video,
   ShieldCheck,
-  X,
-  CornerUpLeft,
-  CornerUpRight,
+  ChevronLeft,
   ChevronRight,
+  ExternalLink,
 } from "lucide-react";
 import { ThemeContext } from "../../theme-context";
 import { CONFIG, trackEvent, cn } from "../../lib/asr-utils";
-import { useModalBehavior } from "../../hooks/useModalBehavior";
-import { ASRStandardButton } from "./ASRStandardButton";
+import { ASRModalShell } from "./ASRModalShell";
 
 interface ASROnboardingProps {
   isOpen: boolean;
@@ -22,9 +20,7 @@ interface ASROnboardingProps {
 export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
   const theme = useContext(ThemeContext);
   const [step, setStep] = useState(0);
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  useModalBehavior(isOpen, onClose, containerRef);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   useEffect(() => {
     if (isOpen) {
@@ -39,11 +35,13 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
   const steps = useMemo(
     () => [
       {
+        tabLabel: "Overview",
         title: "HOW TO START",
         desc: "Open-source skill parkour. Challenges live outdoors on permanent urban geometry. No tape. No paint. Everybody owns the map. Anyone can start anytime.",
         Icon: Compass,
       },
       {
+        tabLabel: "1. Find",
         title: "1. Find a challenge",
         desc: (
           <>
@@ -69,6 +67,7 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
         Icon: MapPin,
       },
       {
+        tabLabel: "2. Film",
         title: "2. Film your send",
         desc: (
           <>
@@ -94,6 +93,7 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
         Icon: Video,
       },
       {
+        tabLabel: "3. Verify",
         title: "3. Get verified",
         desc: (
           <>
@@ -117,160 +117,199 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
           </>
         ),
         Icon: ShieldCheck,
-        action: "JOIN",
+        action: "JOIN APEX SKOOL",
       },
     ],
     [],
   );
 
-  if (!isOpen) return null;
+  const isDark = theme === "dark";
+  const current = steps[step];
 
-  const nextStep = () => {
-    if (step < steps.length - 1) {
-      setStep(step + 1);
-      trackEvent("tutorial_next", { step: step + 1 });
-    }
+  const goToStep = (next: number) => {
+    const clamped = Math.max(0, Math.min(steps.length - 1, next));
+    setStep(clamped);
+    trackEvent("tutorial_next", { step: clamped });
   };
-  const prevStep = () => {
-    if (step > 0) {
-      setStep(step - 1);
+
+  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    let nextIdx = -1;
+    if (e.key === "ArrowRight") {
+      nextIdx = (step + 1) % steps.length;
+    } else if (e.key === "ArrowLeft") {
+      nextIdx = (step - 1 + steps.length) % steps.length;
+    } else if (e.key === "Home") {
+      nextIdx = 0;
+    } else if (e.key === "End") {
+      nextIdx = steps.length - 1;
+    }
+    if (nextIdx !== -1) {
+      e.preventDefault();
+      goToStep(nextIdx);
+      tabRefs.current[nextIdx]?.focus();
     }
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="How to start Apex Skill Run"
-      className={cn(
-        "fixed inset-0 z-[200] flex items-center justify-center p-4 backdrop-blur-2xl transition-colors duration-300 asr-backdrop-in",
-        theme === "dark" ? "bg-black/90" : "bg-white/90",
-      )}
-      onClick={onClose}
+    <ASRModalShell
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Apex Skill Run"
+      subtitle={`Step ${step + 1} of ${steps.length}`}
+      theme={theme}
+      maxWidthClass="max-w-md"
     >
-      <div
-        ref={containerRef}
-        tabIndex={-1}
-        className={cn(
-          "w-full max-w-xl h-[560px] sm:h-[620px] flex flex-col justify-between rounded-[2.5rem] p-8 sm:p-12 border shadow-[0_20px_100px_rgba(0,0,0,0.4)] relative overflow-hidden mt-[var(--safe-top)] outline-none asr-dialog-in",
-          theme === "dark"
-            ? "bg-zinc-950/95 border-white/10 text-zinc-100"
-            : "bg-white border-zinc-200 text-zinc-900",
-        )}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="absolute top-0 left-0 w-80 h-80 bg-purple-500/10 blur-[100px] pointer-events-none -translate-x-1/2 -translate-y-1/2" />
-
-        <button
-          type="button"
-          onClick={step > 0 ? prevStep : onClose}
+      <div className="p-4 sm:p-5 flex flex-col gap-5">
+        {/* Clickable 44px roving-tabindex step indicators */}
+        <div
+          role="tablist"
+          aria-label="Onboarding steps"
+          onKeyDown={handleTabKeyDown}
           className={cn(
-            "absolute top-6 left-6 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full transition-all z-20 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 active:scale-95",
-            theme === "dark"
-              ? "hover:bg-white/10 text-zinc-400 hover:text-white"
-              : "hover:bg-black/10 text-zinc-500 hover:text-black",
-          )}
-          title={step > 0 ? "Go Back" : "Close"}
-          aria-label={step > 0 ? "Go Back" : "Close"}
-        >
-          <CornerUpLeft className="w-5 h-5" strokeWidth={2.5} />
-        </button>
-
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close onboarding"
-          className={cn(
-            "absolute top-6 right-6 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full transition-all z-20 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 active:scale-95",
-            theme === "dark"
-              ? "hover:bg-white/10 text-zinc-400 hover:text-white"
-              : "hover:bg-black/10 text-zinc-500 hover:text-black",
+            "grid grid-cols-4 gap-1 p-1 rounded-xl border",
+            isDark
+              ? "bg-white/[0.02] border-white/[0.08]"
+              : "bg-black/[0.02] border-black/[0.08]",
           )}
         >
-          <X className="w-5 h-5" strokeWidth={2.5} />
-        </button>
+          {steps.map((s, i) => {
+            const active = i === step;
+            return (
+              <button
+                key={s.tabLabel}
+                ref={(el) => {
+                  tabRefs.current[i] = el;
+                }}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                tabIndex={active ? 0 : -1}
+                onClick={() => goToStep(i)}
+                className={cn(
+                  "min-h-[44px] rounded-lg px-1.5 text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                  active
+                    ? isDark
+                      ? "bg-white text-black"
+                      : "bg-zinc-900 text-white"
+                    : isDark
+                      ? "text-zinc-400 hover:text-white"
+                      : "text-zinc-500 hover:text-zinc-900",
+                )}
+              >
+                {s.tabLabel}
+              </button>
+            );
+          })}
+        </div>
 
-        <div className="flex flex-col items-start text-left relative z-10 pt-10 sm:pt-4 w-full h-full flex-1 justify-between gap-4 sm:gap-6">
+        {/* Step Body */}
+        <div
+          role="tabpanel"
+          className={cn(
+            "rounded-2xl border p-5 sm:p-6 flex flex-col gap-4 min-h-[240px] justify-center",
+            isDark
+              ? "bg-white/[0.02] border-white/[0.08]"
+              : "bg-black/[0.015] border-black/[0.08]",
+          )}
+        >
           <div
-            key={step}
             className={cn(
-              "self-center w-20 h-20 sm:w-24 sm:h-24 rounded-[1.8rem] flex items-center justify-center shrink-0 shadow-lg relative overflow-hidden mt-2",
-              theme === "dark" ? "bg-purple-500/20" : "bg-purple-500/10",
+              "w-12 h-12 rounded-xl flex items-center justify-center shrink-0 border",
+              isDark
+                ? "bg-purple-500/15 border-purple-500/25 text-purple-400"
+                : "bg-purple-500/10 border-purple-500/20 text-purple-600",
             )}
           >
-            {React.createElement(steps[step].Icon, {
-              className: "relative z-10 w-10 h-10 sm:w-12 sm:h-12 text-purple-500",
-              strokeWidth: 2.5,
-            })}
+            <current.Icon className="w-6 h-6" strokeWidth={2.25} />
           </div>
 
-          <div className="space-y-3 sm:space-y-4 w-full flex-1 flex flex-col justify-center">
-            <h2 className="font-display text-2xl sm:text-3xl font-black uppercase tracking-tighter italic leading-none w-full text-center sm:text-left">
-              {steps[step].title}
-            </h2>
-            <div className="text-base sm:text-lg font-medium opacity-85 leading-relaxed text-inherit whitespace-normal break-words w-full text-center sm:text-left">
-              {steps[step].desc}
-            </div>
-          </div>
-
-          <div className="flex gap-2.5 py-2 justify-start w-full">
-            {steps.map((s, i) => (
-              <div
-                key={s.title}
-                className={cn(
-                  "h-2 rounded-full transition-all duration-300",
-                  i === step
-                    ? "w-14 bg-purple-500"
-                    : "w-4 bg-current opacity-20",
-                )}
-              />
-            ))}
-          </div>
-
-          <div className="w-full flex flex-col items-center gap-3">
-            <div className="flex gap-4 w-full">
-              {steps[step].action ? (
-                <ASRStandardButton
-                  href={CONFIG.SKOOL_LINK}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() =>
-                    trackEvent("outbound_click", {
-                      link_url: CONFIG.SKOOL_LINK,
-                      link_type: "onboarding_action",
-                    })
-                  }
-                  theme={theme as "light" | "dark"}
-                  className="flex-1"
-                  variant="solid"
-                >
-                  {steps[step].action}{" "}
-                  <CornerUpRight className="w-5 h-5 flex-shrink-0" strokeWidth={2.5} />
-                </ASRStandardButton>
-              ) : (
-                <ASRStandardButton
-                  onClick={nextStep}
-                  theme={theme as "light" | "dark"}
-                  className="flex-1"
-                  variant="solid"
-                >
-                  Next <ChevronRight className="w-5 h-5 flex-shrink-0" strokeWidth={2.5} />
-                </ASRStandardButton>
+          <div className="space-y-2">
+            <h3 className="font-display text-xl sm:text-2xl font-black uppercase tracking-tight leading-none">
+              {current.title}
+            </h3>
+            <p
+              className={cn(
+                "text-sm sm:text-[15px] leading-relaxed",
+                isDark ? "text-zinc-300" : "text-zinc-700",
               )}
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                trackEvent("tutorial_skip", { step });
-                onClose();
-              }}
-              className="text-[10px] font-black uppercase tracking-[0.3em] opacity-40 hover:opacity-100 transition-all p-2 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-md active:scale-95"
             >
-              Skip
-            </button>
+              {current.desc}
+            </p>
           </div>
         </div>
+
+        {/* Controls */}
+        <div className="flex items-center gap-2">
+          {step > 0 && (
+            <button
+              type="button"
+              onClick={() => goToStep(step - 1)}
+              className={cn(
+                "min-h-[44px] px-4 rounded-xl border font-mono text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 active:scale-[0.98]",
+                isDark
+                  ? "border-white/[0.1] bg-white/[0.03] text-zinc-200 hover:bg-white/[0.08]"
+                  : "border-black/[0.1] bg-black/[0.03] text-zinc-800 hover:bg-black/[0.07]",
+              )}
+            >
+              <ChevronLeft size={15} />
+              Back
+            </button>
+          )}
+
+          {current.action ? (
+            <a
+              href={CONFIG.SKOOL_LINK}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() =>
+                trackEvent("outbound_click", {
+                  link_url: CONFIG.SKOOL_LINK,
+                  link_type: "onboarding_action",
+                })
+              }
+              className={cn(
+                "flex-1 min-h-[44px] px-4 rounded-xl font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-transform active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                isDark
+                  ? "bg-white text-black hover:bg-zinc-200"
+                  : "bg-zinc-900 text-white hover:bg-zinc-800",
+              )}
+            >
+              <span>{current.action}</span>
+              <ExternalLink size={14} />
+            </a>
+          ) : (
+            <button
+              type="button"
+              onClick={() => goToStep(step + 1)}
+              className={cn(
+                "flex-1 min-h-[44px] px-4 rounded-xl font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-transform active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                isDark
+                  ? "bg-white text-black hover:bg-zinc-200"
+                  : "bg-zinc-900 text-white hover:bg-zinc-800",
+              )}
+            >
+              <span>Next</span>
+              <ChevronRight size={15} />
+            </button>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            trackEvent("tutorial_skip", { step });
+            onClose();
+          }}
+          className={cn(
+            "self-center min-h-[36px] px-3 text-[10px] font-black uppercase tracking-[0.25em] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-md",
+            isDark
+              ? "text-zinc-500 hover:text-zinc-200"
+              : "text-zinc-500 hover:text-zinc-900",
+          )}
+        >
+          Skip
+        </button>
       </div>
-    </div>
+    </ASRModalShell>
   );
 };

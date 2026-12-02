@@ -2,11 +2,13 @@ import crypto from "crypto";
 import zlib from "zlib";
 import {
   normalizeName,
+  createSlug,
   CONFIG,
   getCombinedFlags,
   fixCountryEntity,
   formatLocation,
   getSkillRating,
+  matchesRegionTarget,
 } from "./lib/asr-utils.ts";
 import { computeAllState } from "./lib/asr-data-compute.ts";
 import { validateMinimumFeedIntegrity } from "./lib/asr-data.ts";
@@ -30,6 +32,14 @@ import type {
 
 const UPPERCASE_LOCATION_TOKENS = new Set(["USA", "UK", "UAE", "DC", "NYC", "CDMX"]);
 const SNAPSHOT_TTL_MS = 5 * 60 * 1000;
+
+function safeDecodeSegment(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return null;
+  }
+}
 
 function titleCaseLocationPart(part: string): string {
   return part
@@ -374,7 +384,9 @@ export async function getPageMeta(
 
   try {
     const parts = urlPath.replace(/^\//, "").split("/").filter(Boolean);
-    const eventType = searchParams.get("mode") || searchParams.get("eventType") || "all-time";
+    const rawEventType = searchParams.get("mode") || searchParams.get("eventType");
+    const eventType: "all-time" | "2026" =
+      rawEventType === "2026" ? "2026" : "all-time";
 
     const masterSkillMap = new Map<string, SkillData>();
     (activeData.masterSkillList || []).forEach((s: SkillData) => {
@@ -382,19 +394,20 @@ export async function getPageMeta(
     });
 
     if (parts[0] === "players" && parts[1]) {
-      const slug = normalizeName(decodeURIComponent(parts[1]));
+      const decoded = safeDecodeSegment(parts[1]);
+      const slug = decoded ? normalizeName(decoded) : "";
+      const rawSlug = decoded ? createSlug(decoded) : "";
       const isAllTime = eventType === "all-time";
 
       const rankData = isAllTime
         ? activeData.data || []
-        : eventType === "2026"
-          ? activeData.season26Data || []
-          : activeData.openData || [];
+        : activeData.season26Data || [];
+      const matchPlayer = (p: PlayerProfile) =>
+        Boolean(slug) &&
+        (normalizeName(p.name || "") === slug ||
+          (rawSlug && createSlug(p.name || "") === rawSlug));
       const player =
-        rankData.find((p: PlayerProfile) => normalizeName(p.name || "") === slug) ||
-        (activeData.data || []).find(
-          (p: PlayerProfile) => normalizeName(p.name || "") === slug,
-        );
+        rankData.find(matchPlayer) || (activeData.data || []).find(matchPlayer);
 
       if (player) {
         const flags = getCombinedFlags(player).trim();
@@ -402,9 +415,7 @@ export async function getPageMeta(
         title = `${titlePrefix}${player.name.toUpperCase()}`;
         const leaderboards = isAllTime
           ? activeData.playerLB_AT
-          : eventType === "2026"
-            ? activeData.playerLB_2026
-            : activeData.playerLB_OP;
+          : activeData.playerLB_2026;
         const gender = player.gender || "M";
         const pKey = player.pKey || normalizeName(player.name || "");
         const lbBucket = leaderboards?.[gender];
@@ -433,10 +444,8 @@ export async function getPageMeta(
 
         if (isAllTime) {
           description = newDesc.toUpperCase();
-        } else if (eventType === "2026") {
-          description = `2026 SEASON STATS: ${rating} RATING | 2026 RANK: ${rank || "UR"} | GYM: ${gym}`.toUpperCase();
         } else {
-          description = `OPEN STATS: ${rating} RATING | OPEN RANK: ${rank || "UR"} | GYM: ${gym}`.toUpperCase();
+          description = `2026 SEASON STATS: ${rating} RATING | 2026 RANK: ${rank || "UR"} | GYM: ${gym}`.toUpperCase();
         }
 
         const setterData = (activeData.settersWithImpact || []).find(
@@ -489,15 +498,22 @@ export async function getPageMeta(
         description = "THE REQUESTED PLAYER PROFILE COULD NOT BE FOUND.";
       }
     } else if (parts[0] === "setters" && parts[1]) {
-      const slug = normalizeName(decodeURIComponent(parts[1]));
-      const setter: SetterProfile | undefined =
-        (activeData.settersWithImpact || []).find(
-          (s: SetterProfile) => normalizeName(s.name || "") === slug,
-        ) || activeData.setterMet?.[slug];
-      const athleteMeta: PlayerProfile | undefined = activeData.atMet?.[slug];
+      const decoded = safeDecodeSegment(parts[1]);
+      const slug = decoded ? normalizeName(decoded) : "";
+      const rawSlug = decoded ? createSlug(decoded) : "";
+      const setter: SetterProfile | undefined = slug
+        ? (activeData.settersWithImpact || []).find(
+            (s: SetterProfile) =>
+              normalizeName(s.name || "") === slug ||
+              (rawSlug && createSlug(s.name || "") === rawSlug),
+          ) || activeData.setterMet?.[slug]
+        : undefined;
+      const athleteMeta: PlayerProfile | undefined = slug
+        ? activeData.atMet?.[slug]
+        : undefined;
 
       if (setter || athleteMeta) {
-        const displayName = setter?.name || athleteMeta?.name || decodeURIComponent(parts[1]);
+        const displayName = setter?.name || athleteMeta?.name || decoded || parts[1];
         const flags = getCombinedFlags(setter || athleteMeta).trim();
         const titlePrefix = flags ? `${flags} ` : "";
         title = `${titlePrefix}${String(displayName).toUpperCase()}`;
@@ -549,13 +565,24 @@ export async function getPageMeta(
         description = "THE REQUESTED SETTER PROFILE COULD NOT BE FOUND.";
       }
     } else if ((parts[0] === "challenges" || parts[0] === "map") && parts[1]) {
-      const slug = normalizeName(decodeURIComponent(parts[1]));
-      const masterSkill: SkillData | undefined = (activeData.masterSkillList || []).find(
-        (c: SkillData) => normalizeName(c.name || "") === slug,
-      );
-      const fallbackSkillStr = !masterSkill
-        ? Object.keys(activeData.cMet || {}).find((c) => normalizeName(c) === slug)
+      const decoded = safeDecodeSegment(parts[1]);
+      const slug = decoded ? normalizeName(decoded) : "";
+      const rawSlug = decoded ? createSlug(decoded) : "";
+      const masterSkill: SkillData | undefined = slug
+        ? (activeData.masterSkillList || []).find(
+            (c: SkillData) =>
+              normalizeName(c.name || "") === slug ||
+              (rawSlug && createSlug(c.name || "") === rawSlug),
+          )
         : undefined;
+      const fallbackSkillStr =
+        !masterSkill && slug
+          ? Object.keys(activeData.cMet || {}).find(
+              (c) =>
+                normalizeName(c) === slug ||
+                (rawSlug && createSlug(c) === rawSlug),
+            )
+          : undefined;
       const skillStr = masterSkill?.name || fallbackSkillStr;
 
       if (skillStr) {
@@ -590,21 +617,23 @@ export async function getPageMeta(
         description = "THE REQUESTED CHALLENGE COULD NOT BE FOUND.";
       }
     } else if ((parts[0] === "gyms" || parts[0] === "teams") && parts[1]) {
-      const slug = normalizeName(decodeURIComponent(parts[1]));
+      const decoded = safeDecodeSegment(parts[1]);
+      const slug = decoded ? normalizeName(decoded) : "";
+      const rawSlug = decoded ? createSlug(decoded) : "";
       const primaryCat = parts[0] === "gyms" ? "gyms" : "teams";
       const secondaryCat = primaryCat === "gyms" ? "teams" : "gyms";
-      const contextKey =
-        eventType === "2026"
-          ? "season26"
-          : eventType === "open"
-            ? "open"
-            : "allTime";
+      const contextKey = eventType === "2026" ? "season26" : "allTime";
 
       const findInPool = (cat: "gyms" | "teams", ctx: string) => {
+        if (!slug) return null;
         const agg = activeData?.teamsAggregated;
         const aggMap = agg && !Array.isArray(agg) ? (agg as TeamsAggregatedMap) : undefined;
         const list: TeamProfile[] = aggMap?.[cat]?.[ctx] || [];
-        const idx = list.findIndex((t) => normalizeName(t?.name || "") === slug);
+        const idx = list.findIndex(
+          (t) =>
+            normalizeName(t?.name || "") === slug ||
+            (rawSlug && createSlug(t?.name || "") === rawSlug),
+        );
         if (idx === -1) return null;
         let tieRank = 1;
         for (let i = 1; i <= idx; i++) {
@@ -646,7 +675,7 @@ export async function getPageMeta(
         description = "THE REQUESTED AFFILIATION COULD NOT BE FOUND.";
       }
     } else if (parts[0] === "regions" && parts[1]) {
-      const rawRegion = decodeURIComponent(parts[1]).trim();
+      const rawRegion = (safeDecodeSegment(parts[1]) || "").trim();
       const regionUpper = rawRegion
         .toUpperCase()
         .replace(/[\uD83C][\uDDE6-\uDDFF]|\p{Extended_Pictographic}/gu, "")
@@ -663,26 +692,14 @@ export async function getPageMeta(
           : getCombinedFlags(rawRegion).trim();
       const titlePrefix = flag && flag !== "🏳️" ? `${flag} ` : "";
 
-      const matchingSkills = (activeData.masterSkillList || []).filter((c: SkillData) => {
-        const locStr = formatLocation(c);
-        if (!locStr || locStr === "UNKNOWN") return false;
-        const stripped = locStr
-          .replace(/[\uD83C][\uDDE6-\uDDFF]|\p{Extended_Pictographic}/gu, "")
-          .trim()
-          .toUpperCase();
-        const objTokens = stripped
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean);
-        if (objTokens.length >= targetTokens.length) {
-          return targetTokens.every((t) => objTokens.includes(t));
-        }
-        return (
-          objTokens.length > 0 &&
-          objTokens[0] === targetTokens[0] &&
-          objTokens.every((t) => targetTokens.includes(t))
-        );
-      });
+      const matchingSkills = rawRegion
+        ? (activeData.masterSkillList || []).filter((c: SkillData) =>
+            matchesRegionTarget(
+              { name: rawRegion },
+              c as unknown as Record<string, unknown>,
+            ),
+          )
+        : [];
 
       if (matchingSkills.length === 0) {
         notFound = true;

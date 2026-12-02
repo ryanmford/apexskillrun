@@ -9,7 +9,6 @@ import React, {
   useEffect,
 } from "react";
 import { useLocation, useNavigate, useParams, Routes, Route, Navigate } from "react-router-dom";
-import { Pin, ArrowLeftRight } from "lucide-react";
 import { ASRHeader } from "./components/common/ASRHeader";
 import { ASRNavDock } from "./components/common/ASRNavDock";
 import { ASRBaseModal } from "./components/common/ASRBaseModal";
@@ -169,7 +168,6 @@ function MainAppContent({
   const playingVideoUrl = useAppStore((s) => s.playingVideoUrl);
   const isSubmitModalOpen = useAppStore((s) => s.isSubmitModalOpen);
   const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
-  const setPinnedPlayerKey = useAppStore((s) => s.setPinnedPlayerKey);
 
   const { eventType, setEventType } = useURLState();
   const { navigateToEntity, closeModals, goBackOne, canGoForward, goForwardOne } =
@@ -296,72 +294,9 @@ function MainAppContent({
     [navigate, backgroundLocation.pathname, backgroundLocation.search, inspectorData],
   );
 
-  // Pin & Compare actions for player / setter inspector modals
-  const isPlayerInspect =
-    Boolean(inspectorData) &&
-    (inspectorData?.type === "player" || inspectorData?.type === "setter") &&
-    Boolean(inspectorData?.data?.name);
-
-  const inspectedPKey = inspectorData?.data?.pKey || inspectorData?.data?.name || null;
-  const isCurrentPinned = Boolean(
-    isPlayerInspect && inspectedPKey && pinnedPlayerKey === inspectedPKey,
-  );
-
-  const handleTogglePin = () => {
-    if (!inspectedPKey) return;
-    setPinnedPlayerKey(isCurrentPinned ? null : inspectedPKey);
-  };
-
-  const handleOpenCompare = () => {
-    const params = new URLSearchParams(activeLocation.search);
-    if (params.has("compare")) {
-      params.delete("compare");
-    } else {
-      params.set("compare", "open");
-    }
-    const nextSearch = params.toString();
-    navigate(`${activeLocation.pathname}${nextSearch ? `?${nextSearch}` : ""}`, {
-      state: activeLocation.state,
-      replace: true,
-    });
-  };
-
-  const modalHeaderActions = isPlayerInspect ? (
-    <>
-      <button
-        type="button"
-        onClick={handleTogglePin}
-        title={isCurrentPinned ? "Unpin player" : "Pin my record"}
-        aria-label={isCurrentPinned ? "Unpin player" : "Pin my record"}
-        className={cn(
-          "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
-          isCurrentPinned
-            ? "text-purple-500 bg-purple-500/15"
-            : theme === "dark"
-              ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
-              : "text-zinc-500 hover:text-black hover:bg-slate-100",
-        )}
-      >
-        <Pin size={17} strokeWidth={2.5} className={isCurrentPinned ? "fill-purple-500" : ""} />
-      </button>
-      <button
-        type="button"
-        onClick={handleOpenCompare}
-        title="Compare head-to-head"
-        aria-label="Compare head-to-head"
-        className={cn(
-          "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
-          new URLSearchParams(activeLocation.search).has("compare")
-            ? "text-purple-500 bg-purple-500/15"
-            : theme === "dark"
-              ? "text-zinc-400 hover:text-white hover:bg-zinc-800/40"
-              : "text-zinc-500 hover:text-black hover:bg-slate-100",
-        )}
-      >
-        <ArrowLeftRight size={17} strokeWidth={2.5} />
-      </button>
-    </>
-  ) : undefined;
+  const inspectorScrollKey = inspectorData
+    ? `${inspectorData.type}-${String(inspectorData.data?.name || inspectorData.data?.pKey || "")}`
+    : "closed";
 
   return (
     <div
@@ -418,7 +353,7 @@ function MainAppContent({
         <ASRHeader
           theme={theme as "light" | "dark"}
           setTheme={setTheme}
-          eventType={eventType as "all-time" | "2026"}
+          eventType={eventType}
           setEventType={setEventType}
           currentView={view}
           onNavigateView={handleViewChange}
@@ -435,11 +370,9 @@ function MainAppContent({
         id="main-content"
         className={cn(
           "flex-1 w-full mx-auto flex flex-col relative",
-          view === "challenges"
+          view === "challenges" || view === "home"
             ? "max-w-none pt-0"
-            : view === "home"
-              ? "max-w-7xl pt-0"
-              : "max-w-7xl pt-0 sm:pt-4",
+            : "max-w-7xl pt-0 sm:pt-4",
         )}
       >
         <div className="flex-1 flex flex-col">
@@ -556,7 +489,7 @@ function MainAppContent({
         onForward={goForwardOne}
         canForward={canGoForward}
         theme={theme}
-        headerActions={modalHeaderActions}
+        scrollKey={inspectorScrollKey}
         history={inspectorDataObj.history}
         historyIndex={inspectorDataObj.historyIndex}
         onJump={(idx) => {
@@ -581,13 +514,7 @@ function MainAppContent({
           "Detail"
         }
       >
-        <RouteErrorBoundary
-          resetKey={
-            inspectorData
-              ? `${inspectorData.type}-${inspectorData.data?.name || inspectorData.data?.pKey}`
-              : "closed"
-          }
-        >
+        <RouteErrorBoundary resetKey={inspectorScrollKey}>
           <React.Suspense
             fallback={
               <div className="flex-1 flex flex-col items-center justify-center min-h-[50vh]">
@@ -596,18 +523,18 @@ function MainAppContent({
             }
           >
             <InspectorBody
-              key={
-                inspectorData
-                  ? `${inspectorData.type}-${inspectorData.data?.name || inspectorData.data?.pKey}`
-                  : "empty"
-              }
+              key={inspectorScrollKey}
               item={inspectorData?.data}
               type={inspectorData?.type}
               options={(inspectorData as { options?: Record<string, unknown> })?.options}
               onEntityClick={navigateToEntity}
               theme={theme}
               initialMode={
-                (inspectorData as { options?: { initialMode?: "all-time" } })?.options?.initialMode
+                (
+                  inspectorData as {
+                    options?: { initialMode?: "all-time" | "2026" };
+                  }
+                )?.options?.initialMode
               }
               isNotFound={(inspectorData as { isNotFound?: boolean })?.isNotFound}
               requestedId={(inspectorData as { requestedId?: string })?.requestedId}

@@ -3,220 +3,70 @@ import { ThemeContext } from "../../theme-context";
 import { cn } from "../../lib/asr-utils";
 
 export const DetailsSkeleton = () => {
-  const theme = useContext(ThemeContext) || "dark";
-
-  const bgClass = theme === "dark" ? "bg-white/[0.03]" : "bg-black/[0.03]";
-  const borderClass =
-    theme === "dark" ? "border-white/[0.05]" : "border-black/[0.05]";
+  const theme = useContext(ThemeContext);
+  const isDark = theme === "dark";
+  const bgClass = isDark ? "bg-white/[0.04]" : "bg-black/[0.04]";
+  const borderClass = isDark ? "border-white/[0.08]" : "border-black/[0.08]";
 
   return (
     <div
       className={cn(
-        "flex flex-col w-full min-h-[80vh] animate-in fade-in duration-300",
-        theme === "dark" ? "bg-[#030303]" : "bg-white",
+        "flex flex-col w-full min-h-[70vh] asr-fade-in",
+        isDark ? "bg-[#030303]" : "bg-white",
       )}
     >
       {/* Profile Header Skeleton */}
-      <div
-        className={cn(
-          "px-4 py-8 flex flex-col gap-4 relative overflow-hidden border-b",
-          borderClass,
-        )}
-      >
+      <div className={cn("px-4 py-6 flex flex-col gap-4 border-b", borderClass)}>
+        <div className="flex items-center gap-3.5 w-full">
+          <div className={cn("w-[52px] h-[52px] rounded-full shrink-0 animate-pulse", bgClass)} />
+          <div className="flex flex-col gap-2.5 flex-1 min-w-0">
+            <div className={cn("h-5 w-44 rounded-full animate-pulse", bgClass)} />
+            <div className={cn("h-3 w-28 rounded-full animate-pulse", bgClass)} />
+          </div>
+        </div>
+      </div>
+
+      {/* KPI Strip Skeleton */}
+      <div className="px-4 pt-4">
         <div
           className={cn(
-            "absolute inset-0 -translate-x-full animate-[shimmer_2s_infinite]",
-            theme === "dark"
-              ? "bg-gradient-to-r from-transparent via-white/[0.02] to-transparent"
-              : "bg-gradient-to-r from-transparent via-black/[0.02] to-transparent",
+            "grid grid-cols-3 rounded-2xl border divide-x",
+            borderClass,
+            isDark ? "divide-white/[0.08]" : "divide-black/[0.08]",
           )}
-        />
-
-        <div className="flex items-center gap-5 relative z-10 w-full pl-1">
-          <div className={cn("w-[76px] h-[76px] rounded-full", bgClass)} />
-          <div className="flex flex-col gap-3 flex-1 min-w-0 pr-2">
-            <div className={cn("h-6 w-48 rounded-full", bgClass)} />
-            <div
-              className={cn(
-                "h-3 w-32 rounded-full",
-                theme === "dark" ? "bg-white/[0.04]" : "bg-black/[0.04]",
-              )}
-            />
-          </div>
+        >
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="p-3 flex flex-col gap-1.5 items-center animate-pulse">
+              <div className={cn("h-5 w-12 rounded-md", bgClass)} />
+              <div className={cn("h-2.5 w-14 rounded-full", bgClass)} />
+            </div>
+          ))}
         </div>
       </div>
 
       {/* Tabs Skeleton */}
-      <div className="flex px-4 py-2 opacity-50 relative overflow-hidden">
-        <div
-          className={cn(
-            "absolute inset-0 -translate-x-full animate-[shimmer_2s_infinite]",
-            theme === "dark"
-              ? "bg-gradient-to-r from-transparent via-white/[0.02] to-transparent"
-              : "bg-gradient-to-r from-transparent via-black/[0.02] to-transparent",
-          )}
-        />
-        <div className={cn("flex-1 h-10 rounded-xl", bgClass)} />
-        <div className={cn("flex-1 h-10 rounded-xl", bgClass)} />
+      <div className="flex gap-2 px-4 pt-4">
+        <div className={cn("flex-1 h-9 rounded-xl animate-pulse", bgClass)} />
+        <div className={cn("flex-1 h-9 rounded-xl animate-pulse", bgClass)} />
       </div>
 
-      <div className="p-4 sm:p-6 flex flex-col gap-10">
-        {/* Vault Cards (TokenChips + FlatCards) Skeleton */}
-        <div className="flex flex-col gap-5">
-          <div className={cn("h-3 w-16 rounded-full mb-2", bgClass)} />
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 relative overflow-hidden">
-            <div
-              className={cn(
-                "absolute inset-0 -translate-x-full animate-[shimmer_2s_infinite] z-10",
-                theme === "dark"
-                  ? "bg-gradient-to-r from-transparent via-white/[0.02] to-transparent"
-                  : "bg-gradient-to-r from-transparent via-black/[0.02] to-transparent",
-              )}
-            />
-            {[1, 2, 3, 4].map((i) => (
-              <div
-                key={i}
-                style={{ animationDelay: `${i * 0.1}s` }}
-                className={cn(
-                  "animate-pulse h-[72px] rounded-3xl border flex items-center p-4 gap-4",
-                  bgClass,
-                  borderClass,
-                )}
-              >
-                <div className="flex flex-col gap-2 flex-1">
-                  <div
-                    className={cn(
-                      "h-4 w-8 rounded-full",
-                      theme === "dark" ? "bg-white/[0.1]" : "bg-black/[0.1]",
-                    )}
-                  />
-                  <div
-                    className={cn(
-                      "h-2 w-12 rounded-full",
-                      theme === "dark" ? "bg-white/[0.04]" : "bg-black/[0.04]",
-                    )}
-                  />
-                </div>
-                <div
-                  className={cn(
-                    "w-8 h-8 rounded-full opacity-50",
-                    theme === "dark" ? "bg-white/[0.05]" : "bg-black/[0.05]",
-                  )}
-                />
+      {/* Hairline List Skeleton */}
+      <div className="p-4 flex flex-col gap-3">
+        <div
+          className={cn(
+            "rounded-2xl border overflow-hidden divide-y",
+            borderClass,
+            isDark ? "divide-white/[0.08]" : "divide-black/[0.08]",
+          )}
+        >
+          {[1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="h-[58px] px-3.5 flex items-center gap-3 animate-pulse">
+              <div className={cn("w-6 h-4 rounded-md shrink-0", bgClass)} />
+              <div className="flex flex-col gap-1.5 flex-1">
+                <div className={cn("h-3.5 w-36 rounded-full", bgClass)} />
+                <div className={cn("h-2.5 w-20 rounded-full", bgClass)} />
               </div>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-2 relative overflow-hidden">
-            <div
-              className={cn(
-                "absolute inset-0 -translate-x-full animate-[shimmer_2s_infinite] z-10",
-                theme === "dark"
-                  ? "bg-gradient-to-r from-transparent via-white/[0.02] to-transparent"
-                  : "bg-gradient-to-r from-transparent via-black/[0.02] to-transparent",
-              )}
-            />
-            {[1, 2].map((i) => (
-              <div
-                key={i}
-                style={{ animationDelay: `${i * 0.1}s` }}
-                className={cn(
-                  "animate-pulse h-[88px] rounded-[2rem] border flex items-center p-5 gap-4",
-                  bgClass,
-                  borderClass,
-                )}
-              >
-                <div
-                  className={cn(
-                    "w-12 h-12 rounded-2xl shrink-0",
-                    theme === "dark" ? "bg-white/[0.05]" : "bg-black/[0.05]",
-                  )}
-                />
-                <div className="flex flex-col gap-2 flex-1 w-full">
-                  <div
-                    className={cn(
-                      "h-3 w-24 rounded-full",
-                      theme === "dark" ? "bg-white/[0.1]" : "bg-black/[0.1]",
-                    )}
-                  />
-                  <div className="flex items-center justify-between mt-1">
-                    <div
-                      className={cn(
-                        "h-2 w-10 rounded-full",
-                        theme === "dark"
-                          ? "bg-white/[0.04]"
-                          : "bg-black/[0.04]",
-                      )}
-                    />
-                    <div
-                      className={cn(
-                        "h-2 w-10 rounded-full",
-                        theme === "dark"
-                          ? "bg-white/[0.04]"
-                          : "bg-black/[0.04]",
-                      )}
-                    />
-                  </div>
-                  <div
-                    className={cn(
-                      "h-1 w-full rounded-full mt-1 overflow-hidden",
-                      theme === "dark" ? "bg-white/[0.02]" : "bg-black/[0.02]",
-                    )}
-                  >
-                    <div
-                      className={cn(
-                        "h-full w-1/3",
-                        theme === "dark" ? "bg-white/[0.1]" : "bg-black/[0.1]",
-                      )}
-                    />
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* List Skeleton inside the Inspector */}
-        <div className="flex flex-col gap-3 relative overflow-hidden">
-          <div className={cn("h-3 w-20 rounded-full mb-2", bgClass)} />
-          <div
-            className={cn(
-              "absolute inset-0 -translate-x-full animate-[shimmer_2s_infinite] z-10",
-              theme === "dark"
-                ? "bg-gradient-to-r from-transparent via-white/[0.02] to-transparent"
-                : "bg-gradient-to-r from-transparent via-black/[0.02] to-transparent",
-            )}
-          />
-          {[1, 2, 3, 4].map((i) => (
-            <div
-              key={i}
-              style={{ animationDelay: `${i * 0.1}s` }}
-              className={cn(
-                "animate-pulse h-[76px] sm:h-[96px] lg:h-[116px] w-full rounded-[1.25rem] sm:rounded-[1.5rem] lg:rounded-[2rem] border flex items-center px-4 gap-4 relative overflow-hidden isolate",
-                bgClass,
-                borderClass,
-              )}
-            >
-              <div
-                className={cn(
-                  "w-10 h-10 rounded-full shrink-0",
-                  theme === "dark" ? "bg-white/[0.05]" : "bg-black/[0.05]",
-                )}
-              />
-              <div className="flex flex-col gap-2 flex-1">
-                <div
-                  className={cn(
-                    "h-3 w-32 rounded-full",
-                    theme === "dark" ? "bg-white/[0.08]" : "bg-black/[0.08]",
-                  )}
-                />
-                <div
-                  className={cn(
-                    "h-2 w-20 rounded-full",
-                    theme === "dark" ? "bg-white/[0.04]" : "bg-black/[0.04]",
-                  )}
-                />
-              </div>
+              <div className={cn("h-5 w-14 rounded-md shrink-0", bgClass)} />
             </div>
           ))}
         </div>
@@ -226,29 +76,23 @@ export const DetailsSkeleton = () => {
 };
 
 export const WallOfFameSkeleton = () => {
-  const theme = useContext(ThemeContext) || "dark";
-  const bgClass = theme === "dark" ? "bg-white/[0.04]" : "bg-black/[0.04]";
-  const borderClass =
-    theme === "dark" ? "border-white/[0.06]" : "border-black/[0.06]";
+  const theme = useContext(ThemeContext);
+  const isDark = theme === "dark";
+  const bgClass = isDark ? "bg-white/[0.04]" : "bg-black/[0.04]";
+  const borderClass = isDark ? "border-white/[0.08]" : "border-black/[0.08]";
 
   return (
-    <div className="flex flex-col gap-10 sm:gap-12 pb-32 animate-in fade-in duration-300 w-full max-w-6xl mx-auto">
-      <div className="px-4 sm:px-6 w-full flex flex-col gap-3.5 pt-2">
-        <div className={cn("h-3 w-48 rounded-full animate-pulse", bgClass)} />
-        <div
-          className={cn(
-            "p-2.5 sm:p-3.5 rounded-[1.6rem] border",
-            bgClass,
-            borderClass,
-          )}
-        >
+    <div className="flex flex-col gap-8 pb-32 asr-fade-in w-full max-w-6xl mx-auto">
+      <div className="px-4 sm:px-6 w-full flex flex-col gap-3 pt-2">
+        <div className={cn("h-3 w-40 rounded-full animate-pulse", bgClass)} />
+        <div className={cn("p-2.5 rounded-2xl border", bgClass, borderClass)}>
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
-            {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => (
+            {[1, 2, 3, 4, 5, 6].map((i) => (
               <div
                 key={i}
                 className={cn(
                   "h-9 sm:w-28 rounded-xl animate-pulse",
-                  theme === "dark" ? "bg-white/[0.06]" : "bg-black/[0.06]",
+                  isDark ? "bg-white/[0.06]" : "bg-black/[0.06]",
                 )}
               />
             ))}
@@ -256,44 +100,43 @@ export const WallOfFameSkeleton = () => {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 md:gap-8 px-4 sm:px-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 px-4 sm:px-6">
         {[1, 2, 3, 4].map((cardIdx) => (
-          <div key={cardIdx} className="flex flex-col gap-3">
-            <div className="flex flex-col gap-2 pt-2">
-              <div className={cn("h-5 w-36 rounded-full animate-pulse", bgClass)} />
+          <div key={cardIdx} className="flex flex-col gap-2.5">
+            <div className="flex flex-col gap-1.5 pt-1">
+              <div className={cn("h-4 w-36 rounded-full animate-pulse", bgClass)} />
               <div className={cn("h-2.5 w-52 rounded-full animate-pulse", bgClass)} />
             </div>
             <div
               className={cn(
-                "rounded-2xl sm:rounded-[2.5rem] border overflow-hidden divide-y",
-                bgClass,
+                "rounded-2xl border overflow-hidden divide-y",
                 borderClass,
-                theme === "dark" ? "divide-white/[0.05]" : "divide-black/[0.05]",
+                isDark ? "bg-[#050507] divide-white/[0.08]" : "bg-white divide-black/[0.08]",
               )}
             >
               {[1, 2, 3, 4, 5].map((rowIdx) => (
                 <div
                   key={rowIdx}
-                  className="flex items-center justify-between py-3 sm:py-5 px-4 sm:px-6 animate-pulse"
+                  className="flex items-center justify-between py-3.5 px-4 animate-pulse"
                 >
                   <div className="flex items-center gap-3 flex-1">
                     <div
                       className={cn(
-                        "w-7 h-7 rounded-full shrink-0",
-                        theme === "dark" ? "bg-white/[0.08]" : "bg-black/[0.08]",
+                        "w-6 h-6 rounded-full shrink-0",
+                        isDark ? "bg-white/[0.08]" : "bg-black/[0.08]",
                       )}
                     />
                     <div
                       className={cn(
-                        "h-4 w-36 rounded-full",
-                        theme === "dark" ? "bg-white/[0.08]" : "bg-black/[0.08]",
+                        "h-3.5 w-36 rounded-full",
+                        isDark ? "bg-white/[0.08]" : "bg-black/[0.08]",
                       )}
                     />
                   </div>
                   <div
                     className={cn(
-                      "h-5 w-16 rounded-full",
-                      theme === "dark" ? "bg-white/[0.1]" : "bg-black/[0.1]",
+                      "h-4 w-14 rounded-md",
+                      isDark ? "bg-white/[0.1]" : "bg-black/[0.1]",
                     )}
                   />
                 </div>
@@ -306,3 +149,32 @@ export const WallOfFameSkeleton = () => {
   );
 };
 
+export const ListSkeleton = ({ count = 5 }: { count?: number }) => {
+  const theme = useContext(ThemeContext);
+  const isDark = theme === "dark";
+  const bgClass = isDark ? "bg-white/[0.04]" : "bg-black/[0.04]";
+  const borderClass = isDark ? "border-white/[0.08]" : "border-black/[0.08]";
+
+  return (
+    <div
+      className={cn(
+        "rounded-2xl border overflow-hidden divide-y asr-fade-in",
+        borderClass,
+        isDark ? "bg-[#050507] divide-white/[0.08]" : "bg-white divide-black/[0.08]",
+      )}
+    >
+      {Array.from({ length: count }).map((_, i) => (
+        <div key={i} className="h-[56px] px-3.5 flex items-center gap-3 animate-pulse">
+          <div className={cn("w-6 h-4 rounded-md shrink-0", bgClass)} />
+          <div className="flex flex-col gap-1.5 flex-1">
+            <div className={cn("h-3.5 w-36 rounded-full", bgClass)} />
+            <div className={cn("h-2.5 w-20 rounded-full", bgClass)} />
+          </div>
+          <div className={cn("h-5 w-14 rounded-md shrink-0", bgClass)} />
+        </div>
+      ))}
+    </div>
+  );
+};
+
+export const HOFSkeleton = WallOfFameSkeleton;

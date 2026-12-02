@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useRef } from "react";
 import { cn } from "../../lib/asr-utils";
 
 interface ASRNeonToggleProps {
@@ -8,6 +8,8 @@ interface ASRNeonToggleProps {
   layoutId?: string;
   theme: "light" | "dark";
   className?: string;
+  roleVariant?: "group" | "tablist";
+  ariaLabel?: string;
 }
 
 export const ASRNeonToggle = ({
@@ -16,77 +18,81 @@ export const ASRNeonToggle = ({
   onChange,
   theme,
   className,
+  roleVariant = "group",
+  ariaLabel,
 }: ASRNeonToggleProps) => {
+  const isDark = theme === "dark";
+  const isTablist = roleVariant === "tablist";
+  const btnRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const normalizedOptions = options.map((opt) =>
+    typeof opt === "string" ? { label: opt, value: opt } : opt,
+  );
+
+  const handleKeyDown = (e: React.KeyboardEvent, idx: number) => {
+    if (!isTablist || normalizedOptions.length < 2) return;
+    let nextIdx = -1;
+    if (e.key === "ArrowRight") nextIdx = (idx + 1) % normalizedOptions.length;
+    else if (e.key === "ArrowLeft")
+      nextIdx = (idx - 1 + normalizedOptions.length) % normalizedOptions.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = normalizedOptions.length - 1;
+
+    if (nextIdx !== -1) {
+      e.preventDefault();
+      onChange(normalizedOptions[nextIdx].value);
+      btnRefs.current[nextIdx]?.focus();
+    }
+  };
+
   return (
     <div
+      role={isTablist ? "tablist" : "group"}
+      aria-label={ariaLabel}
       className={cn(
-        "relative flex backdrop-blur-md rounded-full p-0.5 border transition-all lg:shadow-xl",
-        theme === "dark"
-          ? "bg-zinc-900 border-zinc-800 shadow-black/40"
-          : "bg-slate-100 border-slate-200 shadow-black/5",
+        "relative flex rounded-full p-0.5 border transition-colors",
+        isDark
+          ? "bg-zinc-900 border-white/[0.08]"
+          : "bg-zinc-100 border-black/[0.08]",
         className,
       )}
     >
-      {options.map((opt) => {
-        const isObject = typeof opt !== "string";
-        const label = isObject ? opt.label : opt;
-        const value = isObject ? opt.value : opt;
+      {normalizedOptions.map((opt, idx) => {
         const isActive =
           String(activeOption || "").toLowerCase() ===
-          String(value || "").toLowerCase();
+          String(opt.value || "").toLowerCase();
 
         return (
           <button
-            key={value}
-            type="button"
-            onClick={() => {
-              if (!isActive && navigator.vibrate) navigator.vibrate(50);
-              onChange(value);
+            key={opt.value}
+            ref={(el) => {
+              btnRefs.current[idx] = el;
             }}
+            type="button"
+            role={isTablist ? "tab" : undefined}
+            aria-selected={isTablist ? isActive : undefined}
+            aria-pressed={!isTablist ? isActive : undefined}
+            tabIndex={isTablist ? (isActive ? 0 : -1) : undefined}
+            onClick={() => onChange(opt.value)}
+            onKeyDown={(e) => handleKeyDown(e, idx)}
             className={cn(
-              "relative flex-1 font-black uppercase tracking-[0.1em] transition-all duration-300 active:scale-[0.96] z-10 flex items-center justify-center basis-0 min-w-0 rounded-full",
-              "py-1.5 px-3 text-[9px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1",
-              theme === "dark" ? "focus-visible:ring-offset-zinc-900" : "theme-focus",
+              "relative flex-1 font-black uppercase tracking-[0.1em] transition-colors z-10 flex items-center justify-center basis-0 min-w-0 rounded-full cursor-pointer",
+              "min-h-[36px] sm:min-h-[32px] px-2.5 text-[10px] outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
               isActive
-                ? theme === "dark"
-                  ? "text-white"
-                  : "text-zinc-900"
-                : theme === "dark"
-                  ? "text-white/30 hover:text-white"
-                  : "text-black/40 hover:text-black",
+                ? isDark
+                  ? "bg-white text-black shadow-xs"
+                  : "bg-zinc-900 text-white shadow-xs"
+                : isDark
+                  ? "text-zinc-400 hover:text-white"
+                  : "text-zinc-600 hover:text-zinc-950",
             )}
           >
-            {isActive && (
-              <div
-                className={cn(
-                  "absolute inset-0 z-0 rounded-full asr-fade-in",
-                  theme === "dark"
-                    ? "shadow-[0_4px_12px_rgba(0,0,0,0.4)]"
-                    : "shadow-[0_2px_8px_rgba(0,0,0,0.08)]",
-                )}
-              >
-                {/* Ambient Glow */}
-                <div className="absolute inset-0 neon-gradient-base animate-border-shift blur-[6px] opacity-40 rounded-full" />
-                {/* Sharp Edge Border */}
-                <div className="absolute inset-0 neon-gradient-base animate-border-shift opacity-80 rounded-full" />
-                {/* Inner Surface */}
-                <div
-                  className={cn(
-                    "absolute inset-[1.5px] rounded-full z-10",
-                    theme === "dark" ? "bg-zinc-900" : "bg-white",
-                  )}
-                />
-              </div>
-            )}
- <span className={cn(
- "relative z-20 whitespace-nowrap transition-transform duration-300",
- isActive && "scale-105"
- )}>
- {typeof label === "string" ? label.toUpperCase() : label}
- </span>
- </button>
- );
- })}
- </div>
- );
+            <span className="relative z-10 whitespace-nowrap truncate">
+              {typeof opt.label === "string" ? opt.label.toUpperCase() : opt.label}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
 };

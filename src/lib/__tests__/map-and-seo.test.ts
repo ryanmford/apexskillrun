@@ -30,6 +30,8 @@ import {
 } from "../asr-og";
 import { isKnownAppRoute, getPageMeta } from "../../meta-injector";
 import { hasMapboxAccessToken, getMapboxStaticImageUrl } from "../mapbox";
+import { matchesRegionTarget } from "../asr-utils";
+import { filterChallengesByLocationAndSetter } from "../asr-snapshot";
 import type { SkillData } from "../../types";
 
 const makeSkill = (overrides: Partial<SkillData>): SkillData =>
@@ -304,6 +306,55 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
       resetEmojiCache();
       await fs.rm(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it("folds diacritics in region matching and map city/country filters", () => {
+    const evrySkill = makeSkill({
+      name: "ÉVRY 1",
+      city: "Évry",
+      country: "France",
+      flag: "🇫🇷",
+    });
+    const munichSkill = makeSkill({
+      name: "MÜNCHEN GAP",
+      city: "München",
+      country: "Germany",
+      flag: "🇩🇪",
+    });
+
+    expect(
+      matchesRegionTarget(
+        { name: "EVRY, FRANCE" },
+        evrySkill as unknown as Record<string, unknown>,
+      ),
+    ).toBe(true);
+    expect(
+      matchesRegionTarget(
+        { name: "MUNCHEN, GERMANY" },
+        munichSkill as unknown as Record<string, unknown>,
+      ),
+    ).toBe(true);
+
+    const byCity = filterChallengesByLocationAndSetter([evrySkill, munichSkill], {
+      city: "evry",
+    });
+    expect(byCity.map((s) => s.name)).toEqual(["ÉVRY 1"]);
+
+    const byAccentedCity = filterChallengesByLocationAndSetter([evrySkill, munichSkill], {
+      city: "München",
+    });
+    expect(byAccentedCity.map((s) => s.name)).toEqual(["MÜNCHEN GAP"]);
+  });
+
+  it("handles malformed percent-encoding and legacy OPEN query params cleanly in getPageMeta", async () => {
+    const emptyParams = new URLSearchParams();
+    const malformed = await getPageMeta("/challenges/%E0%A4%A", emptyParams);
+    expect(malformed.notFound).toBe(true);
+
+    const legacyOpenParams = new URLSearchParams("eventType=open&mode=open");
+    const homeMeta = await getPageMeta("/rankings", legacyOpenParams);
+    expect(homeMeta.notFound).toBeFalsy();
+    expect(homeMeta.description).not.toContain("OPEN STATS");
   });
 });
 

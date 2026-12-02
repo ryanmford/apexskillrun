@@ -4,7 +4,7 @@ import { FallbackAvatar } from "../common/FallbackAvatar";
 import type { ASRDataContext } from "../../types";
 
 interface SetterDisplayProps {
-  text: string;
+  text?: string | string[] | null;
   dataContext: ASRDataContext;
   onSetterClick?: (type: string, data: Record<string, unknown>) => void;
   theme: "light" | "dark";
@@ -12,12 +12,16 @@ interface SetterDisplayProps {
 }
 
 export const SetterDisplay = React.memo(
-  ({ text, dataContext, onSetterClick }: SetterDisplayProps) => {
+  ({ text, dataContext, onSetterClick, theme }: SetterDisplayProps) => {
     if (!text) return null;
-    const rawNames = text
-      .split(",")
-      .map((s: string) => s.trim())
-      .filter(Boolean);
+    const rawNames = Array.isArray(text)
+      ? text.flatMap((entry) => String(entry || "").split(",")).map((s) => s.trim()).filter(Boolean)
+      : String(text)
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+
+    if (rawNames.length === 0) return null;
 
     const names = [...rawNames].sort((a, b) => {
       const aKey = normalizeName(a);
@@ -36,20 +40,23 @@ export const SetterDisplay = React.memo(
       return bImpact - aImpact;
     });
 
+    const isDark = theme === "dark";
+
     return (
-      <div className="flex flex-col gap-3 mt-1 relative w-full">
-        <div
-          className={cn(
-            "absolute left-[25px] top-4 bottom-4 w-[2px]",
-            "bg-black/10 dark:bg-white/10",
-          )}
-        />
-        {names.map((name: string, i: number) => {
+      <div
+        className={cn(
+          "rounded-2xl border overflow-hidden divide-y w-full",
+          isDark
+            ? "bg-[#050507] border-white/[0.08] divide-white/[0.06]"
+            : "bg-white border-black/[0.08] divide-black/[0.06]",
+        )}
+      >
+        {names.map((name, i) => {
           const pKey = normalizeName(name);
           const pImpact = dataContext?.setterMet?.[pKey]?.impact || 0;
           const pSets = dataContext?.setterMet?.[pKey]?.sets || 0;
           const certLevel = getSetterLevel(pImpact, pSets);
-          const hasBadge = !!certLevel;
+          const hasBadge = Boolean(certLevel);
 
           return (
             <button
@@ -60,36 +67,37 @@ export const SetterDisplay = React.memo(
                 onSetterClick?.("setter", { name });
               }}
               className={cn(
-                "group flex flex-col relative pl-[52px] pr-5 py-3.5 rounded-[1.25rem] transition-all text-left w-full outline-none hover:scale-[1.02] active:scale-95 focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2",
-                "theme-focus theme-card border",
+                "group w-full min-h-[52px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500",
+                isDark ? "hover:bg-white/[0.04]" : "hover:bg-black/[0.03]",
               )}
             >
-              <div
-                className={cn(
-                  "absolute left-[8px] top-1/2 -translate-y-1/2 w-[34px] h-[34px] rounded-full border-[3px] flex items-center justify-center transition-colors overflow-hidden",
-                  "bg-zinc-100 border-white group-hover:border-zinc-50 dark:bg-zinc-900 dark:border-zinc-900 dark:group-hover:border-zinc-800",
-                  "theme-text-base",
-                )}
-              >
-                <FallbackAvatar name={name} sizeCls="w-full h-full text-sm" />
-              </div>
-              <div className="flex justify-between items-center w-full min-w-0 gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div
+                  className={cn(
+                    "w-8 h-8 rounded-full border overflow-hidden shrink-0 flex items-center justify-center",
+                    isDark
+                      ? "bg-zinc-900 border-white/[0.1]"
+                      : "bg-zinc-100 border-black/[0.08]",
+                  )}
+                >
+                  <FallbackAvatar name={name} sizeCls="w-full h-full text-xs" />
+                </div>
                 <div className="flex items-center gap-2 min-w-0">
-                  <span
-                    className={cn(
-                      "font-black text-sm uppercase tracking-tight truncate",
-                      "theme-text-base group-hover:text-purple-500",
-                    )}
-                  >
+                  <span className="font-display font-black text-xs sm:text-sm uppercase tracking-tight truncate theme-text-base group-hover:text-purple-500 transition-colors">
                     {name}
                   </span>
                   {hasBadge && (
-                    <span className="inline-flex items-center justify-center bg-red-600 text-white rounded-[4px] px-1.5 py-[1px] min-w-[20px] shadow-[0_0_8px_rgba(220,38,38,0.3)] leading-none border border-red-500/50 font-black text-[10px]">
+                    <span className="inline-flex items-center justify-center bg-red-600 text-white rounded px-1.5 py-0.5 min-w-[20px] leading-none font-mono font-black text-[10px] shrink-0">
                       {certLevel}
                     </span>
                   )}
                 </div>
               </div>
+              {pSets > 0 && (
+                <span className="font-mono tabular-nums text-[11px] font-bold text-zinc-500 shrink-0">
+                  {pSets} {pSets === 1 ? "SET" : "SETS"}
+                </span>
+              )}
             </button>
           );
         })}

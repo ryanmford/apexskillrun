@@ -375,7 +375,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
     }
 
     // 2. Players (relevance-first, then Rating)
-    const matchedPlayers = allPlayers
+    const allMatchedPlayers = allPlayers
       .filter((p) => {
         const teamNames = Array.isArray(p.teams)
           ? p.teams
@@ -393,10 +393,9 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         const rel = rankSearchMatch(a.name || "", q) - rankSearchMatch(b.name || "", q);
         if (rel !== 0) return rel;
         return (b.rating || 0) - (a.rating || 0);
-      })
-      .slice(0, 8);
+      });
 
-    matchedPlayers.forEach((p) => {
+    allMatchedPlayers.slice(0, 8).forEach((p) => {
       const pKey = String(p.pKey || p.name || "");
       out.push({
         id: `player-${pKey}`,
@@ -417,6 +416,20 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
           }),
       });
     });
+
+    if (allMatchedPlayers.length > 8) {
+      out.push({
+        id: `players-overflow-${q}`,
+        section: "Players",
+        label: `View all ${allMatchedPlayers.length} matching players in rankings`,
+        meta: `Filter rankings by "${trimmed}"`,
+        icon: <Users size={15} className="text-purple-500" />,
+        onSelect: () => {
+          handleClose();
+          navigate(`/rankings?q=${encodeURIComponent(trimmed)}`);
+        },
+      });
+    }
 
     // 3. Setters (relevance-first, then impact)
     const matchedSetters = (settersList || [])
@@ -606,6 +619,8 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
 
   if (!isOpen) return null;
 
+  const activeOptionId = items[activeIndex] ? `asr-cmd-opt-${activeIndex}` : undefined;
+
   return (
     <div
       className="fixed inset-0 z-[150] flex items-start justify-center pt-[8vh] sm:pt-[12vh] px-3 sm:px-6 pointer-events-auto"
@@ -614,7 +629,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
       aria-label="Global Search"
     >
       <div
-        className="absolute inset-0 bg-black/65 backdrop-blur-sm asr-backdrop-in"
+        className="absolute inset-0 bg-black/70 sm:backdrop-blur-sm asr-backdrop-in"
         onClick={handleClose}
         aria-hidden="true"
       />
@@ -623,23 +638,28 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         ref={dialogRef}
         tabIndex={-1}
         className={cn(
-          "relative w-full max-w-xl rounded-2xl sm:rounded-3xl border shadow-2xl overflow-hidden flex flex-col max-h-[76dvh] outline-none asr-dialog-in",
+          "relative w-full max-w-xl rounded-2xl border shadow-2xl overflow-hidden flex flex-col max-h-[76dvh] outline-none asr-dialog-in",
           theme === "dark"
-            ? "bg-zinc-950/98 border-white/12 text-zinc-100"
-            : "bg-white border-black/10 text-zinc-900",
+            ? "bg-[#050507] border-white/[0.1] text-zinc-100"
+            : "bg-white border-black/[0.1] text-zinc-900",
         )}
       >
         {/* Search Input Row */}
         <div
           className={cn(
             "flex items-center gap-3 px-4 sm:px-5 py-3.5 border-b shrink-0",
-            theme === "dark" ? "border-white/10" : "border-black/8",
+            theme === "dark" ? "border-white/[0.08]" : "border-black/[0.08]",
           )}
         >
           <Search size={18} className="text-purple-500 shrink-0" strokeWidth={2.5} />
           <input
             ref={inputRef}
             type="text"
+            role="combobox"
+            aria-expanded="true"
+            aria-controls="asr-global-search-listbox"
+            aria-activedescendant={activeOptionId}
+            aria-autocomplete="list"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
@@ -661,7 +681,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
               }}
               aria-label="Clear search query"
               className={cn(
-                "min-w-[44px] min-h-[44px] -mr-1.5 rounded-xl flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                "min-w-[44px] min-h-[44px] -mr-1.5 rounded-xl flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer",
                 theme === "dark" ? "text-zinc-400 hover:bg-white/10" : "text-zinc-500 hover:bg-black/5",
               )}
             >
@@ -673,10 +693,10 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
               onClick={handleClose}
               aria-label="Close search"
               className={cn(
-                "px-2 py-1 rounded-md border text-[10px] font-mono uppercase tracking-wider",
+                "px-2 py-1 rounded-md border text-[10px] font-mono uppercase tracking-wider cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                 theme === "dark"
-                  ? "border-white/15 text-zinc-400 hover:text-white"
-                  : "border-black/10 text-zinc-500 hover:text-black",
+                  ? "border-white/[0.12] text-zinc-400 hover:text-white"
+                  : "border-black/[0.1] text-zinc-500 hover:text-black",
               )}
             >
               ESC
@@ -685,10 +705,16 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         </div>
 
         {/* Results Body */}
-        <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2 sm:p-3 space-y-3">
+        <div
+          id="asr-global-search-listbox"
+          role="listbox"
+          aria-label="Search results"
+          ref={listRef}
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2 sm:p-3 space-y-3"
+        >
           {grouped.length > 0 ? (
             grouped.map((sec) => (
-              <div key={sec.name}>
+              <div key={sec.name} role="group" aria-label={sec.name}>
                 <div className="flex items-center justify-between px-3 py-1.5">
                   <span className="text-[10px] font-black uppercase tracking-widest text-zinc-500">
                     {sec.name}
@@ -697,7 +723,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
                     <button
                       type="button"
                       onClick={clearRecentSearches}
-                      className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 hover:text-purple-500 transition-colors"
+                      className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 hover:text-purple-500 transition-colors cursor-pointer"
                     >
                       Clear
                     </button>
@@ -717,20 +743,23 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
                         }}
                         onMouseLeave={() => item.onCancelPrefetch?.()}
                         className={cn(
-                          "w-full min-h-[44px] flex items-center rounded-xl transition-colors",
+                          "relative w-full min-h-[44px] flex items-center rounded-xl transition-colors",
                           isActive
                             ? theme === "dark"
                               ? "bg-purple-500/18 text-white"
                               : "bg-purple-500/10 text-zinc-950"
                             : theme === "dark"
-                              ? "text-zinc-200 hover:bg-white/5"
-                              : "text-zinc-800 hover:bg-black/5",
+                              ? "text-zinc-200 hover:bg-white/[0.04]"
+                              : "text-zinc-800 hover:bg-black/[0.04]",
                         )}
                       >
                         <button
+                          id={`asr-cmd-opt-${flatIndex}`}
                           type="button"
+                          role="option"
+                          aria-selected={isActive}
                           onClick={item.onSelect}
-                          className="flex-1 min-w-0 min-h-[44px] flex items-center gap-3 px-3 py-2 text-left rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+                          className="flex-1 min-w-0 min-h-[44px] flex items-center gap-3 px-3 py-2 text-left rounded-xl cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
                         >
                           <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 bg-current/[0.06]">
                             {item.icon}
@@ -752,7 +781,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
                             aria-label={item.mapJumpLabel || `View ${item.label} on map`}
                             title={item.mapJumpLabel || `View ${item.label} on map`}
                             className={cn(
-                              "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                              "relative z-10 min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                               theme === "dark"
                                 ? "text-zinc-400 hover:text-purple-400 hover:bg-purple-500/15"
                                 : "text-zinc-500 hover:text-purple-600 hover:bg-purple-500/10",
@@ -782,7 +811,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         <div
           className={cn(
             "hidden sm:flex items-center justify-between px-5 py-2.5 border-t text-[10px] font-mono uppercase tracking-wider opacity-60 shrink-0",
-            theme === "dark" ? "border-white/10" : "border-black/5",
+            theme === "dark" ? "border-white/[0.08]" : "border-black/[0.08]",
           )}
         >
           <span>↑↓ Navigate · ↵ Open · Esc Close</span>

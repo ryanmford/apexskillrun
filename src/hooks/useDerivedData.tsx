@@ -1,13 +1,12 @@
-import { useMemo, useCallback, startTransition } from "react";
+import { useMemo, useCallback, startTransition, useSyncExternalStore } from "react";
 import { useDataStore } from "../store/useDataStore";
 import { useAppStore } from "../store/useAppStore";
 import {
   useLocation,
   useNavigate,
   useSearchParams,
-  useNavigationType,
 } from "react-router-dom";
-import { createSlug } from "../lib/asr-utils";
+import { createSlug, normalizeName } from "../lib/asr-utils";
 import { SkillData, SetterProfile, TeamProfile, PlayerProfile } from "../types";
 
 let hasPrefetchedInspector = false;
@@ -15,16 +14,23 @@ let hasPrefetchedInspector = false;
 export const useURLState = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
-  const eventType = searchParams.get("eventType") || "all-time";
+  const rawEventType = searchParams.get("eventType");
+  const eventType: "all-time" | "2026" =
+    rawEventType === "2026" ? "2026" : "all-time";
   const isAllTimeContext = eventType === "all-time";
 
   const setEventType = useCallback(
-    (nextType: "open" | "all-time" | "2026") => {
+    (nextType: "all-time" | "2026") => {
       startTransition(() => {
         setSearchParams(
           (prev) => {
-            prev.set("eventType", nextType);
-            return prev;
+            const next = new URLSearchParams(prev);
+            if (nextType === "all-time") {
+              next.delete("eventType");
+            } else {
+              next.set("eventType", nextType);
+            }
+            return next;
           },
           { replace: true, state: location.state },
         );
@@ -33,41 +39,125 @@ export const useURLState = () => {
     [setSearchParams, location.state],
   );
 
-  return useMemo(() => ({
-    eventType,
-    isAllTimeContext,
-    setEventType,
-    searchParams,
-    setSearchParams,
-  }), [eventType, isAllTimeContext, setEventType, searchParams, setSearchParams]);
+  return useMemo(
+    () => ({
+      eventType,
+      isAllTimeContext,
+      setEventType,
+      searchParams,
+      setSearchParams,
+    }),
+    [eventType, isAllTimeContext, setEventType, searchParams, setSearchParams],
+  );
 };
+
+export function safeDecodeSegment(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return null;
+  }
+}
+
+interface ForwardStackEntry {
+  pathname: string;
+  search: string;
+  state: unknown;
+}
+
+const modalForwardStack: ForwardStackEntry[] = [];
+const forwardStackListeners = new Set<() => void>();
+let forwardStackVersion = 0;
+
+function notifyForwardStack() {
+  forwardStackVersion += 1;
+  forwardStackListeners.forEach((fn) => fn());
+}
+
+function subscribeForwardStack(listener: () => void) {
+  forwardStackListeners.add(listener);
+  return () => {
+    forwardStackListeners.delete(listener);
+  };
+}
+
+function getForwardStackVersion() {
+  return forwardStackVersion;
+}
+
+function pushForwardEntry(entry: ForwardStackEntry) {
+  modalForwardStack.push(entry);
+  if (modalForwardStack.length > 25) {
+    modalForwardStack.shift();
+  }
+  notifyForwardStack();
+}
+
+function popForwardEntry(): ForwardStackEntry | undefined {
+  const entry = modalForwardStack.pop();
+  notifyForwardStack();
+  return entry;
+}
+
+function clearForwardStack() {
+  if (modalForwardStack.length > 0) {
+    modalForwardStack.length = 0;
+    notifyForwardStack();
+  }
+}
+
+const ENTITY_SCOPED_PARAMS = [
+  "tab",
+  "sort",
+  "dir",
+  "compare",
+  "q",
+  "filter",
+  "country",
+  "city",
+  "setter",
+  "mode",
+  "minLvl",
+  "rating",
+  "tier",
+];
+
+function stripEntityScopedParams(rawSearch: string): string {
+  if (!rawSearch) return "";
+  const params = new URLSearchParams(rawSearch);
+  for (const key of ENTITY_SCOPED_PARAMS) {
+    params.delete(key);
+  }
+  const serialized = params.toString();
+  return serialized ? `?${serialized}` : "";
+}
 
 export const useAppNavigation = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const navType = useNavigationType();
+  const stackVersion = useSyncExternalStore(
+    subscribeForwardStack,
+    getForwardStackVersion,
+    getForwardStackVersion,
+  );
 
-  const currentIdx = location.state?.customIdx || 0;
-  const globalMaxIdx = parseInt(sessionStorage.getItem("maxIdx") || "0", 10);
-
-  if (navType === "PUSH") {
-    sessionStorage.setItem("maxIdx", currentIdx.toString());
-  } else if (currentIdx > globalMaxIdx) {
-    sessionStorage.setItem("maxIdx", currentIdx.toString());
-  }
-
-  const updatedMaxIdx = parseInt(sessionStorage.getItem("maxIdx") || "0", 10);
-  const canGoForward = currentIdx < updatedMaxIdx;
+  const canGoForward = stackVersion >= 0 && modalForwardStack.length > 0;
 
   const goForwardOne = useCallback(() => {
     try {
-      navigate(1);
+      const nextEntry = popForwardEntry();
+      if (!nextEntry) return;
+      navigate(`${nextEntry.pathname}${nextEntry.search}`, {
+        state: nextEntry.state,
+        replace: true,
+      });
     } catch (e) {
       console.error(e);
     }
   }, [navigate]);
 
-  const prefetchEntity = useCallback(() => {
+  const prefetchEntity = useCallback((entity?: unknown) => {
+    void entity;
     if (hasPrefetchedInspector) return;
     hasPrefetchedInspector = true;
     // Zero-Latency Hover Prefetching: Eagerly load the inspector chunks once per session
@@ -86,8 +176,12 @@ export const useAppNavigation = () => {
           (entityData as { label?: string })?.label ||
           (typeof entityData === "string" ? entityData : "");
         if (entityName && typeof entityName === "string") {
+          clearForwardStack();
           const slug = encodeURIComponent(createSlug(entityName));
-          const entityCategory = (entityData as { category?: string })?.category;
+          const entityCategory =
+            typeof entityData === "object" && entityData !== null
+              ? (entityData as { category?: string }).category
+              : undefined;
           let prefix = "players";
           if (type === "challenge") prefix = "challenges";
           if (type === "setter") prefix = "setters";
@@ -107,11 +201,9 @@ export const useAppNavigation = () => {
             return;
           }
 
-          // We preserve the current search params (like eventType)
-          const search = location.search;
+          // Strip entity-scoped URL params (tab/sort/compare/q/mode/etc.) while preserving global eventType
+          const search = stripEntityScopedParams(location.search);
 
-          // Navigate to the new path, keeping background state in location.state if possible,
-          // or just navigating to the path directly.
           navigate(`/${prefix}/${slug}${search}`, {
             state: {
               backgroundLocation: location,
@@ -129,9 +221,9 @@ export const useAppNavigation = () => {
 
   const closeModals = useCallback(() => {
     try {
+      clearForwardStack();
       useAppStore.getState().setActiveSkillId(null);
       let current = location;
-      // Iterate until we find the root location that doesn't have a backgroundLocation
       while (current.state && current.state.backgroundLocation) {
         current = current.state.backgroundLocation;
       }
@@ -145,7 +237,6 @@ export const useAppNavigation = () => {
         rootPath = segments[0] === "regions" ? "/rankings" : `/${segments[0]}`;
       }
 
-      // Navigate to that root location
       navigate(`${rootPath}${current.search}`, { replace: false, state: {} });
     } catch (e) {
       console.error(e);
@@ -156,7 +247,11 @@ export const useAppNavigation = () => {
     try {
       const backgroundLocation = location.state?.backgroundLocation;
       if (backgroundLocation) {
-        // Manually push/replace to the previous state to avoid iframe history.back() bugs
+        pushForwardEntry({
+          pathname: location.pathname,
+          search: location.search,
+          state: location.state,
+        });
         navigate(`${backgroundLocation.pathname}${backgroundLocation.search}`, {
           state: backgroundLocation.state,
           replace: true,
@@ -169,37 +264,44 @@ export const useAppNavigation = () => {
     }
   }, [navigate, location, closeModals]);
 
-  return useMemo(() => ({
-    navigateToEntity,
-    closeModals,
-    goBackOne,
-    canGoForward,
-    goForwardOne,
-    prefetchEntity,
-  }), [navigateToEntity, closeModals, goBackOne, canGoForward, goForwardOne, prefetchEntity]);
+  return useMemo(
+    () => ({
+      navigateToEntity,
+      closeModals,
+      goBackOne,
+      canGoForward,
+      goForwardOne,
+      prefetchEntity,
+    }),
+    [navigateToEntity, closeModals, goBackOne, canGoForward, goForwardOne, prefetchEntity],
+  );
 };
 
 export const useSettersDerived = () => {
   const settersWithImpact = useDataStore((s) => s.settersWithImpact);
   const setterMet = useDataStore((s) => s.setterMet);
-  
-  return useMemo(() => ({
-    settersWithImpact,
-    setterMet,
-  }), [settersWithImpact, setterMet]);
+
+  return useMemo(
+    () => ({
+      settersWithImpact,
+      setterMet,
+    }),
+    [settersWithImpact, setterMet],
+  );
 };
 
 export const usePlayerList = () => {
-  const { isAllTimeContext, eventType } = useURLState();
+  const { eventType } = useURLState();
   const gen = useAppStore((s) => s.gen);
-  return useDataStore((s) => {
-    if (isAllTimeContext) return gen === 'M' ? s.playerList_M_AT : s.playerList_F_AT;
-    if (eventType === "2026") return gen === "M" ? s.playerList_M_2026 : s.playerList_F_2026;
-    return gen === 'M' ? s.playerList_M_OP : s.playerList_F_OP;
-  }) || [];
+  return (
+    useDataStore((s) => {
+      if (eventType === "2026") return gen === "M" ? s.playerList_M_2026 : s.playerList_F_2026;
+      return gen === "M" ? s.playerList_M_AT : s.playerList_F_AT;
+    }) || []
+  );
 };
 
-const getInspectorDataForPath = (
+export const getInspectorDataForPath = (
   pathname: string,
   atMet: Record<string, PlayerProfile>,
   masterSkillList: SkillData[],
@@ -210,22 +312,24 @@ const getInspectorDataForPath = (
 ) => {
   const pathSegments = pathname.split("/").filter(Boolean);
   const viewPrefix = pathSegments[0];
-  const entitySlug = pathSegments[1]
-    ? decodeURIComponent(pathSegments[1])
-    : null;
+  const entitySlug = pathSegments[1] ? safeDecodeSegment(pathSegments[1]) : null;
 
   if (!entitySlug) return null;
 
   const searchKey = entitySlug.toLowerCase().replace(/-/g, " ");
-  const normalizedKey = entitySlug.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const slugKey = createSlug(entitySlug);
+  const normalizedKey = normalizeName(entitySlug);
 
   if (viewPrefix === "players") {
-    // Fast O(1) lookup
     let found = atMet?.[normalizedKey];
     if (!found) {
       for (const k in atMet) {
         const a = atMet[k];
-        if (a.name?.toLowerCase() === searchKey || a.pKey === normalizedKey) {
+        if (
+          normalizeName(a.name || "") === normalizedKey ||
+          normalizeName(a.pKey || "") === normalizedKey ||
+          createSlug(a.name || "") === slugKey
+        ) {
           found = a;
           break;
         }
@@ -238,17 +342,29 @@ const getInspectorDataForPath = (
       requestedId: entitySlug,
     };
   }
+
   if (viewPrefix === "challenges") {
-    const searchKeyUpper = searchKey.toUpperCase();
-    const normalizedKeyUpper = normalizedKey.toUpperCase();
-    let found = undefined;
+    let found: SkillData | undefined = undefined;
     for (let i = 0; i < masterSkillList.length; i++) {
       const c = masterSkillList[i];
-      const cNameUpper = c.name?.toUpperCase();
-      const cNameNormalized = cNameUpper?.replace(/[^A-Z0-9]/g, "");
-      if (c.pKey === normalizedKeyUpper || cNameUpper === searchKeyUpper || cNameNormalized === normalizedKeyUpper) {
+      if (!c) continue;
+      if (
+        normalizeName(c.name || "") === normalizedKey ||
+        normalizeName(c.pKey || "") === normalizedKey ||
+        createSlug(c.name || "") === slugKey
+      ) {
         found = c;
         break;
+      }
+    }
+    // Fallback against cMet keys for diacritic / legacy keys not yet in masterSkillList
+    if (!found && cMet) {
+      const matchedKey = Object.keys(cMet).find(
+        (k) => normalizeName(k) === normalizedKey || createSlug(k) === slugKey,
+      );
+      if (matchedKey) {
+        const meta = cMet[matchedKey] as SkillData | undefined;
+        found = meta ? { ...meta, name: meta.name || matchedKey } : { name: matchedKey };
       }
     }
     return {
@@ -258,12 +374,17 @@ const getInspectorDataForPath = (
       requestedId: entitySlug,
     };
   }
+
   if (viewPrefix === "setters") {
     let found = setterMet?.[normalizedKey];
     if (!found) {
       for (let i = 0; i < settersWithImpact.length; i++) {
         const s = settersWithImpact[i];
-        if (s.name?.toLowerCase() === searchKey || s.pKey === normalizedKey) {
+        if (
+          normalizeName(s.name || "") === normalizedKey ||
+          normalizeName(s.pKey || "") === normalizedKey ||
+          createSlug(s.name || "") === slugKey
+        ) {
           found = s;
           break;
         }
@@ -276,17 +397,20 @@ const getInspectorDataForPath = (
       requestedId: entitySlug,
     };
   }
+
   if (viewPrefix === "gyms" || viewPrefix === "teams") {
     const matchTeam = (arr?: TeamProfile[]) =>
       (arr || []).find(
         (t) =>
-          t.name?.toLowerCase() === searchKey ||
-          t.name?.toLowerCase().replace(/[^a-z0-9]/g, "") === normalizedKey,
+          normalizeName(t.name || "") === normalizedKey ||
+          createSlug(t.name || "") === slugKey,
       );
 
     const gymsAll = teamsAggregated?.gyms?.allTime;
     const teamsAll = teamsAggregated?.teams?.allTime;
-    const hasLoadedTeams = Boolean((gymsAll && gymsAll.length > 0) || (teamsAll && teamsAll.length > 0));
+    const hasLoadedTeams = Boolean(
+      (gymsAll && gymsAll.length > 0) || (teamsAll && teamsAll.length > 0),
+    );
 
     if (viewPrefix === "gyms") {
       const matchedGym = matchTeam(gymsAll);
@@ -303,7 +427,6 @@ const getInspectorDataForPath = (
       };
     }
 
-    // viewPrefix === "teams": prioritize teams/crews, with backwards-compatible fallback to gyms
     const foundTeam = matchTeam(teamsAll);
     const foundGymFallback = !foundTeam ? matchTeam(gymsAll) : undefined;
     const resolved = foundTeam || foundGymFallback;
@@ -318,6 +441,7 @@ const getInspectorDataForPath = (
       requestedId: entitySlug,
     };
   }
+
   if (viewPrefix === "regions") {
     return { type: "region", data: { name: searchKey } };
   }
@@ -337,7 +461,6 @@ export const useInspectorData = () => {
     (s) => s.teamsAggregated as unknown as Record<string, Record<string, TeamProfile[]>>,
   );
 
-  // Only recompute when pathname or state changes, ignoring search params/hash
   const locationPathname = location.pathname;
   const locationState = location.state;
 
@@ -362,7 +485,10 @@ export const useInspectorData = () => {
         history.unshift(data);
       }
       if (currentLoc.state && currentLoc.state.backgroundLocation) {
-        currentLoc = currentLoc.state.backgroundLocation as { pathname: string; state?: { backgroundLocation?: unknown } };
+        currentLoc = currentLoc.state.backgroundLocation as {
+          pathname: string;
+          state?: { backgroundLocation?: unknown };
+        };
       } else {
         break;
       }
@@ -370,36 +496,43 @@ export const useInspectorData = () => {
 
     return {
       current: history.length > 0 ? history[history.length - 1] : null,
-      history: history,
+      history,
       historyIndex: history.length > 0 ? history.length - 1 : -1,
     };
-  }, [locationPathname, locationState, atMet, masterSkillList, settersWithImpact, setterMet, cMet, teamsAggregated]);
+  }, [
+    locationPathname,
+    locationState,
+    atMet,
+    masterSkillList,
+    settersWithImpact,
+    setterMet,
+    cMet,
+    teamsAggregated,
+  ]);
 };
 
 export const useSkillList = () => {
-  const isAllTimeContext = useURLState().isAllTimeContext;
-  const eventType = useURLState().eventType;
-  return useDataStore((s) => isAllTimeContext ? s.skillList_AT : (eventType === "2026" ? s.skillList_2026 : s.skillList_OP)) || [];
+  const { eventType } = useURLState();
+  return (
+    useDataStore((s) =>
+      eventType === "2026" ? s.skillList_2026 : s.skillList_AT,
+    ) || []
+  );
 };
-
-
 
 export const useTeamList = () => {
   const teamCategory = useAppStore((s) => s.teamCategory);
-  const { isAllTimeContext, eventType } = useURLState();
-  return useDataStore((s) => {
-    if (isAllTimeContext) {
-      if (teamCategory === 'gyms') return s.teamList_gyms_AT;
-      if (teamCategory === 'teams') return s.teamList_teams_AT;
-      return null;
-    } else {
+  const { eventType } = useURLState();
+  return (
+    useDataStore((s) => {
       if (eventType === "2026") {
-        if (teamCategory === 'gyms') return s.teamList_gyms_2026;
-        if (teamCategory === 'teams') return s.teamList_teams_2026;
+        if (teamCategory === "gyms") return s.teamList_gyms_2026;
+        if (teamCategory === "teams") return s.teamList_teams_2026;
+        return null;
       }
-      if (teamCategory === 'gyms') return s.teamList_gyms_OP;
-      if (teamCategory === 'teams') return s.teamList_teams_OP;
+      if (teamCategory === "gyms") return s.teamList_gyms_AT;
+      if (teamCategory === "teams") return s.teamList_teams_AT;
       return null;
-    }
-  }) || [];
+    }) || []
+  );
 };

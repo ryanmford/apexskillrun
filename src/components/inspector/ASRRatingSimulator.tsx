@@ -19,7 +19,6 @@ import {
   getSkillRating,
   getSkillTierConfig,
   prefersReducedMotion,
-  THEME,
 } from "../../lib/asr-utils";
 import { PlayerProfile, SkillData } from "../../types";
 
@@ -399,18 +398,21 @@ export const ASRRatingSimulator = React.memo(
     const isDark = theme === "dark";
 
     return (
-      <div className="px-4 sm:px-6 pt-4">
+      <div className="w-full">
         <div
           className={cn(
-            "rounded-2xl sm:rounded-3xl border overflow-hidden transition-colors",
-            THEME.BENTO_CARD(theme),
+            "rounded-2xl border overflow-hidden transition-colors",
+            isDark
+              ? "bg-[#050507] border-white/[0.08]"
+              : "bg-white border-black/[0.08]",
           )}
         >
           {/* Collapsible Header */}
           <button
             type="button"
             onClick={() => setIsOpen((v) => !v)}
-            className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left transition-colors hover:bg-current/[0.03]"
+            aria-expanded={isOpen}
+            className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors hover:bg-current/[0.03] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500"
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-8 h-8 rounded-xl bg-purple-500/15 text-purple-500 flex items-center justify-center shrink-0">
@@ -439,21 +441,21 @@ export const ASRRatingSimulator = React.memo(
           {isOpen && (
             <div
               className={cn(
-                "px-4 sm:px-5 pb-5 pt-3 border-t space-y-4",
-                isDark ? "border-white/10" : "border-black/8",
+                "px-3.5 pb-4 pt-3 border-t space-y-4",
+                isDark ? "border-white/[0.08]" : "border-black/[0.08]",
               )}
             >
               {/* Mode Tabs */}
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-current/[0.05]">
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl border border-current/[0.08] bg-current/[0.03]">
                 <button
                   type="button"
                   onClick={() => setTab("sandbox")}
                   className={cn(
-                    "py-1.5 px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5",
+                    "min-h-[34px] py-1 px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5 cursor-pointer",
                     tab === "sandbox"
                       ? isDark
-                        ? "bg-zinc-800 text-white"
-                        : "bg-white text-zinc-950 shadow-xs"
+                        ? "bg-white text-black"
+                        : "bg-zinc-900 text-white"
                       : "opacity-60 hover:opacity-100",
                   )}
                 >
@@ -464,11 +466,11 @@ export const ASRRatingSimulator = React.memo(
                   type="button"
                   onClick={() => setTab("goal")}
                   className={cn(
-                    "py-1.5 px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5",
+                    "min-h-[34px] py-1 px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5 cursor-pointer",
                     tab === "goal"
                       ? isDark
-                        ? "bg-zinc-800 text-white"
-                        : "bg-white text-zinc-950 shadow-xs"
+                        ? "bg-white text-black"
+                        : "bg-zinc-900 text-white"
                       : "opacity-60 hover:opacity-100",
                   )}
                 >
@@ -484,10 +486,10 @@ export const ASRRatingSimulator = React.memo(
                     <div
                       className={cn(
                         "p-3 rounded-xl border",
-                        isDark ? "bg-zinc-900/70 border-white/10" : "bg-zinc-50 border-black/8",
+                        isDark ? "bg-white/[0.02] border-white/[0.08]" : "bg-black/[0.02] border-black/[0.08]",
                       )}
                     >
-                      <div className="text-[9px] font-black uppercase tracking-widest opacity-55">
+                      <div className="text-[10px] font-black uppercase tracking-wider text-zinc-500">
                         NEW RATING
                       </div>
                       <div className="text-lg sm:text-xl font-black mt-0.5">

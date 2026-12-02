@@ -183,10 +183,10 @@ export const ASRNavDock = React.memo(
           <nav
             aria-label="Mobile navigation"
             className={cn(
-              "relative grid grid-cols-5 items-center rounded-full border backdrop-blur-2xl p-1",
+              "relative grid grid-cols-5 items-center rounded-full border p-1",
               theme === "dark"
-                ? "bg-zinc-900/75 border-white/10 shadow-[0_20px_40px_rgba(0,0,0,0.55)]"
-                : "bg-white/85 border-black/[0.06] shadow-[0_20px_40px_rgba(0,0,0,0.12)]",
+                ? "bg-[#0a0a0d]/[0.96] border-white/[0.1] shadow-[0_14px_32px_rgba(0,0,0,0.6)]"
+                : "bg-white/[0.97] border-black/[0.08] shadow-[0_14px_32px_rgba(0,0,0,0.12)]",
             )}
           >
             {/* Pure-CSS GPU-composited sliding pill — zero layout reads or ResizeObserver */}
@@ -270,12 +270,6 @@ export const ASRNavDock = React.memo(
                               ? 2.5
                               : 2
                         }
-                        className={cn(
-                          "transition-shadow duration-300",
-                          isActive && theme === "dark"
-                            ? "drop-shadow-[0_0_8px_rgba(168,85,247,0.65)]"
-                            : "",
-                        )}
                       />
                     </div>
                   </div>
