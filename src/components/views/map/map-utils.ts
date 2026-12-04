@@ -3,9 +3,9 @@ import type { SkillData } from "../../../types";
 import { getSkillRating, getSkillTierConfig } from "../../../lib/asr-utils";
 import { computeDistanceKm } from "../../../lib/geo-utils";
 
-export const DEFAULT_WORLD_CENTER: [number, number] = [-98.5, 39.8]; // [lng, lat]
+export const DEFAULT_WORLD_CENTER: [number, number] = [-104.9903, 39.7392]; // Denver, CO [lng, lat] — Apex Movement roots
 export const DEFAULT_WORLD_ZOOM = 2.2;
-export const SINGLE_PIN_ZOOM = 14.5;
+export const SINGLE_PIN_ZOOM = 17.5;
 
 export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
   return computeDistanceKm([lat1, lon1], [lat2, lon2]);
@@ -55,18 +55,23 @@ export function getAtmosphereFog(theme: "light" | "dark", isSatellite: boolean) 
 }
 
 export function coordBucketKey(lat: number, lng: number): string {
-  // ~11m bucket so challenges set at the exact same park/spot stack cleanly
-  return `${lat.toFixed(4)},${lng.toFixed(4)}`;
+  // ~1.1m bucket (5 decimal places) so distinct obstacles 2–15m apart stay separated
+  // while exact duplicate takeoff coordinates still stack cleanly.
+  return `${lat.toFixed(5)},${lng.toFixed(5)}`;
 }
 
 export interface ChallengeGeoProperties {
   skillKey: string;
   name: string;
+  spotLabel: string;
   coordKey: string;
   rating: number;
+  minRating: number;
+  maxRating: number;
   tierColor: string;
   sends: number;
   cleared: boolean;
+  clearedCount: number;
   raisesRating: boolean;
   ratingDelta: number;
   stackCount: number;
@@ -120,16 +125,36 @@ export function buildChallengesGeoJson(
     const rating = Math.round(getSkillRating(top));
     const tier = getSkillTierConfig(rating);
 
+    const positiveRatings = sortedGroup
+      .map((item) => Math.round(getSkillRating(item)))
+      .filter((r) => r > 0);
+    const minRating = positiveRatings.length > 0 ? Math.min(...positiveRatings) : 999;
+    const maxRating = positiveRatings.length > 0 ? Math.max(...positiveRatings) : 0;
+
     const anyRaisesRating = sortedGroup.some(
       (item) => (upgradeDeltaMap?.get((item.name || "").toUpperCase()) || 0) > 0,
     );
-    const allCleared =
-      Boolean(clearedSet && clearedSet.size > 0) &&
-      sortedGroup.every((item) => clearedSet!.has((item.name || "").toUpperCase()));
+    const clearedCount =
+      clearedSet && clearedSet.size > 0
+        ? sortedGroup.reduce(
+            (acc, item) => acc + (clearedSet.has((item.name || "").toUpperCase()) ? 1 : 0),
+            0,
+          )
+        : 0;
+    const allCleared = clearedCount > 0 && clearedCount === sortedGroup.length;
     const bestDelta = Math.max(
       0,
       ...sortedGroup.map((item) => upgradeDeltaMap?.get((item.name || "").toUpperCase()) || 0),
     );
+
+    const shortName =
+      upperName.length > 22 ? `${upperName.slice(0, 21).trimEnd()}…` : upperName;
+    const spotLabel =
+      sortedGroup.length > 1
+        ? `${shortName} +${sortedGroup.length - 1}`
+        : rating > 0
+          ? `${shortName} · ${rating}`
+          : shortName;
 
     features.push({
       type: "Feature",
@@ -140,11 +165,15 @@ export function buildChallengesGeoJson(
       properties: {
         skillKey: upperName,
         name: top.name,
+        spotLabel,
         coordKey,
         rating,
+        minRating,
+        maxRating,
         tierColor: tier.pinHex,
         sends: Number(top.totalAllTimeRuns || top.totalRuns || 0),
         cleared: allCleared,
+        clearedCount,
         raisesRating: anyRaisesRating,
         ratingDelta: Number(bestDelta.toFixed(2)),
         stackCount: sortedGroup.length,

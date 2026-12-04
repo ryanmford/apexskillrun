@@ -102,8 +102,10 @@ export function ASRSubmitModal() {
       ? "bg-zinc-950/80 border-white/[0.1] text-white placeholder:text-zinc-500"
       : "bg-white border-black/[0.12] text-zinc-900 placeholder:text-zinc-400",
   );
-  const labelCls =
-    "block text-[10px] font-display font-black uppercase tracking-[0.14em] opacity-65 mb-1.5";
+  const labelCls = cn(
+    "block text-xs font-display font-black uppercase tracking-[0.12em] mb-1.5",
+    isDark ? "text-zinc-300" : "text-zinc-700",
+  );
 
   // Top-level state
   const [mode, setMode] = useState<SubmitMode>("send");
@@ -180,16 +182,20 @@ export function ASRSubmitModal() {
   const dismissNoticeTimerRef = useRef<number | null>(null);
   const pendingSendIdRef = useRef<string | null>(null);
   const hydratedOpenRef = useRef(false);
+  const openSessionKeyRef = useRef<string | null>(null);
+  const userCancelledAutoSubmitRef = useRef(false);
 
-  // Unified Player + Setter directory
+  // Unified Player + Setter directory (computed lazily only while modal is open)
   const allPlayers = useMemo<PlayerProfile[]>(() => {
+    if (!isOpen) return [];
     const list = Object.values(atMet || {}).filter(
       (p): p is PlayerProfile => Boolean(p && p.name && p.name.trim().length > 1),
     );
     return list.sort((a, b) => (b.sends || 0) - (a.sends || 0));
-  }, [atMet]);
+  }, [isOpen, atMet]);
 
   const allPeople = useMemo<PersonSuggestion[]>(() => {
+    if (!isOpen) return [];
     const byKey = new Map<string, PersonSuggestion>();
     for (const p of allPlayers) {
       const key = p.pKey || normalizeName(p.name);
@@ -221,7 +227,7 @@ export function ASRSubmitModal() {
       });
     }
     return Array.from(byKey.values()).sort((a, b) => b.weight - a.weight);
-  }, [allPlayers, setterMet]);
+  }, [isOpen, allPlayers, setterMet]);
 
   const pinnedPlayer = useMemo<PlayerProfile | null>(() => {
     if (!pinnedPlayerKey) return null;
@@ -336,6 +342,8 @@ export function ASRSubmitModal() {
       hasSavedSubmitter: false,
     };
   }, [atMet, pinnedPlayer]);
+  const resolveDefaultIdentityRef = useRef(resolveDefaultIdentity);
+  resolveDefaultIdentityRef.current = resolveDefaultIdentity;
 
   const applyFreshDefaults = useCallback(() => {
     const id = resolveDefaultIdentity();
@@ -380,7 +388,22 @@ export function ASRSubmitModal() {
     setNearbyError(null);
   }, [resolveDefaultIdentity]);
 
-  // Reset & pre-fill (or restore draft) whenever modal opens
+  // Reset & pre-fill (or restore draft) ONLY on open transition or explicit context change
+  // (never resets when live sheet data refreshes `atMet` in the background!)
+  const openContextKey = [
+    context?.mode || "",
+    context?.challengeName || "",
+    context?.challengeLvl ?? "",
+    context?.location || "",
+    context?.coordinates || "",
+    context?.mapsLink || "",
+    context?.city || "",
+    context?.stateProv || "",
+    context?.country || "",
+    context?.videoUrl || "",
+    context?.showReceipts ? "1" : "0",
+  ].join("|");
+
   useEffect(() => {
     if (!isOpen) {
       setCopiedAction(null);
@@ -390,9 +413,16 @@ export function ASRSubmitModal() {
       setUploadProgress(null);
       setAutoSubmitQueued(false);
       setChallengeUploadError(null);
+      userCancelledAutoSubmitRef.current = false;
       hydratedOpenRef.current = false;
+      openSessionKeyRef.current = null;
       return;
     }
+
+    if (hydratedOpenRef.current && openSessionKeyRef.current === openContextKey) {
+      return;
+    }
+    openSessionKeyRef.current = openContextKey;
 
     setReceipts(loadLocalReceipts());
     setConfirmation(null);
@@ -402,6 +432,7 @@ export function ASRSubmitModal() {
     setShowSkoolFallback(false);
     setShowUnsavedCloseGuard(false);
     setAutoSubmitQueued(false);
+    userCancelledAutoSubmitRef.current = false;
     setShowReceipts(Boolean(context?.showReceipts));
     setReceiptsStandaloneView(Boolean(context?.showReceipts));
     setHoneypot("");
@@ -410,7 +441,7 @@ export function ASRSubmitModal() {
     setChallengeVideoMetaHint(null);
     pendingSendIdRef.current = null;
 
-    const id = resolveDefaultIdentity();
+    const id = resolveDefaultIdentityRef.current();
 
     const hasExplicitContext = Boolean(
       context?.challengeName ||
@@ -567,6 +598,7 @@ export function ASRSubmitModal() {
     }
   }, [
     isOpen,
+    openContextKey,
     context?.mode,
     context?.challengeName,
     context?.challengeLvl,
@@ -578,7 +610,6 @@ export function ASRSubmitModal() {
     context?.country,
     context?.videoUrl,
     context?.showReceipts,
-    resolveDefaultIdentity,
     applyCoordsAndGeocode,
   ]);
 
@@ -1096,10 +1127,10 @@ export function ASRSubmitModal() {
     const hasChallenge = Boolean(
       selectedChallenge?.name || (challengeQuery.trim() && findExactChallengeByQuery(challengeQuery)),
     );
-    if (!hasChallenge) return "PICK A CHALLENGE TO SUBMIT";
-    if (playerName.trim().length < 2) return "ENTER YOUR NAME TO SUBMIT";
+    if (!hasChallenge) return "STEP 1: PICK A CHALLENGE";
+    if (playerName.trim().length < 2) return "STEP 3: ENTER YOUR NAME";
     const resolvedDiv = exactMatchedPlayer?.gender || division;
-    if (resolvedDiv !== "M" && resolvedDiv !== "F") return "PICK DIVISION TO SUBMIT";
+    if (resolvedDiv !== "M" && resolvedDiv !== "F") return "STEP 3: PICK MEN OR WOMEN";
     return null;
   }, [
     selectedChallenge,
@@ -1109,6 +1140,67 @@ export function ASRSubmitModal() {
     exactMatchedPlayer,
     division,
   ]);
+
+  // Step-by-step guidance for Send mode sticky CTA (smoothly scrolls to exact missing step)
+  const sendNextMissing = useMemo<{
+    label: string;
+    targetId: string;
+    focusSelector?: string;
+  } | null>(() => {
+    const hasChallenge = Boolean(
+      selectedChallenge?.name || (challengeQuery.trim() && findExactChallengeByQuery(challengeQuery)),
+    );
+    if (!hasChallenge) {
+      return {
+        label: "STEP 1: PICK A CHALLENGE",
+        targetId: "asr-step-challenge",
+        focusSelector: "#asr-step-challenge input",
+      };
+    }
+    if (!isVideoUploading && (!sendVideoCheck || !sendVideoCheck.ok)) {
+      return {
+        label: "STEP 2: ADD YOUR VIDEO",
+        targetId: "asr-step-video",
+      };
+    }
+    if (playerName.trim().length < 2) {
+      return {
+        label: "STEP 3: ENTER YOUR NAME",
+        targetId: "asr-step-player",
+        focusSelector: "#asr-send-player",
+      };
+    }
+    const resolvedDiv = exactMatchedPlayer?.gender || division;
+    if (resolvedDiv !== "M" && resolvedDiv !== "F") {
+      return {
+        label: "STEP 3: PICK MEN OR WOMEN",
+        targetId: "asr-step-player",
+      };
+    }
+    return null;
+  }, [
+    selectedChallenge,
+    challengeQuery,
+    findExactChallengeByQuery,
+    isVideoUploading,
+    sendVideoCheck,
+    playerName,
+    exactMatchedPlayer,
+    division,
+  ]);
+
+  const scrollToGuidedStep = (targetId: string, focusSelector?: string) => {
+    const section = document.getElementById(targetId);
+    if (section) {
+      section.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    if (focusSelector) {
+      window.setTimeout(() => {
+        const el = document.querySelector<HTMLElement>(focusSelector);
+        el?.focus();
+      }, 220);
+    }
+  };
 
   // Readiness check for Set a Challenge Step 3 (mirrors Send mode during background uploads)
   const challengeMissingDuringUpload = useMemo<string | null>(() => {
@@ -1296,6 +1388,7 @@ export function ASRSubmitModal() {
         date: sendDate,
         videoUrl: finalUrl,
         submittedAt: Date.now(),
+        hadPriorSend: alreadySentChallenge || undefined,
       });
       setReceipts(nextReceipts);
       pendingSendIdRef.current = null;
@@ -1332,6 +1425,7 @@ export function ASRSubmitModal() {
     filmer,
     camera,
     shoes,
+    alreadySentChallenge,
   ]);
 
   const handleSubmitSend = (e: React.FormEvent) => {
@@ -1578,13 +1672,30 @@ export function ASRSubmitModal() {
     void executeSubmitChallenge();
   };
 
-  // Auto-submit the instant a queued upload finishes!
+  // Auto-arm 1-tap Send submission when all fields are already filled during upload
+  useEffect(() => {
+    if (!isVideoUploading) {
+      userCancelledAutoSubmitRef.current = false;
+      return;
+    }
+    if (
+      mode === "send" &&
+      !sendMissingDuringUpload &&
+      !autoSubmitQueued &&
+      !userCancelledAutoSubmitRef.current &&
+      !isSubmitting
+    ) {
+      setAutoSubmitQueued(true);
+    }
+  }, [mode, isVideoUploading, sendMissingDuringUpload, autoSubmitQueued, isSubmitting]);
+
+  // Auto-submit the instant a queued upload finishes (even if user stepped back to review Step 1 or 2)
   useEffect(() => {
     if (!autoSubmitQueued || isVideoUploading || isSubmitting) return;
     setAutoSubmitQueued(false);
-    if (mode === "send" && sendVideoCheck?.ok) {
+    if (mode === "send" && sendVideoCheck?.ok && !sendMissingDuringUpload) {
       void executeSubmitSend();
-    } else if (mode === "challenge" && challengeStep === 3 && challengeVideoCheck?.ok) {
+    } else if (mode === "challenge" && challengeVideoCheck?.ok && !challengeMissingDuringUpload) {
       void executeSubmitChallenge();
     }
   }, [
@@ -1592,9 +1703,10 @@ export function ASRSubmitModal() {
     isVideoUploading,
     isSubmitting,
     mode,
-    challengeStep,
     sendVideoCheck,
+    sendMissingDuringUpload,
     challengeVideoCheck,
+    challengeMissingDuringUpload,
     executeSubmitSend,
     executeSubmitChallenge,
   ]);
@@ -1800,7 +1912,7 @@ export function ASRSubmitModal() {
             <button
               type="button"
               disabled
-              className="w-full min-h-[48px] rounded-xl bg-purple-600 opacity-75 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2"
+              className="w-full min-h-[50px] rounded-xl bg-purple-600 opacity-75 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2"
             >
               <Loader2 size={15} className="animate-spin" />
               <span>SUBMITTING SEND...</span>
@@ -1809,35 +1921,54 @@ export function ASRSubmitModal() {
             <div className="flex items-center gap-2">
               <div
                 className={cn(
-                  "flex-1 min-h-[48px] rounded-xl border px-3 flex items-center justify-center gap-2 font-display text-[11px] sm:text-xs font-black uppercase tracking-wider tabular-nums",
+                  "flex-1 min-h-[50px] rounded-xl border px-3 flex items-center justify-center gap-2 font-display text-xs font-black uppercase tracking-wider tabular-nums",
                   isDark
                     ? "bg-purple-500/15 border-purple-500/40 text-purple-200"
                     : "bg-purple-50 border-purple-500/40 text-purple-900",
                 )}
               >
-                <Loader2 size={14} className="animate-spin text-purple-500 shrink-0" />
+                <Loader2 size={15} className="animate-spin text-purple-500 shrink-0" />
                 <span className="truncate">
-                  QUEUED · SUBMITTING AT 100% ({uploadProgress ?? 1}%)
+                  AUTO-SUBMITTING AT 100% ({uploadProgress ?? 1}%)
                 </span>
               </div>
               <button
                 type="button"
-                onClick={() => setAutoSubmitQueued(false)}
+                onClick={() => {
+                  userCancelledAutoSubmitRef.current = true;
+                  setAutoSubmitQueued(false);
+                }}
                 className={cn(
-                  "min-h-[48px] px-3 rounded-xl border font-mono text-[10px] font-black uppercase cursor-pointer shrink-0",
+                  "min-h-[50px] px-3.5 rounded-xl border font-mono text-xs font-black uppercase cursor-pointer shrink-0",
                   isDark
-                    ? "border-white/[0.12] text-zinc-300 hover:bg-white/[0.05]"
-                    : "border-black/[0.12] text-zinc-700 hover:bg-black/[0.04]",
+                    ? "border-white/[0.14] text-zinc-200 hover:bg-white/[0.06]"
+                    : "border-black/[0.14] text-zinc-800 hover:bg-black/[0.04]",
                 )}
               >
-                CANCEL
+                WAIT
               </button>
             </div>
+          ) : !isVideoUploading && sendNextMissing ? (
+            <button
+              type="button"
+              onClick={() =>
+                scrollToGuidedStep(sendNextMissing.targetId, sendNextMissing.focusSelector)
+              }
+              className={cn(
+                "w-full min-h-[50px] rounded-xl border-2 font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                isDark
+                  ? "bg-purple-500/15 border-purple-500/50 text-purple-200 hover:bg-purple-500/25"
+                  : "bg-purple-50 border-purple-500/50 text-purple-900 hover:bg-purple-100",
+              )}
+            >
+              <span>{sendNextMissing.label}</span>
+              <ChevronRight size={16} />
+            </button>
           ) : (
             <button
               type="submit"
               form="asr-send-form"
-              className="w-full min-h-[48px] rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-transform active:scale-[0.99] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+              className="w-full min-h-[50px] rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-transform active:scale-[0.99] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
             >
               {isVideoUploading ? (
                 <>
@@ -1850,7 +1981,7 @@ export function ASRSubmitModal() {
                 </>
               ) : (
                 <>
-                  <Send size={14} />
+                  <Send size={15} />
                   <span>SUBMIT SEND</span>
                 </>
               )}
@@ -2063,16 +2194,26 @@ export function ASRSubmitModal() {
                   setShowUnsavedCloseGuard(false);
                 }}
                 className={cn(
-                  "min-h-[44px] rounded-lg px-2.5 sm:px-3 font-display text-[11px] sm:text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                  "min-h-[52px] rounded-lg px-2.5 py-1.5 flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                   mode === "send"
                     ? "bg-purple-600 text-white shadow-sm"
                     : isDark
-                      ? "text-zinc-400 hover:text-white"
-                      : "text-zinc-600 hover:text-zinc-900",
+                      ? "text-zinc-300 hover:text-white"
+                      : "text-zinc-700 hover:text-zinc-900",
                 )}
               >
-                <Send size={13} className="shrink-0" />
-                <span>SUBMIT A SEND</span>
+                <span className="font-display text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5">
+                  <Send size={13} className="shrink-0" />
+                  <span>SUBMIT A SEND</span>
+                </span>
+                <span
+                  className={cn(
+                    "text-[11px] font-medium leading-none",
+                    mode === "send" ? "text-purple-100" : "opacity-65",
+                  )}
+                >
+                  Log a challenge
+                </span>
               </button>
               <button
                 type="button"
@@ -2088,16 +2229,26 @@ export function ASRSubmitModal() {
                   setShowUnsavedCloseGuard(false);
                 }}
                 className={cn(
-                  "min-h-[44px] rounded-lg px-2.5 sm:px-3 font-display text-[11px] sm:text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                  "min-h-[52px] rounded-lg px-2.5 py-1.5 flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                   mode === "challenge"
                     ? "bg-purple-600 text-white shadow-sm"
                     : isDark
-                      ? "text-zinc-400 hover:text-white"
-                      : "text-zinc-600 hover:text-zinc-900",
+                      ? "text-zinc-300 hover:text-white"
+                      : "text-zinc-700 hover:text-zinc-900",
                 )}
               >
-                <MapPin size={13} className="shrink-0" />
-                <span>SET A CHALLENGE</span>
+                <span className="font-display text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5">
+                  <MapPin size={13} className="shrink-0" />
+                  <span>SET A CHALLENGE</span>
+                </span>
+                <span
+                  className={cn(
+                    "text-[11px] font-medium leading-none",
+                    mode === "challenge" ? "text-purple-100" : "opacity-65",
+                  )}
+                >
+                  Add a new spot
+                </span>
               </button>
             </div>
 

@@ -529,13 +529,13 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
     ];
   }, [runKey, theme, sortMode, handleLvlHeaderClick, handleSendsHeaderClick]);
 
-  const refreshTrigger = useDataStore(s => s.refreshTrigger);
-  const prevRefreshTrigger = useRef(refreshTrigger);
+  const mapResetTrigger = useAppStore(s => s.mapResetTrigger);
+  const prevMapResetTrigger = useRef(mapResetTrigger);
 
   React.useEffect(() => {
-    if (refreshTrigger > prevRefreshTrigger.current) {
-      prevRefreshTrigger.current = refreshTrigger;
-      // Reset view & bottom sheet to default when nav dock challenges button is clicked while active
+    if (mapResetTrigger > prevMapResetTrigger.current) {
+      prevMapResetTrigger.current = mapResetTrigger;
+      // Reset view & bottom sheet to Denver default when Challenges/Map nav button is intentionally clicked while active
       if (document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
       }
@@ -571,7 +571,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
         scrollToTopSmooth(scrollContainerRefMobile.current);
       }
     }
-  }, [refreshTrigger, setActiveSkillId, setIsNavCompact, setSearchParams, location.state, searchKey, setSkillSortMode, setMapFilterMode]);
+  }, [mapResetTrigger, setActiveSkillId, setIsNavCompact, setSearchParams, location.state, searchKey, setSkillSortMode, setMapFilterMode]);
 
   const debouncedSearch = useDebounce(search, 300);
   const effectiveSearch = search === "" ? "" : debouncedSearch;
@@ -632,21 +632,19 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
   // Compute live viewport counts per tier so empty tiers automatically dim
   const viewportTierCounts = useMemo(() => {
     const counts: Record<SkillRatingTierId, number> = {
-      "1-20": 0,
-      "21-40": 0,
-      "41-60": 0,
-      "61-80": 0,
-      "81-100": 0,
+      "1-19": 0,
+      "20-39": 0,
+      "40-59": 0,
+      "60-79": 0,
+      "80-100": 0,
     };
     textFilteredData.forEach((item: SkillData) => {
       if (!item || item.isDivider) return;
       if (!isWithinBounds(item, visibleBounds)) return;
       const r = Math.round(getSkillRating(item));
-      if (r >= 1 && r <= 20) counts["1-20"]++;
-      else if (r >= 21 && r <= 40) counts["21-40"]++;
-      else if (r >= 41 && r <= 60) counts["41-60"]++;
-      else if (r >= 61 && r <= 80) counts["61-80"]++;
-      else if (r >= 81) counts["81-100"]++;
+      if (r >= 1) {
+        counts[getSkillTierConfig(r).id]++;
+      }
     });
     return counts;
   }, [textFilteredData, visibleBounds, isWithinBounds]);

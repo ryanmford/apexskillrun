@@ -35,11 +35,11 @@ The codebase migrated its user-facing vocabulary from "Skills/Runs" to **"Challe
 All ranking and stat math lives in `src/lib/asr-data.ts`, `src/lib/asr-data-compute.ts`, and `src/lib/asr-utils.ts`. Never invent alternative formulas in UI components.
 
 * **Challenge Level & 5-Tier Rating Scale (`1–100`):**
-  * `1–20`: **ENTRY** (Emerald `#10b981`)
-  * `21–40`: **CORE** (Sky `#0ea5e9`)
-  * `41–60`: **SOLID** (Amber `#f59e0b`)
-  * `61–80`: **HARD** (Rose `#f43f5e`)
-  * `81–100`: **APEX** (Purple `#a855f7`)
+  * `1–19`: **ENTRY** (Emerald `#10b981`)
+  * `20–39`: **CORE** (Sky `#0ea5e9`)
+  * `40–59`: **SOLID** (Amber `#f59e0b`)
+  * `60–79`: **HARD** (Rose `#f43f5e`)
+  * `80–100`: **APEX** (Purple `#a855f7`)
   * `0 / Unset`: **UNRATED** (Zinc `#a1a1aa`)
 * **Qualification Gate (`isQualifiedAthlete`):** A player must send **3+ unique Challenges** (`challenges >= 3`) in a division to earn a numerical rank. Players with `< 3` unique challenges receive `"UR"` (Unranked) and appear below the `"SEND 3+ CHALLENGES TO GET RANKED"` divider.
 * **Player Points (`pts`):** Sum of `skillPoints` (`1–100`) across all unique Challenges sent by the player in that division.

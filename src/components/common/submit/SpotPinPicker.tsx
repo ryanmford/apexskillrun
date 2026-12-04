@@ -83,20 +83,20 @@ export function SpotPinPicker({
   const [showInteractiveMap, setShowInteractiveMap] = useState(false);
   const [mapStyleMode, setMapStyleMode] = useState<"satellite" | "street">("satellite");
   const [showManualCityFields, setShowManualCityFields] = useState(false);
-  const [showRawCoords, setShowRawCoords] = useState(false);
+  const [showManualLinkOrCoords, setShowManualLinkOrCoords] = useState(false);
+  const [mapReady, setMapReady] = useState(false);
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<{
     remove: () => void;
     flyTo: (opts: { center: [number, number]; zoom?: number }) => void;
   } | null>(null);
+  const mapboxglModuleRef = useRef<typeof import("mapbox-gl").default | null>(null);
   const markerRef = useRef<{ setLngLat: (lngLat: [number, number]) => void } | null>(null);
   const nearbyMarkersRef = useRef<Array<{ remove: () => void }>>([]);
   const geocodeTimerRef = useRef<number | null>(null);
   const onApplyRef = useRef(onApplyCoordsAndGeocode);
   onApplyRef.current = onApplyCoordsAndGeocode;
-  const nearbyChallengesRef = useRef(nearbyChallenges);
-  nearbyChallengesRef.current = nearbyChallenges;
 
   const parsedCoords = useMemo(() => parseAndFormatCoordinates(coordsInput), [coordsInput]);
 
@@ -163,32 +163,16 @@ export function SpotPinPicker({
         if (cancelled || !mapContainerRef.current) return;
         const mapboxgl = mapboxMod.default;
         mapboxgl.accessToken = token;
+        mapboxglModuleRef.current = mapboxgl;
 
         const map = new mapboxgl.Map({
           container: mapContainerRef.current,
           style: getMapboxGlStyleUrl(glMode),
           center: [activeLng, activeLat],
           zoom: activeZoom,
+          maxZoom: 21,
           attributionControl: false,
         });
-
-        // Render existing nearby ASR challenges as subtle reference dots so setters avoid duplicates
-        const existingDots: Array<{ remove: () => void }> = [];
-        for (const item of nearbyChallengesRef.current.slice(0, 20)) {
-          const el = document.createElement("div");
-          el.className =
-            "w-3 h-3 rounded-full bg-zinc-950/85 border-2 border-white/80 shadow-sm cursor-pointer";
-          el.title = item.lvl ? `${item.name} (LVL ${Math.round(item.lvl)})` : item.name;
-          const popup = new mapboxgl.Popup({ offset: 10, closeButton: false }).setText(
-            item.lvl ? `${item.name} · LVL ${Math.round(item.lvl)}` : item.name,
-          );
-          const m = new mapboxgl.Marker({ element: el })
-            .setLngLat([item.lng, item.lat])
-            .setPopup(popup)
-            .addTo(map);
-          existingDots.push(m);
-        }
-        nearbyMarkersRef.current = existingDots;
 
         const marker = new mapboxgl.Marker({ color: "#a855f7", draggable: true })
           .setLngLat([activeLng, activeLat])
@@ -206,6 +190,7 @@ export function SpotPinPicker({
 
         mapInstanceRef.current = map;
         markerRef.current = marker;
+        setMapReady(true);
       } catch {
         // Fallback to static preview if WebGL unavailable
       }
@@ -213,6 +198,7 @@ export function SpotPinPicker({
 
     return () => {
       cancelled = true;
+      setMapReady(false);
       for (const m of nearbyMarkersRef.current) m.remove();
       nearbyMarkersRef.current = [];
       mapInstanceRef.current?.remove();
@@ -221,11 +207,43 @@ export function SpotPinPicker({
     };
   }, [showInteractiveMap, mapStyleMode, isDark]);
 
+  // Keep nearby existing ASR challenge dots dynamically synced whenever nearbyChallenges changes
+  useEffect(() => {
+    for (const m of nearbyMarkersRef.current) m.remove();
+    nearbyMarkersRef.current = [];
+    if (!showInteractiveMap || !mapReady || !mapInstanceRef.current || !mapboxglModuleRef.current) {
+      return;
+    }
+    const mapboxgl = mapboxglModuleRef.current;
+    const map = mapInstanceRef.current;
+    const nextDots: Array<{ remove: () => void }> = [];
+    for (const item of nearbyChallenges.slice(0, 20)) {
+      const el = document.createElement("div");
+      el.className =
+        "w-3 h-3 rounded-full bg-zinc-950/85 border-2 border-white/85 shadow-sm cursor-pointer";
+      el.title = item.lvl ? `${item.name} (LVL ${Math.round(item.lvl)})` : item.name;
+      const popup = new mapboxgl.Popup({ offset: 10, closeButton: false }).setText(
+        item.lvl ? `${item.name} · LVL ${Math.round(item.lvl)}` : item.name,
+      );
+      const m = new mapboxgl.Marker({ element: el })
+        .setLngLat([item.lng, item.lat])
+        .setPopup(popup)
+        .addTo(map as never);
+      nextDots.push(m);
+    }
+    nearbyMarkersRef.current = nextDots;
+
+    return () => {
+      for (const m of nearbyMarkersRef.current) m.remove();
+      nearbyMarkersRef.current = [];
+    };
+  }, [showInteractiveMap, mapReady, nearbyChallenges]);
+
   // Keep open interactive marker synced when coords update via GPS / search / Maps link
   useEffect(() => {
     if (!parsedCoords || !markerRef.current || !mapInstanceRef.current) return;
     markerRef.current.setLngLat([parsedCoords.lng, parsedCoords.lat]);
-    mapInstanceRef.current.flyTo({ center: [parsedCoords.lng, parsedCoords.lat], zoom: 18 });
+    mapInstanceRef.current.flyTo({ center: [parsedCoords.lng, parsedCoords.lat], zoom: 18.5 });
   }, [parsedCoords]);
 
   const resolveLinkOrCoords = async (rawInput: string) => {
@@ -258,6 +276,7 @@ export function SpotPinPicker({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: cleaned }),
+        signal: AbortSignal.timeout(8000),
       });
       const json = (await resp.json().catch(() => ({}))) as {
         ok?: boolean;
@@ -318,16 +337,49 @@ export function SpotPinPicker({
 
   return (
     <div className="space-y-3">
-      {/* Unified Search Place OR Paste Google Maps Link + Quick GPS & Map Pin buttons */}
-      <div className="space-y-2">
+      {/* Simple 2-Button Start: At the Spot (GPS) OR Find on Map */}
+      <div className="space-y-2.5">
         <label htmlFor="asr-spot-search" className={labelCls}>
-          Where is the spot?
+          Where is this spot?
         </label>
 
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={onUseCurrentGps}
+            disabled={isLocatingGps}
+            className={cn(
+              "min-h-[48px] px-3 rounded-xl border font-display text-xs font-black uppercase tracking-wide inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors",
+              isDark
+                ? "bg-purple-500/15 border-purple-500/40 text-purple-100 hover:bg-purple-500/25"
+                : "bg-purple-50 border-purple-500/40 text-purple-900 hover:bg-purple-100",
+            )}
+          >
+            {isLocatingGps ? <Loader2 size={15} className="animate-spin" /> : <Crosshair size={15} />}
+            <span>USE MY LOCATION</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowInteractiveMap((v) => !v)}
+            className={cn(
+              "min-h-[48px] px-3 rounded-xl border font-display text-xs font-black uppercase tracking-wide inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors",
+              showInteractiveMap
+                ? "bg-purple-600 border-purple-500 text-white"
+                : isDark
+                  ? "border-white/[0.14] text-zinc-100 hover:bg-white/[0.06]"
+                  : "border-black/[0.14] text-zinc-900 hover:bg-black/[0.04]",
+            )}
+          >
+            <MapPin size={15} />
+            <span>{showInteractiveMap ? "HIDE MAP" : "FIND ON MAP"}</span>
+          </button>
+        </div>
+
+        {/* Clean Place Search (also auto-reads pasted Maps links or coordinates) */}
         <div className="relative">
           <Search
-            size={15}
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 opacity-50"
+            size={16}
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 opacity-55"
           />
           <input
             id="asr-spot-search"
@@ -360,12 +412,12 @@ export function SpotPinPicker({
                 void resolveLinkOrCoords(searchOrLink);
               }
             }}
-            placeholder="Search a park, campus, address, or paste Maps link..."
-            className={cn(inputCls, "pl-9 pr-20")}
+            placeholder="Search a park, school, or address..."
+            className={cn(inputCls, "pl-9 pr-12")}
           />
-          <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
+          <div className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center">
             {isResolvingLink || isSearchingPlaces ? (
-              <Loader2 size={14} className="animate-spin text-purple-500 mr-1.5" />
+              <Loader2 size={16} className="animate-spin text-purple-500 mr-2.5" />
             ) : searchOrLink ? (
               <button
                 type="button"
@@ -374,25 +426,11 @@ export function SpotPinPicker({
                   setPlaceResults([]);
                 }}
                 aria-label="Clear spot search"
-                className="min-w-[32px] min-h-[32px] flex items-center justify-center opacity-55 hover:opacity-100 cursor-pointer"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center opacity-65 hover:opacity-100 cursor-pointer"
               >
-                <X size={14} />
+                <X size={16} />
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void handlePasteMapsLink()}
-                className={cn(
-                  "min-h-[32px] px-2.5 rounded-lg font-mono text-[10px] font-black uppercase inline-flex items-center gap-1 cursor-pointer transition-colors",
-                  isDark
-                    ? "bg-white/[0.08] text-zinc-200 hover:bg-white/[0.14]"
-                    : "bg-black/[0.06] text-zinc-700 hover:bg-black/[0.11]",
-                )}
-              >
-                <ClipboardPaste size={11} />
-                <span>PASTE</span>
-              </button>
-            )}
+            ) : null}
           </div>
         </div>
 
@@ -402,8 +440,8 @@ export function SpotPinPicker({
             className={cn(
               "rounded-xl border divide-y overflow-hidden",
               isDark
-                ? "bg-[#09090d] border-white/[0.1] divide-white/[0.06]"
-                : "bg-white border-black/[0.1] divide-black/[0.06]",
+                ? "bg-[#09090d] border-white/[0.12] divide-white/[0.06]"
+                : "bg-white border-black/[0.12] divide-black/[0.06]",
             )}
           >
             {placeResults.map((place) => (
@@ -417,54 +455,21 @@ export function SpotPinPicker({
                   setShowInteractiveMap(true);
                 }}
                 className={cn(
-                  "w-full min-h-[44px] px-3 py-2 flex items-start gap-2 text-left cursor-pointer",
-                  isDark ? "hover:bg-white/[0.05]" : "hover:bg-black/[0.03]",
+                  "w-full min-h-[48px] px-3.5 py-2.5 flex items-start gap-2.5 text-left cursor-pointer",
+                  isDark ? "hover:bg-white/[0.06]" : "hover:bg-black/[0.04]",
                 )}
               >
-                <MapPin size={14} className="text-purple-500 shrink-0 mt-0.5" />
+                <MapPin size={15} className="text-purple-500 shrink-0 mt-0.5" />
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold truncate">{place.name}</div>
-                  <div className="text-[11px] opacity-60 truncate">{place.placeName}</div>
+                  <div className="text-sm font-semibold truncate">{place.name}</div>
+                  <div className="text-xs opacity-65 truncate">{place.placeName}</div>
                 </div>
               </button>
             ))}
           </div>
         )}
 
-        {/* Quick 2-button bar: Use GPS (if at spot) OR Drop/Drag Pin (if at home) */}
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={onUseCurrentGps}
-            disabled={isLocatingGps}
-            className={cn(
-              "min-h-[44px] px-3 rounded-xl border font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors",
-              isDark
-                ? "bg-purple-500/15 border-purple-500/35 text-purple-200 hover:bg-purple-500/25"
-                : "bg-purple-50 border-purple-500/35 text-purple-800 hover:bg-purple-100",
-            )}
-          >
-            {isLocatingGps ? <Loader2 size={13} className="animate-spin" /> : <Crosshair size={13} />}
-            <span>I&apos;M AT THE SPOT (GPS)</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowInteractiveMap((v) => !v)}
-            className={cn(
-              "min-h-[44px] px-3 rounded-xl border font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors",
-              showInteractiveMap
-                ? "bg-purple-600 border-purple-500 text-white"
-                : isDark
-                  ? "border-white/[0.12] text-zinc-200 hover:bg-white/[0.05]"
-                  : "border-black/[0.12] text-zinc-800 hover:bg-black/[0.04]",
-            )}
-          >
-            <MapPin size={13} />
-            <span>{showInteractiveMap ? "HIDE MAP" : "DROP / DRAG PIN"}</span>
-          </button>
-        </div>
-
-        {geoMessage && <p className={cn("text-[11px]", bodyTextCls)}>{geoMessage}</p>}
+        {geoMessage && <p className={cn("text-[13px] leading-snug", bodyTextCls)}>{geoMessage}</p>}
 
         {/* Interactive Draggable Pin Map (Satellite by default for exact walls/rails) */}
         {showInteractiveMap && (
@@ -472,7 +477,7 @@ export function SpotPinPicker({
             <div className="relative">
               <div
                 ref={mapContainerRef}
-                className="w-full h-56 rounded-xl overflow-hidden border border-purple-500/35"
+                className="w-full h-56 rounded-xl overflow-hidden border border-purple-500/40"
               />
               <button
                 type="button"
@@ -480,14 +485,14 @@ export function SpotPinPicker({
                   setMapStyleMode((prev) => (prev === "satellite" ? "street" : "satellite"))
                 }
                 aria-label="Toggle satellite or street map"
-                className="absolute top-2 right-2 min-h-[34px] px-2.5 rounded-lg bg-black/75 hover:bg-black/90 text-white border border-white/15 font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
+                className="absolute top-2 right-2 min-h-[40px] px-3 rounded-lg bg-black/80 hover:bg-black/95 text-white border border-white/20 font-mono text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <Layers size={11} />
+                <Layers size={13} />
                 <span>{mapStyleMode === "satellite" ? "MAP" : "SATELLITE"}</span>
               </button>
             </div>
-            <p className={cn("text-[11px]", bodyTextCls)}>
-              Tap anywhere or drag the purple pin onto the exact obstacle.
+            <p className={cn("text-[13px] leading-snug", bodyTextCls)}>
+              Tap the map or drag the purple pin onto the exact spot.
               {nearbyChallenges.length > 0 ? " White dots show existing ASR spots nearby." : ""}
             </p>
           </div>
@@ -495,20 +500,20 @@ export function SpotPinPicker({
 
         {/* Static pin preview when interactive map is closed */}
         {!showInteractiveMap && staticPinPreviewUrl && (
-          <div className="relative overflow-hidden rounded-xl border border-purple-500/30">
+          <div className="relative overflow-hidden rounded-xl border border-purple-500/35">
             <img
               src={staticPinPreviewUrl}
               alt="Challenge location pin preview"
               referrerPolicy="no-referrer"
-              className="w-full h-24 object-cover"
+              className="w-full h-28 object-cover"
             />
             <div className="absolute bottom-2 right-2 flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setShowInteractiveMap(true)}
-                className="px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 cursor-pointer"
+                className="min-h-[40px] px-3 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-mono text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <MapPin size={10} />
+                <MapPin size={12} />
                 <span>ADJUST PIN</span>
               </button>
               {verifyPinMapsUrl && (
@@ -516,10 +521,10 @@ export function SpotPinPicker({
                   href={verifyPinMapsUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="px-2.5 py-1 rounded-lg bg-black/75 hover:bg-black/90 text-white font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1"
+                  className="min-h-[40px] px-3 rounded-lg bg-black/80 hover:bg-black/95 text-white font-mono text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5"
                 >
                   <span>MAPS</span>
-                  <ExternalLink size={10} />
+                  <ExternalLink size={12} />
                 </a>
               )}
             </div>
@@ -527,16 +532,16 @@ export function SpotPinPicker({
         )}
       </div>
 
-      {/* Collapsed 1-line geocoded location summary (expands cleanly on tap or when geocoding couldn't fill city/country) */}
+      {/* Collapsed 1-line geocoded location summary */}
       {hasAutoLocation && !showManualCityFields ? (
         <div
           className={cn(
-            "rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs",
+            "rounded-xl border px-3.5 py-2 flex items-center justify-between gap-2 text-sm",
             surfaceCls,
           )}
         >
-          <div className="flex items-center gap-1.5 min-w-0">
-            <MapPin size={13} className="text-purple-500 shrink-0" />
+          <div className="flex items-center gap-2 min-w-0">
+            <MapPin size={15} className="text-purple-500 shrink-0" />
             <span className="font-semibold truncate">
               {[city, stateProv, country].filter(Boolean).join(", ")}
             </span>
@@ -544,9 +549,9 @@ export function SpotPinPicker({
           <button
             type="button"
             onClick={() => setShowManualCityFields(true)}
-            className="shrink-0 min-h-[32px] px-2 font-mono text-[10px] font-black uppercase text-purple-500 hover:underline inline-flex items-center gap-1 cursor-pointer"
+            className="shrink-0 min-h-[44px] px-2.5 font-mono text-xs font-black uppercase text-purple-500 hover:underline inline-flex items-center gap-1 cursor-pointer"
           >
-            <Pencil size={10} />
+            <Pencil size={12} />
             <span>EDIT</span>
           </button>
         </div>
@@ -596,49 +601,89 @@ export function SpotPinPicker({
         </div>
       )}
 
-      {/* Tucked-away raw coordinate input for power setters */}
+      {/* Single Collapsible Power-User Option: Google Maps Link OR Raw GPS Coordinates */}
       <div>
-        {!showRawCoords ? (
+        {!showManualLinkOrCoords ? (
           <button
             type="button"
-            onClick={() => setShowRawCoords(true)}
+            onClick={() => setShowManualLinkOrCoords(true)}
             className={cn(
-              "min-h-[32px] text-[11px] font-mono opacity-65 hover:opacity-100 cursor-pointer",
+              "min-h-[44px] text-xs font-semibold hover:text-purple-500 inline-flex items-center gap-1.5 cursor-pointer",
               bodyTextCls,
             )}
           >
-            {parsedCoords
-              ? `GPS: ${parsedCoords.formatted} · Edit`
-              : "Have raw GPS coordinates? Enter manually"}
+            <ClipboardPaste size={14} className="text-purple-500" />
+            <span>
+              {parsedCoords
+                ? `GPS: ${parsedCoords.formatted} · Edit`
+                : "Paste a Google Maps link or GPS coordinates"}
+            </span>
           </button>
         ) : (
-          <div className="space-y-1">
+          <div className={cn("rounded-xl border p-3 space-y-2", surfaceCls)}>
             <div className="flex items-center justify-between">
-              <label htmlFor="asr-set-coords" className={labelCls}>
-                Raw GPS Coordinates
+              <label htmlFor="asr-set-coords" className={cn(labelCls, "mb-0")}>
+                Google Maps Link or GPS
               </label>
               <button
                 type="button"
-                onClick={() => setShowRawCoords(false)}
-                className="text-[10px] font-mono uppercase opacity-60 hover:opacity-100 cursor-pointer mb-1"
+                onClick={() => setShowManualLinkOrCoords(false)}
+                className="min-h-[36px] px-2 text-xs font-mono uppercase opacity-70 hover:opacity-100 cursor-pointer"
               >
                 Hide
               </button>
             </div>
-            <input
-              id="asr-set-coords"
-              type="text"
-              value={coordsInput}
-              onChange={(e) => onCoordsChange(e.target.value)}
-              onBlur={() => {
-                const p = parseAndFormatCoordinates(coordsInput);
-                if (p && !city.trim()) {
-                  void onApplyCoordsAndGeocode(p.lat, p.lng);
-                }
-              }}
-              placeholder="40.007276, -105.269440"
-              className={cn(inputCls, "font-mono")}
-            />
+            <div className="flex gap-2">
+              <input
+                id="asr-set-coords"
+                type="text"
+                value={coordsInput}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  onCoordsChange(val);
+                  if (extractCoordsFromMapsUrl(val)) {
+                    void resolveLinkOrCoords(val);
+                  }
+                }}
+                onPaste={(e) => {
+                  const pasted = e.clipboardData?.getData("text")?.trim();
+                  if (
+                    pasted &&
+                    (/maps\.app\.goo\.gl|google\.com\/maps|maps\.google\.com/i.test(pasted) ||
+                      extractCoordsFromMapsUrl(pasted))
+                  ) {
+                    e.preventDefault();
+                    void resolveLinkOrCoords(pasted);
+                  }
+                }}
+                onBlur={() => {
+                  const trimmed = coordsInput.trim();
+                  if (/maps\.app\.goo\.gl|google\.com\/maps|maps\.google\.com/i.test(trimmed)) {
+                    void resolveLinkOrCoords(trimmed);
+                    return;
+                  }
+                  const p = parseAndFormatCoordinates(trimmed);
+                  if (p && !city.trim()) {
+                    void onApplyCoordsAndGeocode(p.lat, p.lng);
+                  }
+                }}
+                placeholder="Paste Maps link or 40.007276, -105.269440"
+                className={cn(inputCls, "font-mono flex-1")}
+              />
+              <button
+                type="button"
+                onClick={() => void handlePasteMapsLink()}
+                className={cn(
+                  "min-h-[44px] px-3 rounded-xl font-mono text-xs font-black uppercase inline-flex items-center gap-1 cursor-pointer shrink-0 transition-colors",
+                  isDark
+                    ? "bg-white/[0.1] text-zinc-100 hover:bg-white/[0.16]"
+                    : "bg-black/[0.07] text-zinc-800 hover:bg-black/[0.12]",
+                )}
+              >
+                <ClipboardPaste size={13} />
+                <span>PASTE</span>
+              </button>
+            </div>
           </div>
         )}
       </div>

@@ -15,6 +15,7 @@ import { cn, CONFIG, getSkillTierConfig } from "../../../lib/asr-utils";
 import {
   formatLocalIsoDate,
   formatLocalYesterdayIsoDate,
+  parseAndFormatCoordinates,
   type UploadedClipMeta,
   type VideoProofValidationResult,
 } from "../../../lib/submission-utils";
@@ -191,6 +192,19 @@ export function SubmitChallengeForm({
   }, [submitError, stepHint]);
 
   const proposedTier = useMemo(() => getSkillTierConfig(proposedLvl), [proposedLvl]);
+  const proposedTierPreset = useMemo(
+    () => LEVEL_TIER_PRESETS.find((t) => t.label === proposedTier.tierName) || LEVEL_TIER_PRESETS[2],
+    [proposedTier.tierName],
+  );
+
+  const step1Valid = Boolean(
+    (challengeVideoCheck?.ok || isVideoUploading) &&
+      (firstSenderDivision === "M" || firstSenderDivision === "F"),
+  );
+  const step2Valid = Boolean(
+    parseAndFormatCoordinates(coordsInput) && city.trim() && country.trim(),
+  );
+  const step3Valid = Boolean(description.trim().length >= 6 && leadSetters.trim().length >= 2);
 
   const todayIso = formatLocalIsoDate();
   const yesterdayIso = formatLocalYesterdayIsoDate();
@@ -214,13 +228,13 @@ export function SubmitChallengeForm({
         className="hidden"
       />
 
-      {/* Video-First Step Header: 1. Video -> 2. Spot -> 3. Line */}
+      {/* Video-First Step Header: 1. Video -> 2. Spot -> 3. Line (green only when actually complete) */}
       <div className="grid grid-cols-3 gap-1.5">
         {(
           [
-            { step: 1 as ChallengeStep, label: "1. Video" },
-            { step: 2 as ChallengeStep, label: "2. Spot" },
-            { step: 3 as ChallengeStep, label: "3. Line" },
+            { step: 1 as ChallengeStep, label: "1. Video", done: step1Valid },
+            { step: 2 as ChallengeStep, label: "2. Spot", done: step2Valid },
+            { step: 3 as ChallengeStep, label: "3. Line", done: step3Valid },
           ] as const
         ).map((s) => (
           <button
@@ -231,19 +245,20 @@ export function SubmitChallengeForm({
               onStepChange(s.step);
             }}
             className={cn(
-              "min-h-[38px] rounded-lg border px-2 font-mono text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer",
+              "min-h-[44px] rounded-lg border px-2 font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1 transition-colors cursor-pointer",
               challengeStep === s.step
                 ? "bg-purple-600/15 border-purple-500 text-purple-500"
-                : challengeStep > s.step
+                : s.done
                   ? isDark
-                    ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
-                    : "bg-emerald-50 border-emerald-500/30 text-emerald-700"
+                    ? "bg-emerald-500/12 border-emerald-500/35 text-emerald-400"
+                    : "bg-emerald-50 border-emerald-500/35 text-emerald-700"
                   : isDark
-                    ? "border-white/[0.08] text-zinc-500"
-                    : "border-black/[0.08] text-zinc-500",
+                    ? "border-white/[0.1] text-zinc-400"
+                    : "border-black/[0.1] text-zinc-600",
             )}
           >
-            {s.label}
+            {s.done && challengeStep !== s.step && <Check size={12} className="shrink-0" />}
+            <span>{s.label}</span>
           </button>
         ))}
       </div>
@@ -290,7 +305,7 @@ export function SubmitChallengeForm({
             type="button"
             onClick={() => onStepChange(1)}
             className={cn(
-              "shrink-0 min-h-[28px] px-1.5 font-mono text-[10px] font-black uppercase hover:underline cursor-pointer",
+              "shrink-0 min-h-[44px] px-2.5 font-mono text-xs font-black uppercase hover:underline cursor-pointer",
               uploadError && !isVideoUploading ? "text-rose-500" : "text-purple-500",
             )}
           >
@@ -403,9 +418,9 @@ export function SubmitChallengeForm({
           <button
             type="button"
             onClick={() => setShowDatePicker((v) => !v)}
-            className="min-h-[38px] text-[11px] font-mono font-bold uppercase tracking-wider inline-flex items-center gap-1.5 opacity-80 hover:opacity-100 cursor-pointer"
+            className="min-h-[44px] text-xs font-mono font-bold uppercase tracking-wider inline-flex items-center gap-1.5 opacity-85 hover:opacity-100 cursor-pointer"
           >
-            <Calendar size={13} className="text-purple-500" />
+            <Calendar size={14} className="text-purple-500" />
             <span>Date Set: {dateDisplayLabel}</span>
             <span className="text-purple-500 underline underline-offset-2">Change</span>
           </button>
@@ -514,15 +529,15 @@ export function SubmitChallengeForm({
         <div className="space-y-3.5">
           <div>
             <label htmlFor="asr-set-desc" className={labelCls}>
-              Line &amp; Start / Finish Rules
+              How to do the challenge (start &amp; finish)
             </label>
             <textarea
               id="asr-set-desc"
               rows={3}
               value={description}
               onChange={(e) => onDescriptionChange(e.target.value)}
-              placeholder="e.g. Running step-up to rail precision, stick the landing — mention start/finish landmarks and anything off-limits"
-              className={cn(inputCls, "min-h-[88px] resize-y")}
+              placeholder="e.g. Start on the red bench, jump to the concrete wall, stick the landing. Mention anything off-limits."
+              className={cn(inputCls, "min-h-[92px] resize-y")}
             />
           </div>
 
@@ -531,36 +546,39 @@ export function SubmitChallengeForm({
             <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="asr-set-lvl"
-                className="text-[10px] font-display font-black uppercase tracking-[0.14em] opacity-70"
+                className={cn(
+                  "text-xs font-display font-black uppercase tracking-[0.12em]",
+                  isDark ? "text-zinc-300" : "text-zinc-700",
+                )}
               >
-                Estimated Level
+                Estimated Difficulty (Level)
               </label>
               <span className="font-mono text-xs font-black tabular-nums">
-                LVL {proposedLvl} · {proposedTier.label}
+                LVL {proposedLvl} · {proposedTier.tierName}
               </span>
             </div>
 
             <div className="grid grid-cols-5 gap-1">
               {LEVEL_TIER_PRESETS.map((tier) => {
-                const isSelected = proposedTier.label === tier.label;
+                const isSelected = proposedTier.tierName === tier.label;
                 return (
                   <button
                     key={tier.label}
                     type="button"
                     onClick={() => onProposedLvlChange(tier.midpoint)}
                     className={cn(
-                      "min-h-[42px] rounded-lg border px-1 py-1 flex flex-col items-center justify-center leading-tight cursor-pointer transition-colors",
+                      "min-h-[46px] rounded-lg border px-1 py-1 flex flex-col items-center justify-center leading-tight cursor-pointer transition-colors",
                       isSelected
                         ? tier.activeCls
                         : isDark
-                          ? "border-white/[0.1] text-zinc-300 hover:bg-white/[0.05]"
-                          : "border-black/[0.1] text-zinc-700 hover:bg-black/[0.04]",
+                          ? "border-white/[0.12] text-zinc-300 hover:bg-white/[0.06]"
+                          : "border-black/[0.12] text-zinc-700 hover:bg-black/[0.04]",
                     )}
                   >
-                    <span className="font-display text-[10px] font-black uppercase">
+                    <span className="font-display text-[11px] font-black uppercase">
                       {tier.label}
                     </span>
-                    <span className="font-mono text-[9px] opacity-75 tabular-nums">
+                    <span className="font-mono text-[10px] opacity-80 tabular-nums">
                       {tier.range}
                     </span>
                   </button>
@@ -578,11 +596,18 @@ export function SubmitChallengeForm({
               onChange={(e) => onProposedLvlChange(Number(e.target.value))}
               className="w-full accent-purple-600 cursor-pointer"
             />
+
+            <p className={cn("text-xs leading-snug", bodyTextCls)}>
+              <strong className={isDark ? "text-zinc-200" : "text-zinc-900"}>
+                {proposedTierPreset.label}:
+              </strong>{" "}
+              {proposedTierPreset.desc}. Just your best guess — admins confirm the final Level.
+            </p>
           </div>
 
           <div>
             <label htmlFor="asr-set-leads" className={labelCls}>
-              Who Set This Spot? (Lead Setter)
+              Who Created This Spot? (Lead Setter)
             </label>
             <PersonAutocompleteInput
               id="asr-set-leads"
@@ -590,7 +615,7 @@ export function SubmitChallengeForm({
               onChange={onLeadSettersChange}
               people={allPeople}
               multi
-              placeholder="Full name (comma-separated for co-setters)"
+              placeholder="First & last name (comma-separated for co-setters)"
               isDark={isDark}
               inputCls={inputCls}
             />
@@ -601,18 +626,18 @@ export function SubmitChallengeForm({
             <button
               type="button"
               onClick={() => setShowOptionalLineDetails((v) => !v)}
-              className="min-h-[38px] text-[11px] font-mono font-bold uppercase tracking-wider inline-flex items-center gap-1.5 opacity-75 hover:opacity-100 cursor-pointer"
+              className="min-h-[44px] text-xs font-mono font-bold uppercase tracking-wider inline-flex items-center gap-1.5 opacity-85 hover:opacity-100 cursor-pointer"
             >
-              <SlidersHorizontal size={13} />
+              <SlidersHorizontal size={14} />
               <span>Optional: Spot Type, Co-Setters, Filmer</span>
               <ChevronDown
-                size={13}
+                size={14}
                 className={cn("transition-transform", showOptionalLineDetails && "rotate-180")}
               />
             </button>
 
             {showOptionalLineDetails && (
-              <div className={cn("mt-2 rounded-xl border p-3 space-y-3", surfaceCls)}>
+              <div className={cn("mt-2 rounded-xl border p-3.5 space-y-3", surfaceCls)}>
                 <div>
                   <label className={labelCls}>Spot Type</label>
                   <div className="flex flex-wrap gap-1.5">
@@ -622,12 +647,12 @@ export function SubmitChallengeForm({
                         type="button"
                         onClick={() => onChallengeTypeChange(t)}
                         className={cn(
-                          "min-h-[36px] px-3 rounded-lg border font-mono text-[11px] font-bold uppercase cursor-pointer transition-colors",
+                          "min-h-[44px] px-3.5 rounded-lg border font-mono text-xs font-bold uppercase cursor-pointer transition-colors",
                           challengeType === t
                             ? "bg-purple-600 border-purple-500 text-white"
                             : isDark
-                              ? "border-white/[0.1] text-zinc-300 hover:bg-white/[0.05]"
-                              : "border-black/[0.1] text-zinc-700 hover:bg-black/[0.04]",
+                              ? "border-white/[0.12] text-zinc-300 hover:bg-white/[0.06]"
+                              : "border-black/[0.12] text-zinc-700 hover:bg-black/[0.04]",
                         )}
                       >
                         {t}

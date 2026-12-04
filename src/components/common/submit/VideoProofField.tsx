@@ -29,7 +29,9 @@ import {
 } from "../../../lib/video-metadata";
 import type { UploadCapabilities, VideoMetaDetected } from "./types";
 
-const GDRIVE_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MB (multiple of Google Drive's required 256 KB granularity)
+const GDRIVE_SMALL_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MB (multiple of 256 KB)
+const GDRIVE_LARGE_CHUNK_BYTES = 8 * 1024 * 1024; // 8 MB for >= 25 MB clips (cuts HTTP round-trips in half)
+const GDRIVE_LARGE_FILE_THRESHOLD = 25 * 1024 * 1024;
 const MAX_CHUNK_RETRIES = 5;
 const CHUNK_RETRY_DELAYS_MS = [1000, 2000, 4000, 6000, 8000];
 const CHUNK_TIMEOUT_MS = 45_000;
@@ -46,6 +48,7 @@ interface PendingFinalizeState {
 interface VideoProofFieldProps {
   id: string;
   label: string;
+  hideLabel?: boolean;
   value: string;
   onChange: (next: string) => void;
   startAtText: string;
@@ -73,6 +76,7 @@ interface VideoProofFieldProps {
 export function VideoProofField({
   id,
   label,
+  hideLabel = false,
   value,
   onChange,
   startAtText,
@@ -99,8 +103,10 @@ export function VideoProofField({
   const [pasteHint, setPasteHint] = useState<string | null>(null);
   const [showTimestamp, setShowTimestamp] = useState(() => Boolean(startAtText.trim()));
   const [showPhoneHelper, setShowPhoneHelper] = useState(false);
+  const [showLinkInput, setShowLinkInput] = useState(() => Boolean(value.trim()));
   const [isExpandingPreview, setIsExpandingPreview] = useState(false);
   const [showInlinePreview, setShowInlinePreview] = useState(false);
+  const linkInputRef = useRef<HTMLInputElement | null>(null);
 
   // Direct camera-roll upload state
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
@@ -235,9 +241,28 @@ export function VideoProofField({
     showInlinePreview,
   ]);
 
+  // Auto-expand link input whenever a non-upload link is populated (e.g. share target or draft restore)
+  useEffect(() => {
+    if (value.trim() && !uploadedFileName && !(uploadedClipMeta && uploadedClipMeta.url === value)) {
+      setShowLinkInput(true);
+    }
+  }, [value, uploadedFileName, uploadedClipMeta]);
+
+  const clearLocalClipState = () => {
+    setUploadedFileName(null);
+    setUploadedFileSize(null);
+    setVideoDurationSec(null);
+    setShowInlinePreview(false);
+    if (localPreviewUrlRef.current) {
+      URL.revokeObjectURL(localPreviewUrlRef.current);
+      setLocalPreviewUrl(null);
+    }
+  };
+
   const setCleanValue = (raw: string) => {
     const trimmed = raw.trim();
     const extracted = extractFirstUrlFromText(trimmed);
+    clearLocalClipState();
     onUploadedClipMetaChange?.(null);
     onChange(extracted || raw);
   };
@@ -398,7 +423,7 @@ export function VideoProofField({
       }
       if (probe.status === 308) {
         const rangeMatch = probe.rangeHeader?.match(/bytes=0-(\d+)/i);
-        return { offset: rangeMatch?.[1] ? Number(rangeMatch[1]) + 1 : 0 };
+        return { offset: rangeMatch?.[1] ? Number(rangeMatch[1]) + 1 : undefined };
       }
       return null;
     } catch {
@@ -407,9 +432,9 @@ export function VideoProofField({
   };
 
   /**
-   * Resumable chunked Google Drive uploader (4 MB chunks, 5 retries/chunk with backoff +
-   * Drive offset probing + 45s per-chunk stall timeout) so spotty outdoor 4G/5G signals
-   * recover cleanly instead of hanging or restarting from 0%.
+   * Resumable chunked Google Drive uploader (adaptive 4 MB / 8 MB chunks, 5 retries/chunk with
+   * backoff + forward-only Drive offset probing + 45s per-chunk stall timeout) so spotty outdoor
+   * 4G/5G signals recover cleanly instead of hanging or restarting from 0%.
    */
   const uploadGoogleDriveResumable = async (
     uploadUrl: string,
@@ -417,11 +442,13 @@ export function VideoProofField({
     contentType: string,
   ): Promise<string> => {
     const total = file.size;
+    const chunkSize =
+      total >= GDRIVE_LARGE_FILE_THRESHOLD ? GDRIVE_LARGE_CHUNK_BYTES : GDRIVE_SMALL_CHUNK_BYTES;
     let offset = 0;
 
     while (offset < total) {
       if (abortedRef.current) throw new Error("ABORTED");
-      const end = Math.min(offset + GDRIVE_CHUNK_BYTES, total);
+      const end = Math.min(offset + chunkSize, total);
       const chunk = file.slice(offset, end);
       const contentRange = `bytes ${offset}-${end - 1}/${total}`;
 
@@ -463,7 +490,9 @@ export function VideoProofField({
             throw new Error(`HTTP_${res.status}`);
           }
 
-          throw new Error(`Upload rejected (HTTP ${res.status}). Try again or paste a link.`);
+          throw new Error(
+            "Upload couldn't finish. Check your connection and try again, or paste a link instead.",
+          );
         } catch (err) {
           if (err instanceof Error && err.message === "ABORTED") throw err;
           attempt++;
@@ -489,14 +518,14 @@ export function VideoProofField({
           await new Promise((r) => window.setTimeout(r, delayMs));
           if (abortedRef.current) throw new Error("ABORTED", { cause: err });
 
-          // Ask Drive where the session actually landed so we don't re-send committed bytes
+          // Ask Drive where the session actually landed (only advance forward, never rewind)
           const probed = await queryGoogleDriveResumeOffset(uploadUrl, total);
           if (probed?.completedText) {
             setUploadedBytes(total);
             setUploadStatusNote(null);
             return probed.completedText;
           }
-          if (typeof probed?.offset === "number" && probed.offset !== offset) {
+          if (typeof probed?.offset === "number" && probed.offset > offset) {
             offset = probed.offset;
             setUploadedBytes(offset);
             setUploadProgress(Math.max(1, Math.min(97, Math.round((offset / total) * 100))));
@@ -630,10 +659,12 @@ export function VideoProofField({
         setVideoDurationSec(probeVideo.duration);
         onVideoMetaDetected?.({ durationSec: probeVideo.duration, sizeBytes: file.size });
       }
-      probeVideo.src = "";
+      probeVideo.removeAttribute("src");
+      probeVideo.load();
     };
     probeVideo.onerror = () => {
-      probeVideo.src = "";
+      probeVideo.removeAttribute("src");
+      probeVideo.load();
     };
     probeVideo.src = objUrl;
 
@@ -665,10 +696,12 @@ export function VideoProofField({
       if (abortedRef.current) return;
 
       if (!initResp.ok || !initJson.ok || !initJson.uploadUrl) {
+        clearLocalClipState();
         setUploadProgress(null);
         setUploadPhase(null);
         setUploadStatusNote(null);
-        setUploadErrorSynced(initJson.error || "Could not start upload. Paste a link instead.");
+        setShowLinkInput(true);
+        setUploadErrorSynced(initJson.error || "Could not start upload. Paste a video link instead.");
         return;
       }
 
@@ -693,6 +726,7 @@ export function VideoProofField({
           // ignore parse errors
         }
         if (!fileId) {
+          clearLocalClipState();
           setUploadProgress(null);
           setUploadPhase(null);
           setUploadStatusNote(null);
@@ -721,7 +755,9 @@ export function VideoProofField({
         });
         if (abortedRef.current) return;
         if (res.status < 200 || res.status >= 300) {
-          throw new Error(`Upload failed (HTTP ${res.status}).`);
+          throw new Error(
+            "Upload couldn't finish. Check your connection and try again, or paste a link instead.",
+          );
         }
         onUploadedClipMetaChange?.({
           url: initJson.publicUrl,
@@ -740,8 +776,12 @@ export function VideoProofField({
       setUploadPhase(null);
       setUploadStatusNote(null);
       if (err instanceof Error && err.message === "ABORTED") return;
+      clearLocalClipState();
+      setShowLinkInput(true);
       setUploadErrorSynced(
-        err instanceof Error ? err.message : "Upload failed. Try again or paste a link.",
+        err instanceof Error
+          ? err.message
+          : "Upload couldn't finish. Try again or paste a link instead.",
       );
     } finally {
       void releaseWakeLock();
@@ -776,28 +816,36 @@ export function VideoProofField({
       ? `Uploading clip · ${formatFileSizeMb(uploadedBytes)} / ${formatFileSizeMb(uploadedFileSize)}`
       : "Uploading clip...");
 
+  const shouldShowLinkBox =
+    showLinkInput || Boolean(value.trim()) || (!capabilities.directUpload && !capabilitiesLoading);
+
   return (
     <div className="space-y-2.5">
-      <div className="flex items-center justify-between gap-2">
-        <label
-          htmlFor={id}
-          className="text-[10px] font-display font-black uppercase tracking-[0.14em] opacity-65"
-        >
-          {label}
-        </label>
-        <span className="text-[10px] opacity-60">
-          {capabilities.directUpload || capabilitiesLoading
-            ? "Upload or link"
-            : "YouTube · IG · Vimeo · Drive"}
-        </span>
-      </div>
+      {!hideLabel && (
+        <div className="flex items-center justify-between gap-2">
+          <label
+            htmlFor={id}
+            className={cn(
+              "text-xs font-display font-black uppercase tracking-[0.12em]",
+              isDark ? "text-zinc-300" : "text-zinc-700",
+            )}
+          >
+            {label}
+          </label>
+          <span className={cn("text-xs", bodyTextCls)}>
+            {capabilities.directUpload || capabilitiesLoading
+              ? "Phone video or link"
+              : "YouTube · IG · Vimeo · Drive"}
+          </span>
+        </div>
+      )}
 
-      {/* Hidden native file input (always available when directUpload is live) */}
+      {/* Hidden native file input — video/* opens Camera Roll / Gallery directly on iOS & Android */}
       {capabilities.directUpload && (
         <input
           ref={fileInputRef}
           type="file"
-          accept="video/*,.mp4,.mov,.m4v,.webm"
+          accept="video/*"
           onChange={(e) => {
             const f = e.target.files?.[0];
             void handleFileSelected(f);
@@ -807,40 +855,53 @@ export function VideoProofField({
         />
       )}
 
-      {/* 1. Active Upload Progress Card */}
+      {/* 1. Active Upload Progress Card with instant local thumbnail */}
       {uploadProgress !== null ? (
         <div
           className={cn(
-            "rounded-xl border p-3.5 space-y-2.5",
+            "rounded-xl border p-3.5 space-y-3",
             isDark
-              ? "bg-purple-500/[0.06] border-purple-500/25"
-              : "bg-purple-50/70 border-purple-500/25",
+              ? "bg-purple-500/[0.07] border-purple-500/30"
+              : "bg-purple-50/80 border-purple-500/30",
           )}
         >
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="font-semibold truncate inline-flex items-center gap-1.5">
-              <Loader2 size={14} className="animate-spin text-purple-500 shrink-0" />
-              <span className="truncate">{progressHeadline}</span>
-            </span>
-            <span className="font-mono text-[11px] font-black tabular-nums shrink-0">
-              {uploadPhase === "init" ? "…" : `${uploadProgress}%`}
-            </span>
-          </div>
-          <div
-            className={cn(
-              "h-2 w-full rounded-full overflow-hidden",
-              isDark ? "bg-white/[0.08]" : "bg-black/[0.08]",
+          <div className="flex items-center gap-3">
+            {localPreviewUrl && (
+              <video
+                src={localPreviewUrl}
+                muted
+                playsInline
+                preload="metadata"
+                className="w-14 h-14 rounded-lg object-cover bg-black shrink-0 border border-black/20"
+              />
             )}
-          >
-            <div
-              className={cn(
-                "h-full bg-purple-600 transition-[width] duration-150",
-                uploadPhase === "init" && "animate-pulse",
-              )}
-              style={{ width: `${Math.max(uploadPhase === "init" ? 8 : 2, uploadProgress)}%` }}
-            />
+            <div className="min-w-0 flex-1 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold truncate inline-flex items-center gap-1.5">
+                  <Loader2 size={14} className="animate-spin text-purple-500 shrink-0" />
+                  <span className="truncate">{progressHeadline}</span>
+                </span>
+                <span className="font-mono text-xs font-black tabular-nums shrink-0">
+                  {uploadPhase === "init" ? "…" : `${uploadProgress}%`}
+                </span>
+              </div>
+              <div
+                className={cn(
+                  "h-2.5 w-full rounded-full overflow-hidden",
+                  isDark ? "bg-white/[0.08]" : "bg-black/[0.08]",
+                )}
+              >
+                <div
+                  className={cn(
+                    "h-full bg-purple-600 transition-[width] duration-150",
+                    uploadPhase === "init" && "animate-pulse",
+                  )}
+                  style={{ width: `${Math.max(uploadPhase === "init" ? 8 : 2, uploadProgress)}%` }}
+                />
+              </div>
+            </div>
           </div>
-          <div className="flex items-center justify-between gap-2 text-[11px]">
+          <div className="flex items-center justify-between gap-2 text-xs">
             <span
               className={cn(
                 "font-medium leading-snug",
@@ -858,7 +919,7 @@ export function VideoProofField({
             <button
               type="button"
               onClick={cancelUpload}
-              className="min-h-[32px] px-1 font-mono font-bold uppercase text-rose-500 hover:underline cursor-pointer shrink-0"
+              className="min-h-[44px] px-2.5 font-mono text-xs font-bold uppercase text-rose-500 hover:underline cursor-pointer shrink-0"
             >
               Cancel
             </button>
@@ -868,31 +929,41 @@ export function VideoProofField({
         /* 2. Video Attached Card (non-green so users never confuse upload completion with final submission!) */
         <div
           className={cn(
-            "rounded-xl border p-3 space-y-2.5",
+            "rounded-xl border p-3.5 space-y-3",
             isDark
-              ? "bg-purple-500/[0.08] border-purple-500/30 text-purple-100"
-              : "bg-purple-50/80 border-purple-500/30 text-purple-950",
+              ? "bg-purple-500/[0.08] border-purple-500/35 text-purple-100"
+              : "bg-purple-50/85 border-purple-500/35 text-purple-950",
           )}
         >
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div
-                className={cn(
-                  "w-8 h-8 rounded-lg flex items-center justify-center shrink-0",
-                  isDark ? "bg-purple-500/20 text-purple-300" : "bg-purple-500/15 text-purple-700",
-                )}
-              >
-                <Video size={16} />
-              </div>
+              {localPreviewUrl ? (
+                <video
+                  src={localPreviewUrl}
+                  muted
+                  playsInline
+                  preload="metadata"
+                  className="w-12 h-12 rounded-lg object-cover bg-black shrink-0 border border-black/20"
+                />
+              ) : (
+                <div
+                  className={cn(
+                    "w-11 h-11 rounded-lg flex items-center justify-center shrink-0",
+                    isDark ? "bg-purple-500/20 text-purple-300" : "bg-purple-500/15 text-purple-700",
+                  )}
+                >
+                  <Video size={18} />
+                </div>
+              )}
               <div className="min-w-0">
-                <div className="text-xs font-bold truncate">Clip attached</div>
-                <div className="font-mono text-[10px] opacity-80 tabular-nums truncate">
+                <div className="text-sm font-bold truncate">Video ready</div>
+                <div className="font-mono text-xs opacity-85 tabular-nums truncate">
                   {clipMetaSummary ? `${clipMetaSummary} · ` : ""}
-                  Not submitted yet
+                  Ready to submit
                 </div>
               </div>
             </div>
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -903,32 +974,26 @@ export function VideoProofField({
                   }
                 }}
                 className={cn(
-                  "min-h-[34px] px-2.5 rounded-lg font-mono text-[10px] font-black uppercase inline-flex items-center gap-1 cursor-pointer transition-colors",
+                  "min-h-[44px] px-3 rounded-lg font-mono text-xs font-black uppercase inline-flex items-center gap-1.5 cursor-pointer transition-colors",
                   isDark
-                    ? "bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100"
-                    : "bg-black/[0.06] hover:bg-black/[0.11] text-zinc-800",
+                    ? "bg-white/[0.1] hover:bg-white/[0.16] text-zinc-100"
+                    : "bg-black/[0.07] hover:bg-black/[0.12] text-zinc-800",
                 )}
               >
-                <Play size={10} />
-                <span>{showInlinePreview ? "HIDE" : "PREVIEW"}</span>
+                <Play size={12} />
+                <span>{showInlinePreview ? "HIDE" : "PLAY"}</span>
               </button>
               <button
                 type="button"
                 onClick={() => {
                   onUploadedClipMetaChange?.(null);
                   onChange("");
-                  setUploadedFileName(null);
-                  setUploadedFileSize(null);
-                  setVideoDurationSec(null);
-                  setShowInlinePreview(false);
-                  if (localPreviewUrlRef.current) {
-                    URL.revokeObjectURL(localPreviewUrlRef.current);
-                    setLocalPreviewUrl(null);
-                  }
+                  clearLocalClipState();
+                  setShowLinkInput(false);
                 }}
-                className="min-h-[34px] px-2 rounded-lg text-[10px] font-mono font-black uppercase opacity-75 hover:opacity-100 cursor-pointer shrink-0"
+                className="min-h-[44px] px-2.5 rounded-lg text-xs font-mono font-black uppercase opacity-80 hover:opacity-100 cursor-pointer shrink-0"
               >
-                REPLACE
+                CHANGE
               </button>
             </div>
           </div>
@@ -937,28 +1002,27 @@ export function VideoProofField({
               src={localPreviewUrl}
               controls
               playsInline
-              className="w-full max-h-44 rounded-lg bg-black object-contain"
+              className="w-full max-h-52 rounded-lg bg-black object-contain"
             />
           )}
         </div>
       ) : (
-        /* 3. Video-First Single Surface: Primary Upload Button + Inline Link Input */
+        /* 3. Single-Focus Picker: One Big Camera Roll Button + Clean 1-Tap Link Toggle */
         <div className="space-y-2.5">
           {!hasValidLink && capabilitiesLoading && !capabilities.directUpload ? (
-            /* Zero-layout-shift placeholder while cold-boot capabilities resolve */
             <div
               className={cn(
-                "w-full min-h-[96px] rounded-xl border-2 border-dashed p-4 flex flex-col items-center justify-center gap-1.5 text-center",
+                "w-full min-h-[104px] rounded-xl border-2 border-dashed p-4 flex flex-col items-center justify-center gap-1.5 text-center",
                 isDark
-                  ? "border-white/[0.12] bg-white/[0.02] text-zinc-400"
-                  : "border-black/[0.12] bg-black/[0.02] text-zinc-500",
+                  ? "border-white/[0.14] bg-white/[0.02] text-zinc-300"
+                  : "border-black/[0.14] bg-black/[0.02] text-zinc-600",
               )}
             >
-              <Loader2 size={18} className="animate-spin text-purple-500" />
-              <span className="font-display text-xs font-black uppercase tracking-wider">
-                PREPARING VIDEO UPLOAD
+              <Loader2 size={20} className="animate-spin text-purple-500" />
+              <span className="font-display text-sm font-black uppercase tracking-wider">
+                GETTING UPLOAD READY...
               </span>
-              <span className="text-[11px] opacity-75">Or paste a link below</span>
+              <span className="text-xs opacity-80">Or paste a video link below</span>
             </div>
           ) : (
             capabilities.directUpload &&
@@ -967,112 +1031,142 @@ export function VideoProofField({
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 className={cn(
-                  "w-full min-h-[96px] rounded-xl border-2 border-dashed p-4 flex flex-col items-center justify-center gap-1.5 text-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                  "w-full min-h-[104px] rounded-xl border-2 border-dashed p-4 flex flex-col items-center justify-center gap-1.5 text-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                   isDark
-                    ? "border-purple-500/45 bg-purple-500/[0.08] hover:bg-purple-500/[0.14] text-zinc-100"
-                    : "border-purple-500/45 bg-purple-50/80 hover:bg-purple-50 text-zinc-900",
+                    ? "border-purple-500/50 bg-purple-500/[0.1] hover:bg-purple-500/[0.16] text-white"
+                    : "border-purple-500/50 bg-purple-50/90 hover:bg-purple-100/80 text-zinc-900",
                 )}
               >
-                <Video size={22} className="text-purple-500" />
-                <span className="font-display text-xs font-black uppercase tracking-wider">
-                  UPLOAD VIDEO
+                <Video size={24} className="text-purple-500" />
+                <span className="font-display text-sm font-black uppercase tracking-wider">
+                  PICK VIDEO FROM PHONE
                 </span>
-                <span className={cn("text-[11px]", bodyTextCls)}>
+                <span className={cn("text-xs", bodyTextCls)}>
                   Camera roll or file · Up to {capabilities.maxMb} MB
                 </span>
               </button>
             )
           )}
 
-          {(capabilities.directUpload || capabilitiesLoading) && !hasValidLink && (
-            <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-wider opacity-50">
-              <div className={cn("h-px flex-1", isDark ? "bg-white/15" : "bg-black/15")} />
-              <span>or paste a link</span>
-              <div className={cn("h-px flex-1", isDark ? "bg-white/15" : "bg-black/15")} />
+          {/* 1-tap toggle to reveal link input when direct upload is the primary path */}
+          {capabilities.directUpload && !shouldShowLinkBox && !hasValidLink && (
+            <div className="flex justify-center">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowLinkInput(true);
+                  window.setTimeout(() => linkInputRef.current?.focus(), 40);
+                }}
+                className={cn(
+                  "min-h-[44px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer",
+                  isDark
+                    ? "text-zinc-300 hover:text-white hover:bg-white/[0.06]"
+                    : "text-zinc-700 hover:text-black hover:bg-black/[0.05]",
+                )}
+              >
+                <Link2 size={14} className="text-purple-500" />
+                <span>Have a YouTube or Instagram link instead?</span>
+              </button>
             </div>
           )}
 
           {/* Paste Link Input */}
-          <div className="relative">
-            <Link2
-              size={15}
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 opacity-50"
-            />
-            <input
-              id={id}
-              type="text"
-              inputMode="url"
-              value={value}
-              onChange={(e) => {
-                if (uploadError) setUploadErrorSynced(null);
-                onUploadedClipMetaChange?.(null);
-                onChange(e.target.value);
-              }}
-              onPaste={(e) => {
-                if (uploadError) setUploadErrorSynced(null);
-                const pasted = e.clipboardData?.getData("text");
-                if (pasted) {
-                  const extracted = extractFirstUrlFromText(pasted);
-                  if (extracted && extracted !== pasted.trim()) {
-                    e.preventDefault();
-                    onUploadedClipMetaChange?.(null);
-                    onChange(extracted);
-                  }
-                }
-              }}
-              placeholder="Paste YouTube, Instagram, Vimeo, or Drive link..."
-              className={cn(inputCls, "pl-9", value ? "pr-24" : "pr-20")}
-            />
-            <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
-              {value && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onUploadedClipMetaChange?.(null);
-                    onChange("");
-                  }}
-                  aria-label="Clear video link"
-                  className="min-w-[30px] min-h-[32px] flex items-center justify-center opacity-55 hover:opacity-100 cursor-pointer"
-                >
-                  <X size={14} />
-                </button>
+          {shouldShowLinkBox && (
+            <div className="space-y-2">
+              {(capabilities.directUpload || capabilitiesLoading) && !hasValidLink && (
+                <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider opacity-60">
+                  <div className={cn("h-px flex-1", isDark ? "bg-white/15" : "bg-black/15")} />
+                  <span>or paste a link</span>
+                  <div className={cn("h-px flex-1", isDark ? "bg-white/15" : "bg-black/15")} />
+                </div>
               )}
-              <button
-                type="button"
-                onClick={() => void handlePaste()}
-                className={cn(
-                  "min-h-[32px] px-2.5 rounded-lg font-mono text-[10px] font-black uppercase inline-flex items-center gap-1 cursor-pointer transition-colors",
-                  isDark
-                    ? "bg-white/[0.08] text-zinc-200 hover:bg-white/[0.14]"
-                    : "bg-black/[0.06] text-zinc-700 hover:bg-black/[0.11]",
-                )}
-              >
-                <ClipboardPaste size={11} />
-                <span>PASTE</span>
-              </button>
-            </div>
-          </div>
 
-          {pasteHint && <p className={cn("text-[11px]", bodyTextCls)}>{pasteHint}</p>}
+              <div className="relative">
+                <Link2
+                  size={16}
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 opacity-55"
+                />
+                <input
+                  ref={linkInputRef}
+                  id={id}
+                  type="text"
+                  inputMode="url"
+                  value={value}
+                  onChange={(e) => {
+                    if (uploadError) setUploadErrorSynced(null);
+                    clearLocalClipState();
+                    onUploadedClipMetaChange?.(null);
+                    onChange(e.target.value);
+                  }}
+                  onPaste={(e) => {
+                    if (uploadError) setUploadErrorSynced(null);
+                    const pasted = e.clipboardData?.getData("text");
+                    if (pasted) {
+                      const extracted = extractFirstUrlFromText(pasted);
+                      if (extracted && extracted !== pasted.trim()) {
+                        e.preventDefault();
+                        clearLocalClipState();
+                        onUploadedClipMetaChange?.(null);
+                        onChange(extracted);
+                      }
+                    }
+                  }}
+                  placeholder="Paste YouTube, Instagram, Vimeo, or Drive link..."
+                  className={cn(inputCls, "pl-9", value ? "pr-28" : "pr-22")}
+                />
+                <div className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+                  {value && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearLocalClipState();
+                        onUploadedClipMetaChange?.(null);
+                        onChange("");
+                      }}
+                      aria-label="Clear video link"
+                      className="min-w-[40px] min-h-[44px] flex items-center justify-center opacity-65 hover:opacity-100 cursor-pointer"
+                    >
+                      <X size={16} />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handlePaste()}
+                    className={cn(
+                      "min-h-[40px] px-3 rounded-lg font-mono text-xs font-black uppercase inline-flex items-center gap-1 cursor-pointer transition-colors",
+                      isDark
+                        ? "bg-white/[0.1] text-zinc-100 hover:bg-white/[0.16]"
+                        : "bg-black/[0.07] text-zinc-800 hover:bg-black/[0.12]",
+                    )}
+                  >
+                    <ClipboardPaste size={12} />
+                    <span>PASTE</span>
+                  </button>
+                </div>
+              </div>
+
+              {pasteHint && <p className={cn("text-xs", bodyTextCls)}>{pasteHint}</p>}
+            </div>
+          )}
 
           {/* Validation + Thumbnail + Smart PREVIEW */}
           {validation &&
             (validation.ok === false ? (
-              <div className="text-xs text-rose-500 flex items-center gap-1.5">
-                <AlertCircle size={13} className="shrink-0" />
+              <div className="text-[13px] text-rose-500 flex items-center gap-1.5 font-medium">
+                <AlertCircle size={15} className="shrink-0" />
                 <span>{validation.error}</span>
               </div>
             ) : (
               <div
                 className={cn(
-                  "rounded-xl border px-3 py-2 flex items-center justify-between gap-2.5 text-xs",
+                  "rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2.5 text-xs",
                   validation.tier === "recommended"
                     ? isDark
-                      ? "bg-purple-500/[0.08] border-purple-500/30 text-purple-100"
-                      : "bg-purple-50/80 border-purple-500/30 text-purple-950"
+                      ? "bg-purple-500/[0.08] border-purple-500/35 text-purple-100"
+                      : "bg-purple-50/85 border-purple-500/35 text-purple-950"
                     : isDark
-                      ? "bg-amber-500/10 border-amber-500/25 text-amber-200"
-                      : "bg-amber-50 border-amber-500/30 text-amber-900",
+                      ? "bg-amber-500/10 border-amber-500/30 text-amber-200"
+                      : "bg-amber-50 border-amber-500/35 text-amber-900",
                 )}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -1085,19 +1179,19 @@ export function VideoProofField({
                     />
                   )}
                   <div className="min-w-0 space-y-0.5">
-                    <div className="font-mono text-[10px] font-black uppercase tracking-wider">
+                    <div className="font-mono text-xs font-black uppercase tracking-wider">
                       {validation.platform === "youtube"
-                        ? "YouTube · Attached"
+                        ? "YouTube · Ready"
                         : validation.platform === "vimeo"
-                          ? "Vimeo · Attached"
+                          ? "Vimeo · Ready"
                           : validation.platform === "upload"
-                            ? "Direct Video · Attached"
+                            ? "Video · Ready"
                             : validation.platform === "instagram"
                               ? "Instagram · Must be Public"
                               : "Google Drive · Anyone with Link"}
                     </div>
                     {validation.notice && (
-                      <div className="text-[11px] opacity-90 leading-snug">{validation.notice}</div>
+                      <div className="text-xs opacity-90 leading-snug">{validation.notice}</div>
                     )}
                   </div>
                 </div>
@@ -1105,14 +1199,14 @@ export function VideoProofField({
                   type="button"
                   onClick={() => void handleTestPreview()}
                   disabled={isExpandingPreview}
-                  className="shrink-0 min-h-[36px] px-2.5 rounded-lg bg-black/15 hover:bg-black/25 font-mono text-[10px] font-black uppercase inline-flex items-center gap-1 cursor-pointer"
+                  className="shrink-0 min-h-[44px] px-3 rounded-lg bg-black/15 hover:bg-black/25 font-mono text-xs font-black uppercase inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   {isExpandingPreview ? (
-                    <Loader2 size={11} className="animate-spin" />
+                    <Loader2 size={12} className="animate-spin" />
                   ) : (
-                    <Play size={11} />
+                    <Play size={12} />
                   )}
-                  <span>PREVIEW</span>
+                  <span>PLAY</span>
                 </button>
               </div>
             ))}
@@ -1122,10 +1216,10 @@ export function VideoProofField({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="min-h-[32px] text-[11px] font-medium text-purple-500 hover:underline inline-flex items-center gap-1 cursor-pointer"
+              className="min-h-[44px] text-xs font-semibold text-purple-500 hover:underline inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <UploadCloud size={12} />
-              <span>Upload a video file instead</span>
+              <UploadCloud size={14} />
+              <span>Pick a video from your phone instead</span>
             </button>
           )}
 
@@ -1138,18 +1232,18 @@ export function VideoProofField({
                     type="button"
                     onClick={() => setShowTimestamp(true)}
                     className={cn(
-                      "min-h-[34px] text-[11px] font-medium inline-flex items-center gap-1.5 opacity-70 hover:opacity-100 cursor-pointer",
+                      "min-h-[44px] text-xs font-medium inline-flex items-center gap-1.5 opacity-80 hover:opacity-100 cursor-pointer",
                       bodyTextCls,
                     )}
                   >
-                    <Clock size={12} />
+                    <Clock size={14} />
                     <span>Part of a longer video? Add start time</span>
                   </button>
                 ) : (
                   <div className="flex items-center gap-2">
                     <label
                       htmlFor={`${id}-start`}
-                      className="text-xs opacity-70 whitespace-nowrap"
+                      className="text-xs font-medium opacity-80 whitespace-nowrap"
                     >
                       Starts at:
                     </label>
@@ -1168,9 +1262,9 @@ export function VideoProofField({
                         setShowTimestamp(false);
                       }}
                       aria-label="Remove start time"
-                      className="min-w-[36px] min-h-[36px] flex items-center justify-center opacity-55 hover:opacity-100 cursor-pointer"
+                      className="min-w-[44px] min-h-[44px] flex items-center justify-center opacity-65 hover:opacity-100 cursor-pointer"
                     >
-                      <X size={14} />
+                      <X size={16} />
                     </button>
                   </div>
                 )}
@@ -1183,20 +1277,20 @@ export function VideoProofField({
               <button
                 type="button"
                 onClick={() => setShowPhoneHelper((v) => !v)}
-                className="min-h-[34px] text-[11px] font-semibold text-purple-500 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                className="min-h-[44px] text-xs font-semibold text-purple-500 hover:underline inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <UploadCloud size={13} />
+                <UploadCloud size={14} />
                 <span>Only have the video on your phone?</span>
                 <ChevronDown
-                  size={13}
+                  size={14}
                   className={cn("transition-transform", showPhoneHelper && "rotate-180")}
                 />
               </button>
 
               {showPhoneHelper && (
-                <div className={cn("mt-1.5 rounded-xl border p-3 space-y-2 text-xs", surfaceCls)}>
-                  <p className={cn("text-[11px] leading-relaxed", bodyTextCls)}>
-                    Upload your raw uncut clip, then paste the link above:
+                <div className={cn("mt-1.5 rounded-xl border p-3.5 space-y-2.5 text-xs", surfaceCls)}>
+                  <p className={cn("text-[13px] leading-relaxed", bodyTextCls)}>
+                    Upload your uncut video first, then paste the link above:
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <a
@@ -1204,42 +1298,42 @@ export function VideoProofField({
                       target="_blank"
                       rel="noopener noreferrer"
                       className={cn(
-                        "min-h-[44px] rounded-lg border px-3 py-2 flex items-center justify-between gap-2 transition-colors",
+                        "min-h-[48px] rounded-lg border px-3 py-2 flex items-center justify-between gap-2 transition-colors",
                         isDark
-                          ? "border-white/[0.1] hover:bg-white/[0.05]"
-                          : "border-black/[0.1] hover:bg-black/[0.04]",
+                          ? "border-white/[0.12] hover:bg-white/[0.06]"
+                          : "border-black/[0.12] hover:bg-black/[0.04]",
                       )}
                     >
                       <div className="min-w-0">
-                        <div className="font-display text-[11px] font-black uppercase">
+                        <div className="font-display text-xs font-black uppercase">
                           YouTube Unlisted
                         </div>
-                        <div className="text-[10px] opacity-70">
+                        <div className="text-xs opacity-75">
                           Choose Unlisted (not Private)
                         </div>
                       </div>
-                      <ExternalLink size={12} className="shrink-0 opacity-60" />
+                      <ExternalLink size={14} className="shrink-0 opacity-65" />
                     </a>
                     <a
                       href={CONFIG.LINKS.DRIVE_UPLOAD}
                       target="_blank"
                       rel="noopener noreferrer"
                       className={cn(
-                        "min-h-[44px] rounded-lg border px-3 py-2 flex items-center justify-between gap-2 transition-colors",
+                        "min-h-[48px] rounded-lg border px-3 py-2 flex items-center justify-between gap-2 transition-colors",
                         isDark
-                          ? "border-white/[0.1] hover:bg-white/[0.05]"
-                          : "border-black/[0.1] hover:bg-black/[0.04]",
+                          ? "border-white/[0.12] hover:bg-white/[0.06]"
+                          : "border-black/[0.12] hover:bg-black/[0.04]",
                       )}
                     >
                       <div className="min-w-0">
-                        <div className="font-display text-[11px] font-black uppercase">
+                        <div className="font-display text-xs font-black uppercase">
                           ASR Google Drive
                         </div>
-                        <div className="text-[10px] opacity-70">
-                          Upload file → Copy file link
+                        <div className="text-xs opacity-75">
+                          Upload file → Copy link
                         </div>
                       </div>
-                      <ExternalLink size={12} className="shrink-0 opacity-60" />
+                      <ExternalLink size={14} className="shrink-0 opacity-65" />
                     </a>
                   </div>
                 </div>
@@ -1252,14 +1346,14 @@ export function VideoProofField({
       {uploadError && (
         <div
           className={cn(
-            "rounded-xl border px-3 py-2 text-xs flex items-center justify-between gap-2",
+            "rounded-xl border px-3.5 py-2.5 text-[13px] flex items-center justify-between gap-2.5",
             isDark
-              ? "bg-rose-500/10 border-rose-500/30 text-rose-200"
-              : "bg-rose-50 border-rose-500/30 text-rose-800",
+              ? "bg-rose-500/10 border-rose-500/35 text-rose-200"
+              : "bg-rose-50 border-rose-500/35 text-rose-800",
           )}
         >
-          <div className="flex items-start gap-1.5 min-w-0">
-            <AlertCircle size={13} className="shrink-0 mt-0.5 text-rose-500" />
+          <div className="flex items-start gap-2 min-w-0">
+            <AlertCircle size={15} className="shrink-0 mt-0.5 text-rose-500" />
             <span>{uploadError}</span>
           </div>
           {pendingFinalize && (
@@ -1275,18 +1369,18 @@ export function VideoProofField({
                   },
                 )
               }
-              className="shrink-0 min-h-[32px] px-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-mono text-[10px] font-black uppercase inline-flex items-center gap-1 cursor-pointer"
+              className="shrink-0 min-h-[44px] px-3 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-mono text-xs font-black uppercase inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <RotateCcw size={11} />
+              <RotateCcw size={13} />
               <span>RETRY</span>
             </button>
           )}
         </div>
       )}
 
-      {/* Compact 1-line filming reminder (prevents avoidable rejections) */}
-      <p className={cn("text-[11px] leading-snug opacity-70", bodyTextCls)}>
-        Uncut clip · Full body &amp; landing visible · No slow-mo edits
+      {/* Plain-English filming reminder */}
+      <p className={cn("text-[13px] leading-snug", bodyTextCls)}>
+        Film the whole move in one take — show the start and clean landing (no slow-mo).
       </p>
     </div>
   );

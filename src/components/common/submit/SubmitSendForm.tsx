@@ -192,8 +192,30 @@ export function SubmitSendForm({
     playerName.trim().length >= 2 &&
     !playerName.trim().includes(" ");
 
+  const step1Done = Boolean(selectedChallenge);
+  const step2Done = Boolean(sendVideoCheck?.ok);
+  const step3Done = Boolean(
+    playerName.trim().length >= 2 && (resolvedDiv === "M" || resolvedDiv === "F"),
+  );
+
+  const renderStepBadge = (num: number, done: boolean) => (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "w-5 h-5 rounded-full font-mono text-[11px] font-black inline-flex items-center justify-center shrink-0 transition-colors",
+        done
+          ? "bg-emerald-500 text-white"
+          : isDark
+            ? "bg-purple-500/20 text-purple-300"
+            : "bg-purple-100 text-purple-800",
+      )}
+    >
+      {done ? <Check size={12} strokeWidth={3} /> : num}
+    </span>
+  );
+
   return (
-    <form id="asr-send-form" onSubmit={onSubmit} className="space-y-3.5" noValidate>
+    <form id="asr-send-form" onSubmit={onSubmit} className="space-y-4" noValidate>
       {/* Hidden honeypot */}
       <input
         type="text"
@@ -206,24 +228,25 @@ export function SubmitSendForm({
         className="hidden"
       />
 
-      {/* Compact Returning-Player Identity Strip (collapses 3-step form down to 1-2 taps) */}
+      {/* Compact Returning-Player Identity Strip (collapses Step 3 down to 1 line) */}
       {showCompactIdentity && (
         <div
+          id="asr-step-player"
           className={cn(
-            "rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs",
+            "rounded-xl border px-3.5 py-2 flex items-center justify-between gap-2 text-xs",
             surfaceCls,
           )}
         >
           <div className="flex items-center gap-2 min-w-0">
-            <User size={13} className="text-purple-500 shrink-0" />
-            <span className="truncate">
-              <span className="opacity-65">Submitting as </span>
+            <User size={15} className="text-purple-500 shrink-0" />
+            <span className="truncate text-[13px]">
+              <span className="opacity-70">Submitting as </span>
               <strong className="font-semibold">
                 {exactMatchedPlayer?.region ? `${exactMatchedPlayer.region} ` : ""}
                 {playerName.trim()}
               </strong>
               {resolvedDiv ? (
-                <span className="font-mono text-[10px] opacity-65 ml-1.5">
+                <span className="font-mono text-xs opacity-70 ml-1.5">
                   {resolvedDiv === "F" ? "WOMEN" : "MEN"}
                 </span>
               ) : null}
@@ -232,7 +255,7 @@ export function SubmitSendForm({
           <button
             type="button"
             onClick={() => setEditingIdentity(true)}
-            className="shrink-0 min-h-[32px] px-2 font-mono text-[10px] font-black uppercase text-purple-500 hover:underline cursor-pointer"
+            className="shrink-0 min-h-[44px] px-2.5 font-mono text-xs font-black uppercase text-purple-500 hover:underline cursor-pointer"
           >
             SWITCH
           </button>
@@ -240,8 +263,11 @@ export function SubmitSendForm({
       )}
 
       {/* 1. Challenge */}
-      <div>
-        <label className={labelCls}>Challenge</label>
+      <div id="asr-step-challenge" className="scroll-mt-3">
+        <div className="flex items-center gap-2 mb-1.5">
+          {renderStepBadge(1, step1Done)}
+          <span className={cn(labelCls, "mb-0")}>Which Challenge?</span>
+        </div>
         {selectedChallenge ? (
           <div
             className={cn(
@@ -274,9 +300,9 @@ export function SubmitSendForm({
                   onChallengeQueryChange("");
                 }}
                 aria-label="Change challenge"
-                className="min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center hover:bg-purple-500/15 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+                className="min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center hover:bg-purple-500/15 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
               >
-                <X size={15} />
+                <X size={16} />
               </button>
             </div>
           </div>
@@ -285,26 +311,26 @@ export function SubmitSendForm({
             <div className="flex gap-2">
               <div className="relative flex-1">
                 <Search
-                  size={15}
-                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 opacity-50"
+                  size={16}
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 opacity-55"
                 />
                 <input
                   type="text"
                   value={challengeQuery}
                   onChange={(e) => onChallengeQueryChange(e.target.value)}
                   onBlur={onAutoMatchChallengeQuery}
-                  placeholder="Search challenge (e.g. DENVER 14)..."
+                  placeholder="Type challenge name (e.g. DENVER 14)..."
                   aria-label="Search challenge"
-                  className={cn(inputCls, "pl-9 pr-9")}
+                  className={cn(inputCls, "pl-9 pr-11")}
                 />
                 {challengeQuery && (
                   <button
                     type="button"
                     onClick={() => onChallengeQueryChange("")}
                     aria-label="Clear search"
-                    className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center opacity-60 hover:opacity-100 cursor-pointer"
+                    className="absolute right-0.5 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center opacity-65 hover:opacity-100 cursor-pointer"
                   >
-                    <X size={15} />
+                    <X size={16} />
                   </button>
                 )}
               </div>
@@ -350,15 +376,15 @@ export function SubmitSendForm({
                         })
                       }
                       className={cn(
-                        "min-h-[36px] px-2.5 py-1 rounded-lg border text-left text-[11px] font-display font-black uppercase tracking-wide flex items-center gap-1.5 transition-colors cursor-pointer",
+                        "min-h-[40px] px-3 py-1 rounded-lg border text-left text-xs font-display font-black uppercase tracking-wide flex items-center gap-1.5 transition-colors cursor-pointer",
                         isDark
-                          ? "bg-zinc-900 border-white/[0.1] text-zinc-200 hover:border-purple-500/50"
-                          : "bg-zinc-50 border-black/[0.1] text-zinc-800 hover:border-purple-500/50",
+                          ? "bg-zinc-900 border-white/[0.12] text-zinc-200 hover:border-purple-500/50"
+                          : "bg-zinc-50 border-black/[0.12] text-zinc-800 hover:border-purple-500/50",
                       )}
                     >
-                      <MapPin size={11} className="text-purple-500 shrink-0" />
+                      <MapPin size={12} className="text-purple-500 shrink-0" />
                       <span>{skill.name}</span>
-                      <span className="font-mono text-[10px] opacity-60 tabular-nums">
+                      <span className="font-mono text-[11px] opacity-65 tabular-nums">
                         {distKm < 1 ? `${Math.round(distKm * 1000)}m` : `${distKm.toFixed(1)}km`}
                       </span>
                     </button>
@@ -369,7 +395,7 @@ export function SubmitSendForm({
 
             {!challengeQuery && nearestChallenges.length === 0 && popularChallenges.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-mono text-[9px] font-black uppercase tracking-wider opacity-50 mr-0.5">
+                <span className="font-mono text-[10px] font-black uppercase tracking-wider opacity-60 mr-0.5">
                   POPULAR
                 </span>
                 {popularChallenges.map((skill) => {
@@ -387,10 +413,10 @@ export function SubmitSendForm({
                         })
                       }
                       className={cn(
-                        "min-h-[32px] px-2.5 py-1 rounded-lg border text-left text-[10px] font-display font-black uppercase tracking-wide transition-colors cursor-pointer",
+                        "min-h-[40px] px-3 py-1 rounded-lg border text-left text-xs font-display font-black uppercase tracking-wide transition-colors cursor-pointer",
                         isDark
-                          ? "bg-zinc-900/70 border-white/[0.08] text-zinc-300 hover:border-purple-500/50"
-                          : "bg-zinc-50 border-black/[0.08] text-zinc-700 hover:border-purple-500/50",
+                          ? "bg-zinc-900/70 border-white/[0.1] text-zinc-200 hover:border-purple-500/50"
+                          : "bg-zinc-50 border-black/[0.1] text-zinc-800 hover:border-purple-500/50",
                       )}
                     >
                       {skill.name}
@@ -401,8 +427,8 @@ export function SubmitSendForm({
             )}
 
             {!challengeQuery && capabilities.directUpload && !videoUrl && (
-              <p className={cn("text-[11px] opacity-65", bodyTextCls)}>
-                Or upload your video below to auto-match a nearby challenge.
+              <p className={cn("text-xs", bodyTextCls)}>
+                Or pick your video below — we&apos;ll match a nearby spot if your video has GPS.
               </p>
             )}
 
@@ -483,60 +509,75 @@ export function SubmitSendForm({
       </div>
 
       {/* 2. Video Proof */}
-      <VideoProofField
-        id="asr-send-video"
-        label="Video Proof"
-        value={videoUrl}
-        onChange={onVideoUrlChange}
-        uploadedClipMeta={uploadedClipMeta}
-        onUploadedClipMetaChange={onUploadedClipMetaChange}
-        startAtText={startAtText}
-        onStartAtChange={onStartAtChange}
-        validation={sendVideoCheck}
-        previewTitle={`${selectedChallenge?.name || "VIDEO"} · PREVIEW`}
-        onOpenVideo={onOpenVideo}
-        capabilities={capabilities}
-        capabilitiesLoading={capabilitiesLoading}
-        isQueuedAutoSubmit={isQueuedAutoSubmit}
-        challengeContext={selectedChallenge?.name}
-        playerContext={playerName}
-        isDark={isDark}
-        inputCls={inputCls}
-        bodyTextCls={bodyTextCls}
-        surfaceCls={surfaceCls}
-        onUploadingChange={onUploadingChange}
-        onUploadProgressChange={onUploadProgressChange}
-        onUploadErrorChange={onUploadErrorChange}
-        onVideoMetaDetected={onVideoMetaDetected}
-      />
+      <div id="asr-step-video" className="scroll-mt-3 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            {renderStepBadge(2, step2Done)}
+            <span className={cn(labelCls, "mb-0")}>Add Your Video</span>
+          </div>
+          <span className={cn("text-xs", bodyTextCls)}>
+            {capabilities.directUpload || capabilitiesLoading
+              ? "Phone video or link"
+              : "YouTube · IG · Vimeo · Drive"}
+          </span>
+        </div>
+
+        <VideoProofField
+          id="asr-send-video"
+          label="Video Proof"
+          hideLabel
+          value={videoUrl}
+          onChange={onVideoUrlChange}
+          uploadedClipMeta={uploadedClipMeta}
+          onUploadedClipMetaChange={onUploadedClipMetaChange}
+          startAtText={startAtText}
+          onStartAtChange={onStartAtChange}
+          validation={sendVideoCheck}
+          previewTitle={`${selectedChallenge?.name || "VIDEO"} · PREVIEW`}
+          onOpenVideo={onOpenVideo}
+          capabilities={capabilities}
+          capabilitiesLoading={capabilitiesLoading}
+          isQueuedAutoSubmit={isQueuedAutoSubmit}
+          challengeContext={selectedChallenge?.name}
+          playerContext={playerName}
+          isDark={isDark}
+          inputCls={inputCls}
+          bodyTextCls={bodyTextCls}
+          surfaceCls={surfaceCls}
+          onUploadingChange={onUploadingChange}
+          onUploadProgressChange={onUploadProgressChange}
+          onUploadErrorChange={onUploadErrorChange}
+          onVideoMetaDetected={onVideoMetaDetected}
+        />
+      </div>
 
       {videoMetaHint && (
-        <div className="text-[11px] text-purple-500 flex items-center gap-1.5 font-medium">
-          <Sparkles size={12} className="shrink-0" />
+        <div className="text-xs text-purple-500 flex items-center gap-1.5 font-medium">
+          <Sparkles size={14} className="shrink-0" />
           <span>{videoMetaHint}</span>
         </div>
       )}
 
       {/* 3. Player Identity (expanded only for first-time submitters or when switching) */}
       {!showCompactIdentity && (
-        <div className="relative">
+        <div id="asr-step-player" className="relative scroll-mt-3">
           <div className="flex items-center justify-between gap-2 mb-1.5">
-            <label
-              htmlFor="asr-send-player"
-              className="text-[10px] font-display font-black uppercase tracking-[0.14em] opacity-65"
-            >
-              Your Name
-            </label>
+            <div className="flex items-center gap-2">
+              {renderStepBadge(3, step3Done)}
+              <label htmlFor="asr-send-player" className={cn(labelCls, "mb-0")}>
+                Who&apos;s in the Video?
+              </label>
+            </div>
             {exactMatchedPlayer ? (
-              <span className="text-[10px] font-mono font-bold text-emerald-500">
+              <span className="text-xs font-mono font-bold text-emerald-500">
                 Matched · {exactMatchedPlayer.gender === "F" ? "WOMEN" : "MEN"}
                 {exactMatchedPlayer.region ? ` ${exactMatchedPlayer.region}` : ""}
               </span>
             ) : playerName.trim().length >= 2 ? (
-              <span className="text-[10px] font-mono opacity-65">
+              <span className={cn("text-xs font-mono", bodyTextCls)}>
                 {division
                   ? `New player · ${division === "F" ? "WOMEN" : "MEN"}`
-                  : "New player · Pick division"}
+                  : "Pick MEN or WOMEN"}
               </span>
             ) : null}
           </div>
@@ -553,7 +594,7 @@ export function SubmitSendForm({
               }}
               placeholder="First & last name (e.g. Taylor Carpenter)"
               autoComplete="name"
-              className={cn(inputCls, playerName && "pr-10")}
+              className={cn(inputCls, playerName && "pr-11")}
             />
             {playerName && (
               <button
@@ -563,9 +604,9 @@ export function SubmitSendForm({
                   setPlayerDropdownOpen(true);
                 }}
                 aria-label="Clear player name"
-                className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center opacity-55 hover:opacity-100 cursor-pointer"
+                className="absolute right-0.5 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center opacity-65 hover:opacity-100 cursor-pointer"
               >
-                <X size={15} />
+                <X size={16} />
               </button>
             )}
           </div>
@@ -629,7 +670,7 @@ export function SubmitSendForm({
                   onPickMatchedPlayer(fuzzyPlayerSuggestion);
                   setPlayerDropdownOpen(false);
                 }}
-                className="shrink-0 min-h-[32px] px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 font-mono text-[10px] font-black uppercase cursor-pointer"
+                className="shrink-0 min-h-[44px] px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 font-mono text-xs font-black uppercase cursor-pointer"
               >
                 USE
               </button>
@@ -637,7 +678,7 @@ export function SubmitSendForm({
           )}
 
           {needsFullNameNudge && (
-            <p className={cn("mt-1.5 text-[11px]", bodyTextCls)}>
+            <p className={cn("mt-1.5 text-xs", bodyTextCls)}>
               Use your first &amp; last name so all your sends stay on one profile.
             </p>
           )}
@@ -651,8 +692,8 @@ export function SubmitSendForm({
                   !division
                     ? "border-purple-500/50 bg-purple-500/[0.05]"
                     : isDark
-                      ? "bg-zinc-950 border-white/[0.08]"
-                      : "bg-zinc-100 border-black/[0.08]",
+                      ? "bg-zinc-950 border-white/[0.1]"
+                      : "bg-zinc-100 border-black/[0.1]",
                 )}
               >
                 {(["M", "F"] as const).map((div) => (
@@ -661,10 +702,10 @@ export function SubmitSendForm({
                     type="button"
                     onClick={() => onDivisionChange(div)}
                     className={cn(
-                      "min-h-[38px] rounded-lg font-mono text-[11px] font-black uppercase cursor-pointer transition-colors",
+                      "min-h-[42px] rounded-lg font-mono text-xs font-black uppercase cursor-pointer transition-colors",
                       division === div
                         ? "bg-purple-600 text-white"
-                        : "opacity-70 hover:opacity-100",
+                        : "opacity-75 hover:opacity-100",
                     )}
                   >
                     {div === "M" ? "MEN" : "WOMEN"}
@@ -690,9 +731,9 @@ export function SubmitSendForm({
           <button
             type="button"
             onClick={() => setShowDatePicker((v) => !v)}
-            className="min-h-[38px] text-[11px] font-mono font-bold uppercase tracking-wider inline-flex items-center gap-1.5 opacity-80 hover:opacity-100 cursor-pointer"
+            className="min-h-[44px] text-xs font-mono font-bold uppercase tracking-wider inline-flex items-center gap-1.5 opacity-85 hover:opacity-100 cursor-pointer"
           >
-            <Calendar size={13} className="text-purple-500" />
+            <Calendar size={14} className="text-purple-500" />
             <span>Date: {dateDisplayLabel}</span>
             <span className="text-purple-500 underline underline-offset-2">Change</span>
           </button>
@@ -700,12 +741,12 @@ export function SubmitSendForm({
           <button
             type="button"
             onClick={() => setShowOptionalFields((v) => !v)}
-            className="min-h-[38px] text-[11px] font-mono font-bold uppercase tracking-wider inline-flex items-center gap-1 opacity-70 hover:opacity-100 cursor-pointer"
+            className="min-h-[44px] text-xs font-mono font-bold uppercase tracking-wider inline-flex items-center gap-1 opacity-80 hover:opacity-100 cursor-pointer"
           >
-            <Film size={13} />
+            <Film size={14} />
             <span>Filmer / Gear</span>
             <ChevronDown
-              size={13}
+              size={14}
               className={cn("transition-transform", showOptionalFields && "rotate-180")}
             />
           </button>

@@ -76,65 +76,60 @@ export function SubmitReceiptsSection({
           return (
             <div
               key={r.sendId}
-              className={cn("rounded-xl border px-3 py-2.5 space-y-2 text-xs", surfaceCls)}
+              className={cn("rounded-xl border px-3.5 py-3 space-y-2.5 text-xs", surfaceCls)}
             >
-              <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start justify-between gap-2.5">
                 <div className="min-w-0">
-                  <div className="font-display text-xs font-black uppercase truncate">
+                  <div className="font-display text-sm font-black uppercase truncate">
                     {r.challengeName}
                   </div>
-                  <div className="text-[11px] opacity-70 truncate">
+                  <div className="text-xs opacity-75 truncate mt-0.5">
                     {r.playerName} · {r.date}
                   </div>
                   {status.state === "rejected" && (
-                    <div className="text-xs text-rose-500 mt-1 font-medium">
+                    <div className="text-[13px] text-rose-500 mt-1.5 font-medium">
                       {status.note
                         ? `Note: ${status.note}`
                         : "Clip didn't pass review. Film a clean angle and re-submit."}
                     </div>
                   )}
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <span
-                    className={cn(
-                      "font-mono text-[10px] font-black uppercase",
-                      status.state === "approved"
-                        ? "text-emerald-500"
-                        : status.state === "rejected"
-                          ? "text-rose-500"
-                          : "text-amber-500",
-                    )}
-                  >
-                    {status.state === "approved"
-                      ? "APPROVED"
+                <span
+                  className={cn(
+                    "shrink-0 font-mono text-xs font-black uppercase px-2 py-1 rounded-md",
+                    status.state === "approved"
+                      ? isDark
+                        ? "bg-emerald-500/15 text-emerald-400"
+                        : "bg-emerald-50 text-emerald-700"
                       : status.state === "rejected"
-                        ? "NEEDS RE-SUBMIT"
-                        : "PENDING"}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onRemoveReceipt(r.sendId)}
-                    aria-label={`Dismiss ${r.challengeName}`}
-                    className="min-w-[32px] min-h-[32px] flex items-center justify-center opacity-50 hover:opacity-100 cursor-pointer"
-                  >
-                    <X size={13} />
-                  </button>
-                </div>
+                        ? isDark
+                          ? "bg-rose-500/15 text-rose-400"
+                          : "bg-rose-50 text-rose-700"
+                        : isDark
+                          ? "bg-amber-500/15 text-amber-300"
+                          : "bg-amber-50 text-amber-800",
+                  )}
+                >
+                  {status.state === "approved"
+                    ? "APPROVED"
+                    : status.state === "rejected"
+                      ? "NEEDS RE-SUBMIT"
+                      : "PENDING"}
+                </span>
               </div>
 
-              {(status.state === "rejected" && onResubmitReceipt) ||
-              (status.state === "approved" && onViewApprovedChallenge) ? (
-                <div className="flex items-center justify-between gap-2 pt-0.5">
-                  <span className="font-mono text-[10px] opacity-45 tabular-nums">
-                    Ref {r.sendId}
-                  </span>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                <span className="font-mono text-xs opacity-60 tabular-nums">
+                  Tracking Code: {r.sendId}
+                </span>
+                <div className="flex items-center gap-1.5">
                   {status.state === "rejected" && onResubmitReceipt ? (
                     <button
                       type="button"
                       onClick={() => onResubmitReceipt(r)}
-                      className="min-h-[36px] px-3 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
+                      className="min-h-[44px] px-3.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-mono text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
                     >
-                      <RotateCcw size={11} />
+                      <RotateCcw size={13} />
                       <span>FIX &amp; RE-SUBMIT</span>
                     </button>
                   ) : status.state === "approved" && onViewApprovedChallenge ? (
@@ -142,22 +137,29 @@ export function SubmitReceiptsSection({
                       type="button"
                       onClick={() => onViewApprovedChallenge(r.challengeName)}
                       className={cn(
-                        "min-h-[36px] px-3 rounded-lg border font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer transition-colors",
+                        "min-h-[44px] px-3.5 rounded-lg border font-mono text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer transition-colors",
                         isDark
                           ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
                           : "border-emerald-500/35 bg-emerald-50 text-emerald-800 hover:bg-emerald-100",
                       )}
                     >
                       <span>VIEW ON BOARD</span>
-                      <ExternalLink size={11} />
+                      <ExternalLink size={12} />
                     </button>
                   ) : null}
+                  <button
+                    type="button"
+                    onClick={() => onRemoveReceipt(r.sendId)}
+                    aria-label={`Remove ${r.challengeName} from list`}
+                    className={cn(
+                      "min-w-[44px] min-h-[44px] px-2 rounded-lg flex items-center justify-center gap-1 text-xs font-mono uppercase opacity-60 hover:opacity-100 cursor-pointer",
+                      isDark ? "hover:bg-white/[0.06]" : "hover:bg-black/[0.05]",
+                    )}
+                  >
+                    <X size={15} />
+                  </button>
                 </div>
-              ) : (
-                <div className="font-mono text-[10px] opacity-40 tabular-nums">
-                  Ref {r.sendId}
-                </div>
-              )}
+              </div>
             </div>
           );
         })
@@ -167,7 +169,7 @@ export function SubmitReceiptsSection({
         <button
           type="button"
           onClick={() => setShowAll(true)}
-          className="w-full min-h-[36px] rounded-xl border border-dashed border-purple-500/30 text-[11px] font-mono font-bold uppercase text-purple-500 hover:bg-purple-500/[0.06] cursor-pointer"
+          className="w-full min-h-[44px] rounded-xl border border-dashed border-purple-500/35 text-xs font-mono font-bold uppercase text-purple-500 hover:bg-purple-500/[0.06] cursor-pointer"
         >
           Show all ({receipts.length})
         </button>
@@ -183,7 +185,7 @@ export function SubmitReceiptsSection({
           <button
             type="button"
             onClick={onBackToForm}
-            className="w-full min-h-[46px] rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-display text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            className="w-full min-h-[48px] rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-display text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <ArrowLeft size={14} />
             <span>SUBMIT A SEND</span>
@@ -198,14 +200,14 @@ export function SubmitReceiptsSection({
       <button
         type="button"
         onClick={onToggleShow}
-        className="w-full min-h-[38px] flex items-center justify-between text-[11px] font-mono font-bold uppercase tracking-wider opacity-80 hover:opacity-100 cursor-pointer"
+        className="w-full min-h-[44px] flex items-center justify-between text-xs font-mono font-bold uppercase tracking-wider opacity-85 hover:opacity-100 cursor-pointer"
       >
         <span className="inline-flex items-center gap-1.5">
-          <Clock size={12} />
+          <Clock size={14} />
           <span>YOUR SUBMISSIONS ({receipts.length})</span>
         </span>
         <ChevronDown
-          size={14}
+          size={16}
           className={cn("transition-transform", showReceipts && "rotate-180")}
         />
       </button>

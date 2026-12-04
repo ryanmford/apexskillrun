@@ -578,6 +578,35 @@ async function startServer() {
     return res.json({ ok: true, normalizedUrl: expandedUrl });
   });
 
+  const deriveUploadRequestOrigin = (req: express.Request): string | undefined => {
+    const directOrigin = typeof req.headers.origin === "string" ? req.headers.origin.trim() : "";
+    if (directOrigin && /^https?:\/\//i.test(directOrigin)) {
+      return normalizeOrigin(directOrigin) || directOrigin;
+    }
+    const referer = typeof req.headers.referer === "string" ? req.headers.referer.trim() : "";
+    if (referer) {
+      try {
+        const parsed = new URL(referer);
+        if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+          return parsed.origin;
+        }
+      } catch {
+        // ignore malformed referer
+      }
+    }
+    if (process.env.SITE_ORIGIN) {
+      return normalizeOrigin(process.env.SITE_ORIGIN) || undefined;
+    }
+    const safeHost = getSafeHostFromHeaders(
+      req.headers["x-forwarded-host"],
+      req.headers.host,
+      "apexskillrun.com",
+    );
+    const proto =
+      safeHost.startsWith("localhost") || safeHost.startsWith("127.0.0.1") ? "http" : "https";
+    return `${proto}://${safeHost}`;
+  };
+
   // Direct camera-roll video upload session init (Cloudflare R2 presigned PUT or Google Drive resumable)
   app.post("/api/submit/upload-init", submitJsonParser, async (req, res) => {
     const rl = uploadInitRateLimiter.allow(getClientIp(req));
@@ -594,7 +623,7 @@ async function startServer() {
     const sizeBytes = Number(body.sizeBytes);
     const challenge = typeof body.challenge === "string" ? body.challenge : "";
     const player = typeof body.player === "string" ? body.player : "";
-    const reqOrigin = typeof req.headers.origin === "string" ? req.headers.origin : undefined;
+    const reqOrigin = deriveUploadRequestOrigin(req);
 
     const result = await initiateDirectVideoUpload({
       contentType,
@@ -729,7 +758,7 @@ async function startServer() {
         headers: { "Content-Type": "application/json; charset=utf-8" },
         body: JSON.stringify({ ...payload, secret }),
         redirect: "follow",
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.timeout(22000),
       });
       const text = await resp.text();
       let parsed: Record<string, unknown> = {};
@@ -947,11 +976,14 @@ async function startServer() {
 
     const driveFileId = extractGoogleDriveFileId(finalVideoUrl);
     if (driveFileId) {
-      void renameGoogleDriveUploadedFile({
-        fileId: driveFileId,
-        challenge: rawChallenge,
-        player: rawPlayer,
-      }).catch(() => {});
+      await Promise.race([
+        renameGoogleDriveUploadedFile({
+          fileId: driveFileId,
+          challenge: rawChallenge,
+          player: rawPlayer,
+        }).catch(() => false),
+        new Promise((resolve) => setTimeout(resolve, 800)),
+      ]);
     }
 
     return res.json({
@@ -1115,11 +1147,14 @@ async function startServer() {
 
     const driveFileId = extractGoogleDriveFileId(finalVideoUrl);
     if (driveFileId) {
-      void renameGoogleDriveUploadedFile({
-        fileId: driveFileId,
-        challenge: assignedName,
-        player: firstSender,
-      }).catch(() => {});
+      await Promise.race([
+        renameGoogleDriveUploadedFile({
+          fileId: driveFileId,
+          challenge: assignedName,
+          player: firstSender,
+        }).catch(() => false),
+        new Promise((resolve) => setTimeout(resolve, 800)),
+      ]);
     }
 
     return res.json({

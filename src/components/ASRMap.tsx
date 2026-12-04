@@ -25,7 +25,7 @@ import {
   prefetchChallengeDetail,
   cancelPrefetchChallengeDetail,
 } from "../hooks/useASRData";
-import { cn, getSkillTierConfig } from "../lib/asr-utils";
+import { cn, getSkillRating, getSkillTierConfig } from "../lib/asr-utils";
 import { computeDistanceKm } from "../lib/geo-utils";
 import { getMapboxAccessToken, getMapboxGlStyleUrl } from "../lib/mapbox";
 import {
@@ -82,7 +82,9 @@ const LAYER_UNCLUSTERED_UPGRADE_RING = "asr-unclustered-upgrade-ring";
 const LAYER_UNCLUSTERED_CLEARED_RING = "asr-unclustered-cleared-ring";
 const LAYER_UNCLUSTERED_PIN = "asr-unclustered-pin";
 const LAYER_UNCLUSTERED_STACK_BADGE = "asr-unclustered-stack-badge";
+const LAYER_UNCLUSTERED_LABEL = "asr-unclustered-label";
 const LAYER_SELECTED_PULSE = "asr-selected-pulse";
+const LAYER_SELECTED_CENTER_DOT = "asr-selected-center-dot";
 const LAYER_USER_ACCURACY_FILL = "asr-user-accuracy-fill";
 const LAYER_USER_ACCURACY_LINE = "asr-user-accuracy-line";
 
@@ -154,6 +156,15 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       lat: number;
       lng: number;
     } | null>(null);
+    const [clusterTooltip, setClusterTooltip] = useState<{
+      x: number;
+      y: number;
+      totalChallenges: number;
+      minRating: number;
+      maxRating: number;
+      clearedChallenges: number;
+      hasPinnedPlayer: boolean;
+    } | null>(null);
 
     const activeSkillId = useAppStore((s) => s.activeSkillId);
     const setIsMapReady = useAppStore((s) => s.setIsMapReady);
@@ -171,6 +182,8 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         left: isDesktop && isSidebarOpen ? 460 : 48,
       };
     }, [isSidebarOpen]);
+    const getMapPaddingRef = useRef(getMapPadding);
+    getMapPaddingRef.current = getMapPadding;
 
     const {
       userLocation,
@@ -317,18 +330,24 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
           });
         }
 
-        // 2. Challenges GeoJSON Source (GPU-clustered)
+        // 2. Challenges GeoJSON Source (GPU-clustered with true Challenge sum)
         if (!map.getSource(SOURCE_CHALLENGES)) {
           map.addSource(SOURCE_CHALLENGES, {
             type: "geojson",
             data: cGeo,
             cluster: true,
-            clusterMaxZoom: 13,
-            clusterRadius: 46,
+            clusterMaxZoom: 11,
+            clusterRadius: 28,
+            clusterProperties: {
+              totalChallenges: ["+", ["get", "stackCount"]],
+              clearedChallenges: ["+", ["get", "clearedCount"]],
+              maxRating: ["max", ["get", "maxRating"]],
+              minRating: ["min", ["get", "minRating"]],
+            },
           });
         }
 
-        // Cluster Bubbles
+        // Cluster Bubbles (compact radii + emerald ring when 100% cleared by pinned player)
         if (!map.getLayer(LAYER_CLUSTERS)) {
           map.addLayer({
             id: LAYER_CLUSTERS,
@@ -338,18 +357,31 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             paint: {
               "circle-color":
                 theme === "dark" || isSat ? "#18181b" : "#ffffff",
-              "circle-stroke-color": "#a855f7",
-              "circle-stroke-width": 2.5,
+              "circle-stroke-color": [
+                "case",
+                [
+                  "all",
+                  [">", ["get", "clearedChallenges"], 0],
+                  [
+                    "==",
+                    ["get", "clearedChallenges"],
+                    ["coalesce", ["get", "totalChallenges"], ["get", "point_count"]],
+                  ],
+                ],
+                "#10b981",
+                "#a855f7",
+              ],
+              "circle-stroke-width": 2,
               "circle-radius": [
                 "step",
-                ["get", "point_count"],
-                17,
+                ["coalesce", ["get", "totalChallenges"], ["get", "point_count"]],
+                13,
                 10,
-                21,
+                15.5,
                 35,
-                25,
+                18,
                 100,
-                30,
+                21,
               ],
             },
           });
@@ -362,8 +394,11 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             source: SOURCE_CHALLENGES,
             filter: ["has", "point_count"],
             layout: {
-              "text-field": ["get", "point_count_abbreviated"],
-              "text-size": 12,
+              "text-field": [
+                "to-string",
+                ["coalesce", ["get", "totalChallenges"], ["get", "point_count"]],
+              ],
+              "text-size": 11,
               "text-font": ["DIN Pro Bold", "Arial Unicode MS Bold"],
               "text-allow-overlap": true,
             },
@@ -385,7 +420,17 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
               ["==", ["get", "raisesRating"], true],
             ],
             paint: {
-              "circle-radius": 14,
+              "circle-radius": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                8,
+                10,
+                13,
+                13,
+                17,
+                16,
+              ],
               "circle-color": "rgba(168, 85, 247, 0.25)",
               "circle-stroke-color": "#a855f7",
               "circle-stroke-width": 2,
@@ -405,7 +450,17 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
               ["==", ["get", "cleared"], true],
             ],
             paint: {
-              "circle-radius": 12.5,
+              "circle-radius": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                8,
+                9,
+                13,
+                11.5,
+                17,
+                14.5,
+              ],
               "circle-color": "rgba(16, 185, 129, 0.22)",
               "circle-stroke-color": "#10b981",
               "circle-stroke-width": 2,
@@ -413,7 +468,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
           });
         }
 
-        // Unclustered Tier-Colored Challenge Pin
+        // Unclustered Tier-Colored Challenge Pin (zoom-responsive sizing)
         if (!map.getLayer(LAYER_UNCLUSTERED_PIN)) {
           map.addLayer({
             id: LAYER_UNCLUSTERED_PIN,
@@ -423,19 +478,32 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             paint: {
               "circle-color": ["get", "tierColor"],
               "circle-radius": [
-                "case",
-                [">", ["get", "stackCount"], 1],
-                9.5,
-                7.5,
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                8,
+                ["case", [">", ["get", "stackCount"], 1], 7, 5],
+                13,
+                ["case", [">", ["get", "stackCount"], 1], 9, 7],
+                17,
+                ["case", [">", ["get", "stackCount"], 1], 11, 9],
               ],
               "circle-stroke-color":
                 theme === "dark" || isSat ? "#09090b" : "#ffffff",
-              "circle-stroke-width": 2.2,
+              "circle-stroke-width": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                8,
+                1.6,
+                15,
+                2.2,
+              ],
             },
           });
         }
 
-        // Stack Count Label (when 2+ challenges share the same GPS pin)
+        // Stack Count Label (when 2+ challenges share the exact same ~1m obstacle pin)
         if (!map.getLayer(LAYER_UNCLUSTERED_STACK_BADGE)) {
           map.addLayer({
             id: LAYER_UNCLUSTERED_STACK_BADGE,
@@ -458,7 +526,36 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
           });
         }
 
-        // 3. Selected / Hovered Highlight Halo
+        // High-Zoom Street/Plaza Spot Labels (auto-decluttered by Mapbox)
+        if (!map.getLayer(LAYER_UNCLUSTERED_LABEL)) {
+          map.addLayer({
+            id: LAYER_UNCLUSTERED_LABEL,
+            type: "symbol",
+            source: SOURCE_CHALLENGES,
+            minzoom: 16.5,
+            filter: ["!", ["has", "point_count"]],
+            layout: {
+              "text-field": ["get", "spotLabel"],
+              "text-size": 10.5,
+              "text-font": ["DIN Pro Bold", "Arial Unicode MS Bold"],
+              "text-offset": [0, 1.35],
+              "text-anchor": "top",
+              "text-max-width": 14,
+              "text-padding": 3,
+              "text-allow-overlap": false,
+            },
+            paint: {
+              "text-color": theme === "dark" || isSat ? "#ffffff" : "#18181b",
+              "text-halo-color":
+                theme === "dark" || isSat
+                  ? "rgba(9, 9, 11, 0.92)"
+                  : "rgba(255, 255, 255, 0.95)",
+              "text-halo-width": 1.6,
+            },
+          });
+        }
+
+        // 3. Selected / Hovered Highlight Halo + Street-Level Precision Center Dot
         if (!map.getSource(SOURCE_SELECTED)) {
           map.addSource(SOURCE_SELECTED, {
             type: "geojson",
@@ -471,11 +568,35 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             type: "circle",
             source: SOURCE_SELECTED,
             paint: {
-              "circle-radius": 17,
+              "circle-radius": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                8,
+                14,
+                14,
+                17,
+                18,
+                20,
+              ],
               "circle-color": "rgba(168, 85, 247, 0.22)",
               "circle-stroke-color":
                 theme === "dark" || isSat ? "#ffffff" : "#18181b",
               "circle-stroke-width": 2.5,
+            },
+          });
+        }
+        if (!map.getLayer(LAYER_SELECTED_CENTER_DOT)) {
+          map.addLayer({
+            id: LAYER_SELECTED_CENTER_DOT,
+            type: "circle",
+            source: SOURCE_SELECTED,
+            minzoom: 16,
+            paint: {
+              "circle-radius": 2.5,
+              "circle-color": "#ffffff",
+              "circle-stroke-color": "#09090b",
+              "circle-stroke-width": 1,
             },
           });
         }
@@ -519,7 +640,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         center: initialCenter,
         zoom: initialZoom,
         minZoom: 1.2,
-        maxZoom: 19,
+        maxZoom: 21,
         attributionControl: false,
         pitchWithRotate: true,
       });
@@ -565,8 +686,9 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         });
       });
 
-      // Cluster click -> decisive zoom jump
+      // Cluster click -> padded fitBounds across ALL leaves (never clips >100 or hides behind sidebar)
       map.on("click", LAYER_CLUSTERS, (e) => {
+        setClusterTooltip(null);
         const features = map.queryRenderedFeatures(e.point, {
           layers: [LAYER_CLUSTERS],
         });
@@ -576,9 +698,10 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         const clusterCoords = feature.geometry.coordinates as [number, number];
         const source = map.getSource(SOURCE_CHALLENGES) as mapboxgl.GeoJSONSource | undefined;
         if (!source || clusterId === undefined) return;
+        const leafLimit = Math.max(Number(feature.properties?.point_count || 0), 500);
 
         source.getClusterExpansionZoom(clusterId, (err, expansionZoom) => {
-          source.getClusterLeaves(clusterId, 100, 0, (leafErr, leaves) => {
+          source.getClusterLeaves(clusterId, leafLimit, 0, (leafErr, leaves) => {
             const leafCoords: Array<[number, number]> = [];
             if (!leafErr && Array.isArray(leaves)) {
               for (const leaf of leaves) {
@@ -588,6 +711,15 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
               }
             }
             const extent = computeClusterExtent(leafCoords);
+            const padding = getMapPaddingRef.current();
+            if (extent && (extent.spanLng >= 0.0015 || extent.spanLat >= 0.0015)) {
+              map.fitBounds(extent.bounds, {
+                padding,
+                maxZoom: 16.5,
+                duration: 550,
+              });
+              return;
+            }
             const target = resolveClusterClickCamera(
               map.getZoom(),
               err ? null : expansionZoom ?? null,
@@ -597,38 +729,69 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             map.easeTo({
               center: target.center,
               zoom: target.zoom,
+              padding,
               duration: 550,
             });
           });
         });
       });
 
-      // Unclustered pin click -> StackedSpotPicker if co-located, else inspect challenge
-      map.on("click", LAYER_UNCLUSTERED_PIN, (e) => {
-        const features = map.queryRenderedFeatures(e.point, {
-          layers: [LAYER_UNCLUSTERED_PIN],
+      // Unclustered pin or high-zoom label click -> StackedSpotPicker if co-located or fat-finger overlap on touch
+      const handleUnclusteredClick = (e: mapboxgl.MapLayerMouseEvent) => {
+        const isCoarsePointer =
+          typeof window !== "undefined" &&
+          window.matchMedia?.("(pointer: coarse)").matches;
+        const queryArea: mapboxgl.PointLike | [mapboxgl.PointLike, mapboxgl.PointLike] =
+          isCoarsePointer
+            ? [
+                [e.point.x - 6, e.point.y - 6],
+                [e.point.x + 6, e.point.y + 6],
+              ]
+            : e.point;
+        const activeLayers = [LAYER_UNCLUSTERED_PIN, LAYER_UNCLUSTERED_LABEL].filter((id) =>
+          Boolean(map.getLayer(id)),
+        );
+        const features = map.queryRenderedFeatures(queryArea, {
+          layers: activeLayers,
         });
-        const feature = features[0];
-        if (!feature) return;
-        const coordKey = String(feature.properties?.coordKey || "");
-        const stack = stacksRef.current.get(coordKey) || [];
-        if (stack.length > 1 && callbacksRef.current.onOpenStackedPicker) {
-          callbacksRef.current.onOpenStackedPicker(stack);
-        } else if (stack.length >= 1) {
-          const chosen = stack[0];
+        if (features.length === 0) return;
+
+        const seenCoordKeys = new Set<string>();
+        const collected: SkillData[] = [];
+        for (const f of features) {
+          const coordKey = String(f.properties?.coordKey || "");
+          if (!coordKey || seenCoordKeys.has(coordKey)) continue;
+          seenCoordKeys.add(coordKey);
+          const stack = stacksRef.current.get(coordKey) || [];
+          collected.push(...stack);
+        }
+
+        if (collected.length > 1 && callbacksRef.current.onOpenStackedPicker) {
+          const sorted = [...collected].sort((a, b) => {
+            const aDelta = upgradeDeltaMapRef.current?.get((a.name || "").toUpperCase()) || 0;
+            const bDelta = upgradeDeltaMapRef.current?.get((b.name || "").toUpperCase()) || 0;
+            if (aDelta > 0 && bDelta <= 0) return -1;
+            if (bDelta > 0 && aDelta <= 0) return 1;
+            return getSkillRating(b) - getSkillRating(a);
+          });
+          callbacksRef.current.onOpenStackedPicker(sorted);
+        } else if (collected.length >= 1) {
+          const chosen = collected[0];
           if (callbacksRef.current.onPinClick) {
             callbacksRef.current.onPinClick(chosen);
           } else {
             callbacksRef.current.onSkillClick?.(chosen);
           }
         }
-      });
+      };
+      map.on("click", LAYER_UNCLUSTERED_PIN, handleUnclusteredClick);
+      map.on("click", LAYER_UNCLUSTERED_LABEL, handleUnclusteredClick);
 
       // Background map click
       map.on("click", (e) => {
         const hit = map.queryRenderedFeatures(e.point, {
-          layers: [LAYER_CLUSTERS, LAYER_UNCLUSTERED_PIN].filter((id) =>
-            Boolean(map.getLayer(id)),
+          layers: [LAYER_CLUSTERS, LAYER_UNCLUSTERED_PIN, LAYER_UNCLUSTERED_LABEL].filter(
+            (id) => Boolean(map.getLayer(id)),
           ),
         });
         if (hit.length === 0) {
@@ -636,16 +799,37 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         }
       });
 
-      // Pointer cursor feedback & desktop hover tooltip
-      const setPointer = () => {
+      // Pointer cursor feedback & desktop hover tooltips (pins & clusters)
+      const updateClusterHover = (e: mapboxgl.MapLayerMouseEvent) => {
         map.getCanvas().style.cursor = "pointer";
+        const feature = e.features?.[0];
+        if (!feature) {
+          setClusterTooltip(null);
+          return;
+        }
+        const props = feature.properties || {};
+        const totalChallenges = Number(props.totalChallenges ?? props.point_count ?? 0);
+        const minRating = Number(props.minRating ?? 999);
+        const maxRating = Number(props.maxRating ?? 0);
+        const clearedChallenges = Number(props.clearedChallenges ?? 0);
+        setClusterTooltip({
+          x: e.point.x,
+          y: e.point.y,
+          totalChallenges,
+          minRating,
+          maxRating,
+          clearedChallenges,
+          hasPinnedPlayer: Boolean(clearedSetRef.current),
+        });
       };
-      const resetPointer = () => {
+      const clearClusterHover = () => {
         map.getCanvas().style.cursor = "";
+        setClusterTooltip(null);
       };
       let lastHoveredPinName = "";
       const updatePinHover = (e: mapboxgl.MapLayerMouseEvent) => {
         map.getCanvas().style.cursor = "pointer";
+        setClusterTooltip(null);
         const feature = e.features?.[0];
         if (!feature || feature.geometry.type !== "Point") {
           setHoverTooltip(null);
@@ -686,22 +870,39 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       const clearPinHover = () => {
         map.getCanvas().style.cursor = "";
         setHoverTooltip(null);
+        setClusterTooltip(null);
         if (lastHoveredPinName) {
           const prev = lastHoveredPinName;
           lastHoveredPinName = "";
           cancelPrefetchChallengeDetail(prev);
         }
       };
-      map.on("mouseenter", LAYER_CLUSTERS, setPointer);
-      map.on("mouseleave", LAYER_CLUSTERS, resetPointer);
+      map.on("mouseenter", LAYER_CLUSTERS, updateClusterHover);
+      map.on("mousemove", LAYER_CLUSTERS, updateClusterHover);
+      map.on("mouseleave", LAYER_CLUSTERS, clearClusterHover);
       map.on("mouseenter", LAYER_UNCLUSTERED_PIN, updatePinHover);
       map.on("mousemove", LAYER_UNCLUSTERED_PIN, updatePinHover);
       map.on("mouseleave", LAYER_UNCLUSTERED_PIN, clearPinHover);
+      map.on("mouseenter", LAYER_UNCLUSTERED_LABEL, updatePinHover);
+      map.on("mouseleave", LAYER_UNCLUSTERED_LABEL, clearPinHover);
       map.on("movestart", clearPinHover);
       map.on("zoomstart", clearPinHover);
 
       return () => {
         styleLoadedRef.current = false;
+        if (!programmaticCameraRef.current) {
+          try {
+            const c = map.getCenter();
+            if (c && Number.isFinite(c.lat) && Number.isFinite(c.lng)) {
+              setMapViewportRef.current({
+                center: [c.lat, c.lng],
+                zoom: map.getZoom(),
+              });
+            }
+          } catch {
+            // ignore if map is already torn down
+          }
+        }
         userMarkerRef.current?.remove();
         userMarkerRef.current = null;
         map.remove();
@@ -889,19 +1090,26 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       }
     }, [acquireLocation, cycleTrackingMode, userLocation]);
 
+    const resetView = useCallback(() => {
+      stopTracking();
+      programmaticCameraRef.current = true;
+      mapRef.current?.flyTo({
+        center: DEFAULT_WORLD_CENTER,
+        zoom: DEFAULT_WORLD_ZOOM,
+        bearing: 0,
+        pitch: 0,
+        duration: 650,
+      });
+      setMapViewportRef.current({
+        center: [DEFAULT_WORLD_CENTER[1], DEFAULT_WORLD_CENTER[0]],
+        zoom: DEFAULT_WORLD_ZOOM,
+      });
+    }, [stopTracking]);
+
     useImperativeHandle(
       ref,
       () => ({
-        resetView: () => {
-          stopTracking();
-          mapRef.current?.flyTo({
-            center: DEFAULT_WORLD_CENTER,
-            zoom: DEFAULT_WORLD_ZOOM,
-            bearing: 0,
-            pitch: 0,
-            duration: 650,
-          });
-        },
+        resetView,
         fitToChallenges,
         frameSkillAndUser: (coords: [number, number]) => {
           const map = mapRef.current;
@@ -935,7 +1143,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
           });
         },
       }),
-      [fitToChallenges, getMapPadding, locateUser, stopTracking, userLocation],
+      [fitToChallenges, getMapPadding, locateUser, resetView, userLocation],
     );
 
     const isDarkControl = theme === "dark" || mapLayerMode === "satellite";
@@ -1016,6 +1224,46 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
                 </div>
               );
             })()}
+          </div>
+        )}
+
+        {/* Desktop Cluster Hover Tooltip */}
+        {clusterTooltip && !hoverTooltip && clusterTooltip.totalChallenges > 0 && (
+          <div
+            className="hidden sm:block pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-full pb-4"
+            style={{
+              left: clusterTooltip.x,
+              top: clusterTooltip.y,
+            }}
+          >
+            <div
+              className={cn(
+                "px-2.5 py-1.5 rounded-xl border shadow-xl flex items-center gap-2 whitespace-nowrap",
+                isDarkControl
+                  ? "bg-zinc-950/95 border-white/15 text-white"
+                  : "bg-white/95 border-black/10 text-zinc-900",
+              )}
+            >
+              <span className="font-display font-black uppercase text-[11px] tracking-tight tabular-nums">
+                {clusterTooltip.totalChallenges}{" "}
+                {clusterTooltip.totalChallenges === 1 ? "CHALLENGE" : "CHALLENGES"}
+              </span>
+              {clusterTooltip.maxRating > 0 && (
+                <span className="font-mono tabular-nums text-[10px] font-bold opacity-70">
+                  {clusterTooltip.minRating < clusterTooltip.maxRating &&
+                  clusterTooltip.minRating < 999
+                    ? `LVL ${clusterTooltip.minRating}–${clusterTooltip.maxRating}`
+                    : `LVL ${clusterTooltip.maxRating}`}
+                </span>
+              )}
+              {clusterTooltip.hasPinnedPlayer && clusterTooltip.clearedChallenges > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/35 text-[9px] font-mono font-black uppercase tabular-nums">
+                  {clusterTooltip.clearedChallenges === clusterTooltip.totalChallenges
+                    ? "ALL SENT"
+                    : `${clusterTooltip.clearedChallenges}/${clusterTooltip.totalChallenges} SENT`}
+                </span>
+              )}
+            </div>
           </div>
         )}
 
@@ -1131,9 +1379,9 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
 
           <button
             type="button"
-            onClick={fitToChallenges}
-            aria-label="Fit map to visible challenges"
-            title="Fit challenges"
+            onClick={resetView}
+            aria-label="Reset map view to Denver"
+            title="Reset map view"
             className={cn(
               "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-md transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 sm:backdrop-blur-md",
               isDarkControl

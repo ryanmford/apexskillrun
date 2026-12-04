@@ -243,46 +243,109 @@ export function issueDriveUploadToken(uploadSessionId: string): string {
   return `${payload}.${sig}`;
 }
 
-export function verifyDriveUploadToken(token: string): boolean {
+export function parseAndVerifyDriveUploadToken(
+  token: string,
+): { sessionId: string } | null {
   const parts = String(token || "").split(".");
-  if (parts.length !== 3) return false;
+  if (parts.length !== 3) return null;
   const [sid, expStr, sig] = parts;
   const exp = Number(expStr);
-  if (!sid || !Number.isFinite(exp) || Date.now() > exp) return false;
+  if (!sid || !/^[a-zA-Z0-9_-]{4,64}$/.test(sid) || !Number.isFinite(exp) || Date.now() > exp) {
+    return null;
+  }
   const expected = crypto
     .createHmac("sha256", getUploadSigningSecret())
     .update(`${sid}.${expStr}`)
     .digest("hex");
   const h1 = crypto.createHash("sha256").update(sig).digest();
   const h2 = crypto.createHash("sha256").update(expected).digest();
-  return crypto.timingSafeEqual(h1, h2);
+  return crypto.timingSafeEqual(h1, h2) ? { sessionId: sid } : null;
 }
 
-async function fetchGoogleDriveAccessToken(cfg: {
-  clientId: string;
-  clientSecret: string;
-  refreshToken: string;
-}): Promise<string> {
-  const body = new URLSearchParams({
-    client_id: cfg.clientId,
-    client_secret: cfg.clientSecret,
-    refresh_token: cfg.refreshToken,
-    grant_type: "refresh_token",
-  });
-  const resp = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: body.toString(),
-    signal: AbortSignal.timeout(8000),
-  });
-  const json = (await resp.json().catch(() => ({}))) as {
-    access_token?: string;
-    error_description?: string;
-  };
-  if (!resp.ok || !json.access_token) {
-    throw new Error(json.error_description || "Failed to obtain Google Drive upload token");
+export function verifyDriveUploadToken(token: string): boolean {
+  return parseAndVerifyDriveUploadToken(token) !== null;
+}
+
+interface CachedDriveToken {
+  cacheKey: string;
+  token: string;
+  expiresAt: number;
+}
+
+let cachedDriveToken: CachedDriveToken | null = null;
+let driveTokenInFlight: Promise<string> | null = null;
+
+function invalidateGoogleDriveAccessToken(): void {
+  cachedDriveToken = null;
+}
+
+async function fetchGoogleDriveAccessToken(
+  cfg: {
+    clientId: string;
+    clientSecret: string;
+    refreshToken: string;
+  },
+  forceRefresh = false,
+): Promise<string> {
+  const cacheKey = sha256Hex(`${cfg.clientId}:${cfg.refreshToken}`);
+  const now = Date.now();
+  if (
+    !forceRefresh &&
+    cachedDriveToken &&
+    cachedDriveToken.cacheKey === cacheKey &&
+    cachedDriveToken.expiresAt > now + 30_000
+  ) {
+    return cachedDriveToken.token;
   }
-  return json.access_token;
+
+  if (!forceRefresh && driveTokenInFlight) {
+    return driveTokenInFlight;
+  }
+
+  const run = (async () => {
+    const body = new URLSearchParams({
+      client_id: cfg.clientId,
+      client_secret: cfg.clientSecret,
+      refresh_token: cfg.refreshToken,
+      grant_type: "refresh_token",
+    });
+    const resp = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: body.toString(),
+      signal: AbortSignal.timeout(8000),
+    });
+    const json = (await resp.json().catch(() => ({}))) as {
+      access_token?: string;
+      expires_in?: number;
+      error_description?: string;
+    };
+    if (!resp.ok || !json.access_token) {
+      invalidateGoogleDriveAccessToken();
+      throw new Error(json.error_description || "Failed to obtain Google Drive upload token");
+    }
+    const expiresInSec =
+      typeof json.expires_in === "number" && Number.isFinite(json.expires_in)
+        ? Math.max(120, Math.min(3600, json.expires_in))
+        : 3600;
+    // Keep 5-minute safety margin (max 50 min cached)
+    const ttlMs = Math.min(50 * 60_000, Math.max(60_000, (expiresInSec - 300) * 1000));
+    cachedDriveToken = {
+      cacheKey,
+      token: json.access_token,
+      expiresAt: Date.now() + ttlMs,
+    };
+    return json.access_token;
+  })();
+
+  driveTokenInFlight = run;
+  try {
+    return await run;
+  } finally {
+    if (driveTokenInFlight === run) {
+      driveTokenInFlight = null;
+    }
+  }
 }
 
 export async function initiateDirectVideoUpload(params: {
@@ -438,7 +501,8 @@ export async function finalizeGoogleDriveUpload(params: {
   if (!gd) {
     return { ok: false, status: 503, error: "Google Drive upload is not configured." };
   }
-  if (!verifyDriveUploadToken(params.uploadToken)) {
+  const verifiedToken = parseAndVerifyDriveUploadToken(params.uploadToken);
+  if (!verifiedToken) {
     return { ok: false, status: 403, error: "Upload session expired. Please upload again." };
   }
   const cleanFileId = String(params.fileId || "").trim();
@@ -447,20 +511,35 @@ export async function finalizeGoogleDriveUpload(params: {
   }
 
   try {
-    const accessToken = await fetchGoogleDriveAccessToken(gd);
-    // Verify the file actually lives inside our configured upload folder before sharing
-    const metaResp = await fetch(
-      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(cleanFileId)}?fields=id,parents&supportsAllDrives=true`,
-      {
-        headers: { Authorization: `Bearer ${accessToken}` },
-        signal: AbortSignal.timeout(8000),
-      },
-    );
+    let accessToken = await fetchGoogleDriveAccessToken(gd);
+    // Verify the file lives inside our configured upload folder AND matches this session's suffix
+    const fetchMeta = (token: string) =>
+      fetch(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(cleanFileId)}?fields=id,name,parents&supportsAllDrives=true`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(8000),
+        },
+      );
+    let metaResp = await fetchMeta(accessToken);
+    if (metaResp.status === 401) {
+      invalidateGoogleDriveAccessToken();
+      accessToken = await fetchGoogleDriveAccessToken(gd, true);
+      metaResp = await fetchMeta(accessToken);
+    }
     const meta = (await metaResp.json().catch(() => ({}))) as {
       id?: string;
+      name?: string;
       parents?: string[];
     };
-    if (!metaResp.ok || !Array.isArray(meta.parents) || !meta.parents.includes(gd.folderId)) {
+    const fileName = String(meta.name || "");
+    const expectedSuffixPattern = new RegExp(`_${verifiedToken.sessionId}\\.[a-z0-9]{2,5}$`, "i");
+    if (
+      !metaResp.ok ||
+      !Array.isArray(meta.parents) ||
+      !meta.parents.includes(gd.folderId) ||
+      !expectedSuffixPattern.test(fileName)
+    ) {
       return { ok: false, status: 403, error: "Uploaded file could not be verified." };
     }
 

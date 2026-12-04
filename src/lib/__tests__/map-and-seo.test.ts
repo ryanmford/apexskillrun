@@ -11,6 +11,8 @@ import {
   buildUserAccuracyGeoJson,
   computeClusterExtent,
   resolveClusterClickCamera,
+  DEFAULT_WORLD_CENTER,
+  DEFAULT_WORLD_ZOOM,
   SINGLE_PIN_ZOOM,
 } from "../../components/views/map/map-utils";
 import {
@@ -60,29 +62,44 @@ describe("Mapbox GL v3 Spatial Utilities", () => {
     expect(shortestAngleDelta(10, 350)).toBe(-20);
   });
 
-  it("stacks co-located challenges and flags Upgrade Radar & Cleared state", () => {
+  it("stacks exact co-located challenges (~1m), separates 5–10m spots, and emits cluster aggregation properties", () => {
     const s1 = makeSkill({ name: "SPOT A", points: 45, parsedCoords: [40.015, -105.2705] });
     const s2 = makeSkill({ name: "SPOT B", points: 82, parsedCoords: [40.015, -105.2705] });
+    // ~7m north of SPOT A/B — previously merged under toFixed(4), now cleanly separated
+    const sNear = makeSkill({ name: "SPOT NEAR", points: 25, parsedCoords: [40.01506, -105.2705] });
     const s3 = makeSkill({ name: "SPOT C", points: 30, parsedCoords: [39.7392, -104.9903] });
 
-    const { geojson, stacksByCoordKey } = buildChallengesGeoJson([s1, s2, s3], {
-      clearedSet: new Set(["SPOT C"]),
+    const { geojson, stacksByCoordKey } = buildChallengesGeoJson([s1, s2, sNear, s3], {
+      clearedSet: new Set(["SPOT A", "SPOT C"]),
       upgradeDeltaMap: new Map([["SPOT B", 2.45]]),
     });
 
-    expect(geojson.features.length).toBe(2);
-    expect(stacksByCoordKey.size).toBe(2);
+    expect(geojson.features.length).toBe(3);
+    expect(stacksByCoordKey.size).toBe(3);
+    expect(DEFAULT_WORLD_CENTER).toEqual([-104.9903, 39.7392]);
+    expect(DEFAULT_WORLD_ZOOM).toBe(2.2);
+    expect(SINGLE_PIN_ZOOM).toBe(17.5);
 
     const stackedFeature = geojson.features.find((f) => f.properties.stackCount === 2);
     expect(stackedFeature).toBeDefined();
     // SPOT B has positive upgrade delta so it renders on top of the stack
     expect(stackedFeature?.properties.name).toBe("SPOT B");
+    expect(stackedFeature?.properties.spotLabel).toBe("SPOT B +1");
+    expect(stackedFeature?.properties.minRating).toBe(45);
+    expect(stackedFeature?.properties.maxRating).toBe(82);
+    expect(stackedFeature?.properties.clearedCount).toBe(1);
+    expect(stackedFeature?.properties.cleared).toBe(false);
     expect(stackedFeature?.properties.raisesRating).toBe(true);
     expect(stackedFeature?.properties.ratingDelta).toBe(2.45);
-    expect(stackedFeature?.properties.cleared).toBe(false);
+
+    const nearFeature = geojson.features.find((f) => f.properties.name === "SPOT NEAR");
+    expect(nearFeature).toBeDefined();
+    expect(nearFeature?.properties.stackCount).toBe(1);
+    expect(nearFeature?.properties.spotLabel).toBe("SPOT NEAR · 25");
 
     const clearedFeature = geojson.features.find((f) => f.properties.name === "SPOT C");
     expect(clearedFeature?.properties.cleared).toBe(true);
+    expect(clearedFeature?.properties.clearedCount).toBe(1);
   });
 
   it("generates a closed geodesic accuracy polygon and handles invalid inputs", () => {

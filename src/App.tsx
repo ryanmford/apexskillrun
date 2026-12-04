@@ -300,6 +300,7 @@ function MainAppContent({
   };
   const inspectorData = inspectorDataObj.current;
   const setActiveSkillId = useAppStore((s) => s.setActiveSkillId);
+  const triggerMapReset = useAppStore((s) => s.triggerMapReset);
 
   const isChallengeInspectorOpen = inspectorData?.type === "challenge";
   const prevChallengeInspectorOpenRef = React.useRef(isChallengeInspectorOpen);
@@ -341,6 +342,15 @@ function MainAppContent({
         !backgroundLocation.search &&
         !inspectorData;
 
+      if (v === "challenges" && view === "challenges") {
+        triggerMapReset();
+        if (isSameRoot) {
+          return;
+        }
+        navigate(targetPath);
+        return;
+      }
+
       if (isSameRoot) {
         scrollToTopSmooth();
         return;
@@ -349,7 +359,14 @@ function MainAppContent({
       navigate(targetPath);
       window.scrollTo({ top: 0, behavior: "instant" });
     },
-    [navigate, backgroundLocation.pathname, backgroundLocation.search, inspectorData],
+    [
+      navigate,
+      backgroundLocation.pathname,
+      backgroundLocation.search,
+      inspectorData,
+      view,
+      triggerMapReset,
+    ],
   );
 
   const inspectorScrollKey = inspectorData

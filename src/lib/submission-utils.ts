@@ -328,6 +328,7 @@ export interface LocalSubmissionReceipt {
   videoUrl: string;
   submittedAt: number;
   provisional?: boolean;
+  hadPriorSend?: boolean;
   city?: string;
   country?: string;
 }
@@ -1009,7 +1010,13 @@ export function resolveReceiptStatus(
   if (entry?.status === "rejected") {
     return { state: "rejected", note: entry.note };
   }
-  if (entry?.status === "approved" || isVerifiedInSkillRecords) {
+  if (entry?.status === "approved") {
+    return { state: "approved" };
+  }
+  if (entry?.status === "pending") {
+    return { state: "pending" };
+  }
+  if (!receipt.hadPriorSend && isVerifiedInSkillRecords) {
     return { state: "approved" };
   }
   return { state: "pending" };

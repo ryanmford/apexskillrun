@@ -9,6 +9,7 @@ import {
   buildSisterAppUrl,
   getSetterLevel,
   getSkillTierConfig,
+  toggleRatingTierParam,
   isQualifiedAthlete,
   buildAuditPostTemplate,
   prefersReducedMotion,
@@ -57,13 +58,27 @@ describe("ASR Scoring, Rating & Upgrade Threshold Math", () => {
     expect(isQualifiedAthlete({ challenges: 12 })).toBe(true);
   });
 
-  it("maps 5-tier Challenge LVL scale accurately", () => {
+  it("maps 5-tier Challenge LVL scale accurately at exact boundaries", () => {
     expect(getSkillTierConfig(0).tierName).toBe("UNRATED");
-    expect(getSkillTierConfig(10).tierName).toBe("ENTRY");
-    expect(getSkillTierConfig(35).tierName).toBe("CORE");
-    expect(getSkillTierConfig(50).tierName).toBe("SOLID");
-    expect(getSkillTierConfig(75).tierName).toBe("HARD");
-    expect(getSkillTierConfig(95).tierName).toBe("APEX");
+    expect(getSkillTierConfig(1).id).toBe("1-19");
+    expect(getSkillTierConfig(19).tierName).toBe("ENTRY");
+    expect(getSkillTierConfig(20).id).toBe("20-39");
+    expect(getSkillTierConfig(20).tierName).toBe("CORE");
+    expect(getSkillTierConfig(39).tierName).toBe("CORE");
+    expect(getSkillTierConfig(40).id).toBe("40-59");
+    expect(getSkillTierConfig(40).tierName).toBe("SOLID");
+    expect(getSkillTierConfig(59).tierName).toBe("SOLID");
+    expect(getSkillTierConfig(60).id).toBe("60-79");
+    expect(getSkillTierConfig(60).tierName).toBe("HARD");
+    expect(getSkillTierConfig(79).tierName).toBe("HARD");
+    expect(getSkillTierConfig(80).id).toBe("80-100");
+    expect(getSkillTierConfig(80).tierName).toBe("APEX");
+    expect(getSkillTierConfig(100).tierName).toBe("APEX");
+
+    // Multi-select toggling & legacy URL param normalization
+    expect(toggleRatingTierParam("all", "80-100")).toBe("80-100");
+    expect(toggleRatingTierParam("81-100", "80-100")).toBe("all");
+    expect(toggleRatingTierParam("1-20,61-80", "20-39")).toBe("1-19,20-39,60-79");
   });
 
   it("enforces Setter Certification Level thresholds", () => {

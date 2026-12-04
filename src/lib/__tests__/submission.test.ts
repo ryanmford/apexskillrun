@@ -11,6 +11,7 @@ import {
   isLikelyGoogleMapsLink,
   isValidSubmissionDate,
   parseAndFormatCoordinates,
+  resolveReceiptStatus,
   sanitizeSheetCell,
   suggestNextCityChallengeName,
   summarizeReceipts,
@@ -22,6 +23,7 @@ import {
   getDirectUploadCapabilities,
   initiateDirectVideoUpload,
   issueDriveUploadToken,
+  parseAndVerifyDriveUploadToken,
   resolveVideoMimeAndExt,
   verifyDriveUploadToken,
 } from "../direct-upload";
@@ -252,6 +254,34 @@ describe("submission-utils validation & security helpers", () => {
       approved: 2,
       rejected: 1,
     });
+
+    // Regression: re-submission for an already-sent challenge must stay PENDING even when
+    // player already appears in historical skill records!
+    const resubReceipt: LocalSubmissionReceipt = {
+      sendId: "SND-RESUB1",
+      kind: "send",
+      challengeName: "DENVER 1",
+      playerName: "Returning Athlete",
+      division: "M",
+      date: "2026-12-04",
+      videoUrl: "https://youtube.com/shorts/LS8PR7rTSxk",
+      submittedAt: Date.now(),
+      hadPriorSend: true,
+    };
+    expect(
+      resolveReceiptStatus(resubReceipt, { "SND-RESUB1": { status: "pending" } }, true),
+    ).toEqual({ state: "pending" });
+    expect(resolveReceiptStatus(resubReceipt, {}, true)).toEqual({ state: "pending" });
+    expect(
+      resolveReceiptStatus(resubReceipt, { "SND-RESUB1": { status: "approved" } }, true),
+    ).toEqual({ state: "approved" });
+    expect(
+      resolveReceiptStatus(
+        { ...resubReceipt, hadPriorSend: undefined },
+        { "SND-RESUB1": { status: "pending" } },
+        true,
+      ),
+    ).toEqual({ state: "pending" });
   });
 
   it("generates AWS SigV4 presigned R2 PUT URLs, rejects invalid MIME/size, and validates HMAC Drive tokens", async () => {
@@ -287,11 +317,14 @@ describe("submission-utils validation & security helpers", () => {
     });
     expect(tooBig.ok).toBe(false);
 
-    // HMAC Drive upload token verification
+    // HMAC Drive upload token verification & sessionId extraction
     const validToken = issueDriveUploadToken("sess12345");
     expect(verifyDriveUploadToken(validToken)).toBe(true);
+    expect(parseAndVerifyDriveUploadToken(validToken)).toEqual({ sessionId: "sess12345" });
     expect(verifyDriveUploadToken(`${validToken}tamper`)).toBe(false);
+    expect(parseAndVerifyDriveUploadToken(`${validToken}tamper`)).toBeNull();
     expect(verifyDriveUploadToken("bad.token")).toBe(false);
+    expect(parseAndVerifyDriveUploadToken("bad.token")).toBeNull();
 
     // Capabilities always expose publicOrigin field cleanly
     const caps = getDirectUploadCapabilities();

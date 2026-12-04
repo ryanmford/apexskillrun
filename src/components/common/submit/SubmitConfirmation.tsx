@@ -59,24 +59,24 @@ export function SubmitConfirmation({
           ) : null}
         </div>
 
-        <p className={cn("text-xs leading-relaxed pt-1", bodyTextCls)}>
+        <p className={cn("text-[13px] leading-relaxed pt-1", bodyTextCls)}>
           {confirmation.kind === "challenge" ? (
             <>
               Your challenge and 1st send are in the queue. An admin reviews new submissions—usually
-              within <strong className={isDark ? "text-zinc-200" : "text-zinc-900"}>24–48 hours</strong>.
+              within <strong className={isDark ? "text-zinc-100" : "text-zinc-900"}>24–48 hours</strong>.
               Once approved, it goes live on the map and board automatically. No other steps needed.
             </>
           ) : (
             <>
               Your send is in the queue. An admin reviews new clips—usually within{" "}
-              <strong className={isDark ? "text-zinc-200" : "text-zinc-900"}>24–48 hours</strong>.
+              <strong className={isDark ? "text-zinc-100" : "text-zinc-900"}>24–48 hours</strong>.
               Once approved, it goes live on the board automatically. No other steps needed.
             </>
           )}
         </p>
 
-        <div className="font-mono text-[10px] opacity-45 tabular-nums">
-          Ref {confirmation.sendId}
+        <div className={cn("font-mono text-xs tabular-nums", bodyTextCls)}>
+          Tracking Code: {confirmation.sendId}
         </div>
       </div>
 
@@ -86,10 +86,10 @@ export function SubmitConfirmation({
           type="button"
           onClick={onSubmitAnother}
           className={cn(
-            "min-h-[46px] rounded-xl border px-3 font-mono text-[11px] font-black uppercase tracking-wider cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+            "min-h-[48px] rounded-xl border px-3 font-mono text-xs font-black uppercase tracking-wider cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
             isDark
-              ? "border-white/[0.12] text-zinc-200 hover:bg-white/[0.05]"
-              : "border-black/[0.12] text-zinc-800 hover:bg-black/[0.04]",
+              ? "border-white/[0.14] text-zinc-200 hover:bg-white/[0.06]"
+              : "border-black/[0.14] text-zinc-800 hover:bg-black/[0.04]",
           )}
         >
           SUBMIT ANOTHER
@@ -97,21 +97,21 @@ export function SubmitConfirmation({
         <button
           type="button"
           onClick={onDone}
-          className="min-h-[46px] rounded-xl bg-purple-600 hover:bg-purple-500 text-white px-3 font-display text-xs font-black uppercase tracking-wider cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+          className="min-h-[48px] rounded-xl bg-purple-600 hover:bg-purple-500 text-white px-3 font-display text-xs font-black uppercase tracking-wider cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
         >
           DONE
         </button>
       </div>
 
       {/* Optional Community Share Card */}
-      <div className={cn("rounded-2xl border p-3.5 space-y-2.5", surfaceCls)}>
+      <div className={cn("rounded-2xl border p-3.5 space-y-3", surfaceCls)}>
         <div className="flex items-start gap-2.5">
-          <MessageSquare size={15} className="text-purple-500 shrink-0 mt-0.5" />
-          <div className="space-y-0.5">
-            <div className="text-[11px] font-display font-black uppercase tracking-wider">
+          <MessageSquare size={16} className="text-purple-500 shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <div className="text-xs font-display font-black uppercase tracking-wider">
               Optional · Share in Apex Skool
             </div>
-            <p className={cn("text-xs leading-snug", bodyTextCls)}>
+            <p className={cn("text-[13px] leading-snug", bodyTextCls)}>
               {confirmation.kind === "challenge"
                 ? "Want community input on the Level rating or to invite local players to try your spot? Tap below — your details copy automatically."
                 : "Want faster eyes on your clip, line feedback, or local training partners? Tap below — your details copy automatically."}
@@ -126,32 +126,32 @@ export function SubmitConfirmation({
             rel="noopener noreferrer"
             onClick={() => onCopySkoolPost("open")}
             className={cn(
-              "flex-1 min-h-[40px] rounded-xl border px-3 font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors",
+              "flex-1 min-h-[44px] rounded-xl border px-3 font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors",
               isDark
                 ? "border-purple-500/35 bg-purple-500/10 text-purple-200 hover:bg-purple-500/20"
                 : "border-purple-500/35 bg-purple-50 text-purple-800 hover:bg-purple-100",
             )}
           >
-            {copiedAction === "open" ? <Check size={12} /> : <Copy size={12} />}
+            {copiedAction === "open" ? <Check size={14} /> : <Copy size={14} />}
             <span>
               {copiedAction === "open" ? "COPIED · OPENING SKOOL" : "COPY & SHARE IN SKOOL"}
             </span>
-            <ExternalLink size={11} />
+            <ExternalLink size={12} />
           </a>
 
           <button
             type="button"
             onClick={() => onCopySkoolPost("copy")}
             className={cn(
-              "min-h-[40px] rounded-xl border px-3 font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer",
+              "min-h-[44px] px-3.5 rounded-xl border font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer",
               copiedAction === "copy"
                 ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-500"
                 : isDark
-                  ? "border-white/[0.1] text-zinc-300 hover:bg-white/[0.05]"
-                  : "border-black/[0.1] text-zinc-700 hover:bg-black/[0.04]",
+                  ? "border-white/[0.12] text-zinc-200 hover:bg-white/[0.06]"
+                  : "border-black/[0.12] text-zinc-700 hover:bg-black/[0.04]",
             )}
           >
-            {copiedAction === "copy" ? <Check size={12} /> : <Copy size={12} />}
+            {copiedAction === "copy" ? <Check size={14} /> : <Copy size={14} />}
             <span>{copiedAction === "copy" ? "COPIED" : "COPY"}</span>
           </button>
         </div>

@@ -44,6 +44,7 @@ export const ASRNavDock = React.memo(
     const setIsKeyboardOpen = useAppStore((s) => s.setIsKeyboardOpen);
     const isMapInspectorOpen = useAppStore((s) => s.isMapInspectorOpen);
     const triggerRefresh = useDataStore((s) => s.triggerRefresh);
+    const triggerMapReset = useAppStore((s) => s.triggerMapReset);
     const openSubmitModal = useAppStore((s) => s.openSubmitModal);
 
     const [optimisticView, setOptimisticView] = useState(currentView);
@@ -229,7 +230,7 @@ export const ASRNavDock = React.memo(
                     if (currentActiveId === item.id) {
                       if (item.id === "challenges") {
                         setIsCompact(false);
-                        triggerRefresh();
+                        triggerMapReset();
                         return;
                       }
                       scrollToTopSmooth();

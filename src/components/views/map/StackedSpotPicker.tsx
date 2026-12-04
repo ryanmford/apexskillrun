@@ -1,5 +1,5 @@
 import React, { useRef } from "react";
-import { X, CheckCircle2, ChevronRight, MapPin } from "lucide-react";
+import { X, CheckCircle2, ChevronRight, MapPin, Navigation } from "lucide-react";
 import type { SkillData } from "../../../types";
 import { cn, getSkillRating, getSkillTierConfig, formatLocation } from "../../../lib/asr-utils";
 import { useModalBehavior } from "../../../hooks/useModalBehavior";
@@ -88,7 +88,7 @@ export const StackedSpotPicker = React.memo(
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-purple-500">
                   <MapPin size={12} className="shrink-0" />
-                  <span>{challenges.length} Challenges At This Spot</span>
+                  <span>{challenges.length} Challenges Here</span>
                 </div>
                 <div className="text-xs font-bold opacity-65 truncate mt-0.5">
                   {spotLocation}
@@ -125,54 +125,88 @@ export const StackedSpotPicker = React.memo(
               const isCleared = Boolean(clearedSet?.has(upper));
               const delta = upgradeDeltaMap?.get(upper) || 0;
               const sends = Number(c.totalAllTimeRuns || c.totalRuns || 0);
+              const coords = c.parsedCoords;
+              const directionsUrl =
+                Array.isArray(coords) &&
+                coords.length === 2 &&
+                Number.isFinite(coords[0]) &&
+                Number.isFinite(coords[1])
+                  ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${coords[0]},${coords[1]}`)}&travelmode=walking`
+                  : null;
 
               return (
-                <button
+                <div
                   key={c.name}
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onSelect(c);
-                  }}
                   className={cn(
-                    "w-full min-h-[54px] px-4 py-2.5 flex items-center justify-between gap-3 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-inset",
+                    "w-full flex items-center transition-colors",
                     theme === "dark"
-                      ? "hover:bg-white/[0.04] active:bg-white/[0.07]"
-                      : "hover:bg-black/[0.03] active:bg-black/[0.05]",
+                      ? "hover:bg-white/[0.04]"
+                      : "hover:bg-black/[0.03]",
                   )}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className="w-8 h-8 rounded-lg flex items-center justify-center font-mono text-xs font-black text-white shrink-0"
-                      style={{ backgroundColor: tier.pinHex }}
-                    >
-                      {lvl > 0 ? lvl : "--"}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-sm font-black uppercase tracking-tight truncate">
-                          {c.name}
-                        </span>
-                        {isCleared && (
-                          <CheckCircle2
-                            size={14}
-                            className="text-emerald-500 shrink-0"
-                            aria-label="Cleared"
-                          />
-                        )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onSelect(c);
+                    }}
+                    className={cn(
+                      "flex-1 min-w-0 min-h-[54px] pl-4 pr-2 py-2.5 flex items-center justify-between gap-3 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-inset cursor-pointer",
+                      theme === "dark"
+                        ? "active:bg-white/[0.07]"
+                        : "active:bg-black/[0.05]",
+                    )}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className="w-8 h-8 rounded-lg flex items-center justify-center font-mono text-xs font-black text-white shrink-0"
+                        style={{ backgroundColor: tier.pinHex }}
+                      >
+                        {lvl > 0 ? lvl : "--"}
                       </div>
-                      <div className="text-[11px] font-mono tabular-nums opacity-60">
-                        {sends} {sends === 1 ? "send" : "sends"}
-                        {delta > 0 && (
-                          <span className="ml-2 text-purple-500 font-black opacity-100">
-                            +{delta.toFixed(2)} Rating
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-sm font-black uppercase tracking-tight truncate">
+                            {c.name}
                           </span>
-                        )}
+                          {isCleared && (
+                            <CheckCircle2
+                              size={14}
+                              className="text-emerald-500 shrink-0"
+                              aria-label="Cleared"
+                            />
+                          )}
+                        </div>
+                        <div className="text-[11px] font-mono tabular-nums opacity-60">
+                          {sends} {sends === 1 ? "send" : "sends"}
+                          {delta > 0 && (
+                            <span className="ml-2 text-purple-500 font-black opacity-100">
+                              +{delta.toFixed(2)} Rating
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  <ChevronRight size={16} className="opacity-40 shrink-0" />
-                </button>
+                    <ChevronRight size={16} className="opacity-40 shrink-0" />
+                  </button>
+                  {directionsUrl && (
+                    <a
+                      href={directionsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Walking directions to ${c.name}`}
+                      title="Walking directions in Google Maps"
+                      className={cn(
+                        "min-w-[44px] min-h-[44px] mr-2 rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                        theme === "dark"
+                          ? "text-zinc-400 hover:text-purple-400 hover:bg-purple-500/15"
+                          : "text-zinc-500 hover:text-purple-700 hover:bg-purple-500/10",
+                      )}
+                    >
+                      <Navigation size={15} strokeWidth={2.3} />
+                    </a>
+                  )}
+                </div>
               );
             })}
           </div>

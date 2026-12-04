@@ -182,6 +182,21 @@ function normalizeKey_(str) {
 function isKnownRosterPlayer_(ss, playerName) {
   var target = normalizeKey_(playerName);
   if (!target) return true;
+
+  var cacheKey = "asr_roster_keys_v1";
+  var cache = null;
+  try {
+    cache = CacheService.getScriptCache();
+    var cached = cache.get(cacheKey);
+    if (cached) {
+      return cached.indexOf("|" + target + "|") !== -1;
+    }
+  } catch (_err) {
+    cache = null;
+  }
+
+  var seen = {};
+  var keys = [];
   var gids = [MENS_SHEET_GID, WOMENS_SHEET_GID];
   for (var g = 0; g < gids.length; g++) {
     var sheet = getSheetByIdOrName_(ss, gids[g], g === 0 ? "MENS" : "WOMENS");
@@ -193,11 +208,28 @@ function isKnownRosterPlayer_(ss, playerName) {
     var vals = sheet.getRange(2, 1, lastRow - 1, maxCols).getDisplayValues();
     for (var r = 0; r < vals.length; r++) {
       for (var c = 0; c < vals[r].length; c++) {
-        if (normalizeKey_(vals[r][c]) === target) return true;
+        var norm = normalizeKey_(vals[r][c]);
+        if (norm && !seen[norm]) {
+          seen[norm] = true;
+          keys.push(norm);
+        }
       }
     }
   }
-  return false;
+
+  if (cache && keys.length > 0) {
+    try {
+      var serialized = "|" + keys.join("|") + "|";
+      // Apps Script CacheService has a 100KB per-value cap
+      if (serialized.length < 90000) {
+        cache.put(cacheKey, serialized, 600);
+      }
+    } catch (_err) {
+      // ignore cache put errors
+    }
+  }
+
+  return Boolean(seen[target]);
 }
 
 function isAllowedVideoUrl_(rawUrl) {
@@ -206,7 +238,7 @@ function isAllowedVideoUrl_(rawUrl) {
   var hostMatch = u.match(/^https:\/\/([^/?#]+)/i);
   if (!hostMatch || !hostMatch[1]) return false;
   var host = hostMatch[1].toLowerCase().replace(/^www\./, "").replace(/^m\./, "");
-  return (
+  if (
     host === "youtube.com" ||
     host === "youtu.be" ||
     host === "youtube-nocookie.com" ||
@@ -214,7 +246,23 @@ function isAllowedVideoUrl_(rawUrl) {
     host === "player.vimeo.com" ||
     host === "instagram.com" ||
     host === "drive.google.com"
-  );
+  ) {
+    return true;
+  }
+
+  // Optional direct-upload public origin (e.g., Cloudflare R2 custom domain)
+  var uploadOrigin = getProp_("UPLOAD_PUBLIC_ORIGIN", "").replace(/\/+$/, "").toLowerCase();
+  if (uploadOrigin && /^https:\/\//i.test(uploadOrigin)) {
+    var lowerUrl = u.toLowerCase();
+    if (
+      lowerUrl.indexOf(uploadOrigin + "/") === 0 &&
+      /\.(mp4|mov|webm|m4v)(\?.*)?$/i.test(lowerUrl)
+    ) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 function checkGlobalRateLimit_() {

@@ -4,6 +4,7 @@ import {
   computeActivityStreaks,
   getSkillTierConfig,
   parseCalendarDate,
+  type SkillRatingTierId,
 } from "../../lib/asr-utils";
 import { ThemeContext } from "../../theme-context";
 import { ASREmptyState } from "../common/ASREmptyState";
@@ -29,13 +30,18 @@ interface WeekBucket {
   tierCounts: Record<string, number>;
 }
 
-const TIER_META = [
-  { id: "1-20", label: "ENTRY", dot: "bg-emerald-500", color: "text-emerald-500" },
-  { id: "21-40", label: "CORE", dot: "bg-sky-500", color: "text-sky-500" },
-  { id: "41-60", label: "SOLID", dot: "bg-amber-500", color: "text-amber-500" },
-  { id: "61-80", label: "HARD", dot: "bg-rose-500", color: "text-rose-500" },
-  { id: "81-100", label: "APEX", dot: "bg-purple-500", color: "text-purple-500" },
-] as const;
+const TIER_META: ReadonlyArray<{
+  id: SkillRatingTierId;
+  label: string;
+  dot: string;
+  color: string;
+}> = [
+  { id: "1-19", label: "ENTRY", dot: "bg-emerald-500", color: "text-emerald-500" },
+  { id: "20-39", label: "CORE", dot: "bg-sky-500", color: "text-sky-500" },
+  { id: "40-59", label: "SOLID", dot: "bg-amber-500", color: "text-amber-500" },
+  { id: "60-79", label: "HARD", dot: "bg-rose-500", color: "text-rose-500" },
+  { id: "80-100", label: "APEX", dot: "bg-purple-500", color: "text-purple-500" },
+];
 
 export const ASRWeeklyActivityChart = ({
   sends,

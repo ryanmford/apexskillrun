@@ -978,7 +978,7 @@ export const parseSkillDifficulty = (diff: string): string => {
   return diff;
 };
 
-export type SkillRatingTierId = "1-20" | "21-40" | "41-60" | "61-80" | "81-100";
+export type SkillRatingTierId = "1-19" | "20-39" | "40-59" | "60-79" | "80-100";
 
 export interface SkillRatingTierConfig {
   id: SkillRatingTierId;
@@ -997,7 +997,7 @@ export interface SkillRatingTierConfig {
 }
 
 export const UNRATED_SKILL_TIER: SkillRatingTierConfig = {
-  id: "1-20",
+  id: "1-19",
   label: "UNRATED",
   tierName: "UNRATED",
   min: 0,
@@ -1014,11 +1014,11 @@ export const UNRATED_SKILL_TIER: SkillRatingTierConfig = {
 
 export const SKILL_RATING_TIERS: SkillRatingTierConfig[] = [
   {
-    id: "1-20",
-    label: "1–20",
+    id: "1-19",
+    label: "1–19",
     tierName: "ENTRY",
     min: 1,
-    max: 20,
+    max: 19,
     dotCls: "bg-emerald-400",
     textDarkCls: "text-emerald-400",
     textLightCls: "text-emerald-600",
@@ -1029,11 +1029,11 @@ export const SKILL_RATING_TIERS: SkillRatingTierConfig[] = [
     pinHex: "#10b981",
   },
   {
-    id: "21-40",
-    label: "21–40",
+    id: "20-39",
+    label: "20–39",
     tierName: "CORE",
-    min: 21,
-    max: 40,
+    min: 20,
+    max: 39,
     dotCls: "bg-sky-400",
     textDarkCls: "text-sky-400",
     textLightCls: "text-sky-600",
@@ -1044,11 +1044,11 @@ export const SKILL_RATING_TIERS: SkillRatingTierConfig[] = [
     pinHex: "#0ea5e9",
   },
   {
-    id: "41-60",
-    label: "41–60",
+    id: "40-59",
+    label: "40–59",
     tierName: "SOLID",
-    min: 41,
-    max: 60,
+    min: 40,
+    max: 59,
     dotCls: "bg-amber-400",
     textDarkCls: "text-amber-400",
     textLightCls: "text-amber-600",
@@ -1059,11 +1059,11 @@ export const SKILL_RATING_TIERS: SkillRatingTierConfig[] = [
     pinHex: "#f59e0b",
   },
   {
-    id: "61-80",
-    label: "61–80",
+    id: "60-79",
+    label: "60–79",
     tierName: "HARD",
-    min: 61,
-    max: 80,
+    min: 60,
+    max: 79,
     dotCls: "bg-rose-500",
     textDarkCls: "text-rose-400",
     textLightCls: "text-rose-600",
@@ -1074,10 +1074,10 @@ export const SKILL_RATING_TIERS: SkillRatingTierConfig[] = [
     pinHex: "#f43f5e",
   },
   {
-    id: "81-100",
-    label: "81–100",
+    id: "80-100",
+    label: "80–100",
     tierName: "APEX",
-    min: 81,
+    min: 80,
     max: 100,
     dotCls: "bg-purple-500",
     textDarkCls: "text-purple-400",
@@ -1105,10 +1105,10 @@ export const getSkillRating = (skill?: { points?: number | string; difficulty?: 
 export const getSkillTierConfig = (rating: number): SkillRatingTierConfig => {
   const r = Math.round(rating);
   if (r <= 0) return UNRATED_SKILL_TIER;
-  if (r <= 20) return SKILL_RATING_TIERS[0];
-  if (r <= 40) return SKILL_RATING_TIERS[1];
-  if (r <= 60) return SKILL_RATING_TIERS[2];
-  if (r <= 80) return SKILL_RATING_TIERS[3];
+  if (r <= 19) return SKILL_RATING_TIERS[0];
+  if (r <= 39) return SKILL_RATING_TIERS[1];
+  if (r <= 59) return SKILL_RATING_TIERS[2];
+  if (r <= 79) return SKILL_RATING_TIERS[3];
   return SKILL_RATING_TIERS[4];
 };
 
@@ -1135,10 +1135,21 @@ export const parseRatingRangesList = (param: string | null | undefined): { min: 
   return ranges;
 };
 
+const LEGACY_RATING_TIER_MAP: Record<string, SkillRatingTierId> = {
+  "1-20": "1-19",
+  "21-40": "20-39",
+  "41-60": "40-59",
+  "61-80": "60-79",
+  "81-100": "80-100",
+};
+
 export const toggleRatingTierParam = (currentParam: string | null | undefined, clickedTierId: SkillRatingTierId): string => {
-  const allTierIds: SkillRatingTierId[] = ["1-20", "21-40", "41-60", "61-80", "81-100"];
+  const allTierIds: SkillRatingTierId[] = ["1-19", "20-39", "40-59", "60-79", "80-100"];
   const currentParts = (currentParam && currentParam !== "all" ? currentParam.split(",") : [])
-    .map(s => s.trim())
+    .map(s => {
+      const trimmed = s.trim();
+      return LEGACY_RATING_TIER_MAP[trimmed] || trimmed;
+    })
     .filter((s): s is SkillRatingTierId => allTierIds.includes(s as SkillRatingTierId));
 
   const nextSet = new Set<SkillRatingTierId>(currentParts);
