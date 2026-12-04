@@ -17,6 +17,7 @@ import {
   getMapboxGlStyleUrl,
 } from "../../../lib/mapbox";
 import {
+  createTimeoutSignal,
   extractCoordsFromMapsUrl,
   extractFirstUrlFromText,
   getSubmitApiUrl,
@@ -90,20 +91,31 @@ export function SpotPinPicker({
   const mapInstanceRef = useRef<{
     remove: () => void;
     flyTo: (opts: { center: [number, number]; zoom?: number }) => void;
+    getZoom: () => number;
+    setStyle: (style: string) => void;
   } | null>(null);
   const mapboxglModuleRef = useRef<typeof import("mapbox-gl").default | null>(null);
   const markerRef = useRef<{ setLngLat: (lngLat: [number, number]) => void } | null>(null);
   const nearbyMarkersRef = useRef<Array<{ remove: () => void }>>([]);
   const geocodeTimerRef = useRef<number | null>(null);
+  const geocodeAbortRef = useRef<AbortController | null>(null);
+  const geocodeSeqRef = useRef(0);
+  const skipNextFlyToRef = useRef(false);
+  const currentGlStyleRef = useRef<string>("");
+  const coordsInputRef = useRef<HTMLInputElement | null>(null);
   const onApplyRef = useRef(onApplyCoordsAndGeocode);
   onApplyRef.current = onApplyCoordsAndGeocode;
 
   const parsedCoords = useMemo(() => parseAndFormatCoordinates(coordsInput), [coordsInput]);
 
-  // Debounced forward geocoding when the athlete types a place/park/address (not a Maps URL)
+  // Debounced forward geocoding with AbortController + sequence guard so stale responses never overwrite newer typing
   useEffect(() => {
     const q = searchOrLink.trim();
     if (geocodeTimerRef.current !== null) window.clearTimeout(geocodeTimerRef.current);
+    if (geocodeAbortRef.current) {
+      geocodeAbortRef.current.abort();
+      geocodeAbortRef.current = null;
+    }
 
     if (
       q.length < 2 ||
@@ -116,15 +128,36 @@ export function SpotPinPicker({
       return;
     }
 
+    const reqSeq = ++geocodeSeqRef.current;
     setIsSearchingPlaces(true);
     geocodeTimerRef.current = window.setTimeout(async () => {
-      const results = await forwardGeocodeMapbox(q, userLocation);
-      setPlaceResults(results);
-      setIsSearchingPlaces(false);
+      const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      geocodeAbortRef.current = controller;
+      const timeoutId = controller
+        ? window.setTimeout(() => {
+            try {
+              controller.abort();
+            } catch {
+              // ignore abort error
+            }
+          }, 6000)
+        : null;
+      try {
+        const results = await forwardGeocodeMapbox(q, userLocation, controller?.signal);
+        if (reqSeq !== geocodeSeqRef.current) return;
+        setPlaceResults(results);
+        setIsSearchingPlaces(false);
+      } finally {
+        if (timeoutId !== null) window.clearTimeout(timeoutId);
+      }
     }, 280);
 
     return () => {
       if (geocodeTimerRef.current !== null) window.clearTimeout(geocodeTimerRef.current);
+      if (geocodeAbortRef.current) {
+        geocodeAbortRef.current.abort();
+        geocodeAbortRef.current = null;
+      }
     };
   }, [searchOrLink, userLocation]);
 
@@ -144,6 +177,12 @@ export function SpotPinPicker({
   const latestCoordsRef = useRef(parsedCoords);
   latestCoordsRef.current = parsedCoords;
 
+  const desiredGlStyleUrl = getMapboxGlStyleUrl(
+    mapStyleMode === "satellite" ? "satellite" : isDark ? "dark" : "light",
+  );
+  const desiredGlStyleRef = useRef(desiredGlStyleUrl);
+  desiredGlStyleRef.current = desiredGlStyleUrl;
+
   // Interactive draggable Mapbox GL pin picker (defaults to Satellite zoom 18 so walls/rails are visible)
   useEffect(() => {
     if (!showInteractiveMap || !mapContainerRef.current) return;
@@ -155,7 +194,7 @@ export function SpotPinPicker({
     const activeLat = currentCoords?.lat ?? initialMapCoordsRef.current.lat;
     const activeLng = currentCoords?.lng ?? initialMapCoordsRef.current.lng;
     const activeZoom = currentCoords ? 18 : initialMapCoordsRef.current.zoom;
-    const glMode = mapStyleMode === "satellite" ? "satellite" : isDark ? "dark" : "light";
+    const initialStyle = desiredGlStyleRef.current;
 
     (async () => {
       try {
@@ -170,12 +209,13 @@ export function SpotPinPicker({
 
         const map = new mapboxgl.Map({
           container: mapContainerRef.current,
-          style: getMapboxGlStyleUrl(glMode),
+          style: initialStyle,
           center: [activeLng, activeLat],
           zoom: activeZoom,
           maxZoom: 21,
           attributionControl: false,
         });
+        currentGlStyleRef.current = initialStyle;
 
         map.addControl(
           new mapboxgl.AttributionControl({ compact: true }),
@@ -188,11 +228,13 @@ export function SpotPinPicker({
 
         marker.on("dragend", () => {
           const pos = marker.getLngLat();
+          skipNextFlyToRef.current = true;
           void onApplyRef.current(pos.lat, pos.lng);
         });
 
         map.on("click", (evt) => {
           marker.setLngLat([evt.lngLat.lng, evt.lngLat.lat]);
+          skipNextFlyToRef.current = true;
           void onApplyRef.current(evt.lngLat.lat, evt.lngLat.lng);
         });
 
@@ -212,8 +254,18 @@ export function SpotPinPicker({
       mapInstanceRef.current?.remove();
       mapInstanceRef.current = null;
       markerRef.current = null;
+      currentGlStyleRef.current = "";
     };
-  }, [showInteractiveMap, mapStyleMode, isDark]);
+  }, [showInteractiveMap]);
+
+  // Swap Satellite / Street / Theme style in-place without tearing down the WebGL context
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || !mapReady) return;
+    if (currentGlStyleRef.current === desiredGlStyleUrl) return;
+    currentGlStyleRef.current = desiredGlStyleUrl;
+    map.setStyle(desiredGlStyleUrl);
+  }, [desiredGlStyleUrl, mapReady]);
 
   // Keep nearby existing ASR challenge dots dynamically synced whenever nearbyChallenges changes
   useEffect(() => {
@@ -247,11 +299,16 @@ export function SpotPinPicker({
     };
   }, [showInteractiveMap, mapReady, nearbyChallenges]);
 
-  // Keep open interactive marker synced when coords update via GPS / search / Maps link
+  // Keep open interactive marker synced when coords update via GPS / search / Maps link without fighting user zoom
   useEffect(() => {
     if (!parsedCoords || !markerRef.current || !mapInstanceRef.current) return;
     markerRef.current.setLngLat([parsedCoords.lng, parsedCoords.lat]);
-    mapInstanceRef.current.flyTo({ center: [parsedCoords.lng, parsedCoords.lat], zoom: 18.5 });
+    if (skipNextFlyToRef.current) {
+      skipNextFlyToRef.current = false;
+      return;
+    }
+    const nextZoom = Math.max(mapInstanceRef.current.getZoom(), 18.5);
+    mapInstanceRef.current.flyTo({ center: [parsedCoords.lng, parsedCoords.lat], zoom: nextZoom });
   }, [parsedCoords]);
 
   const resolveLinkOrCoords = async (rawInput: string) => {
@@ -284,7 +341,7 @@ export function SpotPinPicker({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: cleaned }),
-        signal: AbortSignal.timeout(8000),
+        signal: createTimeoutSignal(8000),
       });
       const json = (await resp.json().catch(() => ({}))) as {
         ok?: boolean;
@@ -309,15 +366,23 @@ export function SpotPinPicker({
   };
 
   const handlePasteMapsLink = async () => {
-    if (typeof navigator === "undefined" || !navigator.clipboard?.readText) return;
+    if (typeof navigator === "undefined" || !navigator.clipboard?.readText) {
+      coordsInputRef.current?.focus();
+      onGeoMessage("Tap inside the box and hold to paste.");
+      return;
+    }
     try {
       const text = (await navigator.clipboard.readText()).trim();
       if (text) {
         setSearchOrLink(text);
         await resolveLinkOrCoords(text);
+      } else {
+        coordsInputRef.current?.focus();
+        onGeoMessage("Clipboard is empty. Copy a Google Maps link or coordinates first.");
       }
     } catch {
-      // ignore clipboard permission errors
+      coordsInputRef.current?.focus();
+      onGeoMessage("Tap inside the box and hold to paste.");
     }
   };
 
@@ -496,7 +561,7 @@ export function SpotPinPicker({
                   setMapStyleMode((prev) => (prev === "satellite" ? "street" : "satellite"))
                 }
                 aria-label="Toggle satellite or street map"
-                className="absolute top-2 right-2 min-h-[40px] px-3 rounded-lg bg-black/80 hover:bg-black/95 text-white border border-white/20 font-mono text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
+                className="absolute top-2 right-2 min-h-[44px] px-3 rounded-lg bg-black/80 hover:bg-black/95 text-white border border-white/20 font-mono text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Layers size={13} />
                 <span>{mapStyleMode === "satellite" ? "MAP" : "SATELLITE"}</span>
@@ -522,7 +587,7 @@ export function SpotPinPicker({
               <button
                 type="button"
                 onClick={() => setShowInteractiveMap(true)}
-                className="min-h-[40px] px-3 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-mono text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[44px] px-3 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-mono text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <MapPin size={12} />
                 <span>ADJUST PIN</span>
@@ -532,7 +597,7 @@ export function SpotPinPicker({
                   href={verifyPinMapsUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="min-h-[40px] px-3 rounded-lg bg-black/80 hover:bg-black/95 text-white font-mono text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5"
+                  className="min-h-[44px] px-3 rounded-lg bg-black/80 hover:bg-black/95 text-white font-mono text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5"
                 >
                   <span>MAPS</span>
                   <ExternalLink size={12} />
@@ -639,13 +704,14 @@ export function SpotPinPicker({
               <button
                 type="button"
                 onClick={() => setShowManualLinkOrCoords(false)}
-                className="min-h-[36px] px-2 text-xs font-mono uppercase opacity-70 hover:opacity-100 cursor-pointer"
+                className="min-h-[44px] px-2.5 text-xs font-mono uppercase opacity-70 hover:opacity-100 cursor-pointer"
               >
                 Hide
               </button>
             </div>
             <div className="flex gap-2">
               <input
+                ref={coordsInputRef}
                 id="asr-set-coords"
                 type="text"
                 value={coordsInput}

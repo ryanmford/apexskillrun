@@ -406,30 +406,38 @@ export async function initiateDirectVideoUpload(params: {
   const gd = getGoogleDriveConfig();
   if (gd) {
     try {
-      const accessToken = await fetchGoogleDriveAccessToken(gd);
-      const initHeaders: Record<string, string> = {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json; charset=UTF-8",
-        "X-Upload-Content-Type": normalizedMime,
-        "X-Upload-Content-Length": String(Math.floor(params.sizeBytes)),
+      const makeInitRequest = (token: string) => {
+        const initHeaders: Record<string, string> = {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json; charset=UTF-8",
+          "X-Upload-Content-Type": normalizedMime,
+          "X-Upload-Content-Length": String(Math.floor(params.sizeBytes)),
+        };
+        if (params.requestOrigin && /^https?:\/\//i.test(params.requestOrigin)) {
+          initHeaders.Origin = params.requestOrigin;
+        }
+        return fetch(
+          "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&fields=id",
+          {
+            method: "POST",
+            headers: initHeaders,
+            body: JSON.stringify({
+              name: fileName,
+              parents: [gd.folderId],
+              mimeType: normalizedMime,
+            }),
+            signal: AbortSignal.timeout(10000),
+          },
+        );
       };
-      if (params.requestOrigin && /^https?:\/\//i.test(params.requestOrigin)) {
-        initHeaders.Origin = params.requestOrigin;
-      }
 
-      const initResp = await fetch(
-        "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&fields=id",
-        {
-          method: "POST",
-          headers: initHeaders,
-          body: JSON.stringify({
-            name: fileName,
-            parents: [gd.folderId],
-            mimeType: normalizedMime,
-          }),
-          signal: AbortSignal.timeout(10000),
-        },
-      );
+      let accessToken = await fetchGoogleDriveAccessToken(gd);
+      let initResp = await makeInitRequest(accessToken);
+      if (initResp.status === 401) {
+        invalidateGoogleDriveAccessToken();
+        accessToken = await fetchGoogleDriveAccessToken(gd, true);
+        initResp = await makeInitRequest(accessToken);
+      }
       const sessionUri = initResp.headers.get("location");
       if (!initResp.ok || !sessionUri) {
         const errBody = await initResp.text().catch(() => "");
@@ -597,14 +605,21 @@ export async function renameGoogleDriveUploadedFile(params: {
   if (!/^[a-zA-Z0-9_-]{10,120}$/.test(cleanFileId)) return false;
 
   try {
-    const accessToken = await fetchGoogleDriveAccessToken(gd);
-    const metaResp = await fetch(
-      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(cleanFileId)}?fields=id,name,parents&supportsAllDrives=true`,
-      {
-        headers: { Authorization: `Bearer ${accessToken}` },
-        signal: AbortSignal.timeout(6000),
-      },
-    );
+    let accessToken = await fetchGoogleDriveAccessToken(gd);
+    const fetchRenameMeta = (token: string) =>
+      fetch(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(cleanFileId)}?fields=id,name,parents&supportsAllDrives=true`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(6000),
+        },
+      );
+    let metaResp = await fetchRenameMeta(accessToken);
+    if (metaResp.status === 401) {
+      invalidateGoogleDriveAccessToken();
+      accessToken = await fetchGoogleDriveAccessToken(gd, true);
+      metaResp = await fetchRenameMeta(accessToken);
+    }
     if (!metaResp.ok) return false;
     const meta = (await metaResp.json().catch(() => ({}))) as {
       id?: string;

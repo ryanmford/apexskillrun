@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Check, CheckCircle2, Copy, ExternalLink, MessageSquare } from "lucide-react";
 import { cn, CONFIG } from "../../../lib/asr-utils";
 import type { ConfirmationPayload } from "./types";
@@ -23,6 +24,18 @@ export function SubmitConfirmation({
   bodyTextCls,
   surfaceCls,
 }: SubmitConfirmationProps) {
+  const [copiedCode, setCopiedCode] = useState(false);
+
+  const handleCopyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(confirmation.sendId);
+      setCopiedCode(true);
+      window.setTimeout(() => setCopiedCode(false), 1800);
+    } catch {
+      // ignore clipboard restrictions
+    }
+  };
+
   return (
     <div className="space-y-4">
       {/* Unmistakable Closure Card (only emerald green screen in the entire submit flow) */}
@@ -75,9 +88,26 @@ export function SubmitConfirmation({
           )}
         </p>
 
-        <div className={cn("font-mono text-xs tabular-nums", bodyTextCls)}>
-          Tracking Code: {confirmation.sendId}
-        </div>
+        <button
+          type="button"
+          onClick={() => void handleCopyCode()}
+          aria-label={`Copy tracking code ${confirmation.sendId}`}
+          className={cn(
+            "min-h-[44px] -mx-2 px-2 rounded-lg font-mono text-xs tabular-nums inline-flex items-center gap-1.5 cursor-pointer transition-colors",
+            bodyTextCls,
+            isDark ? "hover:bg-white/[0.06]" : "hover:bg-black/[0.05]",
+          )}
+        >
+          <span>Tracking Code: {confirmation.sendId}</span>
+          {copiedCode ? (
+            <span className="inline-flex items-center gap-1 text-emerald-500 font-bold">
+              <Check size={13} />
+              COPIED
+            </span>
+          ) : (
+            <Copy size={12} className="opacity-70" />
+          )}
+        </button>
       </div>
 
       {/* Primary Visual Finish Line */}

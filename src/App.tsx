@@ -343,8 +343,8 @@ function MainAppContent({
         !inspectorData;
 
       if (v === "challenges" && view === "challenges") {
-        triggerMapReset();
         if (isSameRoot) {
+          triggerMapReset();
           return;
         }
         navigate(targetPath);

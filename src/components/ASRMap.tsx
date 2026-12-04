@@ -712,6 +712,8 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             }
             const extent = computeClusterExtent(leafCoords);
             const padding = getMapPaddingRef.current();
+            stopTrackingRef.current();
+            programmaticCameraRef.current = true;
             if (extent && (extent.spanLng >= 0.0015 || extent.spanLat >= 0.0015)) {
               map.fitBounds(extent.bounds, {
                 padding,
@@ -737,7 +739,12 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       });
 
       // Unclustered pin or high-zoom label click -> StackedSpotPicker if co-located or fat-finger overlap on touch
+      const handledPinClicks = new WeakSet<Event>();
       const handleUnclusteredClick = (e: mapboxgl.MapLayerMouseEvent) => {
+        if (e.originalEvent) {
+          if (handledPinClicks.has(e.originalEvent)) return;
+          handledPinClicks.add(e.originalEvent);
+        }
         const isCoarsePointer =
           typeof window !== "undefined" &&
           window.matchMedia?.("(pointer: coarse)").matches;
@@ -799,7 +806,19 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         }
       });
 
-      // Pointer cursor feedback & desktop hover tooltips (pins & clusters)
+      // Pointer cursor feedback & desktop hover tooltips (pins & clusters), clamped inside visible viewport bounds
+      const clampTooltipPoint = (pt: { x: number; y: number }, halfWidth = 140) => {
+        const canvas = map.getCanvas();
+        const width = canvas.clientWidth || 1024;
+        const pad = getMapPaddingRef.current();
+        const minX = Math.min(width - halfWidth - 16, Math.max(halfWidth + 12, pad.left + halfWidth - 20));
+        const maxX = Math.max(minX, width - halfWidth - 16);
+        return {
+          x: Math.max(minX, Math.min(maxX, pt.x)),
+          y: Math.max(64, pt.y),
+        };
+      };
+
       const updateClusterHover = (e: mapboxgl.MapLayerMouseEvent) => {
         map.getCanvas().style.cursor = "pointer";
         const feature = e.features?.[0];
@@ -812,9 +831,10 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         const minRating = Number(props.minRating ?? 999);
         const maxRating = Number(props.maxRating ?? 0);
         const clearedChallenges = Number(props.clearedChallenges ?? 0);
+        const clamped = clampTooltipPoint(e.point, 130);
         setClusterTooltip({
-          x: e.point.x,
-          y: e.point.y,
+          x: clamped.x,
+          y: clamped.y,
           totalChallenges,
           minRating,
           maxRating,
@@ -854,9 +874,10 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         const delta = upgradeDeltaMapRef.current?.get(upperName) || 0;
         const hasPinnedPlayer = Boolean(clearedSetRef.current);
         const isCleared = Boolean(clearedSetRef.current?.has(upperName));
+        const clamped = clampTooltipPoint(e.point, 140);
         setHoverTooltip({
-          x: e.point.x,
-          y: e.point.y,
+          x: clamped.x,
+          y: clamped.y,
           name,
           rating: Number(props.rating || 0),
           stackCount: Number(props.stackCount || 1),
@@ -1388,7 +1409,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             type="button"
             onClick={resetView}
             aria-label="Reset map view to Denver"
-            title="Reset map view"
+            title="Reset map to Denver"
             className={cn(
               "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-md transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 sm:backdrop-blur-md",
               isDarkControl

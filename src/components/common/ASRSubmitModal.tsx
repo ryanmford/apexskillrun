@@ -30,6 +30,7 @@ import {
   buildPostSubmitSkoolTemplate,
   clearSubmitDraft,
   createSubmissionId,
+  createTimeoutSignal,
   findClosestPlayerMatch,
   formatLocalIsoDate,
   getCachedSubmitCapabilities,
@@ -183,7 +184,6 @@ export function ASRSubmitModal() {
   const pendingSendIdRef = useRef<string | null>(null);
   const hydratedOpenRef = useRef(false);
   const openSessionKeyRef = useRef<string | null>(null);
-  const userCancelledAutoSubmitRef = useRef(false);
 
   // Unified Player + Setter directory (computed lazily only while modal is open)
   const allPlayers = useMemo<PlayerProfile[]>(() => {
@@ -413,7 +413,6 @@ export function ASRSubmitModal() {
       setUploadProgress(null);
       setAutoSubmitQueued(false);
       setChallengeUploadError(null);
-      userCancelledAutoSubmitRef.current = false;
       hydratedOpenRef.current = false;
       openSessionKeyRef.current = null;
       return;
@@ -432,7 +431,6 @@ export function ASRSubmitModal() {
     setShowSkoolFallback(false);
     setShowUnsavedCloseGuard(false);
     setAutoSubmitQueued(false);
-    userCancelledAutoSubmitRef.current = false;
     setShowReceipts(Boolean(context?.showReceipts));
     setReceiptsStandaloneView(Boolean(context?.showReceipts));
     setHoneypot("");
@@ -575,7 +573,7 @@ export function ASRSubmitModal() {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ url: context.mapsLink }),
-            signal: AbortSignal.timeout(6000),
+            signal: createTimeoutSignal(6000),
           });
           const json = (await resp.json().catch(() => ({}))) as {
             ok?: boolean;
@@ -1286,7 +1284,7 @@ export function ASRSubmitModal() {
           const resp = await fetch(directUrl, {
             method: "POST",
             headers: { "Content-Type": "text/plain;charset=utf-8" },
-            signal: AbortSignal.timeout(25_000),
+            signal: createTimeoutSignal(25_000),
             body: JSON.stringify({
               submissionType: "send",
               sendId,
@@ -1330,7 +1328,7 @@ export function ASRSubmitModal() {
         const resp = await fetch(getSubmitApiUrl("/api/submit/send"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          signal: AbortSignal.timeout(25_000),
+          signal: createTimeoutSignal(25_000),
           body: JSON.stringify({
             sendId,
             challenge: challengeName,
@@ -1504,7 +1502,7 @@ export function ASRSubmitModal() {
           const resp = await fetch(directUrl, {
             method: "POST",
             headers: { "Content-Type": "text/plain;charset=utf-8" },
-            signal: AbortSignal.timeout(25_000),
+            signal: createTimeoutSignal(25_000),
             body: JSON.stringify({
               submissionType: "new_challenge",
               sendId,
@@ -1556,7 +1554,7 @@ export function ASRSubmitModal() {
         const resp = await fetch(getSubmitApiUrl("/api/submit/challenge"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          signal: AbortSignal.timeout(25_000),
+          signal: createTimeoutSignal(25_000),
           body: JSON.stringify({
             sendId,
             city: city.trim(),
@@ -1672,24 +1670,7 @@ export function ASRSubmitModal() {
     void executeSubmitChallenge();
   };
 
-  // Auto-arm 1-tap Send submission when all fields are already filled during upload
-  useEffect(() => {
-    if (!isVideoUploading) {
-      userCancelledAutoSubmitRef.current = false;
-      return;
-    }
-    if (
-      mode === "send" &&
-      !sendMissingDuringUpload &&
-      !autoSubmitQueued &&
-      !userCancelledAutoSubmitRef.current &&
-      !isSubmitting
-    ) {
-      setAutoSubmitQueued(true);
-    }
-  }, [mode, isVideoUploading, sendMissingDuringUpload, autoSubmitQueued, isSubmitting]);
-
-  // Auto-submit the instant a queued upload finishes (even if user stepped back to review Step 1 or 2)
+  // Auto-submit the instant a deliberately queued upload finishes (even if user stepped back to review Step 1 or 2)
   useEffect(() => {
     if (!autoSubmitQueued || isVideoUploading || isSubmitting) return;
     setAutoSubmitQueued(false);
@@ -1873,7 +1854,7 @@ export function ASRSubmitModal() {
           <button
             type="button"
             onClick={() => setShowUnsavedCloseGuard(false)}
-            className="min-h-[38px] rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-mono text-[10px] font-black uppercase tracking-wider cursor-pointer"
+            className="min-h-[44px] rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-mono text-xs font-black uppercase tracking-wider cursor-pointer"
           >
             KEEP EDITING
           </button>
@@ -1884,7 +1865,7 @@ export function ASRSubmitModal() {
               setIsOpen(false);
             }}
             className={cn(
-              "min-h-[38px] rounded-lg border font-mono text-[10px] font-black uppercase tracking-wider cursor-pointer",
+              "min-h-[44px] rounded-lg border font-mono text-xs font-black uppercase tracking-wider cursor-pointer",
               isDark
                 ? "border-white/15 text-zinc-200 hover:bg-white/[0.06]"
                 : "border-black/15 text-zinc-800 hover:bg-black/[0.05]",
@@ -1934,10 +1915,7 @@ export function ASRSubmitModal() {
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  userCancelledAutoSubmitRef.current = true;
-                  setAutoSubmitQueued(false);
-                }}
+                onClick={() => setAutoSubmitQueued(false)}
                 className={cn(
                   "min-h-[50px] px-3.5 rounded-xl border font-mono text-xs font-black uppercase cursor-pointer shrink-0",
                   isDark
@@ -1948,7 +1926,7 @@ export function ASRSubmitModal() {
                 WAIT
               </button>
             </div>
-          ) : !isVideoUploading && sendNextMissing ? (
+          ) : sendNextMissing ? (
             <button
               type="button"
               onClick={() =>
@@ -1961,8 +1939,13 @@ export function ASRSubmitModal() {
                   : "bg-purple-50 border-purple-500/50 text-purple-900 hover:bg-purple-100",
               )}
             >
-              <span>{sendNextMissing.label}</span>
-              <ChevronRight size={16} />
+              {isVideoUploading && <Loader2 size={15} className="animate-spin shrink-0" />}
+              <span className="truncate tabular-nums">
+                {isVideoUploading
+                  ? `${sendNextMissing.label} (${uploadProgress ?? 1}%)`
+                  : sendNextMissing.label}
+              </span>
+              <ChevronRight size={16} className="shrink-0" />
             </button>
           ) : (
             <button
@@ -1974,9 +1957,7 @@ export function ASRSubmitModal() {
                 <>
                   <Loader2 size={15} className="animate-spin shrink-0" />
                   <span className="tabular-nums truncate">
-                    {sendMissingDuringUpload
-                      ? sendMissingDuringUpload
-                      : `SUBMIT WHEN UPLOAD FINISHES (${uploadProgress ?? 1}%)`}
+                    {`SUBMIT WHEN UPLOAD FINISHES (${uploadProgress ?? 1}%)`}
                   </span>
                 </>
               ) : (
@@ -2067,13 +2048,13 @@ export function ASRSubmitModal() {
               type="button"
               onClick={() => setAutoSubmitQueued(false)}
               className={cn(
-                "min-h-[48px] px-3 rounded-xl border font-mono text-[10px] font-black uppercase cursor-pointer shrink-0",
+                "min-h-[48px] px-3.5 rounded-xl border font-mono text-xs font-black uppercase cursor-pointer shrink-0",
                 isDark
-                  ? "border-white/[0.12] text-zinc-300 hover:bg-white/[0.05]"
-                  : "border-black/[0.12] text-zinc-700 hover:bg-black/[0.04]",
+                  ? "border-white/[0.14] text-zinc-200 hover:bg-white/[0.06]"
+                  : "border-black/[0.14] text-zinc-800 hover:bg-black/[0.04]",
               )}
             >
-              CANCEL
+              WAIT
             </button>
           </div>
         ) : (
@@ -2157,13 +2138,13 @@ export function ASRSubmitModal() {
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => void handleCopySkoolPost("open")}
-                className="min-h-[36px] px-3 rounded-lg bg-purple-600 text-white font-display text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5"
+                className="min-h-[44px] px-3.5 rounded-lg bg-purple-600 text-white font-display text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5"
               >
-                <Copy size={11} />
+                <Copy size={12} />
                 <span>
                   {copiedAction === "open" ? "COPIED — OPENING SKOOL" : "COPY & OPEN APEX SKOOL"}
                 </span>
-                <ExternalLink size={11} />
+                <ExternalLink size={12} />
               </a>
             </div>
           </div>
@@ -2208,11 +2189,11 @@ export function ASRSubmitModal() {
                 </span>
                 <span
                   className={cn(
-                    "text-[11px] font-medium leading-none",
+                    "text-xs font-medium leading-none",
                     mode === "send" ? "text-purple-100" : "opacity-65",
                   )}
                 >
-                  Log a challenge
+                  I completed a challenge
                 </span>
               </button>
               <button
@@ -2243,11 +2224,11 @@ export function ASRSubmitModal() {
                 </span>
                 <span
                   className={cn(
-                    "text-[11px] font-medium leading-none",
+                    "text-xs font-medium leading-none",
                     mode === "challenge" ? "text-purple-100" : "opacity-65",
                   )}
                 >
-                  Add a new spot
+                  Create a new challenge
                 </span>
               </button>
             </div>
@@ -2255,7 +2236,7 @@ export function ASRSubmitModal() {
             {draftRestored && (
               <div
                 className={cn(
-                  "rounded-xl border px-3 py-1.5 flex items-center justify-between gap-2 text-[11px]",
+                  "rounded-xl border px-3 py-1 flex items-center justify-between gap-2 text-xs",
                   surfaceCls,
                 )}
               >
@@ -2266,9 +2247,9 @@ export function ASRSubmitModal() {
                     clearSubmitDraft();
                     applyFreshDefaults();
                   }}
-                  className="font-mono text-[10px] font-black uppercase text-purple-500 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  className="min-h-[44px] px-2 -mr-2 rounded-lg font-mono text-xs font-black uppercase text-purple-500 hover:underline inline-flex items-center gap-1 cursor-pointer"
                 >
-                  <RotateCcw size={11} />
+                  <RotateCcw size={12} />
                   <span>RESET</span>
                 </button>
               </div>

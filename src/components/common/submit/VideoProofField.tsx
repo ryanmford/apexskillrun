@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { cn, CONFIG } from "../../../lib/asr-utils";
 import {
+  createTimeoutSignal,
   extractFirstUrlFromText,
   getSubmitApiUrl,
   isStaticDeployWithoutApi,
@@ -305,7 +306,7 @@ export function VideoProofField({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: validation.normalizedUrl }),
-        signal: AbortSignal.timeout(8000),
+        signal: createTimeoutSignal(8000),
       });
       const json = (await resp.json().catch(() => ({}))) as {
         ok?: boolean;
@@ -563,7 +564,7 @@ export function VideoProofField({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ fileId, uploadToken }),
-          signal: AbortSignal.timeout(25_000),
+          signal: createTimeoutSignal(25_000),
         });
         const doneJson = (await doneResp.json().catch(() => ({}))) as {
           ok?: boolean;
@@ -681,7 +682,7 @@ export function VideoProofField({
           challenge: challengeContext || "",
           player: playerContext || "",
         }),
-        signal: AbortSignal.timeout(45_000),
+        signal: createTimeoutSignal(45_000),
       });
       const initJson = (await initResp.json().catch(() => ({}))) as {
         ok?: boolean;
@@ -956,10 +957,10 @@ export function VideoProofField({
                 </div>
               )}
               <div className="min-w-0">
-                <div className="text-sm font-bold truncate">Video ready</div>
+                <div className="text-sm font-bold truncate">Video uploaded</div>
                 <div className="font-mono text-xs opacity-85 tabular-nums truncate">
                   {clipMetaSummary ? `${clipMetaSummary} · ` : ""}
-                  Ready to submit
+                  Tap Submit below to finish
                 </div>
               </div>
             </div>

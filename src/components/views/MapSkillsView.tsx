@@ -28,6 +28,7 @@ import {
   extractPlayerClearedSkills,
   filterChallengesByLocationAndSetter,
 } from "../../lib/asr-snapshot";
+import { computeDistanceKm } from "../../lib/geo-utils";
 import { ChevronLeft, ChevronRight, X, Compass, Navigation, Radar, MapPin, User, Sliders, Pin, ArrowUpRight, Sparkles, Plus } from "lucide-react";
 import { ASRSearchInput } from "../common/ASRSearchInput";
 import { StackedSpotPicker } from "./map/StackedSpotPicker";
@@ -46,21 +47,6 @@ interface MapBounds {
   east: number;
   west: number;
 }
-
-const computeDistanceKm = (a: [number, number], b: [number, number]): number => {
-  const toRad = (deg: number) => (deg * Math.PI) / 180;
-  const R = 6371; // Earth radius in km
-  const dLat = toRad(b[0] - a[0]);
-  const dLon = toRad(b[1] - a[1]);
-  const lat1 = toRad(a[0]);
-  const lat2 = toRad(b[0]);
-  const sinDLat = Math.sin(dLat / 2);
-  const sinDLon = Math.sin(dLon / 2);
-  const h =
-    sinDLat * sinDLat +
-    Math.cos(lat1) * Math.cos(lat2) * sinDLon * sinDLon;
-  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
-};
 
 function useIsMobileViewport(): boolean {
   const [isMobile, setIsMobile] = React.useState<boolean>(() =>
@@ -997,8 +983,8 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
           </div>
         )}
 
-        {/* Slim Single-Line Difficulty Tier Pills (Multi-Select Capable) */}
-        <div className="grid grid-cols-5 gap-1.5 w-full">
+        {/* Difficulty Level Tier Pills (Multi-Select Capable) */}
+        <div className="grid grid-cols-5 gap-1.5 w-full" role="group" aria-label="Filter by challenge level">
           {SKILL_RATING_TIERS.map((tier) => {
             const isActive = activeRatingRanges.some(
               r => r.min <= tier.min && r.max >= tier.max
@@ -1009,9 +995,12 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
               <button
                 key={tier.id}
                 type="button"
+                aria-pressed={isActive}
+                aria-label={`${tier.tierName} Level ${tier.label}`}
+                title={`${tier.tierName} (LVL ${tier.label})`}
                 onClick={() => setRatingFilter(tier.id)}
                 className={cn(
-                  "flex items-center justify-center gap-1.5 py-1.5 px-1 rounded-full border transition-all active:scale-95 outline-none select-none",
+                  "min-h-[40px] flex flex-col items-center justify-center gap-0.5 py-1 px-1 rounded-xl border transition-all active:scale-95 outline-none select-none cursor-pointer",
                   isActive
                     ? isDark
                       ? tier.activePillDarkCls
@@ -1019,16 +1008,21 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
                     : isDark
                       ? "bg-zinc-900/60 border-white/10 text-zinc-300 hover:bg-white/10 hover:border-white/20"
                       : "bg-zinc-100/80 border-black/10 text-zinc-700 hover:bg-black/5 hover:border-black/20",
-                  count === 0 && !isActive && "opacity-30"
+                  count === 0 && !isActive && "opacity-35"
                 )}
               >
-                <span
-                  className={cn(
-                    "w-1.5 h-1.5 rounded-full shrink-0",
-                    isActive && !isDark ? "bg-white" : tier.dotCls
-                  )}
-                />
-                <span className="text-[10px] sm:text-[11px] font-mono font-black tracking-tighter uppercase leading-none">
+                <span className="flex items-center justify-center gap-1 leading-none">
+                  <span
+                    className={cn(
+                      "w-1.5 h-1.5 rounded-full shrink-0",
+                      isActive && !isDark ? "bg-white" : tier.dotCls
+                    )}
+                  />
+                  <span className="font-display text-[9px] sm:text-[10px] font-black uppercase tracking-wider leading-none">
+                    {tier.tierName}
+                  </span>
+                </span>
+                <span className="text-[10px] sm:text-[11px] font-mono font-bold tracking-tighter leading-none opacity-80 tabular-nums">
                   {tier.label}
                 </span>
               </button>
@@ -1200,15 +1194,15 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
                 }
               }}
               className={cn(
-                "flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 outline-none",
+                "min-h-[36px] flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-black uppercase tracking-wider transition-all active:scale-95 outline-none cursor-pointer",
                 userLocation && sortMode === "nearest"
                   ? "bg-purple-600 border-purple-400 text-white shadow-[0_0_12px_rgba(168,85,247,0.4)]"
                   : isDark
-                    ? "bg-zinc-900/80 border-white/10 text-zinc-400 hover:text-white"
-                    : "bg-white/90 border-black/10 text-zinc-600 hover:text-black"
+                    ? "bg-zinc-900/80 border-white/10 text-zinc-300 hover:text-white"
+                    : "bg-white/90 border-black/10 text-zinc-700 hover:text-black"
               )}
             >
-              <Navigation size={10} strokeWidth={2.5} className={cn(userLocation && sortMode === "nearest" ? "fill-current" : "")} />
+              <Navigation size={11} strokeWidth={2.5} className={cn(userLocation && sortMode === "nearest" ? "fill-current" : "")} />
               <span>{userLocation && sortMode === "nearest" ? "SORT: NEAREST" : "NEAREST"}</span>
             </button>
             {userLocation && sortMode === "nearest" && (
@@ -1216,10 +1210,10 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
                 type="button"
                 onClick={() => setSortMode("sends_desc")}
                 className={cn(
-                  "px-2.5 py-1 rounded-full border text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 outline-none",
+                  "min-h-[36px] px-3 py-1.5 rounded-full border text-[11px] font-black uppercase tracking-wider transition-all active:scale-95 outline-none cursor-pointer",
                   isDark
-                    ? "bg-zinc-900/80 border-white/10 text-zinc-400 hover:text-white"
-                    : "bg-white/90 border-black/10 text-zinc-600 hover:text-black"
+                    ? "bg-zinc-900/80 border-white/10 text-zinc-300 hover:text-white"
+                    : "bg-white/90 border-black/10 text-zinc-700 hover:text-black"
                 )}
               >
                 SENDS
@@ -1238,15 +1232,16 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
                   coordinates: coords,
                 });
               }}
+              aria-label="Add a new challenge spot"
               className={cn(
-                "flex items-center gap-1 px-2.5 py-1 rounded-full border text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 outline-none cursor-pointer",
+                "min-h-[36px] flex items-center gap-1 px-3 py-1.5 rounded-full border text-[11px] font-black uppercase tracking-wider transition-all active:scale-95 outline-none cursor-pointer",
                 isDark
-                  ? "bg-purple-500/15 border-purple-500/35 text-purple-300 hover:bg-purple-500/25"
+                  ? "bg-purple-500/15 border-purple-500/35 text-purple-200 hover:bg-purple-500/25"
                   : "bg-purple-50 border-purple-500/35 text-purple-700 hover:bg-purple-100"
               )}
             >
-              <Plus size={10} strokeWidth={2.8} />
-              <span>SET</span>
+              <Plus size={11} strokeWidth={2.8} />
+              <span>ADD SPOT</span>
             </button>
           </div>
         </div>
@@ -1285,7 +1280,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
                 <Compass size={22} strokeWidth={2} />
               </div>
               <span className="text-[10px] font-black uppercase tracking-[0.2em] text-purple-500 mb-1">
-                NO CHALLENGES IN IMMEDIATE VIEWPORT
+                NO CHALLENGES IN THIS AREA
               </span>
               <h4
                 className={cn(
@@ -1308,15 +1303,15 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
                 <button
                   type="button"
                   onClick={handleJumpToNearest}
-                  className="w-full py-2.5 px-4 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-black uppercase tracking-widest transition-all active:scale-95 shadow-[0_4px_14px_rgba(168,85,247,0.4)] cursor-pointer"
+                  className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-black uppercase tracking-wider transition-all active:scale-95 shadow-[0_4px_14px_rgba(168,85,247,0.4)] cursor-pointer"
                 >
-                  FRAME NEAREST CHALLENGE
+                  SHOW NEAREST CHALLENGE
                 </button>
                 <button
                   type="button"
                   onClick={() => handleItemClick(nearestOverallSkill)}
                   className={cn(
-                    "w-full sm:w-auto py-2.5 px-4 rounded-xl border text-[11px] font-black uppercase tracking-widest transition-all active:scale-95 cursor-pointer shrink-0",
+                    "w-full sm:w-auto min-h-[44px] py-2.5 px-4 rounded-xl border text-xs font-black uppercase tracking-wider transition-all active:scale-95 cursor-pointer shrink-0",
                     isDark
                       ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
                       : "bg-white border-black/10 text-zinc-800 hover:bg-zinc-50"
@@ -1344,12 +1339,12 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
                   {searchedData.length} MATCHING CHALLENGES EXIST GLOBALLY
                 </span>
               </div>
-              <div className="flex items-center gap-2 mt-1">
+              <div className="flex flex-wrap items-center justify-center gap-2 mt-1">
                 <button
                   type="button"
                   onClick={() => mapRef.current?.fitToChallenges?.()}
                   className={cn(
-                    "px-3.5 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all active:scale-95",
+                    "min-h-[44px] px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all active:scale-95 cursor-pointer",
                     isDark ? "bg-white text-black hover:bg-zinc-200" : "bg-zinc-900 text-white hover:bg-zinc-800"
                   )}
                 >
@@ -1360,11 +1355,11 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
                     type="button"
                     onClick={clearAllFilters}
                     className={cn(
-                      "px-3.5 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all active:scale-95",
+                      "min-h-[44px] px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider border transition-all active:scale-95 cursor-pointer",
                       isDark ? "border-white/20 text-white hover:bg-white/10" : "border-black/20 text-zinc-900 hover:bg-black/5"
                     )}
                   >
-                    SHOW ALL TIERS
+                    CLEAR FILTERS
                   </button>
                 )}
               </div>

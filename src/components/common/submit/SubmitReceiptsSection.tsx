@@ -1,8 +1,10 @@
 import { useState } from "react";
 import {
   ArrowLeft,
+  Check,
   ChevronDown,
   Clock,
+  Copy,
   ExternalLink,
   RotateCcw,
   X,
@@ -49,6 +51,17 @@ export function SubmitReceiptsSection({
   surfaceCls,
 }: SubmitReceiptsSectionProps) {
   const [showAll, setShowAll] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const handleCopyCode = async (sendId: string) => {
+    try {
+      await navigator.clipboard.writeText(sendId);
+      setCopiedId(sendId);
+      window.setTimeout(() => setCopiedId((prev) => (prev === sendId ? null : prev)), 1800);
+    } catch {
+      // ignore clipboard restrictions
+    }
+  };
 
   if (receipts.length === 0 && !standalone) return null;
 
@@ -119,9 +132,25 @@ export function SubmitReceiptsSection({
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                <span className="font-mono text-xs opacity-60 tabular-nums">
-                  Tracking Code: {r.sendId}
-                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyCode(r.sendId)}
+                  aria-label={`Copy tracking code ${r.sendId}`}
+                  className={cn(
+                    "min-h-[44px] -ml-2 px-2 rounded-lg font-mono text-xs opacity-75 hover:opacity-100 tabular-nums inline-flex items-center gap-1.5 cursor-pointer transition-colors",
+                    isDark ? "hover:bg-white/[0.06]" : "hover:bg-black/[0.05]",
+                  )}
+                >
+                  <span>Tracking Code: {r.sendId}</span>
+                  {copiedId === r.sendId ? (
+                    <span className="inline-flex items-center gap-1 text-emerald-500 font-bold">
+                      <Check size={12} />
+                      COPIED
+                    </span>
+                  ) : (
+                    <Copy size={12} className="opacity-70" />
+                  )}
+                </button>
                 <div className="flex items-center gap-1.5">
                   {status.state === "rejected" && onResubmitReceipt ? (
                     <button

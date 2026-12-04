@@ -237,7 +237,8 @@ export async function extractVideoFileMetadata(
       const tailStart = Math.max(0, file.size - TAIL_SLICE);
       const tailBuf = await file.slice(tailStart, file.size).arrayBuffer();
       const tailBytes = new Uint8Array(tailBuf);
-      // Locate the `moov` fourCC inside the tail slice so walk() starts cleanly at atom boundary
+      const tailView = new DataView(tailBuf);
+      // Locate a valid `moov` atom boundary inside the tail slice (validating 4-byte atom size so random `mdat` bytes never false-match)
       let moovOffset = -1;
       for (let i = 4; i + 4 <= tailBytes.byteLength; i++) {
         if (
@@ -246,8 +247,21 @@ export async function extractVideoFileMetadata(
           tailBytes[i + 2] === 0x6f && // o
           tailBytes[i + 3] === 0x76 // v
         ) {
-          moovOffset = i - 4;
-          break;
+          const boxStart = i - 4;
+          const remaining = tailBytes.byteLength - boxStart;
+          const boxSize = tailView.getUint32(boxStart, false);
+          const validStandardSize = boxSize >= 16 && boxSize <= remaining;
+          const validEofSize = boxSize === 0 && remaining >= 16;
+          const validExtendedSize =
+            boxSize === 1 &&
+            boxStart + 16 <= tailBytes.byteLength &&
+            tailView.getUint32(boxStart + 8, false) === 0 &&
+            tailView.getUint32(boxStart + 12, false) >= 24 &&
+            tailView.getUint32(boxStart + 12, false) <= remaining;
+          if (validStandardSize || validEofSize || validExtendedSize) {
+            moovOffset = boxStart;
+            break;
+          }
         }
       }
       const targetBuf =

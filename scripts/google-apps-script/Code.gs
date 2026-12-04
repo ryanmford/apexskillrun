@@ -174,9 +174,11 @@ function jsonResponse_(obj) {
 }
 
 function normalizeKey_(str) {
-  return String(str || "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "");
+  var raw = String(str || "");
+  if (typeof raw.normalize === "function") {
+    raw = raw.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  }
+  return raw.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
 function isKnownRosterPlayer_(ss, playerName) {
@@ -283,6 +285,7 @@ function doPost(e) {
   if (!lock.tryLock(12000)) {
     return jsonResponse_({ status: "error", message: "Sheet busy. Retry in a moment." });
   }
+  var lockHeld = true;
 
   try {
     var payload = JSON.parse((e && e.postData && e.postData.contents) || "{}");
@@ -398,13 +401,17 @@ function doPost(e) {
     ];
     insertAtTopOfLiveFeed_(feed, liveRow);
 
-    // 3. Optional instant admin notification (flags brand-new players not yet on MENS/WOMENS)
+    // Compute roster lookup & sheet URL before releasing the write lock
     var sheetUrl = ss.getUrl();
     var submittedPlayer = sanitizeCell_(payload.player, 80);
     var isNewPlayer = submittedPlayer && !isKnownRosterPlayer_(ss, submittedPlayer);
     var newPlayerFlag = isNewPlayer
       ? "\n⚠️ NEW PLAYER — add '" + submittedPlayer + "' (" + sanitizeCell_(payload.division, 4) + ") to MENS/WOMENS roster"
       : "";
+
+    // Release Sheet lock BEFORE external Discord/Gmail calls so slow webhooks never block concurrent jam submissions
+    lock.releaseLock();
+    lockHeld = false;
 
     if (submissionType === "new_challenge") {
       notifyAdmin_(
@@ -440,7 +447,9 @@ function doPost(e) {
       message: err && err.message ? String(err.message) : String(err),
     });
   } finally {
-    lock.releaseLock();
+    if (lockHeld) {
+      lock.releaseLock();
+    }
   }
 }
 

@@ -222,6 +222,28 @@ export function getCachedSubmitCapabilities(): {
   return { capabilities: DEFAULT_SUBMIT_CAPABILITIES, isHydrated: false };
 }
 
+/**
+ * Safari 15 / older mobile WebView safe fetch timeout signal.
+ * Uses native AbortSignal.timeout when available and falls back cleanly to AbortController.
+ */
+export function createTimeoutSignal(timeoutMs: number): AbortSignal | undefined {
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+    return AbortSignal.timeout(timeoutMs);
+  }
+  if (typeof AbortController !== "undefined") {
+    const controller = new AbortController();
+    setTimeout(() => {
+      try {
+        controller.abort();
+      } catch {
+        // ignore abort errors
+      }
+    }, timeoutMs);
+    return controller.signal;
+  }
+  return undefined;
+}
+
 export function prefetchSubmitCapabilities(forceRefresh = false): Promise<SubmitCapabilities | null> {
   if (isStaticDeployWithoutApi()) {
     const staticCaps: SubmitCapabilities = {
@@ -245,7 +267,7 @@ export function prefetchSubmitCapabilities(forceRefresh = false): Promise<Submit
       const timeoutMs = getSubmitApiOrigin() ? 45000 : 6000;
       const resp = await fetch(getSubmitApiUrl("/api/submit/capabilities"), {
         method: "GET",
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: createTimeoutSignal(timeoutMs),
       });
       if (!resp.ok) return null;
       const json = (await resp.json().catch(() => null)) as Partial<SubmitCapabilities> | null;

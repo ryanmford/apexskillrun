@@ -515,6 +515,8 @@ export const ASRHeader = React.memo(
 
             <button
               type="button"
+              onPointerEnter={() => preloadRouteChunk("submit")}
+              onFocus={() => preloadRouteChunk("submit")}
               onClick={() => openSubmitModal(null)}
               className="hidden md:inline-flex min-h-[44px] px-4 rounded-full items-center gap-1.5 text-[11px] font-black uppercase tracking-wider transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 bg-purple-600 hover:bg-purple-500 text-white cursor-pointer"
             >

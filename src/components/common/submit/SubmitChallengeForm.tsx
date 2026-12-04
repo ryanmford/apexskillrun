@@ -699,39 +699,42 @@ export function SubmitChallengeForm({
       )}
 
       {/* Shared Step Hints, Validation Errors & Skool Fallback (visible on ALL steps!) */}
-      {stepHint && !submitError && (
-        <div className="text-xs text-amber-500 flex items-start gap-1.5">
-          <AlertCircle size={14} className="shrink-0 mt-0.5" />
-          <span>{stepHint}</span>
-        </div>
-      )}
-
-      {submitError && (
-        <div
-          ref={errorRef}
-          role="alert"
-          className={cn(
-            "rounded-xl border px-3 py-2.5 text-xs flex items-start gap-2",
-            isDark
-              ? "bg-rose-500/10 border-rose-500/30 text-rose-200"
-              : "bg-rose-50 border-rose-500/30 text-rose-800",
+      {(stepHint || submitError) && (
+        <div ref={errorRef} className="space-y-2">
+          {stepHint && !submitError && (
+            <div role="status" className="text-xs text-amber-500 flex items-start gap-1.5">
+              <AlertCircle size={14} className="shrink-0 mt-0.5" />
+              <span>{stepHint}</span>
+            </div>
           )}
-        >
-          <AlertCircle size={15} className="shrink-0 mt-0.5 text-rose-500" />
-          <span>{submitError}</span>
+
+          {submitError && (
+            <div
+              role="alert"
+              className={cn(
+                "rounded-xl border px-3 py-2.5 text-xs flex items-start gap-2",
+                isDark
+                  ? "bg-rose-500/10 border-rose-500/30 text-rose-200"
+                  : "bg-rose-50 border-rose-500/30 text-rose-800",
+              )}
+            >
+              <AlertCircle size={15} className="shrink-0 mt-0.5 text-rose-500" />
+              <span>{submitError}</span>
+            </div>
+          )}
         </div>
       )}
 
       {showSkoolFallback && (
         <div className={cn("rounded-xl border p-3 space-y-2", surfaceCls)}>
-          <div className="text-[11px] font-semibold">
+          <div className="text-xs font-semibold">
             Couldn&apos;t send directly right now — copy your challenge details and share in Apex Skool:
           </div>
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={onCopySkoolPost}
-              className="min-h-[42px] rounded-lg border border-purple-500/40 px-3 font-mono text-[10px] font-black uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] rounded-lg border border-purple-500/40 px-3 font-mono text-xs font-black uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               {copiedSkool ? <Check size={13} /> : <Copy size={13} />}
               <span>{copiedSkool ? "COPIED" : "COPY DETAILS"}</span>
@@ -741,7 +744,7 @@ export function SubmitChallengeForm({
               target="_blank"
               rel="noopener noreferrer"
               onClick={onCopySkoolPost}
-              className="min-h-[42px] rounded-lg bg-purple-600 text-white px-3 font-mono text-[10px] font-black uppercase inline-flex items-center justify-center gap-1.5"
+              className="min-h-[44px] rounded-lg bg-purple-600 text-white px-3 font-mono text-xs font-black uppercase inline-flex items-center justify-center gap-1.5"
             >
               <span>OPEN SKOOL</span>
               <ExternalLink size={12} />

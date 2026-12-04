@@ -108,6 +108,7 @@ const proxyRateLimiter = new SlidingWindowRateLimiter(60, 60_000);
 const submitIpRateLimiter = new SlidingWindowRateLimiter(30, 10 * 60_000);
 const submitActorRateLimiter = new SlidingWindowRateLimiter(6, 10 * 60_000);
 const uploadInitRateLimiter = new SlidingWindowRateLimiter(15, 10 * 60_000);
+const uploadCompleteRateLimiter = new SlidingWindowRateLimiter(45, 10 * 60_000);
 const mapResolveRateLimiter = new SlidingWindowRateLimiter(25, 60_000);
 const videoExpandRateLimiter = new SlidingWindowRateLimiter(25, 60_000);
 const detailApiStats = {
@@ -131,10 +132,7 @@ function constantTimeTokenMatch(provided: string, expected: string): boolean {
 }
 
 function getClientIp(req: express.Request): string {
-  const xff = req.headers["x-forwarded-for"];
-  if (typeof xff === "string" && xff.trim()) {
-    return xff.split(",")[0].trim();
-  }
+  // Rely on Express's trust-proxy-resolved req.ip instead of raw spoofable X-Forwarded-For
   return req.ip || req.socket?.remoteAddress || "unknown";
 }
 
@@ -578,16 +576,23 @@ async function startServer() {
     return res.json({ ok: true, normalizedUrl: expandedUrl });
   });
 
+  const isAllowedUploadOrigin = (candidate: string): boolean => {
+    const clean = normalizeOrigin(candidate);
+    if (!clean) return false;
+    if (allowedCorsOrigins.has(clean)) return true;
+    return !isProd && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(clean);
+  };
+
   const deriveUploadRequestOrigin = (req: express.Request): string | undefined => {
     const directOrigin = typeof req.headers.origin === "string" ? req.headers.origin.trim() : "";
-    if (directOrigin && /^https?:\/\//i.test(directOrigin)) {
-      return normalizeOrigin(directOrigin) || directOrigin;
+    if (directOrigin && isAllowedUploadOrigin(directOrigin)) {
+      return normalizeOrigin(directOrigin) || undefined;
     }
     const referer = typeof req.headers.referer === "string" ? req.headers.referer.trim() : "";
     if (referer) {
       try {
         const parsed = new URL(referer);
-        if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        if (isAllowedUploadOrigin(parsed.origin)) {
           return parsed.origin;
         }
       } catch {
@@ -641,7 +646,7 @@ async function startServer() {
 
   // Finalize Google Drive resumable upload (sets anyone-with-link viewer permission)
   app.post("/api/submit/upload-complete", submitJsonParser, async (req, res) => {
-    const rl = uploadInitRateLimiter.allow(getClientIp(req));
+    const rl = uploadCompleteRateLimiter.allow(getClientIp(req));
     if (!rl.allowed) {
       res.setHeader("Retry-After", String(rl.retryAfterSec));
       return res.status(429).json({ ok: false, error: "Rate limit exceeded." });
@@ -761,25 +766,30 @@ async function startServer() {
         signal: AbortSignal.timeout(22000),
       });
       const text = await resp.text();
-      let parsed: Record<string, unknown> = {};
+      let parsed: Record<string, unknown> | null = null;
       try {
-        parsed = JSON.parse(text) as Record<string, unknown>;
-      } catch {
-        // Apps Script occasionally wraps HTML errors if not deployed as "Anyone"
-        if (!resp.ok) {
-          return {
-            ok: false,
-            status: 502,
-            error: "Couldn't save right now. Try again in a moment or share it in Apex Skool.",
-          };
+        const rawParsed = JSON.parse(text);
+        if (rawParsed && typeof rawParsed === "object" && !Array.isArray(rawParsed)) {
+          parsed = rawParsed as Record<string, unknown>;
         }
+      } catch {
+        parsed = null;
       }
-      if (!resp.ok || parsed.status === "error") {
+      if (!parsed) {
+        // Apps Script frequently returns HTTP 200 HTML pages on auth/quota/deployment faults
+        console.error("Apps Script returned non-JSON response:", resp.status, text.slice(0, 240));
+        return {
+          ok: false,
+          status: 502,
+          error: "Couldn't save right now. Try again in a moment or share it in Apex Skool.",
+        };
+      }
+      if (!resp.ok || parsed.status !== "ok") {
         const msg =
           typeof parsed.message === "string" && parsed.message.trim()
             ? parsed.message.trim().slice(0, 180)
             : "Could not save your submission right now. Try again shortly.";
-        return { ok: false, status: resp.ok ? 400 : 502, error: msg };
+        return { ok: false, status: resp.ok && parsed.status === "error" ? 400 : 502, error: msg };
       }
       return { ok: true, data: parsed };
     } catch (err) {

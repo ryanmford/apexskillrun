@@ -1,6 +1,13 @@
 import { normalizeForSearch } from "../../../lib/asr-utils";
+import { computeDistanceKm } from "../../../lib/geo-utils";
 import { getMapboxAccessToken } from "../../../lib/mapbox";
-import type { SubmitCapabilities, UploadedClipMeta } from "../../../lib/submission-utils";
+import {
+  createTimeoutSignal,
+  type SubmitCapabilities,
+  type UploadedClipMeta,
+} from "../../../lib/submission-utils";
+
+export { computeDistanceKm };
 
 export type SubmitMode = "send" | "challenge";
 export type ChallengeStep = 1 | 2 | 3;
@@ -110,19 +117,6 @@ export function rankTextMatch(rawLabel: string, normQuery: string): number {
   return 3;
 }
 
-export function computeDistanceKm(a: [number, number], b: [number, number]): number {
-  const toRad = (deg: number) => (deg * Math.PI) / 180;
-  const R = 6371;
-  const dLat = toRad(b[0] - a[0]);
-  const dLon = toRad(b[1] - a[1]);
-  const lat1 = toRad(a[0]);
-  const lat2 = toRad(b[0]);
-  const h =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
-  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
-}
-
 export async function reverseGeocodeMapbox(
   lat: number,
   lng: number,
@@ -131,7 +125,7 @@ export async function reverseGeocodeMapbox(
     const token = getMapboxAccessToken();
     if (!token) return null;
     const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${lng.toFixed(6)},${lat.toFixed(6)}.json?types=place,region,country&limit=3&access_token=${encodeURIComponent(token)}`;
-    const resp = await fetch(url, { signal: AbortSignal.timeout(6000) });
+    const resp = await fetch(url, { signal: createTimeoutSignal(6000) });
     if (!resp.ok) return null;
     const json = (await resp.json()) as {
       features?: Array<{ id?: string; text?: string; place_type?: string[] }>;
@@ -156,6 +150,7 @@ export async function reverseGeocodeMapbox(
 export async function forwardGeocodeMapbox(
   query: string,
   proximity?: [number, number] | null,
+  externalSignal?: AbortSignal,
 ): Promise<PlaceSearchResult[]> {
   const clean = query.trim();
   if (clean.length < 2) return [];
@@ -166,7 +161,7 @@ export async function forwardGeocodeMapbox(
       ? `&proximity=${proximity[1].toFixed(4)},${proximity[0].toFixed(4)}`
       : "";
     const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(clean)}.json?limit=5&types=poi,address,neighborhood,locality,place${proxParam}&access_token=${encodeURIComponent(token)}`;
-    const resp = await fetch(url, { signal: AbortSignal.timeout(6000) });
+    const resp = await fetch(url, { signal: externalSignal ?? createTimeoutSignal(6000) });
     if (!resp.ok) return [];
     const json = (await resp.json()) as {
       features?: Array<{

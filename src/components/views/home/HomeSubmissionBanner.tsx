@@ -52,7 +52,7 @@ export const HomeSubmissionBanner = React.memo(
       summary.rejected > 0
         ? "Tap to read the reviewer note and re-submit."
         : summary.approved > 0 && summary.pending === 0
-          ? "Live on the leaderboard. Tap to view your receipts."
+          ? "Live on the leaderboard. Tap to see your submissions."
           : summary.approved > 0
             ? `${summary.approved} approved · ${summary.pending} pending review`
             : "Most clips are verified within 24–48 hours.";

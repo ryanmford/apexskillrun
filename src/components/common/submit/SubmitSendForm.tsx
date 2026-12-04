@@ -341,7 +341,7 @@ export function SubmitSendForm({
                   disabled={isLocatingNearby}
                   title="Find challenges near your GPS location"
                   className={cn(
-                    "min-h-[44px] px-3 rounded-xl border font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors",
+                    "min-h-[44px] px-3 rounded-xl border font-mono text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors",
                     isDark
                       ? "bg-purple-500/15 border-purple-500/35 text-purple-200 hover:bg-purple-500/25"
                       : "bg-purple-50 border-purple-500/35 text-purple-800 hover:bg-purple-100",
@@ -376,7 +376,7 @@ export function SubmitSendForm({
                         })
                       }
                       className={cn(
-                        "min-h-[40px] px-3 py-1 rounded-lg border text-left text-xs font-display font-black uppercase tracking-wide flex items-center gap-1.5 transition-colors cursor-pointer",
+                        "min-h-[44px] px-3 py-1.5 rounded-lg border text-left text-xs font-display font-black uppercase tracking-wide flex items-center gap-1.5 transition-colors cursor-pointer",
                         isDark
                           ? "bg-zinc-900 border-white/[0.12] text-zinc-200 hover:border-purple-500/50"
                           : "bg-zinc-50 border-black/[0.12] text-zinc-800 hover:border-purple-500/50",
@@ -413,7 +413,7 @@ export function SubmitSendForm({
                         })
                       }
                       className={cn(
-                        "min-h-[40px] px-3 py-1 rounded-lg border text-left text-xs font-display font-black uppercase tracking-wide transition-colors cursor-pointer",
+                        "min-h-[44px] px-3 py-1.5 rounded-lg border text-left text-xs font-display font-black uppercase tracking-wide transition-colors cursor-pointer",
                         isDark
                           ? "bg-zinc-900/70 border-white/[0.1] text-zinc-200 hover:border-purple-500/50"
                           : "bg-zinc-50 border-black/[0.1] text-zinc-800 hover:border-purple-500/50",
@@ -491,10 +491,10 @@ export function SubmitSendForm({
                 <button
                   type="button"
                   onClick={() => onBridgeToNewChallenge(challengeQuery.trim())}
-                  className="shrink-0 font-mono text-[10px] font-black uppercase text-purple-500 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  className="shrink-0 min-h-[44px] px-2 -mr-2 rounded-lg font-mono text-xs font-black uppercase text-purple-500 hover:underline inline-flex items-center gap-1 cursor-pointer"
                 >
                   <span>SET NEW CHALLENGE</span>
-                  <ChevronRight size={12} />
+                  <ChevronRight size={13} />
                 </button>
               </div>
             )}
@@ -844,14 +844,14 @@ export function SubmitSendForm({
 
       {showSkoolFallback && (
         <div className={cn("rounded-xl border p-3 space-y-2", surfaceCls)}>
-          <div className="text-[11px] font-semibold">
+          <div className="text-xs font-semibold">
             Couldn&apos;t send directly right now — copy your details and share in Apex Skool:
           </div>
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={onCopySkoolPost}
-              className="min-h-[42px] rounded-lg border border-purple-500/40 px-3 font-mono text-[10px] font-black uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] rounded-lg border border-purple-500/40 px-3 font-mono text-xs font-black uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               {copiedSkool ? <Check size={13} /> : <Copy size={13} />}
               <span>{copiedSkool ? "COPIED" : "COPY DETAILS"}</span>
@@ -861,7 +861,7 @@ export function SubmitSendForm({
               target="_blank"
               rel="noopener noreferrer"
               onClick={onCopySkoolPost}
-              className="min-h-[42px] rounded-lg bg-purple-600 text-white px-3 font-mono text-[10px] font-black uppercase inline-flex items-center justify-center gap-1.5"
+              className="min-h-[44px] rounded-lg bg-purple-600 text-white px-3 font-mono text-xs font-black uppercase inline-flex items-center justify-center gap-1.5"
             >
               <span>OPEN SKOOL</span>
               <ExternalLink size={12} />

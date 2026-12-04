@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { cn, normalizeForSearch, normalizeName } from "../../../lib/asr-utils";
 import { rankTextMatch, type PersonSuggestion } from "./types";
@@ -31,6 +31,17 @@ export function PersonAutocompleteInput({
   showClear = true,
 }: PersonAutocompleteInputProps) {
   const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const blurTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (blurTimerRef.current !== null) {
+        window.clearTimeout(blurTimerRef.current);
+      }
+    };
+  }, []);
 
   const activeToken = useMemo(() => {
     if (!multi) return value.trim();
@@ -67,6 +78,10 @@ export function PersonAutocompleteInput({
       .slice(0, 5);
   }, [activeToken, multi, value, people]);
 
+  useEffect(() => {
+    setActiveIndex(-1);
+  }, [matches.length, activeToken]);
+
   const handleSelect = (person: PersonSuggestion) => {
     if (multi) {
       const parts = value
@@ -81,27 +96,53 @@ export function PersonAutocompleteInput({
     }
     onSelectPerson?.(person);
     setOpen(false);
+    setActiveIndex(-1);
   };
 
   const hasClear = showClear && value.trim().length > 0;
+  const showDropdown = open && matches.length > 0;
 
   return (
     <div className="relative">
       <div className="relative">
         <input
+          ref={inputRef}
           id={id}
           type="text"
+          role="combobox"
+          aria-expanded={showDropdown}
+          aria-autocomplete="list"
           value={value}
           onFocus={() => setOpen(true)}
-          onBlur={() => window.setTimeout(() => setOpen(false), 160)}
+          onBlur={() => {
+            if (blurTimerRef.current !== null) window.clearTimeout(blurTimerRef.current);
+            blurTimerRef.current = window.setTimeout(() => setOpen(false), 160);
+          }}
           onChange={(e) => {
             onChange(e.target.value);
             setOpen(true);
           }}
+          onKeyDown={(e) => {
+            if (!showDropdown) return;
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setActiveIndex((prev) => (prev + 1) % matches.length);
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setActiveIndex((prev) => (prev <= 0 ? matches.length - 1 : prev - 1));
+            } else if (e.key === "Enter" && activeIndex >= 0 && matches[activeIndex]) {
+              e.preventDefault();
+              handleSelect(matches[activeIndex]);
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              setOpen(false);
+              setActiveIndex(-1);
+            }
+          }}
           placeholder={placeholder}
           aria-label={ariaLabel}
           autoComplete="off"
-          className={cn(inputCls, hasClear && "pr-10")}
+          className={cn(inputCls, hasClear && "pr-11")}
         />
         {hasClear && (
           <button
@@ -109,17 +150,20 @@ export function PersonAutocompleteInput({
             onClick={() => {
               onChange("");
               setOpen(true);
+              setActiveIndex(-1);
+              inputRef.current?.focus();
             }}
             aria-label={`Clear ${ariaLabel || "name"}`}
-            className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center opacity-55 hover:opacity-100 cursor-pointer"
+            className="absolute right-0 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center opacity-55 hover:opacity-100 cursor-pointer"
           >
-            <X size={15} />
+            <X size={16} />
           </button>
         )}
       </div>
 
-      {open && matches.length > 0 && (
+      {showDropdown && (
         <div
+          role="listbox"
           className={cn(
             "mt-1 rounded-xl border divide-y overflow-hidden",
             isDark
@@ -127,22 +171,31 @@ export function PersonAutocompleteInput({
               : "bg-white border-black/[0.1] divide-black/[0.06]",
           )}
         >
-          {matches.map((p) => (
+          {matches.map((p, idx) => (
             <button
               key={p.key}
               type="button"
+              role="option"
+              aria-selected={idx === activeIndex}
               onMouseDown={(e) => e.preventDefault()}
+              onMouseEnter={() => setActiveIndex(idx)}
               onClick={() => handleSelect(p)}
               className={cn(
                 "w-full min-h-[44px] px-3 py-1.5 flex items-center justify-between gap-2 text-left cursor-pointer",
-                isDark ? "hover:bg-white/[0.05]" : "hover:bg-black/[0.03]",
+                idx === activeIndex
+                  ? isDark
+                    ? "bg-purple-500/15"
+                    : "bg-purple-50"
+                  : isDark
+                    ? "hover:bg-white/[0.05]"
+                    : "hover:bg-black/[0.03]",
               )}
             >
-              <span className="font-semibold text-xs truncate">
+              <span className="font-semibold text-sm truncate">
                 {p.region ? `${p.region} ` : ""}
                 {p.name}
               </span>
-              <span className="font-mono text-[10px] opacity-60 shrink-0 tabular-nums">
+              <span className="font-mono text-xs opacity-65 shrink-0 tabular-nums">
                 {p.subtitle}
               </span>
             </button>
