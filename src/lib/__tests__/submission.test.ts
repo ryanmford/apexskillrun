@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   extractCoordsFromMapsUrl,
   extractFirstUrlFromText,
+  extractGoogleDriveFileId,
   findClosestPlayerMatch,
+  getCachedSubmitCapabilities,
   isAllowedAppsScriptWebhookUrl,
   isAllowedGoogleMapsUrl,
   isAllowedSocialRedirectUrl,
@@ -390,6 +392,28 @@ describe("submission-utils validation & security helpers", () => {
       isAllowedAppsScriptWebhookUrl("https://evil.example.com/script.google.com/exec"),
     ).toBe(false);
     expect(isAllowedAppsScriptWebhookUrl("")).toBe(false);
+  });
+
+  it("extracts Google Drive file IDs strictly while rejecting folders and non-Drive hosts", () => {
+    expect(
+      extractGoogleDriveFileId("https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrSt/view?usp=sharing"),
+    ).toBe("1AbCdEfGhIjKlMnOpQrSt");
+    expect(
+      extractGoogleDriveFileId("https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrSt"),
+    ).toBe("1AbCdEfGhIjKlMnOpQrSt");
+    expect(
+      extractGoogleDriveFileId("https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrSt"),
+    ).toBeNull();
+    expect(
+      extractGoogleDriveFileId("https://evil.example.com/file/d/1AbCdEfGhIjKlMnOpQrSt/view"),
+    ).toBeNull();
+    expect(extractGoogleDriveFileId("")).toBeNull();
+
+    // Capabilities cache safely returns unhydrated defaults when no browser storage or warm fetch exists
+    const cachedCaps = getCachedSubmitCapabilities();
+    expect(cachedCaps.isHydrated).toBe(false);
+    expect(cachedCaps.capabilities.directUpload).toBe(false);
+    expect(cachedCaps.capabilities.maxMb).toBe(250);
   });
 });
 

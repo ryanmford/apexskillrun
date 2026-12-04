@@ -143,6 +143,181 @@ export function extractFirstUrlFromText(raw: string): string {
   return "";
 }
 
+export interface SubmitCapabilities {
+  directUpload: boolean;
+  provider: "r2" | "gdrive" | null;
+  publicOrigin: string | null;
+  webhookConfigured: boolean | null;
+  maxBytes: number;
+  maxMb: number;
+}
+
+export const DEFAULT_SUBMIT_CAPABILITIES: SubmitCapabilities = {
+  directUpload: false,
+  provider: null,
+  maxBytes: 250 * 1024 * 1024,
+  maxMb: 250,
+  publicOrigin: null,
+  webhookConfigured: null,
+};
+
+const SUBMIT_CAPABILITIES_STORAGE_KEY = "asr_submit_capabilities_v1";
+const SUBMIT_CAPABILITIES_TTL_MS = 24 * 60 * 60 * 1000;
+
+interface StoredCapabilitiesEntry {
+  origin: string;
+  savedAt: number;
+  data: SubmitCapabilities;
+}
+
+let memoryCapabilities: SubmitCapabilities | null = null;
+let capabilitiesInFlight: Promise<SubmitCapabilities | null> | null = null;
+
+function getCapabilitiesScopeOrigin(): string {
+  const apiOrigin = getSubmitApiOrigin();
+  if (apiOrigin) return apiOrigin;
+  if (typeof window !== "undefined" && window.location?.origin) {
+    return window.location.origin;
+  }
+  return "default";
+}
+
+export function getCachedSubmitCapabilities(): {
+  capabilities: SubmitCapabilities;
+  isHydrated: boolean;
+} {
+  if (isStaticDeployWithoutApi()) {
+    const staticCaps: SubmitCapabilities = {
+      ...DEFAULT_SUBMIT_CAPABILITIES,
+      webhookConfigured: isDirectWebhookMode(),
+    };
+    memoryCapabilities = staticCaps;
+    return { capabilities: staticCaps, isHydrated: true };
+  }
+
+  if (memoryCapabilities) {
+    return { capabilities: memoryCapabilities, isHydrated: true };
+  }
+
+  if (typeof window !== "undefined") {
+    try {
+      const raw = window.localStorage.getItem(SUBMIT_CAPABILITIES_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as StoredCapabilitiesEntry;
+        if (
+          parsed &&
+          parsed.origin === getCapabilitiesScopeOrigin() &&
+          parsed.data &&
+          typeof parsed.data.directUpload === "boolean" &&
+          (!parsed.savedAt || Date.now() - parsed.savedAt < SUBMIT_CAPABILITIES_TTL_MS)
+        ) {
+          return { capabilities: parsed.data, isHydrated: true };
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  return { capabilities: DEFAULT_SUBMIT_CAPABILITIES, isHydrated: false };
+}
+
+export function prefetchSubmitCapabilities(forceRefresh = false): Promise<SubmitCapabilities | null> {
+  if (isStaticDeployWithoutApi()) {
+    const staticCaps: SubmitCapabilities = {
+      ...DEFAULT_SUBMIT_CAPABILITIES,
+      webhookConfigured: isDirectWebhookMode(),
+    };
+    memoryCapabilities = staticCaps;
+    return Promise.resolve(staticCaps);
+  }
+
+  if (!forceRefresh && memoryCapabilities) {
+    return Promise.resolve(memoryCapabilities);
+  }
+  if (capabilitiesInFlight) {
+    return capabilitiesInFlight;
+  }
+
+  const run = (async (): Promise<SubmitCapabilities | null> => {
+    try {
+      // External hosts (e.g. Render free tier) may cold-start from sleep; allow 45s instead of aborting at 4s
+      const timeoutMs = getSubmitApiOrigin() ? 45000 : 6000;
+      const resp = await fetch(getSubmitApiUrl("/api/submit/capabilities"), {
+        method: "GET",
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!resp.ok) return null;
+      const json = (await resp.json().catch(() => null)) as Partial<SubmitCapabilities> | null;
+      if (!json || typeof json.directUpload !== "boolean") return null;
+
+      const next: SubmitCapabilities = {
+        directUpload: json.directUpload,
+        provider: json.provider ?? null,
+        maxBytes:
+          typeof json.maxBytes === "number"
+            ? json.maxBytes
+            : DEFAULT_SUBMIT_CAPABILITIES.maxBytes,
+        maxMb: typeof json.maxMb === "number" ? json.maxMb : DEFAULT_SUBMIT_CAPABILITIES.maxMb,
+        publicOrigin: typeof json.publicOrigin === "string" ? json.publicOrigin : null,
+        webhookConfigured:
+          typeof json.webhookConfigured === "boolean" ? json.webhookConfigured : null,
+      };
+      memoryCapabilities = next;
+
+      if (typeof window !== "undefined") {
+        try {
+          if (next.directUpload) {
+            const entry: StoredCapabilitiesEntry = {
+              origin: getCapabilitiesScopeOrigin(),
+              savedAt: Date.now(),
+              data: next,
+            };
+            window.localStorage.setItem(SUBMIT_CAPABILITIES_STORAGE_KEY, JSON.stringify(entry));
+          } else {
+            window.localStorage.removeItem(SUBMIT_CAPABILITIES_STORAGE_KEY);
+          }
+        } catch {
+          // ignore storage quota errors
+        }
+      }
+
+      return next;
+    } catch {
+      return null;
+    } finally {
+      capabilitiesInFlight = null;
+    }
+  })();
+
+  capabilitiesInFlight = run;
+  return run;
+}
+
+/**
+ * Extracts a Google Drive file ID from standard share/view URLs.
+ */
+export function extractGoogleDriveFileId(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(String(rawUrl || "").trim());
+    if (parsed.hostname.toLowerCase() !== "drive.google.com") return null;
+    const fileMatch = parsed.pathname.match(/^\/file\/d\/([a-zA-Z0-9_-]{10,120})/i);
+    if (fileMatch?.[1]) return fileMatch[1];
+    const idParam = parsed.searchParams.get("id");
+    if (idParam && /^[a-zA-Z0-9_-]{10,120}$/.test(idParam)) return idParam;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export interface UploadedClipMeta {
+  url: string;
+  fileName?: string;
+  sizeBytes?: number;
+  durationSec?: number;
+}
+
 export interface LocalSubmissionReceipt {
   sendId: string;
   kind: "send" | "challenge";
@@ -898,6 +1073,7 @@ export interface SubmitFormDraft {
   division?: "M" | "F" | "";
   playerCountry?: string;
   videoUrl?: string;
+  sendUploadedMeta?: UploadedClipMeta | null;
   startAtText?: string;
   sendDate?: string;
   filmer?: string;
@@ -917,6 +1093,7 @@ export interface SubmitFormDraft {
   firstSender?: string;
   firstSenderDivision?: "M" | "F" | "";
   challengeVideoUrl?: string;
+  challengeUploadedMeta?: UploadedClipMeta | null;
   challengeStartAtText?: string;
   dateSet?: string;
   challengeFilmer?: string;

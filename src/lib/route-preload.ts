@@ -1,3 +1,5 @@
+import { prefetchSubmitCapabilities } from "./submission-utils";
+
 /**
  * Speculative route-chunk preloader triggered on pointerenter/touchstart/focus
  * in desktop and mobile navigation surfaces. Deduplicated per session.
@@ -28,6 +30,10 @@ export function preloadRouteChunk(routeId: string): void {
     key === "setters"
       ? "rankings"
       : key;
+
+  if (normalizedKey === "submit") {
+    void prefetchSubmitCapabilities();
+  }
 
   if (preloaded.has(normalizedKey)) return;
   const loader = ROUTE_LOADERS[normalizedKey];

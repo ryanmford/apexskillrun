@@ -4,8 +4,8 @@ import type { ConfirmationPayload } from "./types";
 
 interface SubmitConfirmationProps {
   confirmation: ConfirmationPayload;
-  copiedSkool: boolean;
-  onCopySkoolPost: () => void;
+  copiedAction: "open" | "copy" | null;
+  onCopySkoolPost: (action: "open" | "copy") => void;
   onSubmitAnother: () => void;
   onDone: () => void;
   isDark: boolean;
@@ -15,7 +15,7 @@ interface SubmitConfirmationProps {
 
 export function SubmitConfirmation({
   confirmation,
-  copiedSkool,
+  copiedAction,
   onCopySkoolPost,
   onSubmitAnother,
   onDone,
@@ -25,7 +25,7 @@ export function SubmitConfirmation({
 }: SubmitConfirmationProps) {
   return (
     <div className="space-y-4">
-      {/* Unmistakable Closure Card */}
+      {/* Unmistakable Closure Card (only emerald green screen in the entire submit flow) */}
       <div
         className={cn(
           "rounded-2xl border p-4 space-y-2.5",
@@ -60,9 +60,19 @@ export function SubmitConfirmation({
         </div>
 
         <p className={cn("text-xs leading-relaxed pt-1", bodyTextCls)}>
-          Your video is saved for review. An admin checks new clips—usually within{" "}
-          <strong className={isDark ? "text-zinc-200" : "text-zinc-900"}>24–48 hours</strong>.
-          Once approved, it goes live on the board automatically. No other steps needed.
+          {confirmation.kind === "challenge" ? (
+            <>
+              Your challenge and 1st send are in the queue. An admin reviews new submissions—usually
+              within <strong className={isDark ? "text-zinc-200" : "text-zinc-900"}>24–48 hours</strong>.
+              Once approved, it goes live on the map and board automatically. No other steps needed.
+            </>
+          ) : (
+            <>
+              Your send is in the queue. An admin reviews new clips—usually within{" "}
+              <strong className={isDark ? "text-zinc-200" : "text-zinc-900"}>24–48 hours</strong>.
+              Once approved, it goes live on the board automatically. No other steps needed.
+            </>
+          )}
         </p>
 
         <div className="font-mono text-[10px] opacity-45 tabular-nums">
@@ -103,8 +113,8 @@ export function SubmitConfirmation({
             </div>
             <p className={cn("text-xs leading-snug", bodyTextCls)}>
               {confirmation.kind === "challenge"
-                ? "Want community input on the Level rating or to invite local players to try your spot? Tap below — your clip details copy automatically."
-                : "Want faster eyes on your clip, line feedback, or local training partners? Tap below — your clip details copy automatically."}
+                ? "Want community input on the Level rating or to invite local players to try your spot? Tap below — your details copy automatically."
+                : "Want faster eyes on your clip, line feedback, or local training partners? Tap below — your details copy automatically."}
             </p>
           </div>
         </div>
@@ -114,7 +124,7 @@ export function SubmitConfirmation({
             href={CONFIG.LINKS.SKOOL_AUDIT}
             target="_blank"
             rel="noopener noreferrer"
-            onClick={onCopySkoolPost}
+            onClick={() => onCopySkoolPost("open")}
             className={cn(
               "flex-1 min-h-[40px] rounded-xl border px-3 font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors",
               isDark
@@ -122,25 +132,27 @@ export function SubmitConfirmation({
                 : "border-purple-500/35 bg-purple-50 text-purple-800 hover:bg-purple-100",
             )}
           >
-            {copiedSkool ? <Check size={12} /> : <Copy size={12} />}
-            <span>{copiedSkool ? "COPIED · OPENING SKOOL" : "COPY & SHARE IN SKOOL"}</span>
+            {copiedAction === "open" ? <Check size={12} /> : <Copy size={12} />}
+            <span>
+              {copiedAction === "open" ? "COPIED · OPENING SKOOL" : "COPY & SHARE IN SKOOL"}
+            </span>
             <ExternalLink size={11} />
           </a>
 
           <button
             type="button"
-            onClick={onCopySkoolPost}
+            onClick={() => onCopySkoolPost("copy")}
             className={cn(
               "min-h-[40px] rounded-xl border px-3 font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer",
-              copiedSkool
+              copiedAction === "copy"
                 ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-500"
                 : isDark
                   ? "border-white/[0.1] text-zinc-300 hover:bg-white/[0.05]"
                   : "border-black/[0.1] text-zinc-700 hover:bg-black/[0.04]",
             )}
           >
-            {copiedSkool ? <Check size={12} /> : <Copy size={12} />}
-            <span>{copiedSkool ? "COPIED" : "COPY"}</span>
+            {copiedAction === "copy" ? <Check size={12} /> : <Copy size={12} />}
+            <span>{copiedAction === "copy" ? "COPIED" : "COPY"}</span>
           </button>
         </div>
       </div>

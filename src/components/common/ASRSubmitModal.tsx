@@ -1,6 +1,17 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertCircle, Copy, ExternalLink, MapPin, RotateCcw, Send } from "lucide-react";
+import {
+  AlertCircle,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  ExternalLink,
+  Loader2,
+  MapPin,
+  Plus,
+  RotateCcw,
+  Send,
+} from "lucide-react";
 import { useAppStore } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
 import { ThemeContext } from "../../theme-context";
@@ -21,8 +32,8 @@ import {
   createSubmissionId,
   findClosestPlayerMatch,
   formatLocalIsoDate,
+  getCachedSubmitCapabilities,
   getDirectAppsScriptUrl,
-  getSubmitApiOrigin,
   getSubmitApiUrl,
   isDirectWebhookMode,
   isStaticDeployWithoutApi,
@@ -30,6 +41,7 @@ import {
   loadLocalReceipts,
   loadSubmitDraft,
   parseAndFormatCoordinates,
+  prefetchSubmitCapabilities,
   removeLocalReceipt,
   sanitizeSheetCell,
   saveLastSubmitter,
@@ -38,6 +50,7 @@ import {
   suggestNextCityChallengeName,
   validateAndNormalizeVideoUrl,
   type LocalSubmissionReceipt,
+  type UploadedClipMeta,
 } from "../../lib/submission-utils";
 import type { PlayerProfile, SetterProfile, SkillData } from "../../types";
 import { SubmitConfirmation } from "./submit/SubmitConfirmation";
@@ -58,17 +71,6 @@ import {
   type UploadCapabilities,
   type VideoMetaDetected,
 } from "./submit/types";
-
-const DEFAULT_CAPABILITIES: UploadCapabilities = {
-  directUpload: false,
-  provider: null,
-  maxBytes: 250 * 1024 * 1024,
-  maxMb: 250,
-  publicOrigin: null,
-  webhookConfigured: null,
-};
-
-let cachedCapabilities: UploadCapabilities | null = null;
 
 export function ASRSubmitModal() {
   const navigate = useNavigate();
@@ -107,11 +109,16 @@ export function ASRSubmitModal() {
   const [mode, setMode] = useState<SubmitMode>("send");
   const [confirmation, setConfirmation] = useState<ConfirmationPayload | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [challengeStepHint, setChallengeStepHint] = useState<string | null>(null);
   const [showSkoolFallback, setShowSkoolFallback] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isVideoUploading, setIsVideoUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [challengeUploadError, setChallengeUploadError] = useState<string | null>(null);
+  const [autoSubmitQueued, setAutoSubmitQueued] = useState(false);
   const [dismissNotice, setDismissNotice] = useState<string | null>(null);
-  const [copiedSkool, setCopiedSkool] = useState(false);
+  const [showUnsavedCloseGuard, setShowUnsavedCloseGuard] = useState(false);
+  const [copiedAction, setCopiedAction] = useState<"open" | "copy" | null>(null);
   const [showReceipts, setShowReceipts] = useState(false);
   const [receiptsStandaloneView, setReceiptsStandaloneView] = useState(false);
   const [receipts, setReceipts] = useState<LocalSubmissionReceipt[]>(() => loadLocalReceipts());
@@ -119,11 +126,16 @@ export function ASRSubmitModal() {
   const [draftRestored, setDraftRestored] = useState(false);
   const [isLocatingNearby, setIsLocatingNearby] = useState(false);
   const [nearbyError, setNearbyError] = useState<string | null>(null);
+
+  const initialCaps = useMemo(() => getCachedSubmitCapabilities(), []);
   const [capabilities, setCapabilities] = useState<UploadCapabilities>(
-    () => cachedCapabilities || DEFAULT_CAPABILITIES,
+    () => initialCaps.capabilities,
+  );
+  const [capabilitiesLoading, setCapabilitiesLoading] = useState<boolean>(
+    () => !initialCaps.isHydrated,
   );
 
-  // Mode 1: LOG SEND state
+  // Mode 1: SUBMIT SEND state
   const [challengeQuery, setChallengeQuery] = useState("");
   const [selectedChallenge, setSelectedChallenge] = useState<{
     name: string;
@@ -134,6 +146,7 @@ export function ASRSubmitModal() {
   const [division, setDivision] = useState<"M" | "F" | "">("");
   const [playerCountry, setPlayerCountry] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
+  const [sendUploadedMeta, setSendUploadedMeta] = useState<UploadedClipMeta | null>(null);
   const [startAtText, setStartAtText] = useState("");
   const [sendDate, setSendDate] = useState(() => formatLocalIsoDate());
   const [sendVideoMetaHint, setSendVideoMetaHint] = useState<string | null>(null);
@@ -157,6 +170,7 @@ export function ASRSubmitModal() {
   const [firstSender, setFirstSender] = useState("");
   const [firstSenderDivision, setFirstSenderDivision] = useState<"M" | "F" | "">("");
   const [challengeVideoUrl, setChallengeVideoUrl] = useState("");
+  const [challengeUploadedMeta, setChallengeUploadedMeta] = useState<UploadedClipMeta | null>(null);
   const [challengeStartAtText, setChallengeStartAtText] = useState("");
   const [challengeVideoMetaHint, setChallengeVideoMetaHint] = useState<string | null>(null);
   const [dateSet, setDateSet] = useState(() => formatLocalIsoDate());
@@ -232,47 +246,26 @@ export function ASRSubmitModal() {
     return result.slice(0, 8);
   }, [masterSkillList]);
 
-  // Query server capabilities once to unlock native phone upload and know live intake status
+  // Hydrate & refresh capabilities via shared SWR cache (eliminates mobile 0.1s pop-in)
   useEffect(() => {
-    if (!isOpen || cachedCapabilities) return;
+    if (!isOpen) return;
+    const cached = getCachedSubmitCapabilities();
+    setCapabilities(cached.capabilities);
+    setCapabilitiesLoading(!cached.isHydrated);
+
     if (isStaticDeployWithoutApi()) {
-      const staticCaps: UploadCapabilities = {
-        ...DEFAULT_CAPABILITIES,
-        webhookConfigured: isDirectWebhookMode(),
-      };
-      cachedCapabilities = staticCaps;
-      setCapabilities(staticCaps);
+      setCapabilitiesLoading(false);
       return;
     }
 
     let active = true;
-    (async () => {
-      try {
-        // External hosts (e.g. Render free tier) may cold-start from sleep; allow 45s instead of aborting at 4s
-        const timeoutMs = getSubmitApiOrigin() ? 45000 : 4000;
-        const resp = await fetch(getSubmitApiUrl("/api/submit/capabilities"), {
-          method: "GET",
-          signal: AbortSignal.timeout(timeoutMs),
-        });
-        if (!resp.ok) return;
-        const json = (await resp.json().catch(() => null)) as Partial<UploadCapabilities> | null;
-        if (active && json && typeof json.directUpload === "boolean") {
-          const next: UploadCapabilities = {
-            directUpload: json.directUpload,
-            provider: json.provider ?? null,
-            maxBytes: typeof json.maxBytes === "number" ? json.maxBytes : DEFAULT_CAPABILITIES.maxBytes,
-            maxMb: typeof json.maxMb === "number" ? json.maxMb : DEFAULT_CAPABILITIES.maxMb,
-            publicOrigin: typeof json.publicOrigin === "string" ? json.publicOrigin : null,
-            webhookConfigured:
-              typeof json.webhookConfigured === "boolean" ? json.webhookConfigured : null,
-          };
-          cachedCapabilities = next;
-          setCapabilities(next);
-        }
-      } catch {
-        // Offline or unreachable relay -> keep link mode silently
-      }
-    })();
+    // Always force-refresh when directUpload is not confirmed true yet so transient false never sticks
+    void prefetchSubmitCapabilities(!cached.capabilities.directUpload).then((next) => {
+      if (!active) return;
+      if (next) setCapabilities(next);
+      setCapabilitiesLoading(false);
+    });
+
     return () => {
       active = false;
     };
@@ -318,7 +311,9 @@ export function ASRSubmitModal() {
       const matched = atMet?.[normalizeName(last.playerName)];
       return {
         name: last.playerName,
-        div: last.division || (matched?.gender === "F" ? "F" : matched?.gender === "M" ? "M" : ("" as const)),
+        div:
+          last.division ||
+          (matched?.gender === "F" ? "F" : matched?.gender === "M" ? "M" : ("" as const)),
         country: last.country || matched?.countryName || "",
         shoe: matched?.shoe || "",
         hasSavedSubmitter: true,
@@ -360,11 +355,13 @@ export function ASRSubmitModal() {
     setCountry(id.country);
     setChallengeType("Street");
     setVideoUrl("");
+    setSendUploadedMeta(null);
     setStartAtText("");
     setSendDate(formatLocalIsoDate());
     setSendVideoMetaHint(null);
     setDateSet(formatLocalIsoDate());
     setChallengeVideoUrl("");
+    setChallengeUploadedMeta(null);
     setChallengeStartAtText("");
     setChallengeVideoMetaHint(null);
     setDescription("");
@@ -375,6 +372,10 @@ export function ASRSubmitModal() {
     setShoes(id.shoe);
     setCamera("");
     setChallengeStep(1);
+    setChallengeStepHint(null);
+    setChallengeUploadError(null);
+    setAutoSubmitQueued(false);
+    setShowUnsavedCloseGuard(false);
     setDraftRestored(false);
     setNearbyError(null);
   }, [resolveDefaultIdentity]);
@@ -382,9 +383,13 @@ export function ASRSubmitModal() {
   // Reset & pre-fill (or restore draft) whenever modal opens
   useEffect(() => {
     if (!isOpen) {
-      setCopiedSkool(false);
+      setCopiedAction(null);
       setDismissNotice(null);
+      setShowUnsavedCloseGuard(false);
       setIsVideoUploading(false);
+      setUploadProgress(null);
+      setAutoSubmitQueued(false);
+      setChallengeUploadError(null);
       hydratedOpenRef.current = false;
       return;
     }
@@ -392,7 +397,11 @@ export function ASRSubmitModal() {
     setReceipts(loadLocalReceipts());
     setConfirmation(null);
     setSubmitError(null);
+    setChallengeStepHint(null);
+    setChallengeUploadError(null);
     setShowSkoolFallback(false);
+    setShowUnsavedCloseGuard(false);
+    setAutoSubmitQueued(false);
     setShowReceipts(Boolean(context?.showReceipts));
     setReceiptsStandaloneView(Boolean(context?.showReceipts));
     setHoneypot("");
@@ -438,6 +447,7 @@ export function ASRSubmitModal() {
       setDivision(savedDraft.division ?? id.div);
       setPlayerCountry(savedDraft.playerCountry ?? id.country);
       setVideoUrl(savedDraft.videoUrl || "");
+      setSendUploadedMeta(savedDraft.sendUploadedMeta || null);
       setStartAtText(savedDraft.startAtText || "");
       setSendDate(savedDraft.sendDate || formatLocalIsoDate());
       setFilmer(savedDraft.filmer || "");
@@ -456,6 +466,7 @@ export function ASRSubmitModal() {
       setFirstSender(savedDraft.firstSender ?? id.name);
       setFirstSenderDivision(savedDraft.firstSenderDivision ?? id.div);
       setChallengeVideoUrl(savedDraft.challengeVideoUrl || "");
+      setChallengeUploadedMeta(savedDraft.challengeUploadedMeta || null);
       setChallengeStartAtText(savedDraft.challengeStartAtText || "");
       setDateSet(savedDraft.dateSet || formatLocalIsoDate());
       setChallengeFilmer(savedDraft.challengeFilmer || "");
@@ -495,10 +506,12 @@ export function ASRSubmitModal() {
     setCountry(context?.country || id.country || "");
     setChallengeType("Street");
     setVideoUrl(context?.videoUrl || "");
+    setSendUploadedMeta(null);
     setStartAtText("");
     setSendDate(formatLocalIsoDate());
     setDateSet(formatLocalIsoDate());
     setChallengeVideoUrl(initialMode === "challenge" && context?.videoUrl ? context.videoUrl : "");
+    setChallengeUploadedMeta(null);
     setChallengeStartAtText("");
     setDescription("");
     setProposedLvl(45);
@@ -518,7 +531,12 @@ export function ASRSubmitModal() {
     }
 
     // Auto-expand short Google Maps links shared via PWA share_target
-    if (initialMode === "challenge" && context?.mapsLink && !context?.coordinates && !isStaticDeployWithoutApi()) {
+    if (
+      initialMode === "challenge" &&
+      context?.mapsLink &&
+      !context?.coordinates &&
+      !isStaticDeployWithoutApi()
+    ) {
       setGeoMessage("Reading shared Google Maps pin...");
       void (async () => {
         try {
@@ -536,10 +554,14 @@ export function ASRSubmitModal() {
           if (resp.ok && json.ok && typeof json.lat === "number" && typeof json.lng === "number") {
             await applyCoordsAndGeocode(json.lat, json.lng);
           } else {
-            setGeoMessage("Couldn't read that shared pin. Search the spot or tap the map on Step 2.");
+            setGeoMessage(
+              "Couldn't read that shared pin. Search the spot or tap the map on Step 2.",
+            );
           }
         } catch {
-          setGeoMessage("Couldn't read that shared pin. Search the spot or tap the map on Step 2.");
+          setGeoMessage(
+            "Couldn't read that shared pin. Search the spot or tap the map on Step 2.",
+          );
         }
       })();
     }
@@ -586,6 +608,7 @@ export function ASRSubmitModal() {
       division,
       playerCountry,
       videoUrl,
+      sendUploadedMeta,
       startAtText,
       sendDate,
       filmer,
@@ -603,6 +626,7 @@ export function ASRSubmitModal() {
       firstSender,
       firstSenderDivision,
       challengeVideoUrl,
+      challengeUploadedMeta,
       challengeStartAtText,
       dateSet,
       challengeFilmer,
@@ -618,6 +642,7 @@ export function ASRSubmitModal() {
     division,
     playerCountry,
     videoUrl,
+    sendUploadedMeta,
     startAtText,
     sendDate,
     filmer,
@@ -635,6 +660,7 @@ export function ASRSubmitModal() {
     firstSender,
     firstSenderDivision,
     challengeVideoUrl,
+    challengeUploadedMeta,
     challengeStartAtText,
     dateSet,
     challengeFilmer,
@@ -783,6 +809,44 @@ export function ASRSubmitModal() {
     [city, masterSkillList],
   );
 
+  // Guard against accidental close after uploading/attaching a video before hitting Submit
+  const hasUnsubmittedVideo = useMemo(() => {
+    if (!isOpen || confirmation || receiptsStandaloneView) return false;
+    if (mode === "send") {
+      return Boolean(sendVideoCheck?.ok || sendUploadedMeta);
+    }
+    return Boolean(challengeVideoCheck?.ok || challengeUploadedMeta);
+  }, [
+    isOpen,
+    confirmation,
+    receiptsStandaloneView,
+    mode,
+    sendVideoCheck,
+    sendUploadedMeta,
+    challengeVideoCheck,
+    challengeUploadedMeta,
+  ]);
+
+  // Auto-clear unsaved close guard if user removes/clears the video
+  useEffect(() => {
+    if (!hasUnsubmittedVideo && showUnsavedCloseGuard) {
+      setShowUnsavedCloseGuard(false);
+    }
+  }, [hasUnsubmittedVideo, showUnsavedCloseGuard]);
+
+  // Warn browser refresh / swipe-back / tab close while uploading, submitting, or holding an unsubmitted clip
+  useEffect(() => {
+    if (!isOpen || (!isVideoUploading && !isSubmitting && !hasUnsubmittedVideo)) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+    };
+  }, [isOpen, isVideoUploading, isSubmitting, hasUnsubmittedVideo]);
+
   // Nearby existing ASR pins for SpotPinPicker duplicate prevention
   const nearbyPinMarkers = useMemo<NearbyPinMarker[]>(() => {
     const anchor: [number, number] | null = parsedCoords
@@ -819,9 +883,7 @@ export function ASRSubmitModal() {
     if (history.some((r) => r.pKey === pKey)) return true;
     const lbM = lbAT?.M?.[upperC];
     const lbF = lbAT?.F?.[upperC];
-    return Boolean(
-      (lbM && lbM[pKey] !== undefined) || (lbF && lbF[pKey] !== undefined),
-    );
+    return Boolean((lbM && lbM[pKey] !== undefined) || (lbF && lbF[pKey] !== undefined));
   }, [selectedChallenge?.name, playerName, skillRunsHistory, lbAT]);
 
   // Handle video file metadata (auto-fill date & suggest/match spot from camera GPS)
@@ -896,10 +958,9 @@ export function ASRSubmitModal() {
         sendId: pendingSendIdRef.current || "PENDING",
         challengeName: provisionalChallengeName || city.toUpperCase() || "NEW CHALLENGE",
         playerName: firstSender || leadSetters || "[YOUR NAME]",
-        videoUrl:
-          challengeVideoCheck?.ok
-            ? challengeVideoCheck.normalizedUrl
-            : challengeVideoUrl || "[VIDEO LINK]",
+        videoUrl: challengeVideoCheck?.ok
+          ? challengeVideoCheck.normalizedUrl
+          : challengeVideoUrl || "[VIDEO LINK]",
         date: dateSet,
         lvl: proposedLvl,
         location: [city, stateProv, country].filter(Boolean).join(", ") || undefined,
@@ -939,31 +1000,38 @@ export function ASRSubmitModal() {
     sendDate,
   ]);
 
-  const handleCopySkoolPost = async () => {
+  const handleCopySkoolPost = async (action: "open" | "copy" = "copy") => {
     const ok = await copyTextWithFallback(skoolPostText);
     if (ok) {
-      setCopiedSkool(true);
+      setCopiedAction(action);
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
       copyTimerRef.current = window.setTimeout(() => {
-        setCopiedSkool(false);
+        setCopiedAction(null);
         copyTimerRef.current = null;
       }, 2500);
     }
   };
 
   const handleBlockedDismiss = () => {
-    setDismissNotice(
-      isVideoUploading
-        ? "Your video is still uploading. Tap Cancel on the upload card first if you want to close."
-        : "Sending your clip now — give it one second.",
-    );
-    if (dismissNoticeTimerRef.current !== null) {
-      window.clearTimeout(dismissNoticeTimerRef.current);
+    if (isVideoUploading || isSubmitting) {
+      setDismissNotice(
+        isVideoUploading
+          ? "Your video is still uploading. Tap Cancel on the upload card first if you want to close."
+          : "Sending your clip now — give it one second.",
+      );
+      if (dismissNoticeTimerRef.current !== null) {
+        window.clearTimeout(dismissNoticeTimerRef.current);
+      }
+      dismissNoticeTimerRef.current = window.setTimeout(() => {
+        setDismissNotice(null);
+        dismissNoticeTimerRef.current = null;
+      }, 4500);
+      return;
     }
-    dismissNoticeTimerRef.current = window.setTimeout(() => {
-      setDismissNotice(null);
-      dismissNoticeTimerRef.current = null;
-    }, 4500);
+
+    if (hasUnsubmittedVideo) {
+      setShowUnsavedCloseGuard(true);
+    }
   };
 
   const handleLocateNearbyChallenges = () => {
@@ -989,7 +1057,9 @@ export function ASRSubmitModal() {
 
   const handleUseCurrentGps = () => {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
-      setGeoMessage("GPS is not available in this browser. Search the spot or drop a pin instead.");
+      setGeoMessage(
+        "GPS is not available in this browser. Search the spot or drop a pin instead.",
+      );
       return;
     }
     setIsLocatingGps(true);
@@ -1021,15 +1091,40 @@ export function ASRSubmitModal() {
   const shouldOfferFallback = (status: number, code?: string) =>
     code === "WEBHOOK_NOT_CONFIGURED" || status === 404 || status === 405 || status >= 500;
 
-  const handleSubmitSend = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Readiness check for Send mode (used to enable 1-tap Queue & Auto-Submit while uploading)
+  const sendMissingDuringUpload = useMemo<string | null>(() => {
+    const hasChallenge = Boolean(
+      selectedChallenge?.name || (challengeQuery.trim() && findExactChallengeByQuery(challengeQuery)),
+    );
+    if (!hasChallenge) return "PICK A CHALLENGE TO SUBMIT";
+    if (playerName.trim().length < 2) return "ENTER YOUR NAME TO SUBMIT";
+    const resolvedDiv = exactMatchedPlayer?.gender || division;
+    if (resolvedDiv !== "M" && resolvedDiv !== "F") return "PICK DIVISION TO SUBMIT";
+    return null;
+  }, [
+    selectedChallenge,
+    challengeQuery,
+    findExactChallengeByQuery,
+    playerName,
+    exactMatchedPlayer,
+    division,
+  ]);
+
+  // Readiness check for Set a Challenge Step 3 (mirrors Send mode during background uploads)
+  const challengeMissingDuringUpload = useMemo<string | null>(() => {
+    if (firstSenderDivision !== "M" && firstSenderDivision !== "F") {
+      return "PICK DIVISION ON STEP 1";
+    }
+    if (!hasValidSpot) return "PIN THE SPOT ON STEP 2";
+    if (description.trim().length < 6) return "DESCRIBE THE LINE TO SUBMIT";
+    if (!leadSetters.trim()) return "ENTER LEAD SETTER TO SUBMIT";
+    return null;
+  }, [firstSenderDivision, hasValidSpot, description, leadSetters]);
+
+  const executeSubmitSend = useCallback(async () => {
     setSubmitError(null);
     setShowSkoolFallback(false);
-
-    if (isVideoUploading) {
-      setSubmitError("Wait for your video upload to finish first.");
-      return;
-    }
+    setShowUnsavedCloseGuard(false);
 
     let resolvedChallenge = selectedChallenge;
     if (!resolvedChallenge && challengeQuery.trim()) {
@@ -1060,6 +1155,13 @@ export function ASRSubmitModal() {
       setSubmitError("Tap MEN or WOMEN to pick your division.");
       return;
     }
+
+    // If video is still uploading and all fields above are valid -> arm Auto-Submit Queue!
+    if (isVideoUploading) {
+      setAutoSubmitQueued(true);
+      return;
+    }
+
     if (!sendVideoCheck || sendVideoCheck.ok === false) {
       setSubmitError(
         sendVideoCheck && sendVideoCheck.ok === false
@@ -1092,6 +1194,7 @@ export function ASRSubmitModal() {
           const resp = await fetch(directUrl, {
             method: "POST",
             headers: { "Content-Type": "text/plain;charset=utf-8" },
+            signal: AbortSignal.timeout(25_000),
             body: JSON.stringify({
               submissionType: "send",
               sendId,
@@ -1123,7 +1226,8 @@ export function ASRSubmitModal() {
             setSubmitError(
               isAuthErr
                 ? "In-app submit needs a quick admin setting update. Copy your details and post in Apex Skool below."
-                : rawMsg || "In-app submit could not reach the sheet right now. Post in Apex Skool below.",
+                : rawMsg ||
+                    "In-app submit could not reach the sheet right now. Post in Apex Skool below.",
             );
             setShowSkoolFallback(true);
             return;
@@ -1134,6 +1238,7 @@ export function ASRSubmitModal() {
         const resp = await fetch(getSubmitApiUrl("/api/submit/send"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(25_000),
           body: JSON.stringify({
             sendId,
             challenge: challengeName,
@@ -1179,6 +1284,7 @@ export function ASRSubmitModal() {
         country: exactMatchedPlayer?.countryName || playerCountry.trim() || undefined,
       });
       clearSubmitDraft();
+      setSendUploadedMeta(null);
       setDraftRestored(false);
 
       const nextReceipts = saveLocalReceipt({
@@ -1211,28 +1317,35 @@ export function ASRSubmitModal() {
     } finally {
       setIsSubmitting(false);
     }
+  }, [
+    selectedChallenge,
+    challengeQuery,
+    findExactChallengeByQuery,
+    playerName,
+    exactMatchedPlayer,
+    division,
+    isVideoUploading,
+    sendVideoCheck,
+    honeypot,
+    playerCountry,
+    sendDate,
+    filmer,
+    camera,
+    shoes,
+  ]);
+
+  const handleSubmitSend = (e: React.FormEvent) => {
+    e.preventDefault();
+    void executeSubmitSend();
   };
 
-  const handleSubmitChallenge = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const executeSubmitChallenge = useCallback(async () => {
     setSubmitError(null);
+    setChallengeStepHint(null);
     setShowSkoolFallback(false);
+    setShowUnsavedCloseGuard(false);
 
-    if (isVideoUploading) {
-      setSubmitError("Wait for your video upload to finish first.");
-      return;
-    }
-
-    // Video-first step validation (1 = Video, 2 = Spot, 3 = Line)
-    if (!challengeVideoCheck || challengeVideoCheck.ok === false) {
-      setChallengeStep(1);
-      setSubmitError(
-        challengeVideoCheck && challengeVideoCheck.ok === false
-          ? challengeVideoCheck.error
-          : "Add your 1st send video proof first.",
-      );
-      return;
-    }
+    // Validate non-video fields first so user can arm Auto-Submit while video finishes uploading!
     if (firstSenderDivision !== "M" && firstSenderDivision !== "F") {
       setChallengeStep(1);
       setSubmitError("Tap MEN or WOMEN to pick the division for the 1st send.");
@@ -1259,6 +1372,21 @@ export function ASRSubmitModal() {
       return;
     }
 
+    if (isVideoUploading) {
+      setAutoSubmitQueued(true);
+      return;
+    }
+
+    if (!challengeVideoCheck || challengeVideoCheck.ok === false) {
+      setChallengeStep(1);
+      setSubmitError(
+        challengeVideoCheck && challengeVideoCheck.ok === false
+          ? challengeVideoCheck.error
+          : "Add your 1st send video proof first.",
+      );
+      return;
+    }
+
     const cleanSender = firstSender.trim() || leadSetters.split(",")[0]?.trim() || "";
     const sendId = pendingSendIdRef.current || createSubmissionId("challenge");
     pendingSendIdRef.current = sendId;
@@ -1282,6 +1410,7 @@ export function ASRSubmitModal() {
           const resp = await fetch(directUrl, {
             method: "POST",
             headers: { "Content-Type": "text/plain;charset=utf-8" },
+            signal: AbortSignal.timeout(25_000),
             body: JSON.stringify({
               submissionType: "new_challenge",
               sendId,
@@ -1333,6 +1462,7 @@ export function ASRSubmitModal() {
         const resp = await fetch(getSubmitApiUrl("/api/submit/challenge"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(25_000),
           body: JSON.stringify({
             sendId,
             city: city.trim(),
@@ -1386,6 +1516,7 @@ export function ASRSubmitModal() {
         country: country.trim() || undefined,
       });
       clearSubmitDraft();
+      setChallengeUploadedMeta(null);
       setDraftRestored(false);
 
       const nextReceipts = saveLocalReceipt({
@@ -1422,12 +1553,90 @@ export function ASRSubmitModal() {
     } finally {
       setIsSubmitting(false);
     }
+  }, [
+    firstSenderDivision,
+    parsedCoords,
+    city,
+    country,
+    description,
+    leadSetters,
+    isVideoUploading,
+    challengeVideoCheck,
+    firstSender,
+    provisionalChallengeName,
+    honeypot,
+    stateProv,
+    proposedLvl,
+    challengeType,
+    assistantSetters,
+    dateSet,
+    challengeFilmer,
+  ]);
+
+  const handleSubmitChallenge = (e: React.FormEvent) => {
+    e.preventDefault();
+    void executeSubmitChallenge();
+  };
+
+  // Auto-submit the instant a queued upload finishes!
+  useEffect(() => {
+    if (!autoSubmitQueued || isVideoUploading || isSubmitting) return;
+    setAutoSubmitQueued(false);
+    if (mode === "send" && sendVideoCheck?.ok) {
+      void executeSubmitSend();
+    } else if (mode === "challenge" && challengeStep === 3 && challengeVideoCheck?.ok) {
+      void executeSubmitChallenge();
+    }
+  }, [
+    autoSubmitQueued,
+    isVideoUploading,
+    isSubmitting,
+    mode,
+    challengeStep,
+    sendVideoCheck,
+    challengeVideoCheck,
+    executeSubmitSend,
+    executeSubmitChallenge,
+  ]);
+
+  // Step navigation for Set a Challenge sticky footer
+  const handleAdvanceChallengeStep1 = () => {
+    setSubmitError(null);
+    if (!isVideoUploading && (!challengeVideoCheck || !challengeVideoCheck.ok)) {
+      setChallengeStepHint("Upload a video or paste your demo link first.");
+      return;
+    }
+    if (firstSenderDivision !== "M" && firstSenderDivision !== "F") {
+      setChallengeStepHint("Tap MEN or WOMEN for the player in the video.");
+      return;
+    }
+    if (!leadSetters.trim() && firstSender.trim()) {
+      setLeadSetters(firstSender.trim());
+    }
+    setChallengeStepHint(null);
+    setChallengeStep(2);
+  };
+
+  const handleAdvanceChallengeStep2 = () => {
+    setSubmitError(null);
+    if (!hasValidSpot) {
+      setChallengeStepHint(
+        "Drop a pin, tap GPS, or search the spot — and make sure City & Country are filled.",
+      );
+      return;
+    }
+    setChallengeStepHint(null);
+    setChallengeStep(3);
   };
 
   const handleSubmitAnother = () => {
     clearSubmitDraft();
     setSubmitError(null);
+    setChallengeStepHint(null);
+    setChallengeUploadError(null);
     setShowSkoolFallback(false);
+    setAutoSubmitQueued(false);
+    setShowUnsavedCloseGuard(false);
     setDraftRestored(false);
     if (confirmation?.kind === "challenge") {
       setChallengeStep(1);
@@ -1437,12 +1646,14 @@ export function ASRSubmitModal() {
       setStateProv("");
       setDescription("");
       setChallengeVideoUrl("");
+      setChallengeUploadedMeta(null);
       setChallengeStartAtText("");
       setChallengeVideoMetaHint(null);
     } else {
       setSelectedChallenge(null);
       setChallengeQuery("");
       setVideoUrl("");
+      setSendUploadedMeta(null);
       setStartAtText("");
       setSendVideoMetaHint(null);
     }
@@ -1455,7 +1666,11 @@ export function ASRSubmitModal() {
     setShowReceipts(false);
     setConfirmation(null);
     setSubmitError(null);
+    setChallengeStepHint(null);
+    setChallengeUploadError(null);
     setShowSkoolFallback(false);
+    setAutoSubmitQueued(false);
+    setShowUnsavedCloseGuard(false);
     setSendVideoMetaHint(null);
     setChallengeVideoMetaHint(null);
     if (receipt.kind === "challenge") {
@@ -1467,6 +1682,7 @@ export function ASRSubmitModal() {
       if (receipt.city) setCity(receipt.city);
       if (receipt.country) setCountry(receipt.country);
       setChallengeVideoUrl("");
+      setChallengeUploadedMeta(null);
       setChallengeStartAtText("");
     } else {
       setMode("send");
@@ -1482,6 +1698,7 @@ export function ASRSubmitModal() {
       setDivision(receipt.division);
       setSendDate(receipt.date);
       setVideoUrl("");
+      setSendUploadedMeta(null);
       setStartAtText("");
     }
   };
@@ -1508,56 +1725,313 @@ export function ASRSubmitModal() {
       ? "Your Submissions"
       : mode === "challenge"
         ? "Set a Challenge"
-        : "Verify a Send";
+        : "Submit a Send";
 
   const modalSubtitle = confirmation
     ? "Waiting for admin approval · Usually 24–48 hours"
     : receiptsStandaloneView
       ? "Track review status or re-submit a clip."
       : mode === "challenge"
-        ? "Add your video first, then pin the spot and describe the line."
-        : "Film it clean, send the clip, get approved for the live board.";
+        ? "Upload video, pin the spot, describe the line."
+        : "Pick the challenge. Drop the clip. Get ranked.";
+
+  // Sticky Footer (keeps Submit / Next CTA permanently visible above the fold on mobile!)
+  const renderStickyFooter = () => {
+    if (confirmation || receiptsStandaloneView) return null;
+
+    const guardBanner = showUnsavedCloseGuard ? (
+      <div
+        role="alertdialog"
+        aria-label="Unsubmitted clip warning"
+        className={cn(
+          "mb-2.5 rounded-xl border p-3 space-y-2 text-xs",
+          isDark
+            ? "bg-amber-500/12 border-amber-500/35 text-amber-200"
+            : "bg-amber-50 border-amber-500/40 text-amber-950",
+        )}
+      >
+        <div className="flex items-start gap-2">
+          <AlertCircle size={15} className="shrink-0 mt-0.5 text-amber-500" />
+          <div className="leading-snug">
+            <strong>Not submitted yet.</strong> Your clip is attached, but hasn&apos;t been sent for
+            approval.
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => setShowUnsavedCloseGuard(false)}
+            className="min-h-[38px] rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-mono text-[10px] font-black uppercase tracking-wider cursor-pointer"
+          >
+            KEEP EDITING
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowUnsavedCloseGuard(false);
+              setIsOpen(false);
+            }}
+            className={cn(
+              "min-h-[38px] rounded-lg border font-mono text-[10px] font-black uppercase tracking-wider cursor-pointer",
+              isDark
+                ? "border-white/15 text-zinc-200 hover:bg-white/[0.06]"
+                : "border-black/15 text-zinc-800 hover:bg-black/[0.05]",
+            )}
+          >
+            CLOSE (SAVED)
+          </button>
+        </div>
+      </div>
+    ) : dismissNotice ? (
+      <div
+        role="status"
+        className="mb-2.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-500 flex items-center gap-2"
+      >
+        <AlertCircle size={14} className="shrink-0" />
+        <span>{dismissNotice}</span>
+      </div>
+    ) : null;
+
+    if (mode === "send") {
+      return (
+        <div>
+          {guardBanner}
+          {isSubmitting ? (
+            <button
+              type="button"
+              disabled
+              className="w-full min-h-[48px] rounded-xl bg-purple-600 opacity-75 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2"
+            >
+              <Loader2 size={15} className="animate-spin" />
+              <span>SUBMITTING SEND...</span>
+            </button>
+          ) : isVideoUploading && autoSubmitQueued ? (
+            <div className="flex items-center gap-2">
+              <div
+                className={cn(
+                  "flex-1 min-h-[48px] rounded-xl border px-3 flex items-center justify-center gap-2 font-display text-[11px] sm:text-xs font-black uppercase tracking-wider tabular-nums",
+                  isDark
+                    ? "bg-purple-500/15 border-purple-500/40 text-purple-200"
+                    : "bg-purple-50 border-purple-500/40 text-purple-900",
+                )}
+              >
+                <Loader2 size={14} className="animate-spin text-purple-500 shrink-0" />
+                <span className="truncate">
+                  QUEUED · SUBMITTING AT 100% ({uploadProgress ?? 1}%)
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAutoSubmitQueued(false)}
+                className={cn(
+                  "min-h-[48px] px-3 rounded-xl border font-mono text-[10px] font-black uppercase cursor-pointer shrink-0",
+                  isDark
+                    ? "border-white/[0.12] text-zinc-300 hover:bg-white/[0.05]"
+                    : "border-black/[0.12] text-zinc-700 hover:bg-black/[0.04]",
+                )}
+              >
+                CANCEL
+              </button>
+            </div>
+          ) : (
+            <button
+              type="submit"
+              form="asr-send-form"
+              className="w-full min-h-[48px] rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-transform active:scale-[0.99] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+            >
+              {isVideoUploading ? (
+                <>
+                  <Loader2 size={15} className="animate-spin shrink-0" />
+                  <span className="tabular-nums truncate">
+                    {sendMissingDuringUpload
+                      ? sendMissingDuringUpload
+                      : `SUBMIT WHEN UPLOAD FINISHES (${uploadProgress ?? 1}%)`}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Send size={14} />
+                  <span>SUBMIT SEND</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
+      );
+    }
+
+    // Mode 2: SET A CHALLENGE sticky step controls
+    if (challengeStep === 1) {
+      return (
+        <div>
+          {guardBanner}
+          <button
+            type="button"
+            onClick={handleAdvanceChallengeStep1}
+            className="w-full min-h-[48px] rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+          >
+            <span className="tabular-nums">
+              {isVideoUploading
+                ? `NEXT: PIN SPOT (UPLOADING ${uploadProgress ?? 1}%)`
+                : "NEXT: PIN THE SPOT"}
+            </span>
+            <ChevronRight size={15} />
+          </button>
+        </div>
+      );
+    }
+
+    if (challengeStep === 2) {
+      return (
+        <div>
+          {guardBanner}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setChallengeStepHint(null);
+                setChallengeStep(1);
+              }}
+              className={cn(
+                "min-h-[48px] rounded-xl border font-mono text-xs font-black uppercase flex items-center justify-center gap-1 cursor-pointer",
+                isDark ? "border-white/[0.12] text-zinc-200" : "border-black/[0.12] text-zinc-800",
+              )}
+            >
+              <ChevronLeft size={15} />
+              <span>BACK</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleAdvanceChallengeStep2}
+              className="min-h-[48px] rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1 cursor-pointer"
+            >
+              <span>NEXT: LINE</span>
+              <ChevronRight size={15} />
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    // Challenge Step 3
+    return (
+      <div>
+        {guardBanner}
+        {isVideoUploading && autoSubmitQueued ? (
+          <div className="flex items-center gap-2">
+            <div
+              className={cn(
+                "flex-1 min-h-[48px] rounded-xl border px-3 flex items-center justify-center gap-2 font-display text-[11px] sm:text-xs font-black uppercase tracking-wider tabular-nums",
+                isDark
+                  ? "bg-purple-500/15 border-purple-500/40 text-purple-200"
+                  : "bg-purple-50 border-purple-500/40 text-purple-900",
+              )}
+            >
+              <Loader2 size={14} className="animate-spin text-purple-500 shrink-0" />
+              <span className="truncate">
+                QUEUED · SUBMITTING AT 100% ({uploadProgress ?? 1}%)
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAutoSubmitQueued(false)}
+              className={cn(
+                "min-h-[48px] px-3 rounded-xl border font-mono text-[10px] font-black uppercase cursor-pointer shrink-0",
+                isDark
+                  ? "border-white/[0.12] text-zinc-300 hover:bg-white/[0.05]"
+                  : "border-black/[0.12] text-zinc-700 hover:bg-black/[0.04]",
+              )}
+            >
+              CANCEL
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => {
+                setChallengeStepHint(null);
+                setChallengeStep(2);
+              }}
+              className={cn(
+                "min-h-[48px] rounded-xl border font-mono text-xs font-black uppercase flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50",
+                isDark ? "border-white/[0.12] text-zinc-200" : "border-black/[0.12] text-zinc-800",
+              )}
+            >
+              <ChevronLeft size={15} />
+              <span>BACK</span>
+            </button>
+            <button
+              type="submit"
+              form="asr-challenge-form"
+              disabled={isSubmitting}
+              className="col-span-2 min-h-[48px] rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-70 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer px-2"
+            >
+              {isSubmitting ? (
+                <>
+                  <Loader2 size={15} className="animate-spin" />
+                  <span>SUBMITTING...</span>
+                </>
+              ) : isVideoUploading ? (
+                <>
+                  <Loader2 size={15} className="animate-spin shrink-0" />
+                  <span className="tabular-nums truncate">
+                    {challengeMissingDuringUpload
+                      ? challengeMissingDuringUpload
+                      : `SUBMIT AT 100% (${uploadProgress ?? 1}%)`}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Plus size={14} strokeWidth={2.8} />
+                  <span>SUBMIT CHALLENGE</span>
+                </>
+              )}
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <ASRModalShell
       isOpen={isOpen}
       onClose={() => setIsOpen(false)}
-      preventDismiss={isSubmitting || isVideoUploading}
+      preventDismiss={isSubmitting || isVideoUploading || hasUnsubmittedVideo}
       onBlockedDismiss={handleBlockedDismiss}
+      scrollResetKey={
+        confirmation ? "confirm" : receiptsStandaloneView ? "receipts" : `${mode}-${challengeStep}`
+      }
       mobileSheet
       title={modalTitle}
       subtitle={modalSubtitle}
+      hideSubtitleOnMobile={!confirmation && !receiptsStandaloneView}
+      footer={renderStickyFooter()}
       theme={theme}
       maxWidthClass="max-w-lg"
     >
       <div className="p-4 sm:p-5 space-y-4">
-        {/* Blocked-dismiss warning while uploading or submitting */}
-        {dismissNotice && (
-          <div
-            role="status"
-            className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-500 flex items-center gap-2"
-          >
-            <AlertCircle size={14} className="shrink-0" />
-            <span>{dismissNotice}</span>
-          </div>
-        )}
-
-        {/* Upfront offline/paused intake banner so athletes aren't surprised after filling out the form */}
+        {/* Upfront offline/paused intake banner so players aren't surprised after filling out the form */}
         {!confirmation && !receiptsStandaloneView && capabilities.webhookConfigured === false && (
           <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 space-y-2">
             <div className="text-xs font-medium text-amber-500">
-              In-app submit is currently offline. Fill out your clip details below, then tap to copy &amp; post in Apex Skool.
+              In-app submit is currently offline. Fill out your clip details below, then tap to copy
+              &amp; post in Apex Skool.
             </div>
             <div className="flex items-center gap-2">
               <a
-                href={CONFIG.SKOOL_LINK}
+                href={CONFIG.LINKS.SKOOL_AUDIT}
                 target="_blank"
                 rel="noopener noreferrer"
-                onClick={() => void handleCopySkoolPost()}
+                onClick={() => void handleCopySkoolPost("open")}
                 className="min-h-[36px] px-3 rounded-lg bg-purple-600 text-white font-display text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5"
               >
                 <Copy size={11} />
-                <span>{copiedSkool ? "COPIED — OPENING SKOOL" : "COPY & OPEN APEX SKOOL"}</span>
+                <span>
+                  {copiedAction === "open" ? "COPIED — OPENING SKOOL" : "COPY & OPEN APEX SKOOL"}
+                </span>
                 <ExternalLink size={11} />
               </a>
             </div>
@@ -1572,9 +2046,7 @@ export function ASRSubmitModal() {
               aria-label="Submission mode"
               className={cn(
                 "grid grid-cols-2 gap-1 p-1 rounded-xl border",
-                isDark
-                  ? "bg-zinc-950 border-white/[0.08]"
-                  : "bg-zinc-100 border-black/[0.08]",
+                isDark ? "bg-zinc-950 border-white/[0.08]" : "bg-zinc-100 border-black/[0.08]",
               )}
             >
               <button
@@ -1585,7 +2057,10 @@ export function ASRSubmitModal() {
                 onClick={() => {
                   setMode("send");
                   setSubmitError(null);
+                  setChallengeStepHint(null);
                   setShowSkoolFallback(false);
+                  setAutoSubmitQueued(false);
+                  setShowUnsavedCloseGuard(false);
                 }}
                 className={cn(
                   "min-h-[44px] rounded-lg px-2.5 sm:px-3 font-display text-[11px] sm:text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
@@ -1597,7 +2072,7 @@ export function ASRSubmitModal() {
                 )}
               >
                 <Send size={13} className="shrink-0" />
-                <span>VERIFY A SEND</span>
+                <span>SUBMIT A SEND</span>
               </button>
               <button
                 type="button"
@@ -1607,7 +2082,10 @@ export function ASRSubmitModal() {
                 onClick={() => {
                   setMode("challenge");
                   setSubmitError(null);
+                  setChallengeStepHint(null);
                   setShowSkoolFallback(false);
+                  setAutoSubmitQueued(false);
+                  setShowUnsavedCloseGuard(false);
                 }}
                 className={cn(
                   "min-h-[44px] rounded-lg px-2.5 sm:px-3 font-display text-[11px] sm:text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
@@ -1650,8 +2128,8 @@ export function ASRSubmitModal() {
         {confirmation ? (
           <SubmitConfirmation
             confirmation={confirmation}
-            copiedSkool={copiedSkool}
-            onCopySkoolPost={() => void handleCopySkoolPost()}
+            copiedAction={copiedAction}
+            onCopySkoolPost={(action) => void handleCopySkoolPost(action)}
             onSubmitAnother={handleSubmitAnother}
             onDone={() => setIsOpen(false)}
             isDark={isDark}
@@ -1722,11 +2200,15 @@ export function ASRSubmitModal() {
               alreadySentChallenge={alreadySentChallenge}
               videoUrl={videoUrl}
               onVideoUrlChange={setVideoUrl}
+              uploadedClipMeta={sendUploadedMeta}
+              onUploadedClipMetaChange={setSendUploadedMeta}
               startAtText={startAtText}
               onStartAtChange={setStartAtText}
               sendVideoCheck={sendVideoCheck}
               onOpenVideo={openVideo}
               capabilities={capabilities}
+              capabilitiesLoading={capabilitiesLoading}
+              isQueuedAutoSubmit={autoSubmitQueued}
               sendDate={sendDate}
               onSendDateChange={setSendDate}
               filmer={filmer}
@@ -1738,10 +2220,13 @@ export function ASRSubmitModal() {
               allPeople={allPeople}
               submitError={submitError}
               showSkoolFallback={showSkoolFallback}
-              copiedSkool={copiedSkool}
-              onCopySkoolPost={() => void handleCopySkoolPost()}
-              isSubmitting={isSubmitting}
+              copiedSkool={copiedAction !== null}
+              onCopySkoolPost={() => void handleCopySkoolPost("copy")}
               onUploadingChange={setIsVideoUploading}
+              onUploadProgressChange={setUploadProgress}
+              onUploadErrorChange={(err) => {
+                if (err) setAutoSubmitQueued(false);
+              }}
               onVideoMetaDetected={handleSendVideoMetaDetected}
               onSubmit={handleSubmitSend}
               isDark={isDark}
@@ -1759,6 +2244,7 @@ export function ASRSubmitModal() {
                     setMode("challenge");
                     setSubmitError(null);
                     setShowSkoolFallback(false);
+                    setAutoSubmitQueued(false);
                   }}
                   className={cn(
                     "min-h-[34px] text-[11px] font-medium hover:text-purple-500 transition-colors cursor-pointer",
@@ -1776,6 +2262,8 @@ export function ASRSubmitModal() {
             onHoneypotChange={setHoneypot}
             challengeStep={challengeStep}
             onStepChange={setChallengeStep}
+            stepHint={challengeStepHint}
+            onStepHintChange={setChallengeStepHint}
             coordsInput={coordsInput}
             onCoordsChange={setCoordsInput}
             onApplyCoordsAndGeocode={applyCoordsAndGeocode}
@@ -1810,25 +2298,34 @@ export function ASRSubmitModal() {
             onFirstSenderDivisionChange={setFirstSenderDivision}
             challengeVideoUrl={challengeVideoUrl}
             onChallengeVideoUrlChange={setChallengeVideoUrl}
+            uploadedClipMeta={challengeUploadedMeta}
+            onUploadedClipMetaChange={setChallengeUploadedMeta}
             challengeStartAtText={challengeStartAtText}
             onChallengeStartAtChange={setChallengeStartAtText}
             challengeVideoCheck={challengeVideoCheck}
             videoMetaHint={challengeVideoMetaHint}
             onOpenVideo={openVideo}
             capabilities={capabilities}
+            capabilitiesLoading={capabilitiesLoading}
+            isVideoUploading={isVideoUploading}
+            uploadProgress={uploadProgress}
+            uploadError={challengeUploadError}
+            isQueuedAutoSubmit={autoSubmitQueued}
             dateSet={dateSet}
             onDateSetChange={setDateSet}
             challengeFilmer={challengeFilmer}
             onChallengeFilmerChange={setChallengeFilmer}
             allPeople={allPeople}
-            hasValidSpot={hasValidSpot}
             submitError={submitError}
-            onClearError={() => setSubmitError(null)}
             showSkoolFallback={showSkoolFallback}
-            copiedSkool={copiedSkool}
-            onCopySkoolPost={() => void handleCopySkoolPost()}
-            isSubmitting={isSubmitting}
+            copiedSkool={copiedAction !== null}
+            onCopySkoolPost={() => void handleCopySkoolPost("copy")}
             onUploadingChange={setIsVideoUploading}
+            onUploadProgressChange={setUploadProgress}
+            onUploadErrorChange={(err) => {
+              setChallengeUploadError(err);
+              if (err) setAutoSubmitQueued(false);
+            }}
             onVideoMetaDetected={handleChallengeVideoMetaDetected}
             onSubmit={handleSubmitChallenge}
             isDark={isDark}

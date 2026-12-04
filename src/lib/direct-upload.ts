@@ -234,7 +234,7 @@ export function createR2PresignedPutUrl(params: {
 }
 
 export function issueDriveUploadToken(uploadSessionId: string): string {
-  const exp = Date.now() + 20 * 60_000;
+  const exp = Date.now() + 60 * 60_000;
   const payload = `${uploadSessionId}.${exp}`;
   const sig = crypto
     .createHmac("sha256", getUploadSigningSecret())
@@ -355,7 +355,7 @@ export async function initiateDirectVideoUpload(params: {
       }
 
       const initResp = await fetch(
-        "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id",
+        "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&fields=id",
         {
           method: "POST",
           headers: initHeaders,
@@ -369,6 +369,12 @@ export async function initiateDirectVideoUpload(params: {
       );
       const sessionUri = initResp.headers.get("location");
       if (!initResp.ok || !sessionUri) {
+        const errBody = await initResp.text().catch(() => "");
+        console.error(
+          "Google Drive upload init rejected:",
+          initResp.status,
+          errBody.slice(0, 400),
+        );
         return {
           ok: false,
           status: 502,
@@ -444,7 +450,7 @@ export async function finalizeGoogleDriveUpload(params: {
     const accessToken = await fetchGoogleDriveAccessToken(gd);
     // Verify the file actually lives inside our configured upload folder before sharing
     const metaResp = await fetch(
-      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(cleanFileId)}?fields=id,parents`,
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(cleanFileId)}?fields=id,parents&supportsAllDrives=true`,
       {
         headers: { Authorization: `Bearer ${accessToken}` },
         signal: AbortSignal.timeout(8000),
@@ -459,7 +465,7 @@ export async function finalizeGoogleDriveUpload(params: {
     }
 
     const permResp = await fetch(
-      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(cleanFileId)}/permissions`,
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(cleanFileId)}/permissions?supportsAllDrives=true`,
       {
         method: "POST",
         headers: {
@@ -492,5 +498,67 @@ export async function finalizeGoogleDriveUpload(params: {
       status: 502,
       error: "Uploaded file could not be finalized. Try again or paste a link.",
     };
+  }
+}
+
+/**
+ * Best-effort rename for ASR-uploaded Google Drive clips after the final Send or Challenge
+ * metadata is submitted (especially helpful for Video-First flows where challenge/city
+ * wasn't known yet during upload-init). Strictly restricted to files living inside
+ * our upload folder whose current filename matches our generated `_<10-hex>.<ext>` suffix.
+ */
+export async function renameGoogleDriveUploadedFile(params: {
+  fileId: string;
+  challenge: string;
+  player: string;
+}): Promise<boolean> {
+  const gd = getGoogleDriveConfig();
+  if (!gd) return false;
+  const cleanFileId = String(params.fileId || "").trim();
+  if (!/^[a-zA-Z0-9_-]{10,120}$/.test(cleanFileId)) return false;
+
+  try {
+    const accessToken = await fetchGoogleDriveAccessToken(gd);
+    const metaResp = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(cleanFileId)}?fields=id,name,parents&supportsAllDrives=true`,
+      {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(6000),
+      },
+    );
+    if (!metaResp.ok) return false;
+    const meta = (await metaResp.json().catch(() => ({}))) as {
+      id?: string;
+      name?: string;
+      parents?: string[];
+    };
+    if (!Array.isArray(meta.parents) || !meta.parents.includes(gd.folderId)) return false;
+
+    const currentName = String(meta.name || "");
+    const suffixMatch = currentName.match(/_([a-f0-9]{10})\.([a-z0-9]{2,5})$/i);
+    if (!suffixMatch) return false;
+
+    const randomId = suffixMatch[1].toLowerCase();
+    const ext = suffixMatch[2].toLowerCase();
+    const challengeSlug = sanitizeUploadSlug(params.challenge, "send");
+    const playerSlug = sanitizeUploadSlug(params.player, "player");
+    const nextName = `${challengeSlug}_${playerSlug}_${randomId}.${ext}`;
+    if (nextName === currentName) return true;
+
+    const patchResp = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(cleanFileId)}?supportsAllDrives=true`,
+      {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json; charset=UTF-8",
+        },
+        body: JSON.stringify({ name: nextName }),
+        signal: AbortSignal.timeout(6000),
+      },
+    );
+    return patchResp.ok;
+  } catch {
+    return false;
   }
 }

@@ -1,8 +1,11 @@
 import { normalizeForSearch } from "../../../lib/asr-utils";
 import { getMapboxAccessToken } from "../../../lib/mapbox";
+import type { SubmitCapabilities, UploadedClipMeta } from "../../../lib/submission-utils";
 
 export type SubmitMode = "send" | "challenge";
 export type ChallengeStep = 1 | 2 | 3;
+export type UploadCapabilities = SubmitCapabilities;
+export type { UploadedClipMeta };
 
 export interface ConfirmationPayload {
   kind: SubmitMode;
@@ -27,15 +30,6 @@ export interface PersonSuggestion {
   subtitle: string;
   weight: number;
   searchKey: string;
-}
-
-export interface UploadCapabilities {
-  directUpload: boolean;
-  provider: "r2" | "gdrive" | null;
-  publicOrigin: string | null;
-  webhookConfigured: boolean | null;
-  maxBytes: number;
-  maxMb: number;
 }
 
 export interface VideoMetaDetected {

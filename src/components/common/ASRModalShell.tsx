@@ -1,4 +1,4 @@
-import React, { useRef, useId } from "react";
+import React, { useEffect, useRef, useId } from "react";
 import { X } from "lucide-react";
 import { cn } from "../../lib/asr-utils";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
@@ -8,15 +8,18 @@ interface ASRModalShellProps {
   onClose: () => void;
   title?: string;
   subtitle?: string;
+  hideSubtitleOnMobile?: boolean;
   theme: "light" | "dark";
   maxWidthClass?: string;
   zLayer?: string;
   headerRight?: React.ReactNode;
+  footer?: React.ReactNode;
   hideHeader?: boolean;
   allowGlobalSearch?: boolean;
   mobileSheet?: boolean;
   preventDismiss?: boolean;
   onBlockedDismiss?: () => void;
+  scrollResetKey?: string | number;
   children: React.ReactNode;
 }
 
@@ -25,19 +28,30 @@ export const ASRModalShell = ({
   onClose,
   title,
   subtitle,
+  hideSubtitleOnMobile = false,
   theme,
   maxWidthClass = "max-w-lg",
   zLayer = "z-[200]",
   headerRight,
+  footer,
   hideHeader = false,
   allowGlobalSearch = false,
   mobileSheet = false,
   preventDismiss = false,
   onBlockedDismiss,
+  scrollResetKey,
   children,
 }: ASRModalShellProps) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const scrollBodyRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
+
+  useEffect(() => {
+    if (!isOpen || scrollResetKey === undefined) return;
+    if (scrollBodyRef.current) {
+      scrollBodyRef.current.scrollTop = 0;
+    }
+  }, [isOpen, scrollResetKey]);
 
   const handleRequestClose = () => {
     if (preventDismiss) {
@@ -75,8 +89,9 @@ export const ASRModalShell = ({
         className={cn(
           "relative w-full shadow-2xl overflow-hidden flex flex-col outline-none asr-dialog-in border",
           mobileSheet
-            ? "rounded-t-2xl rounded-b-none sm:rounded-2xl max-h-[94dvh] sm:max-h-[90dvh] pb-[env(safe-area-inset-bottom,0px)] sm:pb-0"
+            ? "rounded-t-2xl rounded-b-none sm:rounded-2xl max-h-[94dvh] sm:max-h-[90dvh]"
             : "rounded-2xl max-h-[92dvh]",
+          mobileSheet && !footer && "pb-[env(safe-area-inset-bottom,0px)] sm:pb-0",
           maxWidthClass,
           theme === "dark"
             ? "bg-[#050507] text-zinc-100 border-white/[0.08]"
@@ -113,6 +128,7 @@ export const ASRModalShell = ({
                 <p
                   className={cn(
                     "text-xs mt-0.5 leading-snug",
+                    hideSubtitleOnMobile && "hidden sm:block",
                     theme === "dark" ? "text-zinc-400" : "text-zinc-500",
                   )}
                 >
@@ -138,9 +154,22 @@ export const ASRModalShell = ({
             </div>
           </div>
         )}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+        <div ref={scrollBodyRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
           {children}
         </div>
+        {footer && (
+          <div
+            className={cn(
+              "shrink-0 border-t px-4 sm:px-5 py-3",
+              mobileSheet && "pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:pb-3",
+              theme === "dark"
+                ? "bg-[#050507] border-white/[0.08]"
+                : "bg-white border-black/[0.08]",
+            )}
+          >
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );

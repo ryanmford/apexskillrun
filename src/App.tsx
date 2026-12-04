@@ -97,9 +97,9 @@ import { fetchPlayerDetail, useFetchASRData } from "./hooks/useASRData";
 import {
   extractCoordsFromMapsUrl,
   extractFirstUrlFromText,
-  getSubmitApiOrigin,
-  getSubmitApiUrl,
   isLikelyGoogleMapsLink,
+  isStaticDeployWithoutApi,
+  prefetchSubmitCapabilities,
 } from "./lib/submission-utils";
 
 function LegacyMapRedirect() {
@@ -181,13 +181,13 @@ function MainAppContent({
   const { navigateToEntity, closeModals, goBackOne, canGoForward, goForwardOne } =
     useAppNavigation();
 
-  // Silently wake external submit backend (e.g. Render/Cloud Run) while user browses
-  // so direct camera-roll video upload is already warm when they tap + SUBMIT.
+  // Silently warm & cache submit capabilities shortly after boot so opening
+  // the Submit modal renders the native upload button on frame 0 with zero pop-in.
   useEffect(() => {
-    if (!getSubmitApiOrigin()) return;
+    if (isStaticDeployWithoutApi()) return;
     const timer = window.setTimeout(() => {
-      void fetch(getSubmitApiUrl("/api/submit/capabilities"), { method: "GET" }).catch(() => {});
-    }, 1800);
+      void prefetchSubmitCapabilities();
+    }, 1200);
     return () => window.clearTimeout(timer);
   }, []);
 

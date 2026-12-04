@@ -12,7 +12,6 @@ import {
   Loader2,
   MapPin,
   Search,
-  Send,
   Sparkles,
   User,
   X,
@@ -21,6 +20,7 @@ import { cn, CONFIG, getSkillRating } from "../../../lib/asr-utils";
 import {
   formatLocalIsoDate,
   formatLocalYesterdayIsoDate,
+  type UploadedClipMeta,
   type VideoProofValidationResult,
 } from "../../../lib/submission-utils";
 import type { PlayerProfile, SkillData } from "../../../types";
@@ -59,11 +59,15 @@ interface SubmitSendFormProps {
   alreadySentChallenge: boolean;
   videoUrl: string;
   onVideoUrlChange: (v: string) => void;
+  uploadedClipMeta: UploadedClipMeta | null;
+  onUploadedClipMetaChange: (meta: UploadedClipMeta | null) => void;
   startAtText: string;
   onStartAtChange: (v: string) => void;
   sendVideoCheck: VideoProofValidationResult | null;
   onOpenVideo: (url: string, title: string) => void;
   capabilities: UploadCapabilities;
+  capabilitiesLoading: boolean;
+  isQueuedAutoSubmit: boolean;
   sendDate: string;
   onSendDateChange: (v: string) => void;
   filmer: string;
@@ -77,8 +81,9 @@ interface SubmitSendFormProps {
   showSkoolFallback: boolean;
   copiedSkool: boolean;
   onCopySkoolPost: () => void;
-  isSubmitting: boolean;
   onUploadingChange: (uploading: boolean) => void;
+  onUploadProgressChange: (progress: number | null) => void;
+  onUploadErrorChange: (err: string | null) => void;
   onVideoMetaDetected: (meta: VideoMetaDetected) => void;
   onSubmit: (e: React.FormEvent) => void;
   isDark: boolean;
@@ -119,11 +124,15 @@ export function SubmitSendForm({
   alreadySentChallenge,
   videoUrl,
   onVideoUrlChange,
+  uploadedClipMeta,
+  onUploadedClipMetaChange,
   startAtText,
   onStartAtChange,
   sendVideoCheck,
   onOpenVideo,
   capabilities,
+  capabilitiesLoading,
+  isQueuedAutoSubmit,
   sendDate,
   onSendDateChange,
   filmer,
@@ -137,8 +146,9 @@ export function SubmitSendForm({
   showSkoolFallback,
   copiedSkool,
   onCopySkoolPost,
-  isSubmitting,
   onUploadingChange,
+  onUploadProgressChange,
+  onUploadErrorChange,
   onVideoMetaDetected,
   onSubmit,
   isDark,
@@ -151,7 +161,6 @@ export function SubmitSendForm({
   const [editingIdentity, setEditingIdentity] = useState(() => !canCollapseIdentity);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showOptionalFields, setShowOptionalFields] = useState(false);
-  const [isVideoUploading, setIsVideoUploading] = useState(false);
   const errorRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -165,11 +174,6 @@ export function SubmitSendForm({
       errorRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
   }, [submitError]);
-
-  const handleUploadingChange = (uploading: boolean) => {
-    setIsVideoUploading(uploading);
-    onUploadingChange(uploading);
-  };
 
   const todayIso = formatLocalIsoDate();
   const yesterdayIso = formatLocalYesterdayIsoDate();
@@ -189,7 +193,7 @@ export function SubmitSendForm({
     !playerName.trim().includes(" ");
 
   return (
-    <form onSubmit={onSubmit} className="space-y-3.5" noValidate>
+    <form id="asr-send-form" onSubmit={onSubmit} className="space-y-3.5" noValidate>
       {/* Hidden honeypot */}
       <input
         type="text"
@@ -202,7 +206,7 @@ export function SubmitSendForm({
         className="hidden"
       />
 
-      {/* Compact Returning-Athlete Identity Strip (collapses 3-step form down to 1-2 taps) */}
+      {/* Compact Returning-Player Identity Strip (collapses 3-step form down to 1-2 taps) */}
       {showCompactIdentity && (
         <div
           className={cn(
@@ -396,6 +400,12 @@ export function SubmitSendForm({
               </div>
             )}
 
+            {!challengeQuery && capabilities.directUpload && !videoUrl && (
+              <p className={cn("text-[11px] opacity-65", bodyTextCls)}>
+                Or upload your video below to auto-match a nearby challenge.
+              </p>
+            )}
+
             {matchedChallenges.length > 0 && (
               <div
                 className={cn(
@@ -472,25 +482,31 @@ export function SubmitSendForm({
         )}
       </div>
 
-      {/* 2. Video Proof (front and center!) */}
+      {/* 2. Video Proof */}
       <VideoProofField
         id="asr-send-video"
         label="Video Proof"
         value={videoUrl}
         onChange={onVideoUrlChange}
+        uploadedClipMeta={uploadedClipMeta}
+        onUploadedClipMetaChange={onUploadedClipMetaChange}
         startAtText={startAtText}
         onStartAtChange={onStartAtChange}
         validation={sendVideoCheck}
         previewTitle={`${selectedChallenge?.name || "VIDEO"} · PREVIEW`}
         onOpenVideo={onOpenVideo}
         capabilities={capabilities}
+        capabilitiesLoading={capabilitiesLoading}
+        isQueuedAutoSubmit={isQueuedAutoSubmit}
         challengeContext={selectedChallenge?.name}
         playerContext={playerName}
         isDark={isDark}
         inputCls={inputCls}
         bodyTextCls={bodyTextCls}
         surfaceCls={surfaceCls}
-        onUploadingChange={handleUploadingChange}
+        onUploadingChange={onUploadingChange}
+        onUploadProgressChange={onUploadProgressChange}
+        onUploadErrorChange={onUploadErrorChange}
         onVideoMetaDetected={onVideoMetaDetected}
       />
 
@@ -518,7 +534,9 @@ export function SubmitSendForm({
               </span>
             ) : playerName.trim().length >= 2 ? (
               <span className="text-[10px] font-mono opacity-65">
-                {division ? `New player · ${division === "F" ? "WOMEN" : "MEN"}` : "New player · Pick division"}
+                {division
+                  ? `New player · ${division === "F" ? "WOMEN" : "MEN"}`
+                  : "New player · Pick division"}
               </span>
             ) : null}
           </div>
@@ -528,7 +546,7 @@ export function SubmitSendForm({
               type="text"
               value={playerName}
               onFocus={() => setPlayerDropdownOpen(true)}
-              onBlur={() => window.setTimeout(() => setPlayerDropdownOpen(false), 160)}
+              onBlur={() => window.setTimeout(() => setPlayerDropdownOpen(false), 200)}
               onChange={(e) => {
                 onPlayerNameChange(e.target.value);
                 setPlayerDropdownOpen(true);
@@ -587,7 +605,7 @@ export function SubmitSendForm({
             </div>
           )}
 
-          {/* Fuzzy Typo Guard: catches misspelled existing athletes before creating duplicate profiles */}
+          {/* Fuzzy Typo Guard: catches misspelled existing players before creating duplicate profiles */}
           {!exactMatchedPlayer && fuzzyPlayerSuggestion && (
             <div
               className={cn(
@@ -694,7 +712,7 @@ export function SubmitSendForm({
         </div>
 
         {showDatePicker && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => onSendDateChange(todayIso)}
@@ -730,7 +748,7 @@ export function SubmitSendForm({
               max={todayIso}
               onChange={(e) => onSendDateChange(e.target.value)}
               aria-label="Send date"
-              className={cn(inputCls, "flex-1 font-mono")}
+              className={cn(inputCls, "min-w-[140px] flex-1 font-mono")}
             />
           </div>
         )}
@@ -810,29 +828,6 @@ export function SubmitSendForm({
           </div>
         </div>
       )}
-
-      <button
-        type="submit"
-        disabled={isSubmitting || isVideoUploading}
-        className="w-full min-h-[48px] rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-60 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-transform active:scale-[0.99] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
-      >
-        {isSubmitting ? (
-          <>
-            <Loader2 size={15} className="animate-spin" />
-            <span>SENDING FOR APPROVAL...</span>
-          </>
-        ) : isVideoUploading ? (
-          <>
-            <Loader2 size={15} className="animate-spin" />
-            <span>FINISHING VIDEO UPLOAD...</span>
-          </>
-        ) : (
-          <>
-            <Send size={14} />
-            <span>VERIFY A SEND</span>
-          </>
-        )}
-      </button>
     </form>
   );
 }

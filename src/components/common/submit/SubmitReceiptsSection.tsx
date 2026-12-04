@@ -186,7 +186,7 @@ export function SubmitReceiptsSection({
             className="w-full min-h-[46px] rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-display text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <ArrowLeft size={14} />
-            <span>VERIFY A SEND</span>
+            <span>SUBMIT A SEND</span>
           </button>
         )}
       </div>

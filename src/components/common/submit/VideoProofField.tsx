@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
-  CheckCircle2,
   ChevronDown,
   ClipboardPaste,
   Clock,
@@ -9,6 +8,7 @@ import {
   Link2,
   Loader2,
   Play,
+  RotateCcw,
   UploadCloud,
   Video,
   X,
@@ -18,6 +18,7 @@ import {
   extractFirstUrlFromText,
   getSubmitApiUrl,
   isStaticDeployWithoutApi,
+  type UploadedClipMeta,
   type VideoProofValidationResult,
 } from "../../../lib/submission-utils";
 import {
@@ -28,11 +29,18 @@ import {
 } from "../../../lib/video-metadata";
 import type { UploadCapabilities, VideoMetaDetected } from "./types";
 
-const GDRIVE_CHUNK_BYTES = 8 * 1024 * 1024; // 8 MB (multiple of Google Drive's required 256 KB granularity)
-const MAX_CHUNK_RETRIES = 3;
+const GDRIVE_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MB (multiple of Google Drive's required 256 KB granularity)
+const MAX_CHUNK_RETRIES = 5;
+const CHUNK_RETRY_DELAYS_MS = [1000, 2000, 4000, 6000, 8000];
+const CHUNK_TIMEOUT_MS = 45_000;
 
 interface WakeLockSentinelLike {
   release: () => Promise<void>;
+}
+
+interface PendingFinalizeState {
+  fileId: string;
+  uploadToken: string;
 }
 
 interface VideoProofFieldProps {
@@ -46,6 +54,10 @@ interface VideoProofFieldProps {
   previewTitle: string;
   onOpenVideo: (url: string, title: string) => void;
   capabilities: UploadCapabilities;
+  capabilitiesLoading?: boolean;
+  uploadedClipMeta?: UploadedClipMeta | null;
+  onUploadedClipMetaChange?: (meta: UploadedClipMeta | null) => void;
+  isQueuedAutoSubmit?: boolean;
   challengeContext?: string;
   playerContext?: string;
   isDark: boolean;
@@ -54,6 +66,7 @@ interface VideoProofFieldProps {
   surfaceCls: string;
   onUploadingChange?: (uploading: boolean) => void;
   onUploadProgressChange?: (progress: number | null) => void;
+  onUploadErrorChange?: (err: string | null) => void;
   onVideoMetaDetected?: (meta: VideoMetaDetected) => void;
 }
 
@@ -68,6 +81,10 @@ export function VideoProofField({
   previewTitle,
   onOpenVideo,
   capabilities,
+  capabilitiesLoading = false,
+  uploadedClipMeta = null,
+  onUploadedClipMetaChange,
+  isQueuedAutoSubmit = false,
   challengeContext,
   playerContext,
   isDark,
@@ -76,21 +93,32 @@ export function VideoProofField({
   surfaceCls,
   onUploadingChange,
   onUploadProgressChange,
+  onUploadErrorChange,
   onVideoMetaDetected,
 }: VideoProofFieldProps) {
   const [pasteHint, setPasteHint] = useState<string | null>(null);
   const [showTimestamp, setShowTimestamp] = useState(() => Boolean(startAtText.trim()));
   const [showPhoneHelper, setShowPhoneHelper] = useState(false);
   const [isExpandingPreview, setIsExpandingPreview] = useState(false);
+  const [showInlinePreview, setShowInlinePreview] = useState(false);
 
   // Direct camera-roll upload state
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadPhase, setUploadPhase] = useState<"init" | "uploading" | "finalizing" | null>(null);
+  const [uploadedBytes, setUploadedBytes] = useState<number>(0);
   const [uploadStatusNote, setUploadStatusNote] = useState<string | null>(null);
-  const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
-  const [uploadedFileSize, setUploadedFileSize] = useState<number | null>(null);
-  const [videoDurationSec, setVideoDurationSec] = useState<number | null>(null);
+  const [uploadedFileName, setUploadedFileName] = useState<string | null>(
+    () => uploadedClipMeta?.fileName || null,
+  );
+  const [uploadedFileSize, setUploadedFileSize] = useState<number | null>(
+    () => uploadedClipMeta?.sizeBytes ?? null,
+  );
+  const [videoDurationSec, setVideoDurationSec] = useState<number | null>(
+    () => uploadedClipMeta?.durationSec ?? null,
+  );
   const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [pendingFinalize, setPendingFinalize] = useState<PendingFinalizeState | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const activeXhrRef = useRef<XMLHttpRequest | null>(null);
@@ -99,6 +127,15 @@ export function VideoProofField({
   const wakeLockRef = useRef<WakeLockSentinelLike | null>(null);
   const localPreviewUrlRef = useRef<string | null>(null);
   localPreviewUrlRef.current = localPreviewUrl;
+  const uploadProgressRef = useRef<number | null>(null);
+  uploadProgressRef.current = uploadProgress;
+  const durationRef = useRef<number | null>(videoDurationSec);
+  durationRef.current = videoDurationSec;
+
+  const setUploadErrorSynced = (msg: string | null) => {
+    setUploadError(msg);
+    onUploadErrorChange?.(msg);
+  };
 
   const releaseWakeLock = async () => {
     const lock = wakeLockRef.current;
@@ -117,7 +154,7 @@ export function VideoProofField({
       const nav = navigator as Navigator & {
         wakeLock?: { request: (type: "screen") => Promise<WakeLockSentinelLike> };
       };
-      if (nav?.wakeLock?.request) {
+      if (nav?.wakeLock?.request && document.visibilityState === "visible") {
         wakeLockRef.current = await nav.wakeLock.request("screen");
       }
     } catch {
@@ -125,7 +162,20 @@ export function VideoProofField({
     }
   };
 
-  // Unmount-only cleanup (never tied to localPreviewUrl so setting a preview never aborts an active upload!)
+  // Re-acquire screen wake lock if the user briefly switches apps and returns mid-upload
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible" && uploadProgressRef.current !== null) {
+        void requestWakeLock();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, []);
+
+  // Unmount-only cleanup (never tied to localPreviewUrl so setting a preview never aborts an active upload)
   useEffect(() => {
     return () => {
       abortedRef.current = true;
@@ -147,22 +197,48 @@ export function VideoProofField({
     onUploadProgressChange?.(uploadProgress);
   }, [uploadProgress, onUploadingChange, onUploadProgressChange]);
 
-  // Clear local uploaded-file display if parent explicitly cleared the video URL
+  // Keep local display synced if parent restores draft uploadedClipMeta or explicitly clears the URL
   useEffect(() => {
-    if (!value && uploadProgress === null && uploadedFileName) {
-      setUploadedFileName(null);
-      setUploadedFileSize(null);
-      setVideoDurationSec(null);
+    if (!value && uploadProgress === null) {
+      if (uploadedFileName || uploadedFileSize || videoDurationSec || showInlinePreview) {
+        setUploadedFileName(null);
+        setUploadedFileSize(null);
+        setVideoDurationSec(null);
+        setShowInlinePreview(false);
+        setPendingFinalize(null);
+      }
       if (localPreviewUrlRef.current) {
         URL.revokeObjectURL(localPreviewUrlRef.current);
         setLocalPreviewUrl(null);
       }
+      return;
     }
-  }, [value, uploadProgress, uploadedFileName]);
+
+    if (uploadedClipMeta && value && uploadedClipMeta.url === value) {
+      if (!uploadedFileName && uploadedClipMeta.fileName) {
+        setUploadedFileName(uploadedClipMeta.fileName);
+      }
+      if (uploadedFileSize === null && typeof uploadedClipMeta.sizeBytes === "number") {
+        setUploadedFileSize(uploadedClipMeta.sizeBytes);
+      }
+      if (videoDurationSec === null && typeof uploadedClipMeta.durationSec === "number") {
+        setVideoDurationSec(uploadedClipMeta.durationSec);
+      }
+    }
+  }, [
+    value,
+    uploadProgress,
+    uploadedClipMeta,
+    uploadedFileName,
+    uploadedFileSize,
+    videoDurationSec,
+    showInlinePreview,
+  ]);
 
   const setCleanValue = (raw: string) => {
     const trimmed = raw.trim();
     const extracted = extractFirstUrlFromText(trimmed);
+    onUploadedClipMetaChange?.(null);
     onChange(extracted || raw);
   };
 
@@ -204,12 +280,18 @@ export function VideoProofField({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: validation.normalizedUrl }),
+        signal: AbortSignal.timeout(8000),
       });
       const json = (await resp.json().catch(() => ({}))) as {
         ok?: boolean;
         normalizedUrl?: string;
       };
-      if (resp.ok && json.ok && json.normalizedUrl && json.normalizedUrl !== validation.normalizedUrl) {
+      if (
+        resp.ok &&
+        json.ok &&
+        json.normalizedUrl &&
+        json.normalizedUrl !== validation.normalizedUrl
+      ) {
         onChange(json.normalizedUrl);
         onOpenVideo(json.normalizedUrl, previewTitle);
         return;
@@ -231,11 +313,15 @@ export function VideoProofField({
     }
     void releaseWakeLock();
     setUploadProgress(null);
+    setUploadPhase(null);
+    setUploadedBytes(0);
     setUploadStatusNote(null);
-    setUploadError(null);
+    setUploadErrorSynced(null);
+    setPendingFinalize(null);
     setUploadedFileName(null);
     setUploadedFileSize(null);
     setVideoDurationSec(null);
+    setShowInlinePreview(false);
     if (localPreviewUrlRef.current) {
       URL.revokeObjectURL(localPreviewUrlRef.current);
       setLocalPreviewUrl(null);
@@ -244,24 +330,30 @@ export function VideoProofField({
 
   const sendXhrPut = (params: {
     url: string;
-    body: Blob;
-    contentType: string;
+    body: Blob | null;
+    contentType?: string;
     contentRange?: string;
-    onChunkProgress: (loadedBytes: number) => void;
+    timeoutMs?: number;
+    onChunkProgress?: (loadedBytes: number) => void;
   }): Promise<{ status: number; responseText: string; rangeHeader: string | null }> => {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       activeXhrRef.current = xhr;
       xhr.open("PUT", params.url, true);
-      xhr.setRequestHeader("Content-Type", params.contentType);
+      xhr.timeout = params.timeoutMs ?? CHUNK_TIMEOUT_MS;
+      if (params.contentType) {
+        xhr.setRequestHeader("Content-Type", params.contentType);
+      }
       if (params.contentRange) {
         xhr.setRequestHeader("Content-Range", params.contentRange);
       }
-      xhr.upload.onprogress = (evt) => {
-        if (evt.lengthComputable) {
-          params.onChunkProgress(evt.loaded);
-        }
-      };
+      if (params.onChunkProgress) {
+        xhr.upload.onprogress = (evt) => {
+          if (evt.lengthComputable) {
+            params.onChunkProgress?.(evt.loaded);
+          }
+        };
+      }
       xhr.onload = () => {
         activeXhrRef.current = null;
         resolve({
@@ -274,6 +366,10 @@ export function VideoProofField({
         activeXhrRef.current = null;
         reject(new Error("NETWORK_ERROR"));
       };
+      xhr.ontimeout = () => {
+        activeXhrRef.current = null;
+        reject(new Error("TIMEOUT"));
+      };
       xhr.onabort = () => {
         activeXhrRef.current = null;
         reject(new Error("ABORTED"));
@@ -283,8 +379,37 @@ export function VideoProofField({
   };
 
   /**
-   * Resumable chunked Google Drive uploader (8 MB chunks, 3 retries/chunk with backoff)
-   * so spotty outdoor 4G/5G signals don't kill a 100 MB video upload at 90%.
+   * Queries Google Drive's resumable upload session for the exact byte offset already committed,
+   * avoiding wasted re-uploads after a cellular hiccup or timeout.
+   */
+  const queryGoogleDriveResumeOffset = async (
+    uploadUrl: string,
+    total: number,
+  ): Promise<{ offset?: number; completedText?: string } | null> => {
+    try {
+      const probe = await sendXhrPut({
+        url: uploadUrl,
+        body: null,
+        contentRange: `bytes */${total}`,
+        timeoutMs: 12_000,
+      });
+      if (probe.status >= 200 && probe.status < 300) {
+        return { completedText: probe.responseText };
+      }
+      if (probe.status === 308) {
+        const rangeMatch = probe.rangeHeader?.match(/bytes=0-(\d+)/i);
+        return { offset: rangeMatch?.[1] ? Number(rangeMatch[1]) + 1 : 0 };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  };
+
+  /**
+   * Resumable chunked Google Drive uploader (4 MB chunks, 5 retries/chunk with backoff +
+   * Drive offset probing + 45s per-chunk stall timeout) so spotty outdoor 4G/5G signals
+   * recover cleanly instead of hanging or restarting from 0%.
    */
   const uploadGoogleDriveResumable = async (
     uploadUrl: string,
@@ -313,11 +438,13 @@ export function VideoProofField({
             contentRange,
             onChunkProgress: (loaded) => {
               const overall = Math.min(total, offset + loaded);
-              setUploadProgress(Math.max(2, Math.min(97, Math.round((overall / total) * 100))));
+              setUploadedBytes(overall);
+              setUploadProgress(Math.max(1, Math.min(97, Math.round((overall / total) * 100))));
             },
           });
 
           if (res.status >= 200 && res.status < 300) {
+            setUploadedBytes(total);
             setUploadStatusNote(null);
             return res.responseText;
           }
@@ -326,7 +453,8 @@ export function VideoProofField({
             setUploadStatusNote(null);
             const rangeMatch = res.rangeHeader?.match(/bytes=0-(\d+)/i);
             offset = rangeMatch?.[1] ? Number(rangeMatch[1]) + 1 : end;
-            setUploadProgress(Math.max(2, Math.min(97, Math.round((offset / total) * 100))));
+            setUploadedBytes(offset);
+            setUploadProgress(Math.max(1, Math.min(97, Math.round((offset / total) * 100))));
             chunkDone = true;
             continue;
           }
@@ -341,18 +469,39 @@ export function VideoProofField({
           attempt++;
           const isRetryable =
             err instanceof Error &&
-            (err.message === "NETWORK_ERROR" || err.message.startsWith("HTTP_"));
+            (err.message === "NETWORK_ERROR" ||
+              err.message === "TIMEOUT" ||
+              err.message.startsWith("HTTP_"));
           if (!isRetryable || attempt > MAX_CHUNK_RETRIES) {
             throw new Error(
-              err instanceof Error && !err.message.startsWith("HTTP_") && err.message !== "NETWORK_ERROR"
+              err instanceof Error &&
+                !err.message.startsWith("HTTP_") &&
+                err.message !== "NETWORK_ERROR" &&
+                err.message !== "TIMEOUT"
                 ? err.message
                 : "Connection dropped while uploading. Check your signal and try again.",
               { cause: err },
             );
           }
-          const delayMs = 1000 * Math.pow(2, attempt - 1);
+
+          const delayMs = CHUNK_RETRY_DELAYS_MS[attempt - 1] ?? 6000;
           setUploadStatusNote(`Reconnecting (${attempt}/${MAX_CHUNK_RETRIES})...`);
           await new Promise((r) => window.setTimeout(r, delayMs));
+          if (abortedRef.current) throw new Error("ABORTED", { cause: err });
+
+          // Ask Drive where the session actually landed so we don't re-send committed bytes
+          const probed = await queryGoogleDriveResumeOffset(uploadUrl, total);
+          if (probed?.completedText) {
+            setUploadedBytes(total);
+            setUploadStatusNote(null);
+            return probed.completedText;
+          }
+          if (typeof probed?.offset === "number" && probed.offset !== offset) {
+            offset = probed.offset;
+            setUploadedBytes(offset);
+            setUploadProgress(Math.max(1, Math.min(97, Math.round((offset / total) * 100))));
+            chunkDone = true;
+          }
         }
       }
     }
@@ -360,18 +509,88 @@ export function VideoProofField({
     throw new Error("Upload ended without confirmation. Please try again.");
   };
 
+  /**
+   * Finalizes a completed Google Drive upload with automatic retries so a brief blip at 99%
+   * never throws away a finished multi-hundred-MB upload.
+   */
+  const finalizeDriveUploadWithRetry = async (
+    fileId: string,
+    uploadToken: string,
+    metaSeed: { fileName?: string; sizeBytes?: number },
+  ): Promise<boolean> => {
+    setUploadPhase("finalizing");
+    setUploadProgress(99);
+    setUploadStatusNote("Finishing up...");
+    setUploadErrorSynced(null);
+
+    let lastError = "Could not finalize uploaded clip. Tap Retry below.";
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      if (abortedRef.current) return false;
+      try {
+        if (attempt > 1) {
+          setUploadStatusNote(`Finishing up (retry ${attempt}/3)...`);
+        }
+        const doneResp = await fetch(getSubmitApiUrl("/api/submit/upload-complete"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ fileId, uploadToken }),
+          signal: AbortSignal.timeout(25_000),
+        });
+        const doneJson = (await doneResp.json().catch(() => ({}))) as {
+          ok?: boolean;
+          publicUrl?: string;
+          error?: string;
+        };
+        if (doneResp.ok && doneJson.ok && doneJson.publicUrl) {
+          setPendingFinalize(null);
+          onUploadedClipMetaChange?.({
+            url: doneJson.publicUrl,
+            fileName: metaSeed.fileName,
+            sizeBytes: metaSeed.sizeBytes,
+            durationSec: durationRef.current ?? undefined,
+          });
+          onChange(doneJson.publicUrl);
+          setUploadProgress(null);
+          setUploadPhase(null);
+          setUploadStatusNote(null);
+          setUploadErrorSynced(null);
+          return true;
+        }
+        lastError = doneJson.error || lastError;
+        // Non-retryable 4xx (except 408/429)
+        if (doneResp.status >= 400 && doneResp.status < 500 && doneResp.status !== 408 && doneResp.status !== 429) {
+          break;
+        }
+      } catch {
+        lastError = "Connection hiccup while finishing upload. Tap Retry below.";
+      }
+      if (attempt < 3) {
+        await new Promise((r) => window.setTimeout(r, attempt * 1500));
+      }
+    }
+
+    setPendingFinalize({ fileId, uploadToken });
+    setUploadProgress(null);
+    setUploadPhase(null);
+    setUploadStatusNote(null);
+    setUploadErrorSynced(lastError);
+    return false;
+  };
+
   const handleFileSelected = async (file: File | undefined) => {
     if (!file) return;
-    setUploadError(null);
+    setUploadErrorSynced(null);
     setUploadStatusNote(null);
+    setPendingFinalize(null);
+    setShowInlinePreview(false);
 
     if (!isLikelyVideoFile(file)) {
-      setUploadError("Please choose a video file (MP4, MOV, or WebM) from your phone.");
+      setUploadErrorSynced("Please choose a video file (MP4, MOV, or WebM).");
       return;
     }
     if (file.size > capabilities.maxBytes) {
-      setUploadError(
-        `This clip is ${formatFileSizeMb(file.size)} (limit ${capabilities.maxMb} MB). Trim the walk-up in your Photos app — 10–25 sec clips upload fast.`,
+      setUploadErrorSynced(
+        `This clip is ${formatFileSizeMb(file.size)} (limit ${capabilities.maxMb} MB). Trim the walk-up in Photos — 10–25 sec clips upload fast.`,
       );
       return;
     }
@@ -384,8 +603,11 @@ export function VideoProofField({
     setLocalPreviewUrl(objUrl);
     setUploadedFileName(file.name);
     setUploadedFileSize(file.size);
+    setUploadedBytes(0);
     setVideoDurationSec(null);
-    setUploadProgress(1);
+    setUploadPhase("init");
+    setUploadProgress(0);
+    setUploadStatusNote("Starting upload...");
 
     // Inspect local MP4/MOV header (date + GPS) in parallel with upload — zero delay
     void extractVideoFileMetadata(file).then((meta) => {
@@ -398,14 +620,19 @@ export function VideoProofField({
       }
     });
 
-    // Probe local clip duration via detached <video> metadata load
+    // Probe local clip duration via detached <video> metadata load (iOS-safe muted + playsInline)
     const probeVideo = document.createElement("video");
     probeVideo.preload = "metadata";
+    probeVideo.muted = true;
+    probeVideo.playsInline = true;
     probeVideo.onloadedmetadata = () => {
       if (!abortedRef.current && Number.isFinite(probeVideo.duration) && probeVideo.duration > 0) {
         setVideoDurationSec(probeVideo.duration);
         onVideoMetaDetected?.({ durationSec: probeVideo.duration, sizeBytes: file.size });
       }
+      probeVideo.src = "";
+    };
+    probeVideo.onerror = () => {
       probeVideo.src = "";
     };
     probeVideo.src = objUrl;
@@ -423,6 +650,7 @@ export function VideoProofField({
           challenge: challengeContext || "",
           player: playerContext || "",
         }),
+        signal: AbortSignal.timeout(45_000),
       });
       const initJson = (await initResp.json().catch(() => ({}))) as {
         ok?: boolean;
@@ -438,11 +666,16 @@ export function VideoProofField({
 
       if (!initResp.ok || !initJson.ok || !initJson.uploadUrl) {
         setUploadProgress(null);
-        setUploadError(initJson.error || "Could not start upload. Paste a link instead.");
+        setUploadPhase(null);
+        setUploadStatusNote(null);
+        setUploadErrorSynced(initJson.error || "Could not start upload. Paste a link instead.");
         return;
       }
 
       const resolvedContentType = initJson.contentType || file.type || "video/mp4";
+      setUploadPhase("uploading");
+      setUploadStatusNote(null);
+      setUploadProgress(1);
 
       if (initJson.provider === "gdrive" && initJson.uploadToken) {
         const uploadedResponseText = await uploadGoogleDriveResumable(
@@ -451,9 +684,6 @@ export function VideoProofField({
           resolvedContentType,
         );
         if (abortedRef.current) return;
-
-        setUploadProgress(99);
-        setUploadStatusNote("Preparing shareable video link...");
 
         let fileId = "";
         try {
@@ -464,29 +694,15 @@ export function VideoProofField({
         }
         if (!fileId) {
           setUploadProgress(null);
+          setUploadPhase(null);
           setUploadStatusNote(null);
-          setUploadError("Upload finished but could not verify the file. Please try again.");
+          setUploadErrorSynced("Upload finished but could not verify the file. Please try again.");
           return;
         }
-        const doneResp = await fetch(getSubmitApiUrl("/api/submit/upload-complete"), {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ fileId, uploadToken: initJson.uploadToken }),
+        await finalizeDriveUploadWithRetry(fileId, initJson.uploadToken, {
+          fileName: file.name,
+          sizeBytes: file.size,
         });
-        const doneJson = (await doneResp.json().catch(() => ({}))) as {
-          ok?: boolean;
-          publicUrl?: string;
-          error?: string;
-        };
-        if (!doneResp.ok || !doneJson.ok || !doneJson.publicUrl) {
-          setUploadProgress(null);
-          setUploadStatusNote(null);
-          setUploadError(doneJson.error || "Could not finalize uploaded clip. Try again.");
-          return;
-        }
-        onChange(doneJson.publicUrl);
-        setUploadProgress(null);
-        setUploadStatusNote(null);
         return;
       }
 
@@ -495,9 +711,11 @@ export function VideoProofField({
           url: initJson.uploadUrl,
           body: file,
           contentType: resolvedContentType,
+          timeoutMs: 120_000,
           onChunkProgress: (loaded) => {
+            setUploadedBytes(loaded);
             if (file.size > 0) {
-              setUploadProgress(Math.max(2, Math.min(98, Math.round((loaded / file.size) * 100))));
+              setUploadProgress(Math.max(1, Math.min(98, Math.round((loaded / file.size) * 100))));
             }
           },
         });
@@ -505,15 +723,24 @@ export function VideoProofField({
         if (res.status < 200 || res.status >= 300) {
           throw new Error(`Upload failed (HTTP ${res.status}).`);
         }
+        onUploadedClipMetaChange?.({
+          url: initJson.publicUrl,
+          fileName: file.name,
+          sizeBytes: file.size,
+          durationSec: durationRef.current ?? undefined,
+        });
         onChange(initJson.publicUrl);
         setUploadProgress(null);
+        setUploadPhase(null);
         setUploadStatusNote(null);
+        setUploadErrorSynced(null);
       }
     } catch (err) {
       setUploadProgress(null);
+      setUploadPhase(null);
       setUploadStatusNote(null);
       if (err instanceof Error && err.message === "ABORTED") return;
-      setUploadError(
+      setUploadErrorSynced(
         err instanceof Error ? err.message : "Upload failed. Try again or paste a link.",
       );
     } finally {
@@ -526,10 +753,13 @@ export function VideoProofField({
       ? `https://i.ytimg.com/vi/${validation.youtubeId}/hqdefault.jpg`
       : null;
 
+  const isRestoredDirectUpload = Boolean(
+    uploadedClipMeta && value && uploadedClipMeta.url === value,
+  );
   const isUploadedReady = Boolean(
     uploadProgress === null &&
       validation?.ok &&
-      (uploadedFileName || validation.platform === "upload"),
+      (uploadedFileName || isRestoredDirectUpload || validation.platform === "upload"),
   );
   const hasValidLink = Boolean(validation?.ok && !isUploadedReady);
 
@@ -539,6 +769,12 @@ export function VideoProofField({
   ]
     .filter(Boolean)
     .join(" · ");
+
+  const progressHeadline =
+    uploadStatusNote ||
+    (uploadPhase === "uploading" && uploadedFileSize
+      ? `Uploading clip · ${formatFileSizeMb(uploadedBytes)} / ${formatFileSizeMb(uploadedFileSize)}`
+      : "Uploading clip...");
 
   return (
     <div className="space-y-2.5">
@@ -550,8 +786,8 @@ export function VideoProofField({
           {label}
         </label>
         <span className="text-[10px] opacity-60">
-          {capabilities.directUpload
-            ? "Camera roll or link"
+          {capabilities.directUpload || capabilitiesLoading
+            ? "Upload or link"
             : "YouTube · IG · Vimeo · Drive"}
         </span>
       </div>
@@ -573,16 +809,21 @@ export function VideoProofField({
 
       {/* 1. Active Upload Progress Card */}
       {uploadProgress !== null ? (
-        <div className={cn("rounded-xl border p-3.5 space-y-2.5", surfaceCls)}>
+        <div
+          className={cn(
+            "rounded-xl border p-3.5 space-y-2.5",
+            isDark
+              ? "bg-purple-500/[0.06] border-purple-500/25"
+              : "bg-purple-50/70 border-purple-500/25",
+          )}
+        >
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="font-semibold truncate inline-flex items-center gap-1.5">
               <Loader2 size={14} className="animate-spin text-purple-500 shrink-0" />
-              <span className="truncate">
-                {uploadStatusNote || `Uploading ${uploadedFileName || "video"}...`}
-              </span>
+              <span className="truncate">{progressHeadline}</span>
             </span>
             <span className="font-mono text-[11px] font-black tabular-nums shrink-0">
-              {uploadProgress}%
+              {uploadPhase === "init" ? "…" : `${uploadProgress}%`}
             </span>
           </div>
           <div
@@ -592,99 +833,158 @@ export function VideoProofField({
             )}
           >
             <div
-              className="h-full bg-purple-600 transition-[width] duration-150"
-              style={{ width: `${uploadProgress}%` }}
+              className={cn(
+                "h-full bg-purple-600 transition-[width] duration-150",
+                uploadPhase === "init" && "animate-pulse",
+              )}
+              style={{ width: `${Math.max(uploadPhase === "init" ? 8 : 2, uploadProgress)}%` }}
             />
           </div>
           <div className="flex items-center justify-between gap-2 text-[11px]">
-            <span className={cn("font-mono opacity-65 tabular-nums", bodyTextCls)}>
-              {clipMetaSummary ? `${clipMetaSummary} · Keep screen open` : "Keep this screen open"}
+            <span
+              className={cn(
+                "font-medium leading-snug",
+                isQueuedAutoSubmit
+                  ? "text-purple-500 font-semibold"
+                  : isDark
+                    ? "text-zinc-300"
+                    : "text-zinc-700",
+              )}
+            >
+              {isQueuedAutoSubmit
+                ? "Auto-submitting when done · Keep screen open"
+                : "Keep this screen open until it finishes"}
             </span>
             <button
               type="button"
               onClick={cancelUpload}
-              className="min-h-[32px] px-1 font-mono font-bold uppercase text-rose-500 hover:underline cursor-pointer"
+              className="min-h-[32px] px-1 font-mono font-bold uppercase text-rose-500 hover:underline cursor-pointer shrink-0"
             >
               Cancel
             </button>
           </div>
         </div>
       ) : isUploadedReady ? (
-        /* 2. Uploaded Video Ready Card */
+        /* 2. Video Attached Card (non-green so users never confuse upload completion with final submission!) */
         <div
           className={cn(
-            "rounded-xl border p-3 space-y-2",
+            "rounded-xl border p-3 space-y-2.5",
             isDark
-              ? "bg-emerald-500/10 border-emerald-500/25 text-emerald-200"
-              : "bg-emerald-50 border-emerald-500/30 text-emerald-900",
+              ? "bg-purple-500/[0.08] border-purple-500/30 text-purple-100"
+              : "bg-purple-50/80 border-purple-500/30 text-purple-950",
           )}
         >
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <CheckCircle2 size={16} className="text-emerald-500 shrink-0" />
-              <div className="min-w-0">
-                <div className="text-xs font-semibold truncate">
-                  {uploadedFileName || "Video uploaded & ready"}
-                </div>
-                {clipMetaSummary && (
-                  <div className="font-mono text-[10px] opacity-75 tabular-nums">
-                    {clipMetaSummary} · Ready to submit
-                  </div>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className={cn(
+                  "w-8 h-8 rounded-lg flex items-center justify-center shrink-0",
+                  isDark ? "bg-purple-500/20 text-purple-300" : "bg-purple-500/15 text-purple-700",
                 )}
+              >
+                <Video size={16} />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-bold truncate">Clip attached</div>
+                <div className="font-mono text-[10px] opacity-80 tabular-nums truncate">
+                  {clipMetaSummary ? `${clipMetaSummary} · ` : ""}
+                  Not submitted yet
+                </div>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                onChange("");
-                setUploadedFileName(null);
-                setUploadedFileSize(null);
-                setVideoDurationSec(null);
-                if (localPreviewUrlRef.current) {
-                  URL.revokeObjectURL(localPreviewUrlRef.current);
-                  setLocalPreviewUrl(null);
-                }
-              }}
-              className="min-h-[34px] px-2.5 rounded-lg text-[10px] font-mono font-black uppercase opacity-80 hover:opacity-100 cursor-pointer shrink-0"
-            >
-              REPLACE
-            </button>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  if (localPreviewUrl) {
+                    setShowInlinePreview((v) => !v);
+                  } else if (validation?.ok) {
+                    onOpenVideo(validation.normalizedUrl, previewTitle);
+                  }
+                }}
+                className={cn(
+                  "min-h-[34px] px-2.5 rounded-lg font-mono text-[10px] font-black uppercase inline-flex items-center gap-1 cursor-pointer transition-colors",
+                  isDark
+                    ? "bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100"
+                    : "bg-black/[0.06] hover:bg-black/[0.11] text-zinc-800",
+                )}
+              >
+                <Play size={10} />
+                <span>{showInlinePreview ? "HIDE" : "PREVIEW"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onUploadedClipMetaChange?.(null);
+                  onChange("");
+                  setUploadedFileName(null);
+                  setUploadedFileSize(null);
+                  setVideoDurationSec(null);
+                  setShowInlinePreview(false);
+                  if (localPreviewUrlRef.current) {
+                    URL.revokeObjectURL(localPreviewUrlRef.current);
+                    setLocalPreviewUrl(null);
+                  }
+                }}
+                className="min-h-[34px] px-2 rounded-lg text-[10px] font-mono font-black uppercase opacity-75 hover:opacity-100 cursor-pointer shrink-0"
+              >
+                REPLACE
+              </button>
+            </div>
           </div>
-          {localPreviewUrl && (
+          {showInlinePreview && localPreviewUrl && (
             <video
               src={localPreviewUrl}
               controls
               playsInline
-              muted
               className="w-full max-h-44 rounded-lg bg-black object-contain"
             />
           )}
         </div>
       ) : (
-        /* 3. Video-First Single Surface: Primary Camera Roll Button (when enabled) + Inline Link Input */
+        /* 3. Video-First Single Surface: Primary Upload Button + Inline Link Input */
         <div className="space-y-2.5">
-          {capabilities.directUpload && !hasValidLink && (
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
+          {!hasValidLink && capabilitiesLoading && !capabilities.directUpload ? (
+            /* Zero-layout-shift placeholder while cold-boot capabilities resolve */
+            <div
               className={cn(
-                "w-full min-h-[96px] rounded-xl border-2 border-dashed p-4 flex flex-col items-center justify-center gap-1.5 text-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                "w-full min-h-[96px] rounded-xl border-2 border-dashed p-4 flex flex-col items-center justify-center gap-1.5 text-center",
                 isDark
-                  ? "border-purple-500/45 bg-purple-500/[0.08] hover:bg-purple-500/[0.14] text-zinc-100"
-                  : "border-purple-500/45 bg-purple-50/80 hover:bg-purple-50 text-zinc-900",
+                  ? "border-white/[0.12] bg-white/[0.02] text-zinc-400"
+                  : "border-black/[0.12] bg-black/[0.02] text-zinc-500",
               )}
             >
-              <Video size={22} className="text-purple-500" />
+              <Loader2 size={18} className="animate-spin text-purple-500" />
               <span className="font-display text-xs font-black uppercase tracking-wider">
-                PICK VIDEO FROM PHONE
+                PREPARING VIDEO UPLOAD
               </span>
-              <span className={cn("text-[11px]", bodyTextCls)}>
-                Raw clip from camera roll · Up to {capabilities.maxMb} MB
-              </span>
-            </button>
+              <span className="text-[11px] opacity-75">Or paste a link below</span>
+            </div>
+          ) : (
+            capabilities.directUpload &&
+            !hasValidLink && (
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className={cn(
+                  "w-full min-h-[96px] rounded-xl border-2 border-dashed p-4 flex flex-col items-center justify-center gap-1.5 text-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                  isDark
+                    ? "border-purple-500/45 bg-purple-500/[0.08] hover:bg-purple-500/[0.14] text-zinc-100"
+                    : "border-purple-500/45 bg-purple-50/80 hover:bg-purple-50 text-zinc-900",
+                )}
+              >
+                <Video size={22} className="text-purple-500" />
+                <span className="font-display text-xs font-black uppercase tracking-wider">
+                  UPLOAD VIDEO
+                </span>
+                <span className={cn("text-[11px]", bodyTextCls)}>
+                  Camera roll or file · Up to {capabilities.maxMb} MB
+                </span>
+              </button>
+            )
           )}
 
-          {capabilities.directUpload && !hasValidLink && (
+          {(capabilities.directUpload || capabilitiesLoading) && !hasValidLink && (
             <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-wider opacity-50">
               <div className={cn("h-px flex-1", isDark ? "bg-white/15" : "bg-black/15")} />
               <span>or paste a link</span>
@@ -704,16 +1004,18 @@ export function VideoProofField({
               inputMode="url"
               value={value}
               onChange={(e) => {
-                if (uploadError) setUploadError(null);
+                if (uploadError) setUploadErrorSynced(null);
+                onUploadedClipMetaChange?.(null);
                 onChange(e.target.value);
               }}
               onPaste={(e) => {
-                if (uploadError) setUploadError(null);
+                if (uploadError) setUploadErrorSynced(null);
                 const pasted = e.clipboardData?.getData("text");
                 if (pasted) {
                   const extracted = extractFirstUrlFromText(pasted);
                   if (extracted && extracted !== pasted.trim()) {
                     e.preventDefault();
+                    onUploadedClipMetaChange?.(null);
                     onChange(extracted);
                   }
                 }
@@ -725,7 +1027,10 @@ export function VideoProofField({
               {value && (
                 <button
                   type="button"
-                  onClick={() => onChange("")}
+                  onClick={() => {
+                    onUploadedClipMetaChange?.(null);
+                    onChange("");
+                  }}
                   aria-label="Clear video link"
                   className="min-w-[30px] min-h-[32px] flex items-center justify-center opacity-55 hover:opacity-100 cursor-pointer"
                 >
@@ -751,8 +1056,8 @@ export function VideoProofField({
           {pasteHint && <p className={cn("text-[11px]", bodyTextCls)}>{pasteHint}</p>}
 
           {/* Validation + Thumbnail + Smart PREVIEW */}
-          {validation && (
-            validation.ok === false ? (
+          {validation &&
+            (validation.ok === false ? (
               <div className="text-xs text-rose-500 flex items-center gap-1.5">
                 <AlertCircle size={13} className="shrink-0" />
                 <span>{validation.error}</span>
@@ -763,8 +1068,8 @@ export function VideoProofField({
                   "rounded-xl border px-3 py-2 flex items-center justify-between gap-2.5 text-xs",
                   validation.tier === "recommended"
                     ? isDark
-                      ? "bg-emerald-500/10 border-emerald-500/25 text-emerald-300"
-                      : "bg-emerald-50 border-emerald-500/30 text-emerald-800"
+                      ? "bg-purple-500/[0.08] border-purple-500/30 text-purple-100"
+                      : "bg-purple-50/80 border-purple-500/30 text-purple-950"
                     : isDark
                       ? "bg-amber-500/10 border-amber-500/25 text-amber-200"
                       : "bg-amber-50 border-amber-500/30 text-amber-900",
@@ -782,11 +1087,11 @@ export function VideoProofField({
                   <div className="min-w-0 space-y-0.5">
                     <div className="font-mono text-[10px] font-black uppercase tracking-wider">
                       {validation.platform === "youtube"
-                        ? "YouTube · Ready"
+                        ? "YouTube · Attached"
                         : validation.platform === "vimeo"
-                          ? "Vimeo · Ready"
+                          ? "Vimeo · Attached"
                           : validation.platform === "upload"
-                            ? "Direct Video · Ready"
+                            ? "Direct Video · Attached"
                             : validation.platform === "instagram"
                               ? "Instagram · Must be Public"
                               : "Google Drive · Anyone with Link"}
@@ -810,8 +1115,7 @@ export function VideoProofField({
                   <span>PREVIEW</span>
                 </button>
               </div>
-            )
-          )}
+            ))}
 
           {/* Switch to camera roll shortcut if link is currently filled */}
           {capabilities.directUpload && hasValidLink && (
@@ -821,7 +1125,7 @@ export function VideoProofField({
               className="min-h-[32px] text-[11px] font-medium text-purple-500 hover:underline inline-flex items-center gap-1 cursor-pointer"
             >
               <UploadCloud size={12} />
-              <span>Upload from phone instead</span>
+              <span>Upload a video file instead</span>
             </button>
           )}
 
@@ -873,8 +1177,8 @@ export function VideoProofField({
               </div>
             )}
 
-          {/* Phone upload helper when direct upload is not configured */}
-          {!capabilities.directUpload && !validation?.ok && (
+          {/* Manual phone upload helper ONLY when direct upload is confirmed unavailable */}
+          {!capabilities.directUpload && !capabilitiesLoading && !validation?.ok && (
             <div>
               <button
                 type="button"
@@ -946,15 +1250,43 @@ export function VideoProofField({
       )}
 
       {uploadError && (
-        <div className="text-xs text-rose-500 flex items-start gap-1.5">
-          <AlertCircle size={13} className="shrink-0 mt-0.5" />
-          <span>{uploadError}</span>
+        <div
+          className={cn(
+            "rounded-xl border px-3 py-2 text-xs flex items-center justify-between gap-2",
+            isDark
+              ? "bg-rose-500/10 border-rose-500/30 text-rose-200"
+              : "bg-rose-50 border-rose-500/30 text-rose-800",
+          )}
+        >
+          <div className="flex items-start gap-1.5 min-w-0">
+            <AlertCircle size={13} className="shrink-0 mt-0.5 text-rose-500" />
+            <span>{uploadError}</span>
+          </div>
+          {pendingFinalize && (
+            <button
+              type="button"
+              onClick={() =>
+                void finalizeDriveUploadWithRetry(
+                  pendingFinalize.fileId,
+                  pendingFinalize.uploadToken,
+                  {
+                    fileName: uploadedFileName || undefined,
+                    sizeBytes: uploadedFileSize ?? undefined,
+                  },
+                )
+              }
+              className="shrink-0 min-h-[32px] px-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-mono text-[10px] font-black uppercase inline-flex items-center gap-1 cursor-pointer"
+            >
+              <RotateCcw size={11} />
+              <span>RETRY</span>
+            </button>
+          )}
         </div>
       )}
 
       {/* Compact 1-line filming reminder (prevents avoidable rejections) */}
       <p className={cn("text-[11px] leading-snug opacity-70", bodyTextCls)}>
-        Uncut clip · Full body &amp; landing clearly visible · No slow-mo edits
+        Uncut clip · Full body &amp; landing visible · No slow-mo edits
       </p>
     </div>
   );

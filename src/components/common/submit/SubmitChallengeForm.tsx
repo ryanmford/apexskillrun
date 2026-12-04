@@ -3,21 +3,19 @@ import {
   AlertCircle,
   Calendar,
   Check,
-  CheckCircle2,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Copy,
   ExternalLink,
   Loader2,
-  Plus,
   SlidersHorizontal,
   Sparkles,
+  Video,
 } from "lucide-react";
 import { cn, CONFIG, getSkillTierConfig } from "../../../lib/asr-utils";
 import {
   formatLocalIsoDate,
   formatLocalYesterdayIsoDate,
+  type UploadedClipMeta,
   type VideoProofValidationResult,
 } from "../../../lib/submission-utils";
 import { PersonAutocompleteInput } from "./PersonAutocompleteInput";
@@ -38,6 +36,8 @@ interface SubmitChallengeFormProps {
   onHoneypotChange: (v: string) => void;
   challengeStep: ChallengeStep;
   onStepChange: (s: ChallengeStep) => void;
+  stepHint: string | null;
+  onStepHintChange: (msg: string | null) => void;
   coordsInput: string;
   onCoordsChange: (v: string) => void;
   onApplyCoordsAndGeocode: (lat: number, lng: number) => Promise<void>;
@@ -72,25 +72,31 @@ interface SubmitChallengeFormProps {
   onFirstSenderDivisionChange: (div: "M" | "F") => void;
   challengeVideoUrl: string;
   onChallengeVideoUrlChange: (v: string) => void;
+  uploadedClipMeta: UploadedClipMeta | null;
+  onUploadedClipMetaChange: (meta: UploadedClipMeta | null) => void;
   challengeStartAtText: string;
   onChallengeStartAtChange: (v: string) => void;
   challengeVideoCheck: VideoProofValidationResult | null;
   videoMetaHint: string | null;
   onOpenVideo: (url: string, title: string) => void;
   capabilities: UploadCapabilities;
+  capabilitiesLoading: boolean;
+  isVideoUploading: boolean;
+  uploadProgress: number | null;
+  uploadError: string | null;
+  isQueuedAutoSubmit: boolean;
   dateSet: string;
   onDateSetChange: (v: string) => void;
   challengeFilmer: string;
   onChallengeFilmerChange: (v: string) => void;
   allPeople: PersonSuggestion[];
-  hasValidSpot: boolean;
   submitError: string | null;
-  onClearError: () => void;
   showSkoolFallback: boolean;
   copiedSkool: boolean;
   onCopySkoolPost: () => void;
-  isSubmitting: boolean;
   onUploadingChange: (uploading: boolean) => void;
+  onUploadProgressChange: (progress: number | null) => void;
+  onUploadErrorChange: (err: string | null) => void;
   onVideoMetaDetected: (meta: VideoMetaDetected) => void;
   onSubmit: (e: React.FormEvent) => void;
   isDark: boolean;
@@ -105,6 +111,8 @@ export function SubmitChallengeForm({
   onHoneypotChange,
   challengeStep,
   onStepChange,
+  stepHint,
+  onStepHintChange,
   coordsInput,
   onCoordsChange,
   onApplyCoordsAndGeocode,
@@ -139,25 +147,31 @@ export function SubmitChallengeForm({
   onFirstSenderDivisionChange,
   challengeVideoUrl,
   onChallengeVideoUrlChange,
+  uploadedClipMeta,
+  onUploadedClipMetaChange,
   challengeStartAtText,
   onChallengeStartAtChange,
   challengeVideoCheck,
   videoMetaHint,
   onOpenVideo,
   capabilities,
+  capabilitiesLoading,
+  isVideoUploading,
+  uploadProgress,
+  uploadError,
+  isQueuedAutoSubmit,
   dateSet,
   onDateSetChange,
   challengeFilmer,
   onChallengeFilmerChange,
   allPeople,
-  hasValidSpot,
   submitError,
-  onClearError,
   showSkoolFallback,
   copiedSkool,
   onCopySkoolPost,
-  isSubmitting,
   onUploadingChange,
+  onUploadProgressChange,
+  onUploadErrorChange,
   onVideoMetaDetected,
   onSubmit,
   isDark,
@@ -168,21 +182,13 @@ export function SubmitChallengeForm({
 }: SubmitChallengeFormProps) {
   const [showOptionalLineDetails, setShowOptionalLineDetails] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
-  const [isVideoUploading, setIsVideoUploading] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
-  const [stepHint, setStepHint] = useState<string | null>(null);
   const errorRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (submitError && errorRef.current) {
+    if ((submitError || stepHint) && errorRef.current) {
       errorRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
-  }, [submitError]);
-
-  const handleUploadingChange = (uploading: boolean) => {
-    setIsVideoUploading(uploading);
-    onUploadingChange(uploading);
-  };
+  }, [submitError, stepHint]);
 
   const proposedTier = useMemo(() => getSkillTierConfig(proposedLvl), [proposedLvl]);
 
@@ -195,36 +201,8 @@ export function SubmitChallengeForm({
         ? "Yesterday"
         : dateSet;
 
-  // Step 1 (Video) can advance as soon as a valid video is picked OR is actively uploading in background!
-  const handleAdvanceFromStep1 = () => {
-    onClearError();
-    if (!isVideoUploading && (!challengeVideoCheck || !challengeVideoCheck.ok)) {
-      setStepHint("Pick a video from your phone or paste your demo link first.");
-      return;
-    }
-    if (firstSenderDivision !== "M" && firstSenderDivision !== "F") {
-      setStepHint("Tap MEN or WOMEN for the player in the video.");
-      return;
-    }
-    if (!leadSetters.trim() && firstSender.trim()) {
-      onLeadSettersChange(firstSender.trim());
-    }
-    setStepHint(null);
-    onStepChange(2);
-  };
-
-  const handleAdvanceFromStep2 = () => {
-    onClearError();
-    if (!hasValidSpot) {
-      setStepHint("Drop a pin, tap GPS, or search the spot — and make sure City & Country are filled.");
-      return;
-    }
-    setStepHint(null);
-    onStepChange(3);
-  };
-
   return (
-    <form onSubmit={onSubmit} className="space-y-4" noValidate>
+    <form id="asr-challenge-form" onSubmit={onSubmit} className="space-y-4" noValidate>
       <input
         type="text"
         name="website"
@@ -249,7 +227,7 @@ export function SubmitChallengeForm({
             key={s.step}
             type="button"
             onClick={() => {
-              setStepHint(null);
+              onStepHintChange(null);
               onStepChange(s.step);
             }}
             className={cn(
@@ -270,39 +248,53 @@ export function SubmitChallengeForm({
         ))}
       </div>
 
-      {/* Live Background Upload Banner when athlete advances to Step 2 or Step 3 while uploading */}
-      {challengeStep !== 1 && (isVideoUploading || challengeVideoCheck?.ok) && (
+      {/* Live Background Upload Banner across Steps 2 & 3 (surfaces failures immediately!) */}
+      {challengeStep !== 1 && (isVideoUploading || challengeVideoCheck?.ok || Boolean(uploadError)) && (
         <div
           className={cn(
             "rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs",
-            isVideoUploading
-              ? surfaceCls
-              : isDark
-                ? "bg-emerald-500/10 border-emerald-500/25 text-emerald-300"
-                : "bg-emerald-50 border-emerald-500/30 text-emerald-800",
+            uploadError && !isVideoUploading
+              ? isDark
+                ? "bg-rose-500/10 border-rose-500/30 text-rose-200"
+                : "bg-rose-50 border-rose-500/30 text-rose-800"
+              : isVideoUploading
+                ? surfaceCls
+                : isDark
+                  ? "bg-purple-500/[0.08] border-purple-500/30 text-purple-200"
+                  : "bg-purple-50 border-purple-500/30 text-purple-900",
           )}
         >
           <span className="inline-flex items-center gap-1.5 min-w-0 truncate font-medium">
-            {isVideoUploading ? (
+            {uploadError && !isVideoUploading ? (
+              <>
+                <AlertCircle size={13} className="text-rose-500 shrink-0" />
+                <span className="truncate">Video upload failed — tap to retry</span>
+              </>
+            ) : isVideoUploading ? (
               <>
                 <Loader2 size={13} className="animate-spin text-purple-500 shrink-0" />
-                <span className="truncate">
-                  Uploading video in background · {uploadProgress ?? 1}%
+                <span className="truncate font-mono text-[11px] tabular-nums">
+                  {isQueuedAutoSubmit
+                    ? `Auto-submitting at 100% · ${uploadProgress ?? 1}%`
+                    : `Uploading video · ${uploadProgress ?? 1}%`}
                 </span>
               </>
             ) : (
               <>
-                <CheckCircle2 size={13} className="text-emerald-500 shrink-0" />
-                <span className="truncate">Video ready</span>
+                <Video size={13} className="text-purple-500 shrink-0" />
+                <span className="truncate">Clip attached</span>
               </>
             )}
           </span>
           <button
             type="button"
             onClick={() => onStepChange(1)}
-            className="shrink-0 font-mono text-[10px] font-black uppercase text-purple-500 hover:underline cursor-pointer"
+            className={cn(
+              "shrink-0 min-h-[28px] px-1.5 font-mono text-[10px] font-black uppercase hover:underline cursor-pointer",
+              uploadError && !isVideoUploading ? "text-rose-500" : "text-purple-500",
+            )}
           >
-            EDIT
+            {uploadError && !isVideoUploading ? "RETRY" : isVideoUploading ? "VIEW" : "EDIT"}
           </button>
         </div>
       )}
@@ -315,22 +307,27 @@ export function SubmitChallengeForm({
           value={challengeVideoUrl}
           onChange={(v) => {
             onChallengeVideoUrlChange(v);
-            setStepHint(null);
+            onStepHintChange(null);
           }}
+          uploadedClipMeta={uploadedClipMeta}
+          onUploadedClipMetaChange={onUploadedClipMetaChange}
           startAtText={challengeStartAtText}
           onStartAtChange={onChallengeStartAtChange}
           validation={challengeVideoCheck}
           previewTitle={`${provisionalChallengeName || "NEW CHALLENGE"} · DEMO`}
           onOpenVideo={onOpenVideo}
           capabilities={capabilities}
+          capabilitiesLoading={capabilitiesLoading}
+          isQueuedAutoSubmit={isQueuedAutoSubmit}
           challengeContext={provisionalChallengeName || city}
           playerContext={firstSender || leadSetters}
           isDark={isDark}
           inputCls={inputCls}
           bodyTextCls={bodyTextCls}
           surfaceCls={surfaceCls}
-          onUploadingChange={handleUploadingChange}
-          onUploadProgressChange={setUploadProgress}
+          onUploadingChange={onUploadingChange}
+          onUploadProgressChange={onUploadProgressChange}
+          onUploadErrorChange={onUploadErrorChange}
           onVideoMetaDetected={onVideoMetaDetected}
         />
 
@@ -385,7 +382,7 @@ export function SubmitChallengeForm({
                   type="button"
                   onClick={() => {
                     onFirstSenderDivisionChange(div);
-                    setStepHint(null);
+                    onStepHintChange(null);
                   }}
                   className={cn(
                     "rounded-lg font-mono text-[11px] font-black uppercase cursor-pointer transition-colors",
@@ -414,7 +411,7 @@ export function SubmitChallengeForm({
           </button>
 
           {showDatePicker && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => onDateSetChange(todayIso)}
@@ -450,29 +447,11 @@ export function SubmitChallengeForm({
                 max={todayIso}
                 onChange={(e) => onDateSetChange(e.target.value)}
                 aria-label="Date set"
-                className={cn(inputCls, "flex-1 font-mono")}
+                className={cn(inputCls, "min-w-[140px] flex-1 font-mono")}
               />
             </div>
           )}
         </div>
-
-        {stepHint && (
-          <div className="text-xs text-amber-500 flex items-start gap-1.5">
-            <AlertCircle size={14} className="shrink-0 mt-0.5" />
-            <span>{stepHint}</span>
-          </div>
-        )}
-
-        <button
-          type="button"
-          onClick={handleAdvanceFromStep1}
-          className="w-full min-h-[48px] rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer"
-        >
-          <span>
-            {isVideoUploading ? "NEXT: PIN SPOT (UPLOADING...)" : "NEXT: PIN THE SPOT"}
-          </span>
-          <ChevronRight size={15} />
-        </button>
       </div>
 
       {/* STEP 2: SPOT PIN (Satellite default zoom 18 + existing nearby ASR pins) */}
@@ -482,24 +461,24 @@ export function SubmitChallengeForm({
             coordsInput={coordsInput}
             onCoordsChange={(v) => {
               onCoordsChange(v);
-              setStepHint(null);
+              onStepHintChange(null);
             }}
             onApplyCoordsAndGeocode={onApplyCoordsAndGeocode}
             onSelectGeocodedPlace={(place) => {
               onSelectGeocodedPlace(place);
-              setStepHint(null);
+              onStepHintChange(null);
             }}
             city={city}
             stateProv={stateProv}
             country={country}
             onCityChange={(v) => {
               onCityChange(v);
-              setStepHint(null);
+              onStepHintChange(null);
             }}
             onStateChange={onStateChange}
             onCountryChange={(v) => {
               onCountryChange(v);
-              setStepHint(null);
+              onStepHintChange(null);
             }}
             userLocation={userLocation}
             onUseCurrentGps={onUseCurrentGps}
@@ -527,42 +506,10 @@ export function SubmitChallengeForm({
               </span>
             </div>
           )}
-
-          {stepHint && (
-            <div className="text-xs text-amber-500 flex items-start gap-1.5">
-              <AlertCircle size={14} className="shrink-0 mt-0.5" />
-              <span>{stepHint}</span>
-            </div>
-          )}
-
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setStepHint(null);
-                onStepChange(1);
-              }}
-              className={cn(
-                "min-h-[48px] rounded-xl border font-mono text-xs font-black uppercase flex items-center justify-center gap-1 cursor-pointer",
-                isDark ? "border-white/[0.12] text-zinc-200" : "border-black/[0.12] text-zinc-800",
-              )}
-            >
-              <ChevronLeft size={15} />
-              <span>BACK</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleAdvanceFromStep2}
-              className="min-h-[48px] rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1 cursor-pointer"
-            >
-              <span>NEXT: LINE</span>
-              <ChevronRight size={15} />
-            </button>
-          </div>
         </div>
       )}
 
-      {/* STEP 3: LINE, LEVEL, SETTER & SUBMIT */}
+      {/* STEP 3: LINE, LEVEL, SETTER */}
       {challengeStep === 3 && (
         <div className="space-y-3.5">
           <div>
@@ -723,85 +670,57 @@ export function SubmitChallengeForm({
               </div>
             )}
           </div>
+        </div>
+      )}
 
-          {submitError && (
-            <div
-              ref={errorRef}
-              role="alert"
-              className={cn(
-                "rounded-xl border px-3 py-2.5 text-xs flex items-start gap-2",
-                isDark
-                  ? "bg-rose-500/10 border-rose-500/30 text-rose-200"
-                  : "bg-rose-50 border-rose-500/30 text-rose-800",
-              )}
-            >
-              <AlertCircle size={15} className="shrink-0 mt-0.5 text-rose-500" />
-              <span>{submitError}</span>
-            </div>
+      {/* Shared Step Hints, Validation Errors & Skool Fallback (visible on ALL steps!) */}
+      {stepHint && !submitError && (
+        <div className="text-xs text-amber-500 flex items-start gap-1.5">
+          <AlertCircle size={14} className="shrink-0 mt-0.5" />
+          <span>{stepHint}</span>
+        </div>
+      )}
+
+      {submitError && (
+        <div
+          ref={errorRef}
+          role="alert"
+          className={cn(
+            "rounded-xl border px-3 py-2.5 text-xs flex items-start gap-2",
+            isDark
+              ? "bg-rose-500/10 border-rose-500/30 text-rose-200"
+              : "bg-rose-50 border-rose-500/30 text-rose-800",
           )}
+        >
+          <AlertCircle size={15} className="shrink-0 mt-0.5 text-rose-500" />
+          <span>{submitError}</span>
+        </div>
+      )}
 
-          {showSkoolFallback && (
-            <div className={cn("rounded-xl border p-3 space-y-2", surfaceCls)}>
-              <div className="text-[11px] font-semibold">
-                Couldn&apos;t send directly right now — copy your challenge details and share in Apex Skool:
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={onCopySkoolPost}
-                  className="min-h-[42px] rounded-lg border border-purple-500/40 px-3 font-mono text-[10px] font-black uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  {copiedSkool ? <Check size={13} /> : <Copy size={13} />}
-                  <span>{copiedSkool ? "COPIED" : "COPY DETAILS"}</span>
-                </button>
-                <a
-                  href={CONFIG.LINKS.SKOOL_AUDIT}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={onCopySkoolPost}
-                  className="min-h-[42px] rounded-lg bg-purple-600 text-white px-3 font-mono text-[10px] font-black uppercase inline-flex items-center justify-center gap-1.5"
-                >
-                  <span>OPEN SKOOL</span>
-                  <ExternalLink size={12} />
-                </a>
-              </div>
-            </div>
-          )}
-
-          <div className="grid grid-cols-3 gap-2">
+      {showSkoolFallback && (
+        <div className={cn("rounded-xl border p-3 space-y-2", surfaceCls)}>
+          <div className="text-[11px] font-semibold">
+            Couldn&apos;t send directly right now — copy your challenge details and share in Apex Skool:
+          </div>
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              onClick={() => onStepChange(2)}
-              className={cn(
-                "min-h-[48px] rounded-xl border font-mono text-xs font-black uppercase flex items-center justify-center gap-1 cursor-pointer",
-                isDark ? "border-white/[0.12] text-zinc-200" : "border-black/[0.12] text-zinc-800",
-              )}
+              onClick={onCopySkoolPost}
+              className="min-h-[42px] rounded-lg border border-purple-500/40 px-3 font-mono text-[10px] font-black uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <ChevronLeft size={15} />
-              <span>BACK</span>
+              {copiedSkool ? <Check size={13} /> : <Copy size={13} />}
+              <span>{copiedSkool ? "COPIED" : "COPY DETAILS"}</span>
             </button>
-            <button
-              type="submit"
-              disabled={isSubmitting || isVideoUploading}
-              className="col-span-2 min-h-[48px] rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-60 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer"
+            <a
+              href={CONFIG.LINKS.SKOOL_AUDIT}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={onCopySkoolPost}
+              className="min-h-[42px] rounded-lg bg-purple-600 text-white px-3 font-mono text-[10px] font-black uppercase inline-flex items-center justify-center gap-1.5"
             >
-              {isSubmitting ? (
-                <>
-                  <Loader2 size={15} className="animate-spin" />
-                  <span>SUBMITTING...</span>
-                </>
-              ) : isVideoUploading ? (
-                <>
-                  <Loader2 size={15} className="animate-spin" />
-                  <span>FINISHING UPLOAD ({uploadProgress ?? 1}%)...</span>
-                </>
-              ) : (
-                <>
-                  <Plus size={14} strokeWidth={2.8} />
-                  <span>SET A CHALLENGE</span>
-                </>
-              )}
-            </button>
+              <span>OPEN SKOOL</span>
+              <ExternalLink size={12} />
+            </a>
           </div>
         </div>
       )}

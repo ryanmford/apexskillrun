@@ -31,6 +31,7 @@ import {
 import {
   createSubmissionId,
   extractCoordsFromMapsUrl,
+  extractGoogleDriveFileId,
   isAllowedGoogleMapsUrl,
   isAllowedSocialRedirectUrl,
   isValidSubmissionDate,
@@ -44,6 +45,7 @@ import {
   getConfiguredUploadPublicOrigin,
   getDirectUploadCapabilities,
   initiateDirectVideoUpload,
+  renameGoogleDriveUploadedFile,
 } from "./src/lib/direct-upload.ts";
 import type { TeamsAggregatedMap } from "./src/types.ts";
 
@@ -943,6 +945,15 @@ async function startServer() {
       });
     }
 
+    const driveFileId = extractGoogleDriveFileId(finalVideoUrl);
+    if (driveFileId) {
+      void renameGoogleDriveUploadedFile({
+        fileId: driveFileId,
+        challenge: rawChallenge,
+        player: rawPlayer,
+      }).catch(() => {});
+    }
+
     return res.json({
       ok: true,
       sendId: rawSendId,
@@ -1101,6 +1112,15 @@ async function startServer() {
       typeof relay.data.challengeName === "string" && relay.data.challengeName.trim()
         ? relay.data.challengeName.trim().toUpperCase()
         : fallbackChallengeName;
+
+    const driveFileId = extractGoogleDriveFileId(finalVideoUrl);
+    if (driveFileId) {
+      void renameGoogleDriveUploadedFile({
+        fileId: driveFileId,
+        challenge: assignedName,
+        player: firstSender,
+      }).catch(() => {});
+    }
 
     return res.json({
       ok: true,
