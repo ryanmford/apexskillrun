@@ -5,17 +5,18 @@
  * 1. Open Extensions → Apps Script inside your Apex Skill Run Google Sheet.
  *    Click "+" next to Files → Script → name it IntakeWebhook (keeps existing Code.gs intact),
  *    then paste this entire file into IntakeWebhook.gs and hit Save (Cmd/Ctrl+S).
- * 2. Open Project Settings (gear icon) → Script Properties and add:
- *      - APPS_SCRIPT_SECRET   : random secret string (match server .env)
- *      - ADMIN_REFRESH_TOKEN  : optional (match server .env to bust /api/snapshot cache on approval)
- *      - SITE_ORIGIN          : API server origin (e.g. your Cloud Run URL or https://apexskillrun.com if Node-hosted)
+ * 2. Open Project Settings (gear icon) → Script Properties and optionally add:
+ *      - APPS_SCRIPT_SECRET   : ONLY set if relaying through server.ts (Cloud Run). Leave BLANK for direct GitHub Pages mode!
+ *      - ADMIN_REFRESH_TOKEN  : optional (only for server.ts cache busting on approval)
+ *      - SITE_ORIGIN          : optional API server origin (default: https://apexskillrun.com)
  *      - ADMIN_NOTIFY_EMAIL   : optional email for instant submission pings (100/day free Gmail cap)
  *      - DISCORD_WEBHOOK_URL  : optional Discord webhook URL for instant pings (no daily cap)
  * 3. Select "verifySetup" in the toolbar dropdown and click Run to verify sheet binding & tabs.
  * 4. Click Deploy → New deployment → Web app:
  *      - Execute as: Me
  *      - Who has access: Anyone
- *    Copy the Web App URL into your server environment as APPS_SCRIPT_WEBHOOK_URL.
+ *    Copy the Web App URL into GitHub Secrets as VITE_APPS_SCRIPT_WEBHOOK_URL (zero-server mode)
+ *    or into your server environment as APPS_SCRIPT_WEBHOOK_URL (Cloud Run mode).
  * 5. For instant live refresh when you approve from desktop OR the Sheets mobile app:
  *    Triggers (clock icon) → Add Trigger:
  *      - Function: onApprovalEdit
@@ -199,6 +200,36 @@ function isKnownRosterPlayer_(ss, playerName) {
   return false;
 }
 
+function isAllowedVideoUrl_(rawUrl) {
+  var u = String(rawUrl || "").trim();
+  if (!/^https:\/\//i.test(u) || u.length > 500) return false;
+  var hostMatch = u.match(/^https:\/\/([^/?#]+)/i);
+  if (!hostMatch || !hostMatch[1]) return false;
+  var host = hostMatch[1].toLowerCase().replace(/^www\./, "").replace(/^m\./, "");
+  return (
+    host === "youtube.com" ||
+    host === "youtu.be" ||
+    host === "youtube-nocookie.com" ||
+    host === "vimeo.com" ||
+    host === "player.vimeo.com" ||
+    host === "instagram.com" ||
+    host === "drive.google.com"
+  );
+}
+
+function checkGlobalRateLimit_() {
+  try {
+    var cache = CacheService.getScriptCache();
+    var bucket = "asr_rl_" + Math.floor(Date.now() / (10 * 60 * 1000));
+    var count = parseInt(cache.get(bucket) || "0", 10);
+    if (count >= 25) return false;
+    cache.put(bucket, String(count + 1), 660);
+    return true;
+  } catch (_err) {
+    return true;
+  }
+}
+
 function doPost(e) {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(12000)) {
@@ -207,9 +238,35 @@ function doPost(e) {
 
   try {
     var payload = JSON.parse((e && e.postData && e.postData.contents) || "{}");
+
+    // Silent honeypot trap for bots
+    if (payload.website && String(payload.website).trim()) {
+      return jsonResponse_({
+        status: "ok",
+        sendId: sanitizeCell_(payload.sendId, 24) || "SND-OK",
+        challengeName: sanitizeCell_(payload.challenge, 100),
+      });
+    }
+
     var expectedSecret = getProp_("APPS_SCRIPT_SECRET", "");
     if (expectedSecret && String(payload.secret || "") !== expectedSecret) {
       return jsonResponse_({ status: "error", message: "Unauthorized" });
+    }
+
+    // Direct-browser safeguard: throttle bursts & validate video host before touching Sheet
+    if (!expectedSecret) {
+      if (!checkGlobalRateLimit_()) {
+        return jsonResponse_({
+          status: "error",
+          message: "Submission queue is busy. Wait a couple minutes and try again.",
+        });
+      }
+      if (!isAllowedVideoUrl_(payload.videoUrl)) {
+        return jsonResponse_({
+          status: "error",
+          message: "Use a valid YouTube, Instagram, Vimeo, or Google Drive link.",
+        });
+      }
     }
 
     var ss = SpreadsheetApp.getActiveSpreadsheet();

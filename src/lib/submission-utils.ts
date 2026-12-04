@@ -1,5 +1,5 @@
-import type { SkillData } from "../types";
-import { normalizeName, parseMediaTimestampSeconds } from "./asr-utils";
+import type { SkillData } from "../types.ts";
+import { normalizeName, parseMediaTimestampSeconds } from "./asr-utils.ts";
 
 export type VideoPlatform = "youtube" | "vimeo" | "instagram" | "gdrive" | "upload";
 
@@ -59,6 +59,46 @@ export function isStaticDeployWithoutApi(): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Strictly allowlists Google Apps Script Web App URLs (`https://script.google.com/...`
+ * or `https://script.googleusercontent.com/...`).
+ */
+export function isAllowedAppsScriptWebhookUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(String(raw || "").trim());
+    if (parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    return host === "script.google.com" || host === "script.googleusercontent.com";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Resolves the optional direct-to-Google-Apps-Script Web App URL for zero-server
+ * GitHub Pages deployments (links-only intake without Cloud Run).
+ */
+export function getDirectAppsScriptUrl(): string {
+  try {
+    const raw = String(
+      (import.meta as unknown as { env?: { VITE_APPS_SCRIPT_WEBHOOK_URL?: string } })?.env
+        ?.VITE_APPS_SCRIPT_WEBHOOK_URL || "",
+    ).trim();
+    if (!raw || !isAllowedAppsScriptWebhookUrl(raw)) return "";
+    return raw;
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * True when running on a static deploy without an Express API (`VITE_API_ORIGIN`),
+ * but with a direct Google Apps Script webhook (`VITE_APPS_SCRIPT_WEBHOOK_URL`) configured.
+ */
+export function isDirectWebhookMode(): boolean {
+  return Boolean(isStaticDeployWithoutApi() && getDirectAppsScriptUrl());
 }
 
 /**

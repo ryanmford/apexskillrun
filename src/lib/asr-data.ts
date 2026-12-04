@@ -8,7 +8,7 @@ import type {
   RunHistoryEntry,
   FeedItem,
   SkillRecordMap,
-} from "../types";
+} from "../types.ts";
 import {
   normalizeName,
   fixCountryEntity,
@@ -19,7 +19,7 @@ import {
   getNormalizedNameList,
   parseSkillDifficulty,
   normalizeForSearch,
-} from "./asr-utils";
+} from "./asr-utils.ts";
 
 export const parseSafeDate = (dStr: string | null | undefined): Date | null => {
   if (!dStr) return null;

@@ -20,6 +20,7 @@ import {
   extractCoordsFromMapsUrl,
   extractFirstUrlFromText,
   getSubmitApiUrl,
+  isStaticDeployWithoutApi,
   parseAndFormatCoordinates,
 } from "../../../lib/submission-utils";
 import {
@@ -241,6 +242,13 @@ export function SpotPinPicker({
     }
 
     if (!/maps\.app\.goo\.gl|goo\.gl|google\.com\/maps|maps\.google\.com/i.test(cleaned)) {
+      return;
+    }
+
+    if (isStaticDeployWithoutApi()) {
+      onGeoMessage(
+        "Short Maps links can't be expanded directly — search the spot name or tap the satellite map instead.",
+      );
       return;
     }
 

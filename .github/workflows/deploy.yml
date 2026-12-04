@@ -64,6 +64,7 @@ jobs:
           SITE_ORIGIN: "https://apexskillrun.com"
           VITE_STATIC_DEPLOY: "true"
           VITE_API_ORIGIN: ${{ secrets.VITE_API_ORIGIN }}
+          VITE_APPS_SCRIPT_WEBHOOK_URL: ${{ secrets.VITE_APPS_SCRIPT_WEBHOOK_URL }}
           VITE_UPLOAD_PUBLIC_ORIGIN: ${{ secrets.VITE_UPLOAD_PUBLIC_ORIGIN }}
           VITE_MAPBOX_ACCESS_TOKEN: ${{ secrets.VITE_MAPBOX_ACCESS_TOKEN }}
           MAPBOX_SERVER_TOKEN: ${{ secrets.MAPBOX_SERVER_TOKEN }}

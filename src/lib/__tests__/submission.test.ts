@@ -3,6 +3,7 @@ import {
   extractCoordsFromMapsUrl,
   extractFirstUrlFromText,
   findClosestPlayerMatch,
+  isAllowedAppsScriptWebhookUrl,
   isAllowedGoogleMapsUrl,
   isAllowedSocialRedirectUrl,
   isLikelyGoogleMapsLink,
@@ -373,6 +374,22 @@ describe("submission-utils validation & security helpers", () => {
     const parsed = parseMp4MoovMetadata(moovAtom.buffer);
     expect(parsed.recordedDate).toBe("2026-06-15");
     expect(parsed.coords).toEqual({ lat: 40.0073, lng: -105.2694 });
+  });
+
+  it("strictly allowlists HTTPS Google Apps Script webhook hosts", () => {
+    expect(
+      isAllowedAppsScriptWebhookUrl("https://script.google.com/macros/s/AKfycb123456789/exec"),
+    ).toBe(true);
+    expect(
+      isAllowedAppsScriptWebhookUrl("https://script.googleusercontent.com/macros/echo?user_content_key=abc"),
+    ).toBe(true);
+    expect(
+      isAllowedAppsScriptWebhookUrl("http://script.google.com/macros/s/AKfycb123456789/exec"),
+    ).toBe(false);
+    expect(
+      isAllowedAppsScriptWebhookUrl("https://evil.example.com/script.google.com/exec"),
+    ).toBe(false);
+    expect(isAllowedAppsScriptWebhookUrl("")).toBe(false);
   });
 });
 

@@ -9,7 +9,7 @@ import type {
   SkillSendRecord,
   TeamProfile,
   TeamsAggregatedMap,
-} from "../types";
+} from "../types.ts";
 import {
   fixCountryEntity,
   getSkillRating,

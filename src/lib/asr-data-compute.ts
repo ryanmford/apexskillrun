@@ -1,4 +1,4 @@
-import { PlayerProfile, SkillData, SetterProfile, TeamProfile, SkillSendRecord } from "../types";
+import type { PlayerProfile, SkillData, SetterProfile, TeamProfile, SkillSendRecord } from "../types.ts";
 import { CONFIG, fixCountryEntity, getContinentData, isPlaceholderPlayer, normalizeName, isQualifiedAthlete, normalizeForSearch } from "./asr-utils.ts";
 import {
   processRankingData,

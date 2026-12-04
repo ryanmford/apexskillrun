@@ -17,6 +17,7 @@ import { cn, CONFIG } from "../../../lib/asr-utils";
 import {
   extractFirstUrlFromText,
   getSubmitApiUrl,
+  isStaticDeployWithoutApi,
   type VideoProofValidationResult,
 } from "../../../lib/submission-utils";
 import {
@@ -192,7 +193,7 @@ export function VideoProofField({
   // Smart PREVIEW: expands mobile Instagram /share/ links via API before opening player
   const handleTestPreview = async () => {
     if (!validation || !validation.ok) return;
-    if (!validation.needsCanonicalExpand) {
+    if (!validation.needsCanonicalExpand || isStaticDeployWithoutApi()) {
       onOpenVideo(validation.normalizedUrl, previewTitle);
       return;
     }

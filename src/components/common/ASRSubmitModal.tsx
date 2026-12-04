@@ -10,6 +10,7 @@ import {
   CONFIG,
   copyTextWithFallback,
   createSlug,
+  fixCountryEntity,
   normalizeForSearch,
   normalizeName,
   parseMediaTimestampSeconds,
@@ -20,13 +21,16 @@ import {
   createSubmissionId,
   findClosestPlayerMatch,
   formatLocalIsoDate,
+  getDirectAppsScriptUrl,
   getSubmitApiUrl,
+  isDirectWebhookMode,
   isStaticDeployWithoutApi,
   loadLastSubmitter,
   loadLocalReceipts,
   loadSubmitDraft,
   parseAndFormatCoordinates,
   removeLocalReceipt,
+  sanitizeSheetCell,
   saveLastSubmitter,
   saveLocalReceipt,
   saveSubmitDraft,
@@ -231,12 +235,12 @@ export function ASRSubmitModal() {
   useEffect(() => {
     if (!isOpen || cachedCapabilities) return;
     if (isStaticDeployWithoutApi()) {
-      const offlineCaps: UploadCapabilities = {
+      const staticCaps: UploadCapabilities = {
         ...DEFAULT_CAPABILITIES,
-        webhookConfigured: false,
+        webhookConfigured: isDirectWebhookMode(),
       };
-      cachedCapabilities = offlineCaps;
-      setCapabilities(offlineCaps);
+      cachedCapabilities = staticCaps;
+      setCapabilities(staticCaps);
       return;
     }
 
@@ -1067,46 +1071,104 @@ export function ASRSubmitModal() {
 
     setIsSubmitting(true);
     try {
-      const resp = await fetch(getSubmitApiUrl("/api/submit/send"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          sendId,
-          challenge: challengeName,
-          player: cleanPlayer,
-          division: resolvedDiv,
-          date: sendDate,
-          videoUrl: sendVideoCheck.normalizedUrl,
-          startSeconds: sendVideoCheck.startSeconds,
-          filmer: filmer.trim(),
-          camera: camera.trim(),
-          shoes: shoes.trim(),
-          country: exactMatchedPlayer?.countryName || playerCountry.trim(),
-          website: honeypot,
-        }),
-      });
-      const json = (await resp.json().catch(() => ({}))) as {
-        ok?: boolean;
-        code?: string;
-        error?: string;
-        sendId?: string;
-        normalizedUrl?: string;
-      };
+      let finalSendId = sendId;
+      let finalUrl = sendVideoCheck.normalizedUrl;
 
-      if (!resp.ok || !json.ok) {
-        const fallbackNeeded = shouldOfferFallback(resp.status, json.code);
-        setSubmitError(
-          json.error ||
-            (fallbackNeeded
-              ? "In-app submit is temporarily offline. Copy your details and post in Apex Skool below."
-              : "Could not submit right now. Please check your details and try again."),
-        );
-        if (fallbackNeeded) setShowSkoolFallback(true);
-        return;
+      if (isDirectWebhookMode()) {
+        const directUrl = getDirectAppsScriptUrl();
+        if (!honeypot.trim()) {
+          const countryRaw = sanitizeSheetCell(
+            exactMatchedPlayer?.countryName || playerCountry.trim(),
+            60,
+          );
+          const geo = countryRaw ? fixCountryEntity(countryRaw, "") : null;
+          const resolvedCountry = geo && geo.name !== "Unknown" ? geo.name : countryRaw;
+          const resolvedFlag = geo && geo.flag !== "🏳️" ? geo.flag : "";
+
+          // Use text/plain so Google Apps Script doPost executes as a simple CORS request (no OPTIONS preflight)
+          const resp = await fetch(directUrl, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({
+              submissionType: "send",
+              sendId,
+              date: sendDate,
+              challenge: sanitizeSheetCell(challengeName, 100),
+              player: sanitizeSheetCell(cleanPlayer, 80),
+              division: resolvedDiv,
+              event: "",
+              videoUrl: sendVideoCheck.normalizedUrl,
+              filmer: sanitizeSheetCell(filmer.trim(), 80),
+              camera: sanitizeSheetCell(camera.trim(), 60),
+              shoes: sanitizeSheetCell(shoes.trim(), 60),
+              country: resolvedCountry,
+              flag: resolvedFlag,
+              website: honeypot,
+            }),
+          });
+          const json = (await resp.json().catch(() => ({}))) as {
+            status?: string;
+            ok?: boolean;
+            message?: string;
+            error?: string;
+            sendId?: string;
+          };
+          const ok = resp.ok && (json.status === "ok" || json.ok === true);
+          if (!ok) {
+            const rawMsg = json.message || json.error || "";
+            const isAuthErr = /unauthorized/i.test(rawMsg);
+            setSubmitError(
+              isAuthErr
+                ? "In-app submit needs a quick admin setting update. Copy your details and post in Apex Skool below."
+                : rawMsg || "In-app submit could not reach the sheet right now. Post in Apex Skool below.",
+            );
+            setShowSkoolFallback(true);
+            return;
+          }
+          finalSendId = json.sendId || sendId;
+        }
+      } else {
+        const resp = await fetch(getSubmitApiUrl("/api/submit/send"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sendId,
+            challenge: challengeName,
+            player: cleanPlayer,
+            division: resolvedDiv,
+            date: sendDate,
+            videoUrl: sendVideoCheck.normalizedUrl,
+            startSeconds: sendVideoCheck.startSeconds,
+            filmer: filmer.trim(),
+            camera: camera.trim(),
+            shoes: shoes.trim(),
+            country: exactMatchedPlayer?.countryName || playerCountry.trim(),
+            website: honeypot,
+          }),
+        });
+        const json = (await resp.json().catch(() => ({}))) as {
+          ok?: boolean;
+          code?: string;
+          error?: string;
+          sendId?: string;
+          normalizedUrl?: string;
+        };
+
+        if (!resp.ok || !json.ok) {
+          const fallbackNeeded = shouldOfferFallback(resp.status, json.code);
+          setSubmitError(
+            json.error ||
+              (fallbackNeeded
+                ? "In-app submit is temporarily offline. Copy your details and post in Apex Skool below."
+                : "Could not submit right now. Please check your details and try again."),
+          );
+          if (fallbackNeeded) setShowSkoolFallback(true);
+          return;
+        }
+
+        finalSendId = json.sendId || sendId;
+        finalUrl = json.normalizedUrl || sendVideoCheck.normalizedUrl;
       }
-
-      const finalSendId = json.sendId || sendId;
-      const finalUrl = json.normalizedUrl || sendVideoCheck.normalizedUrl;
 
       saveLastSubmitter({
         playerName: cleanPlayer,
@@ -1200,55 +1262,120 @@ export function ASRSubmitModal() {
 
     setIsSubmitting(true);
     try {
-      const resp = await fetch(getSubmitApiUrl("/api/submit/challenge"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          sendId,
-          city: city.trim(),
-          state: stateProv.trim(),
-          country: country.trim(),
-          coordinates: parsedCoords.formatted,
-          type: challengeType,
-          textures: "",
-          description: description.trim(),
-          proposedLvl,
-          leadSetters: leadSetters.trim(),
-          assistantSetters: assistantSetters.trim(),
-          firstSender: cleanSender,
-          division: firstSenderDivision,
-          date: dateSet,
-          videoUrl: challengeVideoCheck.normalizedUrl,
-          startSeconds: challengeVideoCheck.startSeconds,
-          filmer: challengeFilmer.trim(),
-          website: honeypot,
-        }),
-      });
-      const json = (await resp.json().catch(() => ({}))) as {
-        ok?: boolean;
-        code?: string;
-        error?: string;
-        sendId?: string;
-        challengeName?: string;
-        normalizedUrl?: string;
-      };
+      let finalSendId = sendId;
+      let finalChallengeName = provisionalChallengeName || `${city.trim().toUpperCase()} (NEW)`;
+      let finalUrl = challengeVideoCheck.normalizedUrl;
 
-      if (!resp.ok || !json.ok) {
-        const fallbackNeeded = shouldOfferFallback(resp.status, json.code);
-        setSubmitError(
-          json.error ||
-            (fallbackNeeded
-              ? "In-app submit is temporarily offline. Copy your details and post in Apex Skool below."
-              : "Could not submit challenge right now. Please try again."),
-        );
-        if (fallbackNeeded) setShowSkoolFallback(true);
-        return;
+      if (isDirectWebhookMode()) {
+        const directUrl = getDirectAppsScriptUrl();
+        if (!honeypot.trim()) {
+          const cleanCity = sanitizeSheetCell(city.trim(), 60);
+          const cleanState = sanitizeSheetCell(stateProv.trim(), 60);
+          const countryInput = sanitizeSheetCell(country.trim(), 60);
+          const geo = fixCountryEntity(countryInput, "");
+          const resolvedCountry = geo.name !== "Unknown" ? geo.name : countryInput;
+          const resolvedFlag = geo.flag !== "🏳️" ? geo.flag : "";
+
+          const resp = await fetch(directUrl, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({
+              submissionType: "new_challenge",
+              sendId,
+              city: cleanCity,
+              state: cleanState,
+              country: resolvedCountry,
+              flag: resolvedFlag,
+              coordinates: parsedCoords.formatted,
+              googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(parsedCoords.formatted)}`,
+              fallbackChallengeName: finalChallengeName,
+              description: sanitizeSheetCell(description.trim(), 260),
+              proposedLvl: proposedLvl > 0 ? String(Math.round(proposedLvl)) : "",
+              type: sanitizeSheetCell(challengeType, 40) || "Street",
+              textures: "",
+              leadSetters: sanitizeSheetCell(leadSetters.trim(), 120),
+              assistantSetters: sanitizeSheetCell(assistantSetters.trim(), 120),
+              player: sanitizeSheetCell(cleanSender, 80),
+              division: firstSenderDivision,
+              date: dateSet,
+              videoUrl: challengeVideoCheck.normalizedUrl,
+              filmer: sanitizeSheetCell(challengeFilmer.trim(), 80),
+              website: honeypot,
+            }),
+          });
+          const json = (await resp.json().catch(() => ({}))) as {
+            status?: string;
+            ok?: boolean;
+            message?: string;
+            error?: string;
+            sendId?: string;
+            challengeName?: string;
+          };
+          const ok = resp.ok && (json.status === "ok" || json.ok === true);
+          if (!ok) {
+            const rawMsg = json.message || json.error || "";
+            const isAuthErr = /unauthorized/i.test(rawMsg);
+            setSubmitError(
+              isAuthErr
+                ? "In-app submit needs a quick admin setting update. Copy your details and post in Apex Skool below."
+                : rawMsg || "Could not submit challenge right now. Post in Apex Skool below.",
+            );
+            setShowSkoolFallback(true);
+            return;
+          }
+          finalSendId = json.sendId || sendId;
+          finalChallengeName = json.challengeName || finalChallengeName;
+        }
+      } else {
+        const resp = await fetch(getSubmitApiUrl("/api/submit/challenge"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sendId,
+            city: city.trim(),
+            state: stateProv.trim(),
+            country: country.trim(),
+            coordinates: parsedCoords.formatted,
+            type: challengeType,
+            textures: "",
+            description: description.trim(),
+            proposedLvl,
+            leadSetters: leadSetters.trim(),
+            assistantSetters: assistantSetters.trim(),
+            firstSender: cleanSender,
+            division: firstSenderDivision,
+            date: dateSet,
+            videoUrl: challengeVideoCheck.normalizedUrl,
+            startSeconds: challengeVideoCheck.startSeconds,
+            filmer: challengeFilmer.trim(),
+            website: honeypot,
+          }),
+        });
+        const json = (await resp.json().catch(() => ({}))) as {
+          ok?: boolean;
+          code?: string;
+          error?: string;
+          sendId?: string;
+          challengeName?: string;
+          normalizedUrl?: string;
+        };
+
+        if (!resp.ok || !json.ok) {
+          const fallbackNeeded = shouldOfferFallback(resp.status, json.code);
+          setSubmitError(
+            json.error ||
+              (fallbackNeeded
+                ? "In-app submit is temporarily offline. Copy your details and post in Apex Skool below."
+                : "Could not submit challenge right now. Please try again."),
+          );
+          if (fallbackNeeded) setShowSkoolFallback(true);
+          return;
+        }
+
+        finalSendId = json.sendId || sendId;
+        finalChallengeName = json.challengeName || finalChallengeName;
+        finalUrl = json.normalizedUrl || challengeVideoCheck.normalizedUrl;
       }
-
-      const finalSendId = json.sendId || sendId;
-      const finalChallengeName =
-        json.challengeName || provisionalChallengeName || `${city.trim().toUpperCase()} (NEW)`;
-      const finalUrl = json.normalizedUrl || challengeVideoCheck.normalizedUrl;
 
       saveLastSubmitter({
         playerName: cleanSender,
