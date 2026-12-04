@@ -27,10 +27,8 @@ export type VideoProofValidationResult = NormalizedVideoProof | VideoProofError;
  */
 export function getSubmitApiOrigin(): string {
   try {
-    const raw = String(
-      (import.meta as unknown as { env?: { VITE_API_ORIGIN?: string } })?.env
-        ?.VITE_API_ORIGIN || "",
-    ).trim();
+    // Direct static dot-access is required for Vite's compile-time env replacement
+    const raw = String(import.meta.env.VITE_API_ORIGIN || "").trim();
     if (!raw) return "";
     const parsed = new URL(raw);
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";
@@ -52,10 +50,7 @@ export function getSubmitApiUrl(apiPath: string): string {
  */
 export function isStaticDeployWithoutApi(): boolean {
   try {
-    const env = (import.meta as unknown as {
-      env?: { VITE_STATIC_DEPLOY?: string; VITE_API_ORIGIN?: string };
-    })?.env;
-    return env?.VITE_STATIC_DEPLOY === "true" && !getSubmitApiOrigin();
+    return String(import.meta.env.VITE_STATIC_DEPLOY || "").toLowerCase() === "true" && !getSubmitApiOrigin();
   } catch {
     return false;
   }
@@ -82,10 +77,7 @@ export function isAllowedAppsScriptWebhookUrl(raw: string): boolean {
  */
 export function getDirectAppsScriptUrl(): string {
   try {
-    const raw = String(
-      (import.meta as unknown as { env?: { VITE_APPS_SCRIPT_WEBHOOK_URL?: string } })?.env
-        ?.VITE_APPS_SCRIPT_WEBHOOK_URL || "",
-    ).trim();
+    const raw = String(import.meta.env.VITE_APPS_SCRIPT_WEBHOOK_URL || "").trim();
     if (!raw || !isAllowedAppsScriptWebhookUrl(raw)) return "";
     return raw;
   } catch {
@@ -115,10 +107,7 @@ export function isLikelyGoogleMapsLink(raw: string): boolean {
 
 export function getClientUploadPublicOrigin(): string | null {
   try {
-    const raw = String(
-      (import.meta as unknown as { env?: { VITE_UPLOAD_PUBLIC_ORIGIN?: string } })?.env
-        ?.VITE_UPLOAD_PUBLIC_ORIGIN || "",
-    ).trim();
+    const raw = String(import.meta.env.VITE_UPLOAD_PUBLIC_ORIGIN || "").trim();
     if (!raw) return null;
     const parsed = new URL(raw);
     if (parsed.protocol !== "https:") return null;

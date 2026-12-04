@@ -15,10 +15,29 @@ function decodeBase64(b64: string): string {
   return "";
 }
 
+function readViteEnv(key: string): string | undefined {
+  try {
+    switch (key) {
+      case "VITE_MAPBOX_ACCESS_TOKEN":
+        return import.meta.env.VITE_MAPBOX_ACCESS_TOKEN;
+      case "VITE_MAPBOX_TOKEN":
+        return import.meta.env.VITE_MAPBOX_TOKEN;
+      case "VITE_MAPBOX_LIGHT_STYLE":
+        return import.meta.env.VITE_MAPBOX_LIGHT_STYLE;
+      case "VITE_MAPBOX_DARK_STYLE":
+        return import.meta.env.VITE_MAPBOX_DARK_STYLE;
+      default:
+        return undefined;
+    }
+  } catch {
+    return undefined;
+  }
+}
+
 function readEnv(key: string): string | undefined {
-  const metaEnv = (import.meta as unknown as { env?: Record<string, string | undefined> })?.env;
-  if (metaEnv && typeof metaEnv[key] === "string" && metaEnv[key]) {
-    return metaEnv[key];
+  const viteVal = readViteEnv(key);
+  if (typeof viteVal === "string" && viteVal) {
+    return viteVal;
   }
   if (typeof process !== "undefined" && process.env && process.env[key]) {
     return process.env[key];

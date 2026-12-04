@@ -28,11 +28,13 @@ const MAX_DETAIL_CACHE_ITEMS = 40;
 const PREFETCH_DEBOUNCE_MS = 130;
 const MAX_CONCURRENT_PREFETCH = 2;
 
-const IS_STATIC_DEPLOY =
-  String(
-    (import.meta as unknown as { env?: { VITE_STATIC_DEPLOY?: string } })?.env
-      ?.VITE_STATIC_DEPLOY || "",
-  ).toLowerCase() === "true";
+const IS_STATIC_DEPLOY = (() => {
+  try {
+    return String(import.meta.env.VITE_STATIC_DEPLOY || "").toLowerCase() === "true";
+  } catch {
+    return false;
+  }
+})();
 
 let snapshotEndpointUnavailable = IS_STATIC_DEPLOY;
 
@@ -106,10 +108,11 @@ async function runComputeInWorker(
 }
 
 function getBaseUrl(): string {
-  return (
-    (import.meta as unknown as { env?: { BASE_URL?: string } })?.env?.BASE_URL ||
-    "/"
-  );
+  try {
+    return import.meta.env.BASE_URL || "/";
+  } catch {
+    return "/";
+  }
 }
 
 interface DetailCacheEntry<T> {

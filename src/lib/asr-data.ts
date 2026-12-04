@@ -1125,11 +1125,13 @@ export const fetchGoogleSheetCSV = async (
   const directUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv&gid=${gid}&cb=${cacheBucket}`;
   const proxyUrl = `/api/proxy-sheet?gid=${gid}&cb=${cacheBucket}`;
 
-  const isStaticDeploy =
-    String(
-      (import.meta as unknown as { env?: { VITE_STATIC_DEPLOY?: string } })?.env
-        ?.VITE_STATIC_DEPLOY || "",
-    ).toLowerCase() === "true";
+  const isStaticDeploy = (() => {
+    try {
+      return String(import.meta.env.VITE_STATIC_DEPLOY || "").toLowerCase() === "true";
+    } catch {
+      return false;
+    }
+  })();
 
   for (let attempt = 0; attempt <= retries; attempt++) {
     const direct = await fetchCsvAttempt(directUrl, timeoutMs);

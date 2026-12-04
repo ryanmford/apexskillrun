@@ -97,6 +97,8 @@ import { fetchPlayerDetail, useFetchASRData } from "./hooks/useASRData";
 import {
   extractCoordsFromMapsUrl,
   extractFirstUrlFromText,
+  getSubmitApiOrigin,
+  getSubmitApiUrl,
   isLikelyGoogleMapsLink,
 } from "./lib/submission-utils";
 
@@ -178,6 +180,16 @@ function MainAppContent({
   const { eventType, setEventType } = useURLState();
   const { navigateToEntity, closeModals, goBackOne, canGoForward, goForwardOne } =
     useAppNavigation();
+
+  // Silently wake external submit backend (e.g. Render/Cloud Run) while user browses
+  // so direct camera-roll video upload is already warm when they tap + SUBMIT.
+  useEffect(() => {
+    if (!getSubmitApiOrigin()) return;
+    const timer = window.setTimeout(() => {
+      void fetch(getSubmitApiUrl("/api/submit/capabilities"), { method: "GET" }).catch(() => {});
+    }, 1800);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   // Ensure pinned player's full sends are hydrated in lean directory-snapshot mode
   // so HomePinnedCard, MapSkillsView ("My Unsent"), and SkillDetails stay accurate.

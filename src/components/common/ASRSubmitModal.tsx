@@ -22,6 +22,7 @@ import {
   findClosestPlayerMatch,
   formatLocalIsoDate,
   getDirectAppsScriptUrl,
+  getSubmitApiOrigin,
   getSubmitApiUrl,
   isDirectWebhookMode,
   isStaticDeployWithoutApi,
@@ -247,9 +248,11 @@ export function ASRSubmitModal() {
     let active = true;
     (async () => {
       try {
+        // External hosts (e.g. Render free tier) may cold-start from sleep; allow 45s instead of aborting at 4s
+        const timeoutMs = getSubmitApiOrigin() ? 45000 : 4000;
         const resp = await fetch(getSubmitApiUrl("/api/submit/capabilities"), {
           method: "GET",
-          signal: AbortSignal.timeout(4000),
+          signal: AbortSignal.timeout(timeoutMs),
         });
         if (!resp.ok) return;
         const json = (await resp.json().catch(() => null)) as Partial<UploadCapabilities> | null;
