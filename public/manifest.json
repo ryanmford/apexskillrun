@@ -29,5 +29,14 @@
   "orientation": "portrait-primary",
   "theme_color": "#09090b",
   "background_color": "#09090b",
-  "categories": ["sports", "fitness"]
+  "categories": ["sports", "fitness"],
+  "share_target": {
+    "action": "/",
+    "method": "GET",
+    "params": {
+      "title": "share_title",
+      "text": "share_text",
+      "url": "share_url"
+    }
+  }
 }

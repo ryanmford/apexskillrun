@@ -162,6 +162,7 @@ export interface SkillData {
   length?: string;
   elevation?: string;
   type?: string;
+  textures?: string;
   setter?: string;
   notes?: string;
   demoVideo?: string;
@@ -331,5 +332,9 @@ export interface ASRDataContext {
   teamList_teams_OP?: TeamProfile[];
   teamList_gyms_2026?: TeamProfile[];
   teamList_teams_2026?: TeamProfile[];
+  submissionStatuses?: Record<
+    string,
+    { status: "approved" | "pending" | "rejected"; note?: string }
+  >;
   lastUpdated?: number;
 }

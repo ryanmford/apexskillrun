@@ -1,0 +1,496 @@
+import crypto from "crypto";
+
+export const MAX_VIDEO_UPLOAD_BYTES = 250 * 1024 * 1024; // 250 MB
+
+export const ALLOWED_VIDEO_MIME_EXT: Record<string, string> = {
+  "video/mp4": "mp4",
+  "video/quicktime": "mov",
+  "video/webm": "webm",
+  "video/x-m4v": "m4v",
+  "video/m4v": "m4v",
+  "video/mpeg": "mp4",
+  "video/3gpp": "mp4",
+  "video/3gpp2": "mp4",
+};
+
+const EXT_TO_VIDEO_MIME: Record<string, { mime: string; ext: string }> = {
+  mp4: { mime: "video/mp4", ext: "mp4" },
+  mov: { mime: "video/quicktime", ext: "mov" },
+  webm: { mime: "video/webm", ext: "webm" },
+  m4v: { mime: "video/x-m4v", ext: "m4v" },
+  "3gp": { mime: "video/3gpp", ext: "mp4" },
+  "3g2": { mime: "video/3gpp2", ext: "mp4" },
+  mpeg: { mime: "video/mpeg", ext: "mp4" },
+  mpg: { mime: "video/mpeg", ext: "mp4" },
+};
+
+/**
+ * Resolves a safe video MIME type & extension. Handles Android / iOS Files pickers
+ * that occasionally supply empty or application/octet-stream MIME types by falling
+ * back strictly to an allowlisted filename extension.
+ */
+export function resolveVideoMimeAndExt(
+  contentType?: string,
+  fileName?: string,
+): { mime: string; ext: string } | null {
+  const normalizedMime = String(contentType || "").split(";")[0].trim().toLowerCase();
+  const directExt = ALLOWED_VIDEO_MIME_EXT[normalizedMime];
+  if (directExt) {
+    return { mime: normalizedMime, ext: directExt };
+  }
+
+  if (
+    (!normalizedMime || normalizedMime === "application/octet-stream") &&
+    typeof fileName === "string"
+  ) {
+    const extMatch = fileName.trim().toLowerCase().match(/\.([a-z0-9]{2,5})$/);
+    if (extMatch?.[1] && EXT_TO_VIDEO_MIME[extMatch[1]]) {
+      return EXT_TO_VIDEO_MIME[extMatch[1]];
+    }
+  }
+
+  return null;
+}
+
+export interface DirectUploadCapabilities {
+  directUpload: boolean;
+  provider: "r2" | "gdrive" | null;
+  publicOrigin: string | null;
+  maxBytes: number;
+  maxMb: number;
+}
+
+const EPHEMERAL_UPLOAD_SIGNING_KEY = crypto.randomBytes(32).toString("hex");
+
+function getUploadSigningSecret(): string {
+  return (
+    String(process.env.APPS_SCRIPT_SECRET || "").trim() ||
+    String(process.env.R2_SECRET_ACCESS_KEY || "").trim() ||
+    String(process.env.GDRIVE_CLIENT_SECRET || "").trim() ||
+    EPHEMERAL_UPLOAD_SIGNING_KEY
+  );
+}
+
+function getR2Config() {
+  const accountId = String(process.env.R2_ACCOUNT_ID || "").trim();
+  const accessKeyId = String(process.env.R2_ACCESS_KEY_ID || "").trim();
+  const secretAccessKey = String(process.env.R2_SECRET_ACCESS_KEY || "").trim();
+  const bucket = String(process.env.R2_BUCKET || "").trim();
+  const publicUrl = String(process.env.R2_PUBLIC_URL || "").trim().replace(/\/+$/, "");
+
+  if (!accountId || !accessKeyId || !secretAccessKey || !bucket || !publicUrl) {
+    return null;
+  }
+  return { accountId, accessKeyId, secretAccessKey, bucket, publicUrl };
+}
+
+function getGoogleDriveConfig() {
+  const clientId = String(process.env.GDRIVE_CLIENT_ID || "").trim();
+  const clientSecret = String(process.env.GDRIVE_CLIENT_SECRET || "").trim();
+  const refreshToken = String(process.env.GDRIVE_REFRESH_TOKEN || "").trim();
+  const folderId =
+    String(process.env.GDRIVE_UPLOAD_FOLDER_ID || "").trim() ||
+    "1EPR8ZK09w8PtZ9XrC7N7lW7P8nPJ-anN";
+
+  if (!clientId || !clientSecret || !refreshToken) {
+    return null;
+  }
+  return { clientId, clientSecret, refreshToken, folderId };
+}
+
+export function getConfiguredUploadPublicOrigin(): string | null {
+  const r2 = getR2Config();
+  if (!r2?.publicUrl) return null;
+  try {
+    const parsed = new URL(r2.publicUrl);
+    if (parsed.protocol !== "https:") return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+export function getDirectUploadCapabilities(): DirectUploadCapabilities {
+  const maxMb = Math.round(MAX_VIDEO_UPLOAD_BYTES / (1024 * 1024));
+  // Prefer Google Drive when configured (auto-transcodes iPhone HEVC .mov for universal playback)
+  // unless R2 is explicitly configured without Drive.
+  if (getGoogleDriveConfig()) {
+    return {
+      directUpload: true,
+      provider: "gdrive",
+      publicOrigin: null,
+      maxBytes: MAX_VIDEO_UPLOAD_BYTES,
+      maxMb,
+    };
+  }
+  if (getR2Config()) {
+    return {
+      directUpload: true,
+      provider: "r2",
+      publicOrigin: getConfiguredUploadPublicOrigin(),
+      maxBytes: MAX_VIDEO_UPLOAD_BYTES,
+      maxMb,
+    };
+  }
+  return {
+    directUpload: false,
+    provider: null,
+    publicOrigin: null,
+    maxBytes: MAX_VIDEO_UPLOAD_BYTES,
+    maxMb,
+  };
+}
+
+export function sanitizeUploadSlug(input: string, fallback: string): string {
+  const cleaned = String(input || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 36);
+  return cleaned || fallback;
+}
+
+function sha256Hex(data: string): string {
+  return crypto.createHash("sha256").update(data, "utf8").digest("hex");
+}
+
+function hmacSha256(key: Buffer | string, data: string): Buffer {
+  return crypto.createHmac("sha256", key).update(data, "utf8").digest();
+}
+
+function encodeRfc3986(str: string): string {
+  return encodeURIComponent(str).replace(
+    /[!'()*]/g,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+}
+
+/**
+ * Pure Node crypto AWS Signature V4 presigned PUT URL for Cloudflare R2.
+ * Zero third-party SDK bloat; browser uploads directly to R2.
+ */
+export function createR2PresignedPutUrl(params: {
+  accountId: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  bucket: string;
+  objectKey: string;
+  contentType: string;
+  expiresSec?: number;
+  now?: Date;
+}): string {
+  const expiresSec = Math.max(60, Math.min(900, params.expiresSec ?? 600));
+  const now = params.now ?? new Date();
+  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
+  const dateStamp = amzDate.slice(0, 8);
+  const region = "auto";
+  const service = "s3";
+  const host = `${params.accountId}.r2.cloudflarestorage.com`;
+  const credentialScope = `${dateStamp}/${region}/${service}/aws4_request`;
+
+  const canonicalUri = `/${encodeRfc3986(params.bucket)}/${params.objectKey
+    .split("/")
+    .map(encodeRfc3986)
+    .join("/")}`;
+
+  const queryParams: Array<[string, string]> = [
+    ["X-Amz-Algorithm", "AWS4-HMAC-SHA256"],
+    ["X-Amz-Credential", `${params.accessKeyId}/${credentialScope}`],
+    ["X-Amz-Date", amzDate],
+    ["X-Amz-Expires", String(expiresSec)],
+    ["X-Amz-SignedHeaders", "content-type;host"],
+  ];
+  queryParams.sort((a, b) => a[0].localeCompare(b[0]));
+
+  const canonicalQuery = queryParams
+    .map(([k, v]) => `${encodeRfc3986(k)}=${encodeRfc3986(v)}`)
+    .join("&");
+
+  const canonicalHeaders = `content-type:${params.contentType}\nhost:${host}\n`;
+  const signedHeaders = "content-type;host";
+  const canonicalRequest = [
+    "PUT",
+    canonicalUri,
+    canonicalQuery,
+    canonicalHeaders,
+    signedHeaders,
+    "UNSIGNED-PAYLOAD",
+  ].join("\n");
+
+  const stringToSign = [
+    "AWS4-HMAC-SHA256",
+    amzDate,
+    credentialScope,
+    sha256Hex(canonicalRequest),
+  ].join("\n");
+
+  const kDate = hmacSha256(`AWS4${params.secretAccessKey}`, dateStamp);
+  const kRegion = hmacSha256(kDate, region);
+  const kService = hmacSha256(kRegion, service);
+  const kSigning = hmacSha256(kService, "aws4_request");
+  const signature = hmacSha256(kSigning, stringToSign).toString("hex");
+
+  return `https://${host}${canonicalUri}?${canonicalQuery}&X-Amz-Signature=${signature}`;
+}
+
+export function issueDriveUploadToken(uploadSessionId: string): string {
+  const exp = Date.now() + 20 * 60_000;
+  const payload = `${uploadSessionId}.${exp}`;
+  const sig = crypto
+    .createHmac("sha256", getUploadSigningSecret())
+    .update(payload)
+    .digest("hex");
+  return `${payload}.${sig}`;
+}
+
+export function verifyDriveUploadToken(token: string): boolean {
+  const parts = String(token || "").split(".");
+  if (parts.length !== 3) return false;
+  const [sid, expStr, sig] = parts;
+  const exp = Number(expStr);
+  if (!sid || !Number.isFinite(exp) || Date.now() > exp) return false;
+  const expected = crypto
+    .createHmac("sha256", getUploadSigningSecret())
+    .update(`${sid}.${expStr}`)
+    .digest("hex");
+  const h1 = crypto.createHash("sha256").update(sig).digest();
+  const h2 = crypto.createHash("sha256").update(expected).digest();
+  return crypto.timingSafeEqual(h1, h2);
+}
+
+async function fetchGoogleDriveAccessToken(cfg: {
+  clientId: string;
+  clientSecret: string;
+  refreshToken: string;
+}): Promise<string> {
+  const body = new URLSearchParams({
+    client_id: cfg.clientId,
+    client_secret: cfg.clientSecret,
+    refresh_token: cfg.refreshToken,
+    grant_type: "refresh_token",
+  });
+  const resp = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: body.toString(),
+    signal: AbortSignal.timeout(8000),
+  });
+  const json = (await resp.json().catch(() => ({}))) as {
+    access_token?: string;
+    error_description?: string;
+  };
+  if (!resp.ok || !json.access_token) {
+    throw new Error(json.error_description || "Failed to obtain Google Drive upload token");
+  }
+  return json.access_token;
+}
+
+export async function initiateDirectVideoUpload(params: {
+  contentType: string;
+  fileName?: string;
+  sizeBytes: number;
+  challenge?: string;
+  player?: string;
+  requestOrigin?: string;
+}): Promise<
+  | {
+      ok: true;
+      provider: "r2";
+      uploadUrl: string;
+      publicUrl: string;
+      contentType: string;
+      method: "PUT";
+    }
+  | {
+      ok: true;
+      provider: "gdrive";
+      uploadUrl: string;
+      uploadToken: string;
+      contentType: string;
+      method: "PUT";
+    }
+  | { ok: false; status: number; error: string }
+> {
+  const resolved = resolveVideoMimeAndExt(params.contentType, params.fileName);
+  if (!resolved) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Please pick an MP4, MOV, or WebM video file from your device.",
+    };
+  }
+  const { mime: normalizedMime, ext } = resolved;
+
+  if (
+    !Number.isFinite(params.sizeBytes) ||
+    params.sizeBytes <= 0 ||
+    params.sizeBytes > MAX_VIDEO_UPLOAD_BYTES
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Video must be under ${Math.round(MAX_VIDEO_UPLOAD_BYTES / (1024 * 1024))}MB. Trim the clip in your Photos app or paste a YouTube link instead.`,
+    };
+  }
+
+  const now = new Date();
+  const yyyymm = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+  const challengeSlug = sanitizeUploadSlug(params.challenge || "", "send");
+  const playerSlug = sanitizeUploadSlug(params.player || "", "player");
+  const randomId = crypto.randomBytes(5).toString("hex");
+  const fileName = `${challengeSlug}_${playerSlug}_${randomId}.${ext}`;
+
+  const gd = getGoogleDriveConfig();
+  if (gd) {
+    try {
+      const accessToken = await fetchGoogleDriveAccessToken(gd);
+      const initHeaders: Record<string, string> = {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json; charset=UTF-8",
+        "X-Upload-Content-Type": normalizedMime,
+        "X-Upload-Content-Length": String(Math.floor(params.sizeBytes)),
+      };
+      if (params.requestOrigin && /^https?:\/\//i.test(params.requestOrigin)) {
+        initHeaders.Origin = params.requestOrigin;
+      }
+
+      const initResp = await fetch(
+        "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id",
+        {
+          method: "POST",
+          headers: initHeaders,
+          body: JSON.stringify({
+            name: fileName,
+            parents: [gd.folderId],
+            mimeType: normalizedMime,
+          }),
+          signal: AbortSignal.timeout(10000),
+        },
+      );
+      const sessionUri = initResp.headers.get("location");
+      if (!initResp.ok || !sessionUri) {
+        return {
+          ok: false,
+          status: 502,
+          error: "Could not start video upload right now. Try again or paste a link.",
+        };
+      }
+      const uploadToken = issueDriveUploadToken(randomId);
+      return {
+        ok: true,
+        provider: "gdrive",
+        uploadUrl: sessionUri,
+        uploadToken,
+        contentType: normalizedMime,
+        method: "PUT",
+      };
+    } catch (err) {
+      console.error("Google Drive upload init error:", err);
+      return {
+        ok: false,
+        status: 502,
+        error: "Could not start video upload right now. Try again or paste a link.",
+      };
+    }
+  }
+
+  const r2 = getR2Config();
+  if (r2) {
+    const objectKey = `submissions/${yyyymm}/${fileName}`;
+    const uploadUrl = createR2PresignedPutUrl({
+      accountId: r2.accountId,
+      accessKeyId: r2.accessKeyId,
+      secretAccessKey: r2.secretAccessKey,
+      bucket: r2.bucket,
+      objectKey,
+      contentType: normalizedMime,
+      expiresSec: 600,
+      now,
+    });
+    return {
+      ok: true,
+      provider: "r2",
+      uploadUrl,
+      publicUrl: `${r2.publicUrl}/${objectKey}`,
+      contentType: normalizedMime,
+      method: "PUT",
+    };
+  }
+
+  return {
+    ok: false,
+    status: 503,
+    error: "Direct video upload is not available yet. Paste a video link instead.",
+  };
+}
+
+export async function finalizeGoogleDriveUpload(params: {
+  fileId: string;
+  uploadToken: string;
+}): Promise<{ ok: true; publicUrl: string } | { ok: false; status: number; error: string }> {
+  const gd = getGoogleDriveConfig();
+  if (!gd) {
+    return { ok: false, status: 503, error: "Google Drive upload is not configured." };
+  }
+  if (!verifyDriveUploadToken(params.uploadToken)) {
+    return { ok: false, status: 403, error: "Upload session expired. Please upload again." };
+  }
+  const cleanFileId = String(params.fileId || "").trim();
+  if (!/^[a-zA-Z0-9_-]{10,120}$/.test(cleanFileId)) {
+    return { ok: false, status: 400, error: "Invalid uploaded file ID." };
+  }
+
+  try {
+    const accessToken = await fetchGoogleDriveAccessToken(gd);
+    // Verify the file actually lives inside our configured upload folder before sharing
+    const metaResp = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(cleanFileId)}?fields=id,parents`,
+      {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(8000),
+      },
+    );
+    const meta = (await metaResp.json().catch(() => ({}))) as {
+      id?: string;
+      parents?: string[];
+    };
+    if (!metaResp.ok || !Array.isArray(meta.parents) || !meta.parents.includes(gd.folderId)) {
+      return { ok: false, status: 403, error: "Uploaded file could not be verified." };
+    }
+
+    const permResp = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(cleanFileId)}/permissions`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ role: "reader", type: "anyone" }),
+        signal: AbortSignal.timeout(8000),
+      },
+    );
+
+    if (!permResp.ok) {
+      const errBody = await permResp.text().catch(() => "");
+      console.error("Google Drive permission error:", permResp.status, errBody.slice(0, 200));
+      return {
+        ok: false,
+        status: 502,
+        error: "Your video uploaded, but sharing could not be enabled. Try again or paste a YouTube link.",
+      };
+    }
+
+    return {
+      ok: true,
+      publicUrl: `https://drive.google.com/file/d/${cleanFileId}/view`,
+    };
+  } catch (err) {
+    console.error("Google Drive upload finalize error:", err);
+    return {
+      ok: false,
+      status: 502,
+      error: "Uploaded file could not be finalized. Try again or paste a link.",
+    };
+  }
+}

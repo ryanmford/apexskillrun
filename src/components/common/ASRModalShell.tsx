@@ -14,6 +14,9 @@ interface ASRModalShellProps {
   headerRight?: React.ReactNode;
   hideHeader?: boolean;
   allowGlobalSearch?: boolean;
+  mobileSheet?: boolean;
+  preventDismiss?: boolean;
+  onBlockedDismiss?: () => void;
   children: React.ReactNode;
 }
 
@@ -28,19 +31,33 @@ export const ASRModalShell = ({
   headerRight,
   hideHeader = false,
   allowGlobalSearch = false,
+  mobileSheet = false,
+  preventDismiss = false,
+  onBlockedDismiss,
   children,
 }: ASRModalShellProps) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
 
-  useModalBehavior(isOpen, onClose, containerRef, { allowGlobalSearch });
+  const handleRequestClose = () => {
+    if (preventDismiss) {
+      onBlockedDismiss?.();
+      return;
+    }
+    onClose();
+  };
+
+  useModalBehavior(isOpen, handleRequestClose, containerRef, { allowGlobalSearch });
 
   if (!isOpen) return null;
 
   return (
     <div
       className={cn(
-        "fixed inset-0 flex items-center justify-center p-4 sm:p-6 overflow-hidden pointer-events-auto",
+        "fixed inset-0 flex justify-center overflow-hidden pointer-events-auto",
+        mobileSheet
+          ? "items-end p-0 sm:items-center sm:p-6"
+          : "items-center p-4 sm:p-6",
         zLayer,
       )}
       role="dialog"
@@ -49,20 +66,33 @@ export const ASRModalShell = ({
     >
       <div
         className="absolute inset-0 bg-black/70 sm:backdrop-blur-sm asr-backdrop-in"
-        onClick={onClose}
+        onClick={handleRequestClose}
         aria-hidden="true"
       />
       <div
         ref={containerRef}
         tabIndex={-1}
         className={cn(
-          "relative w-full rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] outline-none asr-dialog-in border",
+          "relative w-full shadow-2xl overflow-hidden flex flex-col outline-none asr-dialog-in border",
+          mobileSheet
+            ? "rounded-t-2xl rounded-b-none sm:rounded-2xl max-h-[94dvh] sm:max-h-[90dvh] pb-[env(safe-area-inset-bottom,0px)] sm:pb-0"
+            : "rounded-2xl max-h-[92dvh]",
           maxWidthClass,
           theme === "dark"
             ? "bg-[#050507] text-zinc-100 border-white/[0.08]"
             : "bg-white text-zinc-900 border-black/[0.08]",
         )}
       >
+        {mobileSheet && (
+          <div className="sm:hidden flex justify-center pt-2 pb-0.5 shrink-0" aria-hidden="true">
+            <div
+              className={cn(
+                "w-10 h-1 rounded-full",
+                theme === "dark" ? "bg-white/20" : "bg-black/15",
+              )}
+            />
+          </div>
+        )}
         {!hideHeader && (
           <div
             className={cn(
@@ -94,10 +124,10 @@ export const ASRModalShell = ({
               {headerRight}
               <button
                 type="button"
-                onClick={onClose}
+                onClick={handleRequestClose}
                 aria-label="Close modal"
                 className={cn(
-                  "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                  "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer",
                   theme === "dark"
                     ? "text-zinc-400 hover:text-white hover:bg-white/10"
                     : "text-zinc-500 hover:text-zinc-900 hover:bg-black/5",

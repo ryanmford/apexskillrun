@@ -1,0 +1,438 @@
+import { describe, expect, it } from "vitest";
+import {
+  extractCoordsFromMapsUrl,
+  extractFirstUrlFromText,
+  findClosestPlayerMatch,
+  isAllowedGoogleMapsUrl,
+  isAllowedSocialRedirectUrl,
+  isLikelyGoogleMapsLink,
+  isValidSubmissionDate,
+  parseAndFormatCoordinates,
+  sanitizeSheetCell,
+  suggestNextCityChallengeName,
+  summarizeReceipts,
+  validateAndNormalizeVideoUrl,
+  type LocalSubmissionReceipt,
+} from "../submission-utils";
+import {
+  createR2PresignedPutUrl,
+  getDirectUploadCapabilities,
+  initiateDirectVideoUpload,
+  issueDriveUploadToken,
+  resolveVideoMimeAndExt,
+  verifyDriveUploadToken,
+} from "../direct-upload";
+import {
+  isLikelyVideoFile,
+  parseIso6709Coords,
+  parseMp4MoovMetadata,
+} from "../video-metadata";
+import { processLiveFeedData, processSetListData } from "../asr-data";
+import { hydrateSnapshot, serializeDirectorySnapshot } from "../asr-snapshot";
+import type { ASRDataContext, PlayerProfile, SkillData } from "../../types";
+
+describe("submission-utils validation & security helpers", () => {
+  it("normalizes YouTube, Vimeo, Instagram, TikTok, and Google Drive links while rejecting unsupported hosts", () => {
+    const ytShort = validateAndNormalizeVideoUrl("https://youtube.com/shorts/LS8PR7rTSxk?si=abc123");
+    expect(ytShort.ok).toBe(true);
+    if (ytShort.ok) {
+      expect(ytShort.platform).toBe("youtube");
+      expect(ytShort.tier).toBe("recommended");
+      expect(ytShort.normalizedUrl).toBe("https://youtube.com/shorts/LS8PR7rTSxk");
+      expect(ytShort.youtubeId).toBe("LS8PR7rTSxk");
+    }
+
+    const ytTimed = validateAndNormalizeVideoUrl("https://youtu.be/dQw4w9WgXcQ?t=45", 90);
+    expect(ytTimed.ok).toBe(true);
+    if (ytTimed.ok) {
+      expect(ytTimed.normalizedUrl).toBe("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=90s");
+    }
+
+    const ig = validateAndNormalizeVideoUrl("https://www.instagram.com/reels/Df0ouDbPsb9/?igsh=xyz");
+    expect(ig.ok).toBe(true);
+    if (ig.ok) {
+      expect(ig.platform).toBe("instagram");
+      expect(ig.normalizedUrl).toBe("https://www.instagram.com/reel/Df0ouDbPsb9/");
+      expect(ig.notice).toContain("Public");
+    }
+
+    // Mobile Instagram username-prefixed & /share/ links
+    const igUserReel = validateAndNormalizeVideoUrl("https://www.instagram.com/apexskillrun/reel/Df0ouDbPsb9/?igsh=abc");
+    expect(igUserReel.ok).toBe(true);
+    if (igUserReel.ok) {
+      expect(igUserReel.normalizedUrl).toBe("https://www.instagram.com/reel/Df0ouDbPsb9/");
+    }
+
+    const igShare = validateAndNormalizeVideoUrl("https://www.instagram.com/share/reel/BAKl98XyZ1/");
+    expect(igShare.ok).toBe(true);
+    if (igShare.ok) {
+      expect(igShare.platform).toBe("instagram");
+      expect(igShare.needsCanonicalExpand).toBe(true);
+    }
+
+    // TikTok links must be rejected cleanly
+    const tkFull = validateAndNormalizeVideoUrl("https://www.tiktok.com/@athlete/video/7123456789012345678");
+    expect(tkFull.ok).toBe(false);
+    const tkShort = validateAndNormalizeVideoUrl("https://vm.tiktok.com/ZMr9k2X1A/");
+    expect(tkShort.ok).toBe(false);
+    const tkMobileT = validateAndNormalizeVideoUrl("https://www.tiktok.com/t/ZT8abc123/");
+    expect(tkMobileT.ok).toBe(false);
+
+    expect(isAllowedSocialRedirectUrl("https://vm.tiktok.com/ZMr9k2X1A/")).toBe(false);
+    expect(isAllowedSocialRedirectUrl("https://www.instagram.com/share/reel/abc123/")).toBe(true);
+    expect(isAllowedSocialRedirectUrl("https://127.0.0.1/share")).toBe(false);
+
+    const drive = validateAndNormalizeVideoUrl("https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view?usp=sharing");
+    expect(drive.ok).toBe(true);
+    if (drive.ok) {
+      expect(drive.platform).toBe("gdrive");
+      expect(drive.normalizedUrl).toBe("https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view");
+    }
+
+    const badHost = validateAndNormalizeVideoUrl("https://evil.example.com/clip.mp4");
+    expect(badHost.ok).toBe(false);
+
+    const jsScheme = validateAndNormalizeVideoUrl("javascript:alert(1)");
+    expect(jsScheme.ok).toBe(false);
+  });
+
+  it("neutralizes spreadsheet formula injection and collapses newlines", () => {
+    expect(sanitizeSheetCell("=IMPORTXML(\"http://x\",\"//a\")")).toBe(
+      "'=IMPORTXML(\"http://x\",\"//a\")",
+    );
+    expect(sanitizeSheetCell("+1-303-555-0100")).toBe("'+1-303-555-0100");
+    expect(sanitizeSheetCell("@SUM(A1:A5)")).toBe("'@SUM(A1:A5)");
+    expect(sanitizeSheetCell("line one\nline two\r\nline three")).toBe("line one line two line three");
+  });
+
+  it("extracts coordinates from raw pairs and Google Maps URLs while strictly allowlisting Maps hosts", () => {
+    expect(parseAndFormatCoordinates("40.0072756, -105.2694398")?.formatted).toBe(
+      "40.007276, -105.269440",
+    );
+    expect(parseAndFormatCoordinates("99.5, -105.2")).toBeNull();
+
+    const bangUrl =
+      "https://www.google.com/maps/place/Test/@40.007,-105.269,17z/data=!3m1!4b1!4m5!3m4!1s0x0:0x0!8m2!3d39.744739!4d-105.005045";
+    expect(extractCoordsFromMapsUrl(bangUrl)?.formatted).toBe("39.744739, -105.005045");
+
+    expect(isAllowedGoogleMapsUrl("https://maps.app.goo.gl/abc123XYZ")).toBe(true);
+    expect(isAllowedGoogleMapsUrl("https://www.google.com/maps/place/Denver")).toBe(true);
+    expect(isAllowedGoogleMapsUrl("http://127.0.0.1/maps")).toBe(false);
+    expect(isAllowedGoogleMapsUrl("https://evil.example.com/maps")).toBe(false);
+  });
+
+  it("suggests sequential next city challenge numbers and validates dates", () => {
+    const mockSkills = [
+      { name: "DENVER 1" },
+      { name: "DENVER 14" },
+      { name: "BOULDER 6" },
+    ] as SkillData[];
+    expect(suggestNextCityChallengeName("Denver", mockSkills)).toBe("DENVER 15");
+    expect(suggestNextCityChallengeName("Tokyo", mockSkills)).toBe("TOKYO 1");
+
+    expect(isValidSubmissionDate("2026-11-20")).toBe(true);
+    expect(isValidSubmissionDate("2026-02-30")).toBe(false);
+    expect(isValidSubmissionDate("2010-01-01")).toBe(false);
+  });
+
+  it("extracts URLs from dirty Instagram/YouTube mobile share strings and validates configured R2 upload origins", () => {
+    expect(
+      extractFirstUrlFromText(
+        "Check out this sick line! https://www.instagram.com/share/reel/BAKl98XyZ1/ #parkour #apex",
+      ),
+    ).toBe("https://www.instagram.com/share/reel/BAKl98XyZ1/");
+
+    expect(
+      extractFirstUrlFromText("(https://youtube.com/shorts/LS8PR7rTSxk?si=xyz)."),
+    ).toBe("https://youtube.com/shorts/LS8PR7rTSxk?si=xyz");
+
+    expect(extractFirstUrlFromText("no link here")).toBe("");
+
+    // Dirty share text passed straight into validateAndNormalizeVideoUrl
+    const dirtyIg = validateAndNormalizeVideoUrl(
+      "Look at my send!! https://www.instagram.com/share/reel/BAKl98XyZ1/ via Instagram",
+    );
+    expect(dirtyIg.ok).toBe(true);
+    if (dirtyIg.ok) {
+      expect(dirtyIg.platform).toBe("instagram");
+      expect(dirtyIg.normalizedUrl).toBe("https://www.instagram.com/share/reel/BAKl98XyZ1/");
+      expect(dirtyIg.needsCanonicalExpand).toBe(true);
+    }
+
+    // Configured R2 upload origin validation
+    const allowedOrigin = "https://uploads.apexskillrun.com";
+    const r2Ok = validateAndNormalizeVideoUrl(
+      "https://uploads.apexskillrun.com/submissions/2026-12/denver-1_alex_a1b2c3.mp4",
+      undefined,
+      allowedOrigin,
+    );
+    expect(r2Ok.ok).toBe(true);
+    if (r2Ok.ok) {
+      expect(r2Ok.platform).toBe("upload");
+      expect(r2Ok.tier).toBe("recommended");
+    }
+
+    // Wrong host or non-video extension must fail
+    const r2WrongExt = validateAndNormalizeVideoUrl(
+      "https://uploads.apexskillrun.com/submissions/2026-12/evil.html",
+      undefined,
+      allowedOrigin,
+    );
+    expect(r2WrongExt.ok).toBe(false);
+
+    const r2WrongHost = validateAndNormalizeVideoUrl(
+      "https://evil.example.com/submissions/clip.mp4",
+      undefined,
+      allowedOrigin,
+    );
+    expect(r2WrongHost.ok).toBe(false);
+  });
+
+  it("summarizes local receipt counts across submissionStatuses, skillRunsHistory, and lbAT", () => {
+    const receipts: LocalSubmissionReceipt[] = [
+      {
+        sendId: "SND-1",
+        kind: "send",
+        challengeName: "DENVER 1",
+        playerName: "Pending Player",
+        division: "M",
+        date: "2026-12-03",
+        videoUrl: "https://youtube.com/shorts/LS8PR7rTSxk",
+        submittedAt: Date.now(),
+      },
+      {
+        sendId: "SND-2",
+        kind: "send",
+        challengeName: "DENVER 1",
+        playerName: "Approved Via Status",
+        division: "F",
+        date: "2026-12-03",
+        videoUrl: "https://youtube.com/shorts/LS8PR7rTSxk",
+        submittedAt: Date.now(),
+      },
+      {
+        sendId: "SND-3",
+        kind: "send",
+        challengeName: "BOULDER 2",
+        playerName: "Approved Via Lb",
+        division: "M",
+        date: "2026-12-03",
+        videoUrl: "https://youtube.com/shorts/LS8PR7rTSxk",
+        submittedAt: Date.now(),
+      },
+      {
+        sendId: "SND-4",
+        kind: "send",
+        challengeName: "DENVER 1",
+        playerName: "Rejected Player",
+        division: "M",
+        date: "2026-12-03",
+        videoUrl: "https://youtube.com/shorts/LS8PR7rTSxk",
+        submittedAt: Date.now(),
+      },
+    ];
+
+    const summary = summarizeReceipts(
+      receipts,
+      {
+        "SND-1": { status: "pending" },
+        "SND-2": { status: "approved" },
+        "SND-4": { status: "rejected", note: "Blurry clip" },
+      },
+      {},
+      { M: { "BOULDER 2": { approvedvialb: 1 } }, F: {} },
+    );
+
+    expect(summary).toEqual({
+      total: 4,
+      pending: 1,
+      approved: 2,
+      rejected: 1,
+    });
+  });
+
+  it("generates AWS SigV4 presigned R2 PUT URLs, rejects invalid MIME/size, and validates HMAC Drive tokens", async () => {
+    const presigned = createR2PresignedPutUrl({
+      accountId: "abc123account",
+      accessKeyId: "AKIAEXAMPLE",
+      secretAccessKey: "secret-example-key",
+      bucket: "asr-sends",
+      objectKey: "submissions/2026-12/denver-1_alex_12345.mp4",
+      contentType: "video/mp4",
+      expiresSec: 600,
+      now: new Date("2026-12-03T18:00:00.000Z"),
+    });
+    const parsed = new URL(presigned);
+    expect(parsed.hostname).toBe("abc123account.r2.cloudflarestorage.com");
+    expect(parsed.pathname).toBe("/asr-sends/submissions/2026-12/denver-1_alex_12345.mp4");
+    expect(parsed.searchParams.get("X-Amz-Algorithm")).toBe("AWS4-HMAC-SHA256");
+    expect(parsed.searchParams.get("X-Amz-Date")).toBe("20261203T180000Z");
+    expect(parsed.searchParams.get("X-Amz-Expires")).toBe("600");
+    expect(parsed.searchParams.get("X-Amz-SignedHeaders")).toBe("content-type;host");
+    expect(parsed.searchParams.get("X-Amz-Signature")).toMatch(/^[a-f0-9]{64}$/);
+
+    // Invalid MIME and oversized file must be rejected before touching providers
+    const badMime = await initiateDirectVideoUpload({
+      contentType: "text/html",
+      sizeBytes: 1024,
+    });
+    expect(badMime.ok).toBe(false);
+
+    const tooBig = await initiateDirectVideoUpload({
+      contentType: "video/mp4",
+      sizeBytes: 300 * 1024 * 1024,
+    });
+    expect(tooBig.ok).toBe(false);
+
+    // HMAC Drive upload token verification
+    const validToken = issueDriveUploadToken("sess12345");
+    expect(verifyDriveUploadToken(validToken)).toBe(true);
+    expect(verifyDriveUploadToken(`${validToken}tamper`)).toBe(false);
+    expect(verifyDriveUploadToken("bad.token")).toBe(false);
+
+    // Capabilities always expose publicOrigin field cleanly
+    const caps = getDirectUploadCapabilities();
+    expect(caps).toHaveProperty("publicOrigin");
+    expect(caps.maxMb).toBeGreaterThan(0);
+  });
+
+  it("resolves Android empty/octet-stream video pickers safely by extension and rejects non-videos", () => {
+    expect(resolveVideoMimeAndExt("video/quicktime", "IMG_1234.MOV")).toEqual({
+      mime: "video/quicktime",
+      ext: "mov",
+    });
+    expect(resolveVideoMimeAndExt("", "PXL_20261203.mp4")).toEqual({
+      mime: "video/mp4",
+      ext: "mp4",
+    });
+    expect(resolveVideoMimeAndExt("application/octet-stream", "clip.MOV")).toEqual({
+      mime: "video/quicktime",
+      ext: "mov",
+    });
+    expect(resolveVideoMimeAndExt("application/octet-stream", "payload.html")).toBeNull();
+    expect(resolveVideoMimeAndExt("image/png", "photo.mp4")).toBeNull();
+
+    expect(isLikelyVideoFile({ type: "", name: "send.mov" })).toBe(true);
+    expect(isLikelyVideoFile({ type: "application/octet-stream", name: "send.mp4" })).toBe(true);
+    expect(isLikelyVideoFile({ type: "application/octet-stream", name: "doc.pdf" })).toBe(false);
+    expect(isLikelyVideoFile({ type: "image/jpeg", name: "photo.jpg" })).toBe(false);
+  });
+
+  it("detects Google Maps share links and catches close player name typos", () => {
+    expect(isLikelyGoogleMapsLink("https://maps.app.goo.gl/abc123XYZ")).toBe(true);
+    expect(isLikelyGoogleMapsLink("https://www.google.com/maps/place/Denver")).toBe(true);
+    expect(isLikelyGoogleMapsLink("https://youtube.com/shorts/LS8PR7rTSxk")).toBe(false);
+    expect(isLikelyGoogleMapsLink("https://www.instagram.com/reel/Df0ouDbPsb9/")).toBe(false);
+
+    const mockPlayers = [
+      { name: "Ryan Ford", sends: 42, gender: "M" },
+      { name: "Alex Rivera", sends: 18, gender: "F" },
+      { name: "Olof Wood", sends: 25, gender: "M" },
+    ] as PlayerProfile[];
+
+    expect(findClosestPlayerMatch("Ryn Ford", mockPlayers)?.name).toBe("Ryan Ford");
+    expect(findClosestPlayerMatch("Alex River", mockPlayers)?.name).toBe("Alex Rivera");
+    expect(findClosestPlayerMatch("Completely Different", mockPlayers)).toBeNull();
+    expect(findClosestPlayerMatch("Al", mockPlayers)).toBeNull();
+  });
+
+  it("extracts recording date (mvhd) and ISO 6709 GPS coords from synthetic MP4/MOV atoms", () => {
+    expect(parseIso6709Coords("+39.7392-104.9903+1609.000/")).toEqual({
+      lat: 39.7392,
+      lng: -104.9903,
+    });
+    expect(parseIso6709Coords("+0.0000+0.0000/")).toBeNull();
+
+    // Build a minimal MP4 `moov` box containing `mvhd` (version 0) + `udta` -> `©xyz`
+    const encoder = new TextEncoder();
+    const makeAtom = (fourccBytes: number[], body: Uint8Array): Uint8Array => {
+      const out = new Uint8Array(8 + body.length);
+      const view = new DataView(out.buffer);
+      view.setUint32(0, out.length, false);
+      out.set(fourccBytes, 4);
+      out.set(body, 8);
+      return out;
+    };
+
+    const mvhdBody = new Uint8Array(24);
+    const mvhdView = new DataView(mvhdBody.buffer);
+    // 2026-06-15T12:00:00Z in Mac epoch seconds (1904-01-01 + 2082844800)
+    const unixSec = Math.floor(Date.UTC(2026, 5, 15, 12, 0, 0) / 1000);
+    mvhdView.setUint32(4, unixSec + 2082844800, false);
+    const mvhdAtom = makeAtom([0x6d, 0x76, 0x68, 0x64], mvhdBody);
+
+    const xyzPayload = encoder.encode("\x00\x16\x15\xc7+40.0073-105.2694/");
+    const xyzAtom = makeAtom([0xa9, 0x78, 0x79, 0x7a], xyzPayload);
+    const udtaAtom = makeAtom([0x75, 0x64, 0x74, 0x61], xyzAtom);
+
+    const moovBody = new Uint8Array(mvhdAtom.length + udtaAtom.length);
+    moovBody.set(mvhdAtom, 0);
+    moovBody.set(udtaAtom, mvhdAtom.length);
+    const moovAtom = makeAtom([0x6d, 0x6f, 0x6f, 0x76], moovBody);
+
+    const parsed = parseMp4MoovMetadata(moovAtom.buffer);
+    expect(parsed.recordedDate).toBe("2026-06-15");
+    expect(parsed.coords).toEqual({ lat: 40.0073, lng: -105.2694 });
+  });
+});
+
+describe("CSV parser pending approval gates & snapshot sync", () => {
+  it("hides PENDING Challenges in processSetListData while publishing approved ones", () => {
+    const setsCsv = [
+      '"","#","Course","Description","CHALLENGE STATS Points","Type","Textures","City","State/Province","Country","Flag","Coordinates","Google Maps","Date set","CHALLENGE SETTERS Leads","Assistants","GAME MODE All-time?","2026?"',
+      '"","1","DENVER 1","running jump","80","Campus","Concrete","Denver","Colorado","USA","🇺🇸","39.74,-105.00","","2023-04-09","Olof Wood","","YES","YES"',
+      '"","","DENVER 15","unapproved test","65","Street","Brick","Denver","Colorado","USA","🇺🇸","39.75,-105.01","","2026-12-03","New Setter","","PENDING","PENDING"',
+    ].join("\n");
+
+    const parsed = processSetListData(setsCsv);
+    expect(parsed["DENVER 1"]).toBeDefined();
+    expect(parsed["DENVER 1"].textures).toBe("Concrete");
+    expect(parsed["DENVER 15"]).toBeUndefined();
+  });
+
+  it("excludes pending ⏳ and rejected ❌ rows from both rankings AND recentFeed while tracking Send ID status", () => {
+    const liveCsv = [
+      '"","Date ","Challenge ","Player ","✅ / ❌ ","Division ","Event ","Video proof ","Filmer ","Camera ","Shoes ","Challenge ID ","Player ID ","Send ID ","Country ","🏴 ","Review Note"',
+      '"","2026-12-03","DENVER 1","Pending Athlete","⏳","M","","https://youtube.com/shorts/LS8PR7rTSxk","","","","","","SND-PEND01","Canada","🇨🇦",""',
+      '"","2026-12-03","DENVER 1","Rejected Athlete","❌","M","","https://youtube.com/shorts/ulEYOcFRJuY","","","","","","SND-REJ002","USA","🇺🇸","Cut off landing"',
+      '"","2026-12-03","DENVER 1","Approved Athlete","✅","F","","https://youtube.com/shorts/VS84a7Bhui4","","","","","","SND-OK0003","Japan","🇯🇵",""',
+    ].join("\n");
+
+    const sets = processSetListData(
+      '"","#","Course","CHALLENGE STATS Points","City","Country","Flag","GAME MODE All-time?","2026?"\n"","1","DENVER 1","80","Denver","USA","🇺🇸","YES","YES"',
+    );
+    const live = processLiveFeedData(liveCsv, {}, sets);
+
+    expect(live.allTimeRankings.map((p) => p.name)).toEqual(["Approved Athlete"]);
+    // Critical regression check: recentFeed must NEVER leak pending/rejected rows to Home or Live Ticker
+    expect(live.recentFeed.map((f) => f.name)).toEqual(["Approved Athlete"]);
+    expect(live.athleteMetadata["approvedathlete"]?.region).toBe("🇯🇵");
+    expect(live.athleteMetadata["approvedathlete"]?.countryName).toBe("Japan");
+
+    expect(live.submissionStatuses?.["SND-PEND01"]).toEqual({ status: "pending" });
+    expect(live.submissionStatuses?.["SND-REJ002"]).toEqual({
+      status: "rejected",
+      note: "Cut off landing",
+    });
+    expect(live.submissionStatuses?.["SND-OK0003"]).toEqual({ status: "approved" });
+
+    // Directory snapshot serialization & hydration must preserve submissionStatuses
+    const dirWire = serializeDirectorySnapshot({
+      data: [],
+      openData: [],
+      season26Data: [],
+      lbAT: { M: {}, F: {} },
+      atMet: {},
+      recentFeed: [],
+      masterSkillList: [],
+      settersWithImpact: [],
+      teamsAggregated: [],
+      submissionStatuses: live.submissionStatuses,
+    } as unknown as ASRDataContext);
+    const hydrated = hydrateSnapshot(dirWire);
+    expect(hydrated.submissionStatuses?.["SND-REJ002"]).toEqual({
+      status: "rejected",
+      note: "Cut off landing",
+    });
+  });
+});

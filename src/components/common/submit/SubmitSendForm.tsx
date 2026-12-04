@@ -1,0 +1,838 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  AlertCircle,
+  Calendar,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Crosshair,
+  ExternalLink,
+  Film,
+  Loader2,
+  MapPin,
+  Search,
+  Send,
+  Sparkles,
+  User,
+  X,
+} from "lucide-react";
+import { cn, CONFIG, getSkillRating } from "../../../lib/asr-utils";
+import {
+  formatLocalIsoDate,
+  formatLocalYesterdayIsoDate,
+  type VideoProofValidationResult,
+} from "../../../lib/submission-utils";
+import type { PlayerProfile, SkillData } from "../../../types";
+import { PersonAutocompleteInput } from "./PersonAutocompleteInput";
+import { VideoProofField } from "./VideoProofField";
+import type { PersonSuggestion, UploadCapabilities, VideoMetaDetected } from "./types";
+
+interface SubmitSendFormProps {
+  honeypot: string;
+  onHoneypotChange: (v: string) => void;
+  selectedChallenge: { name: string; lvl?: number; location?: string } | null;
+  onSelectChallenge: (c: { name: string; lvl?: number; location?: string } | null) => void;
+  challengeQuery: string;
+  onChallengeQueryChange: (v: string) => void;
+  onAutoMatchChallengeQuery: () => void;
+  matchedChallenges: SkillData[];
+  nearestChallenges: Array<{ skill: SkillData; distKm: number }>;
+  popularChallenges: SkillData[];
+  userLocation: [number, number] | null;
+  isLocatingNearby: boolean;
+  nearbyError: string | null;
+  onLocateNearby: () => void;
+  onBridgeToNewChallenge: (prefillCity: string) => void;
+  videoMetaHint: string | null;
+  playerName: string;
+  onPlayerNameChange: (v: string) => void;
+  exactMatchedPlayer: PlayerProfile | null;
+  fuzzyPlayerSuggestion: PlayerProfile | null;
+  matchedPlayers: PlayerProfile[];
+  onPickMatchedPlayer: (p: PlayerProfile) => void;
+  division: "M" | "F" | "";
+  onDivisionChange: (div: "M" | "F") => void;
+  playerCountry: string;
+  onPlayerCountryChange: (v: string) => void;
+  canCollapseIdentity: boolean;
+  alreadySentChallenge: boolean;
+  videoUrl: string;
+  onVideoUrlChange: (v: string) => void;
+  startAtText: string;
+  onStartAtChange: (v: string) => void;
+  sendVideoCheck: VideoProofValidationResult | null;
+  onOpenVideo: (url: string, title: string) => void;
+  capabilities: UploadCapabilities;
+  sendDate: string;
+  onSendDateChange: (v: string) => void;
+  filmer: string;
+  onFilmerChange: (v: string) => void;
+  shoes: string;
+  onShoesChange: (v: string) => void;
+  camera: string;
+  onCameraChange: (v: string) => void;
+  allPeople: PersonSuggestion[];
+  submitError: string | null;
+  showSkoolFallback: boolean;
+  copiedSkool: boolean;
+  onCopySkoolPost: () => void;
+  isSubmitting: boolean;
+  onUploadingChange: (uploading: boolean) => void;
+  onVideoMetaDetected: (meta: VideoMetaDetected) => void;
+  onSubmit: (e: React.FormEvent) => void;
+  isDark: boolean;
+  inputCls: string;
+  labelCls: string;
+  bodyTextCls: string;
+  surfaceCls: string;
+}
+
+export function SubmitSendForm({
+  honeypot,
+  onHoneypotChange,
+  selectedChallenge,
+  onSelectChallenge,
+  challengeQuery,
+  onChallengeQueryChange,
+  onAutoMatchChallengeQuery,
+  matchedChallenges,
+  nearestChallenges,
+  popularChallenges,
+  userLocation,
+  isLocatingNearby,
+  nearbyError,
+  onLocateNearby,
+  onBridgeToNewChallenge,
+  videoMetaHint,
+  playerName,
+  onPlayerNameChange,
+  exactMatchedPlayer,
+  fuzzyPlayerSuggestion,
+  matchedPlayers,
+  onPickMatchedPlayer,
+  division,
+  onDivisionChange,
+  playerCountry,
+  onPlayerCountryChange,
+  canCollapseIdentity,
+  alreadySentChallenge,
+  videoUrl,
+  onVideoUrlChange,
+  startAtText,
+  onStartAtChange,
+  sendVideoCheck,
+  onOpenVideo,
+  capabilities,
+  sendDate,
+  onSendDateChange,
+  filmer,
+  onFilmerChange,
+  shoes,
+  onShoesChange,
+  camera,
+  onCameraChange,
+  allPeople,
+  submitError,
+  showSkoolFallback,
+  copiedSkool,
+  onCopySkoolPost,
+  isSubmitting,
+  onUploadingChange,
+  onVideoMetaDetected,
+  onSubmit,
+  isDark,
+  inputCls,
+  labelCls,
+  bodyTextCls,
+  surfaceCls,
+}: SubmitSendFormProps) {
+  const [playerDropdownOpen, setPlayerDropdownOpen] = useState(false);
+  const [editingIdentity, setEditingIdentity] = useState(() => !canCollapseIdentity);
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [showOptionalFields, setShowOptionalFields] = useState(false);
+  const [isVideoUploading, setIsVideoUploading] = useState(false);
+  const errorRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!canCollapseIdentity) {
+      setEditingIdentity(true);
+    }
+  }, [canCollapseIdentity]);
+
+  useEffect(() => {
+    if (submitError && errorRef.current) {
+      errorRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [submitError]);
+
+  const handleUploadingChange = (uploading: boolean) => {
+    setIsVideoUploading(uploading);
+    onUploadingChange(uploading);
+  };
+
+  const todayIso = formatLocalIsoDate();
+  const yesterdayIso = formatLocalYesterdayIsoDate();
+  const dateDisplayLabel =
+    sendDate === todayIso
+      ? "Today"
+      : sendDate === yesterdayIso
+        ? "Yesterday"
+        : sendDate;
+
+  const resolvedDiv = exactMatchedPlayer?.gender || division;
+  const showCompactIdentity = canCollapseIdentity && !editingIdentity && Boolean(playerName.trim());
+  const needsFullNameNudge =
+    !exactMatchedPlayer &&
+    !fuzzyPlayerSuggestion &&
+    playerName.trim().length >= 2 &&
+    !playerName.trim().includes(" ");
+
+  return (
+    <form onSubmit={onSubmit} className="space-y-3.5" noValidate>
+      {/* Hidden honeypot */}
+      <input
+        type="text"
+        name="website"
+        value={honeypot}
+        onChange={(e) => onHoneypotChange(e.target.value)}
+        tabIndex={-1}
+        autoComplete="off"
+        aria-hidden="true"
+        className="hidden"
+      />
+
+      {/* Compact Returning-Athlete Identity Strip (collapses 3-step form down to 1-2 taps) */}
+      {showCompactIdentity && (
+        <div
+          className={cn(
+            "rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs",
+            surfaceCls,
+          )}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <User size={13} className="text-purple-500 shrink-0" />
+            <span className="truncate">
+              <span className="opacity-65">Submitting as </span>
+              <strong className="font-semibold">
+                {exactMatchedPlayer?.region ? `${exactMatchedPlayer.region} ` : ""}
+                {playerName.trim()}
+              </strong>
+              {resolvedDiv ? (
+                <span className="font-mono text-[10px] opacity-65 ml-1.5">
+                  {resolvedDiv === "F" ? "WOMEN" : "MEN"}
+                </span>
+              ) : null}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setEditingIdentity(true)}
+            className="shrink-0 min-h-[32px] px-2 font-mono text-[10px] font-black uppercase text-purple-500 hover:underline cursor-pointer"
+          >
+            SWITCH
+          </button>
+        </div>
+      )}
+
+      {/* 1. Challenge */}
+      <div>
+        <label className={labelCls}>Challenge</label>
+        {selectedChallenge ? (
+          <div
+            className={cn(
+              "rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2",
+              isDark
+                ? "bg-purple-500/10 border-purple-500/30 text-purple-100"
+                : "bg-purple-50 border-purple-500/30 text-purple-950",
+            )}
+          >
+            <div className="min-w-0">
+              <div className="font-display text-xs font-black uppercase truncate">
+                {selectedChallenge.name}
+              </div>
+              {selectedChallenge.location && (
+                <div className="text-[11px] opacity-70 truncate">
+                  {selectedChallenge.location}
+                </div>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {typeof selectedChallenge.lvl === "number" && selectedChallenge.lvl > 0 && (
+                <span className="font-mono text-[11px] font-black tabular-nums text-purple-500">
+                  LVL {Math.round(selectedChallenge.lvl)}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectChallenge(null);
+                  onChallengeQueryChange("");
+                }}
+                aria-label="Change challenge"
+                className="min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center hover:bg-purple-500/15 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+              >
+                <X size={15} />
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <Search
+                  size={15}
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 opacity-50"
+                />
+                <input
+                  type="text"
+                  value={challengeQuery}
+                  onChange={(e) => onChallengeQueryChange(e.target.value)}
+                  onBlur={onAutoMatchChallengeQuery}
+                  placeholder="Search challenge (e.g. DENVER 14)..."
+                  aria-label="Search challenge"
+                  className={cn(inputCls, "pl-9 pr-9")}
+                />
+                {challengeQuery && (
+                  <button
+                    type="button"
+                    onClick={() => onChallengeQueryChange("")}
+                    aria-label="Clear search"
+                    className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center opacity-60 hover:opacity-100 cursor-pointer"
+                  >
+                    <X size={15} />
+                  </button>
+                )}
+              </div>
+              {!userLocation && (
+                <button
+                  type="button"
+                  onClick={onLocateNearby}
+                  disabled={isLocatingNearby}
+                  title="Find challenges near your GPS location"
+                  className={cn(
+                    "min-h-[44px] px-3 rounded-xl border font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors",
+                    isDark
+                      ? "bg-purple-500/15 border-purple-500/35 text-purple-200 hover:bg-purple-500/25"
+                      : "bg-purple-50 border-purple-500/35 text-purple-800 hover:bg-purple-100",
+                  )}
+                >
+                  {isLocatingNearby ? (
+                    <Loader2 size={13} className="animate-spin" />
+                  ) : (
+                    <Crosshair size={13} />
+                  )}
+                  <span>NEARBY</span>
+                </button>
+              )}
+            </div>
+
+            {nearbyError && <p className={cn("text-[11px]", bodyTextCls)}>{nearbyError}</p>}
+
+            {!challengeQuery && nearestChallenges.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {nearestChallenges.map(({ skill, distKm }) => {
+                  const lvl = Math.round(getSkillRating(skill));
+                  const loc = [skill.city, skill.country].filter(Boolean).join(", ");
+                  return (
+                    <button
+                      key={skill.name}
+                      type="button"
+                      onClick={() =>
+                        onSelectChallenge({
+                          name: skill.name,
+                          lvl: lvl > 0 ? lvl : undefined,
+                          location: loc || undefined,
+                        })
+                      }
+                      className={cn(
+                        "min-h-[36px] px-2.5 py-1 rounded-lg border text-left text-[11px] font-display font-black uppercase tracking-wide flex items-center gap-1.5 transition-colors cursor-pointer",
+                        isDark
+                          ? "bg-zinc-900 border-white/[0.1] text-zinc-200 hover:border-purple-500/50"
+                          : "bg-zinc-50 border-black/[0.1] text-zinc-800 hover:border-purple-500/50",
+                      )}
+                    >
+                      <MapPin size={11} className="text-purple-500 shrink-0" />
+                      <span>{skill.name}</span>
+                      <span className="font-mono text-[10px] opacity-60 tabular-nums">
+                        {distKm < 1 ? `${Math.round(distKm * 1000)}m` : `${distKm.toFixed(1)}km`}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {!challengeQuery && nearestChallenges.length === 0 && popularChallenges.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-mono text-[9px] font-black uppercase tracking-wider opacity-50 mr-0.5">
+                  POPULAR
+                </span>
+                {popularChallenges.map((skill) => {
+                  const lvl = Math.round(getSkillRating(skill));
+                  const loc = [skill.city, skill.country].filter(Boolean).join(", ");
+                  return (
+                    <button
+                      key={skill.name}
+                      type="button"
+                      onClick={() =>
+                        onSelectChallenge({
+                          name: skill.name,
+                          lvl: lvl > 0 ? lvl : undefined,
+                          location: loc || undefined,
+                        })
+                      }
+                      className={cn(
+                        "min-h-[32px] px-2.5 py-1 rounded-lg border text-left text-[10px] font-display font-black uppercase tracking-wide transition-colors cursor-pointer",
+                        isDark
+                          ? "bg-zinc-900/70 border-white/[0.08] text-zinc-300 hover:border-purple-500/50"
+                          : "bg-zinc-50 border-black/[0.08] text-zinc-700 hover:border-purple-500/50",
+                      )}
+                    >
+                      {skill.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {matchedChallenges.length > 0 && (
+              <div
+                className={cn(
+                  "rounded-xl border divide-y overflow-hidden",
+                  isDark
+                    ? "bg-[#09090d] border-white/[0.1] divide-white/[0.06]"
+                    : "bg-white border-black/[0.1] divide-black/[0.06]",
+                )}
+              >
+                {matchedChallenges.map((c) => {
+                  const lvl = Math.round(getSkillRating(c));
+                  const loc = [c.city, c.country].filter(Boolean).join(", ");
+                  return (
+                    <button
+                      key={c.name}
+                      type="button"
+                      onClick={() => {
+                        onSelectChallenge({
+                          name: c.name,
+                          lvl: lvl > 0 ? lvl : undefined,
+                          location: loc || undefined,
+                        });
+                        onChallengeQueryChange("");
+                      }}
+                      className={cn(
+                        "w-full min-h-[44px] px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer",
+                        isDark ? "hover:bg-white/[0.05]" : "hover:bg-black/[0.03]",
+                      )}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-display text-xs font-black uppercase truncate">
+                          {c.name}
+                        </div>
+                        {loc && <div className="text-[11px] opacity-60 truncate">{loc}</div>}
+                      </div>
+                      {lvl > 0 && (
+                        <span className="shrink-0 font-mono text-[10px] font-black tabular-nums opacity-75">
+                          LVL {lvl}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {challengeQuery.trim().length >= 2 && matchedChallenges.length === 0 && (
+              <div
+                className={cn(
+                  "rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2 text-xs",
+                  surfaceCls,
+                )}
+              >
+                <span className={bodyTextCls}>
+                  No challenge matching &ldquo;{challengeQuery.trim()}&rdquo;.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onBridgeToNewChallenge(challengeQuery.trim())}
+                  className="shrink-0 font-mono text-[10px] font-black uppercase text-purple-500 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <span>SET NEW CHALLENGE</span>
+                  <ChevronRight size={12} />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {alreadySentChallenge && (
+          <p className="mt-1.5 text-[11px] text-amber-500">
+            Already on this board — only submit again if uploading a cleaner angle.
+          </p>
+        )}
+      </div>
+
+      {/* 2. Video Proof (front and center!) */}
+      <VideoProofField
+        id="asr-send-video"
+        label="Video Proof"
+        value={videoUrl}
+        onChange={onVideoUrlChange}
+        startAtText={startAtText}
+        onStartAtChange={onStartAtChange}
+        validation={sendVideoCheck}
+        previewTitle={`${selectedChallenge?.name || "VIDEO"} · PREVIEW`}
+        onOpenVideo={onOpenVideo}
+        capabilities={capabilities}
+        challengeContext={selectedChallenge?.name}
+        playerContext={playerName}
+        isDark={isDark}
+        inputCls={inputCls}
+        bodyTextCls={bodyTextCls}
+        surfaceCls={surfaceCls}
+        onUploadingChange={handleUploadingChange}
+        onVideoMetaDetected={onVideoMetaDetected}
+      />
+
+      {videoMetaHint && (
+        <div className="text-[11px] text-purple-500 flex items-center gap-1.5 font-medium">
+          <Sparkles size={12} className="shrink-0" />
+          <span>{videoMetaHint}</span>
+        </div>
+      )}
+
+      {/* 3. Player Identity (expanded only for first-time submitters or when switching) */}
+      {!showCompactIdentity && (
+        <div className="relative">
+          <div className="flex items-center justify-between gap-2 mb-1.5">
+            <label
+              htmlFor="asr-send-player"
+              className="text-[10px] font-display font-black uppercase tracking-[0.14em] opacity-65"
+            >
+              Your Name
+            </label>
+            {exactMatchedPlayer ? (
+              <span className="text-[10px] font-mono font-bold text-emerald-500">
+                Matched · {exactMatchedPlayer.gender === "F" ? "WOMEN" : "MEN"}
+                {exactMatchedPlayer.region ? ` ${exactMatchedPlayer.region}` : ""}
+              </span>
+            ) : playerName.trim().length >= 2 ? (
+              <span className="text-[10px] font-mono opacity-65">
+                {division ? `New player · ${division === "F" ? "WOMEN" : "MEN"}` : "New player · Pick division"}
+              </span>
+            ) : null}
+          </div>
+          <div className="relative">
+            <input
+              id="asr-send-player"
+              type="text"
+              value={playerName}
+              onFocus={() => setPlayerDropdownOpen(true)}
+              onBlur={() => window.setTimeout(() => setPlayerDropdownOpen(false), 160)}
+              onChange={(e) => {
+                onPlayerNameChange(e.target.value);
+                setPlayerDropdownOpen(true);
+              }}
+              placeholder="First & last name (e.g. Taylor Carpenter)"
+              autoComplete="name"
+              className={cn(inputCls, playerName && "pr-10")}
+            />
+            {playerName && (
+              <button
+                type="button"
+                onClick={() => {
+                  onPlayerNameChange("");
+                  setPlayerDropdownOpen(true);
+                }}
+                aria-label="Clear player name"
+                className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center opacity-55 hover:opacity-100 cursor-pointer"
+              >
+                <X size={15} />
+              </button>
+            )}
+          </div>
+
+          {playerDropdownOpen && matchedPlayers.length > 0 && (
+            <div
+              className={cn(
+                "mt-1 rounded-xl border divide-y overflow-hidden",
+                isDark
+                  ? "bg-[#09090d] border-white/[0.1] divide-white/[0.06]"
+                  : "bg-white border-black/[0.1] divide-black/[0.06]",
+              )}
+            >
+              {matchedPlayers.map((p) => (
+                <button
+                  key={p.pKey}
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    onPickMatchedPlayer(p);
+                    setPlayerDropdownOpen(false);
+                  }}
+                  className={cn(
+                    "w-full min-h-[44px] px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer",
+                    isDark ? "hover:bg-white/[0.05]" : "hover:bg-black/[0.03]",
+                  )}
+                >
+                  <span className="font-semibold text-xs truncate">
+                    {p.region ? `${p.region} ` : ""}
+                    {p.name}
+                  </span>
+                  <span className="font-mono text-[10px] opacity-60 shrink-0 tabular-nums">
+                    {p.gender === "F" ? "WOMEN" : "MEN"} · {p.sends || 0} SENDS
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Fuzzy Typo Guard: catches misspelled existing athletes before creating duplicate profiles */}
+          {!exactMatchedPlayer && fuzzyPlayerSuggestion && (
+            <div
+              className={cn(
+                "mt-2 rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs",
+                isDark
+                  ? "bg-amber-500/10 border-amber-500/30 text-amber-200"
+                  : "bg-amber-50 border-amber-500/35 text-amber-900",
+              )}
+            >
+              <span className="min-w-0 truncate">
+                Did you mean{" "}
+                <strong>
+                  {fuzzyPlayerSuggestion.region ? `${fuzzyPlayerSuggestion.region} ` : ""}
+                  {fuzzyPlayerSuggestion.name}
+                </strong>
+                ? ({fuzzyPlayerSuggestion.sends || 0} sends)
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  onPickMatchedPlayer(fuzzyPlayerSuggestion);
+                  setPlayerDropdownOpen(false);
+                }}
+                className="shrink-0 min-h-[32px] px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 font-mono text-[10px] font-black uppercase cursor-pointer"
+              >
+                USE
+              </button>
+            </div>
+          )}
+
+          {needsFullNameNudge && (
+            <p className={cn("mt-1.5 text-[11px]", bodyTextCls)}>
+              Use your first &amp; last name so all your sends stay on one profile.
+            </p>
+          )}
+
+          {/* New Player explicit Division + optional Country */}
+          {!exactMatchedPlayer && playerName.trim().length >= 2 && (
+            <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div
+                className={cn(
+                  "grid grid-cols-2 gap-1 p-1 rounded-xl border",
+                  !division
+                    ? "border-purple-500/50 bg-purple-500/[0.05]"
+                    : isDark
+                      ? "bg-zinc-950 border-white/[0.08]"
+                      : "bg-zinc-100 border-black/[0.08]",
+                )}
+              >
+                {(["M", "F"] as const).map((div) => (
+                  <button
+                    key={div}
+                    type="button"
+                    onClick={() => onDivisionChange(div)}
+                    className={cn(
+                      "min-h-[38px] rounded-lg font-mono text-[11px] font-black uppercase cursor-pointer transition-colors",
+                      division === div
+                        ? "bg-purple-600 text-white"
+                        : "opacity-70 hover:opacity-100",
+                    )}
+                  >
+                    {div === "M" ? "MEN" : "WOMEN"}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                value={playerCountry}
+                onChange={(e) => onPlayerCountryChange(e.target.value)}
+                placeholder="Country (optional)"
+                aria-label="Player country"
+                className={inputCls}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Compact 1-line Date & Optional Attribution bar */}
+      <div className="space-y-2 pt-0.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setShowDatePicker((v) => !v)}
+            className="min-h-[38px] text-[11px] font-mono font-bold uppercase tracking-wider inline-flex items-center gap-1.5 opacity-80 hover:opacity-100 cursor-pointer"
+          >
+            <Calendar size={13} className="text-purple-500" />
+            <span>Date: {dateDisplayLabel}</span>
+            <span className="text-purple-500 underline underline-offset-2">Change</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowOptionalFields((v) => !v)}
+            className="min-h-[38px] text-[11px] font-mono font-bold uppercase tracking-wider inline-flex items-center gap-1 opacity-70 hover:opacity-100 cursor-pointer"
+          >
+            <Film size={13} />
+            <span>Filmer / Gear</span>
+            <ChevronDown
+              size={13}
+              className={cn("transition-transform", showOptionalFields && "rotate-180")}
+            />
+          </button>
+        </div>
+
+        {showDatePicker && (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onSendDateChange(todayIso)}
+              className={cn(
+                "min-h-[44px] px-3 rounded-xl border font-mono text-[11px] font-black uppercase cursor-pointer transition-colors whitespace-nowrap",
+                sendDate === todayIso
+                  ? "bg-purple-600 border-purple-500 text-white"
+                  : isDark
+                    ? "border-white/[0.1] text-zinc-300 hover:bg-white/[0.05]"
+                    : "border-black/[0.1] text-zinc-700 hover:bg-black/[0.04]",
+              )}
+            >
+              TODAY
+            </button>
+            <button
+              type="button"
+              onClick={() => onSendDateChange(yesterdayIso)}
+              className={cn(
+                "min-h-[44px] px-3 rounded-xl border font-mono text-[11px] font-black uppercase cursor-pointer transition-colors whitespace-nowrap",
+                sendDate === yesterdayIso
+                  ? "bg-purple-600 border-purple-500 text-white"
+                  : isDark
+                    ? "border-white/[0.1] text-zinc-300 hover:bg-white/[0.05]"
+                    : "border-black/[0.1] text-zinc-700 hover:bg-black/[0.04]",
+              )}
+            >
+              YESTERDAY
+            </button>
+            <input
+              id="asr-send-date"
+              type="date"
+              value={sendDate}
+              max={todayIso}
+              onChange={(e) => onSendDateChange(e.target.value)}
+              aria-label="Send date"
+              className={cn(inputCls, "flex-1 font-mono")}
+            />
+          </div>
+        )}
+
+        {showOptionalFields && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <PersonAutocompleteInput
+              id="asr-send-filmer"
+              value={filmer}
+              onChange={onFilmerChange}
+              people={allPeople}
+              placeholder="Filmer name"
+              ariaLabel="Filmer name"
+              isDark={isDark}
+              inputCls={inputCls}
+            />
+            <input
+              type="text"
+              value={shoes}
+              onChange={(e) => onShoesChange(e.target.value)}
+              placeholder="Shoes (e.g. Strike MVMNT)"
+              aria-label="Shoes"
+              className={inputCls}
+            />
+            <input
+              type="text"
+              value={camera}
+              onChange={(e) => onCameraChange(e.target.value)}
+              placeholder="Camera (e.g. iPhone 16)"
+              aria-label="Camera"
+              className={inputCls}
+            />
+          </div>
+        )}
+      </div>
+
+      {submitError && (
+        <div
+          ref={errorRef}
+          role="alert"
+          className={cn(
+            "rounded-xl border px-3 py-2.5 text-xs flex items-start gap-2",
+            isDark
+              ? "bg-rose-500/10 border-rose-500/30 text-rose-200"
+              : "bg-rose-50 border-rose-500/30 text-rose-800",
+          )}
+        >
+          <AlertCircle size={15} className="shrink-0 mt-0.5 text-rose-500" />
+          <span>{submitError}</span>
+        </div>
+      )}
+
+      {showSkoolFallback && (
+        <div className={cn("rounded-xl border p-3 space-y-2", surfaceCls)}>
+          <div className="text-[11px] font-semibold">
+            Couldn&apos;t send directly right now — copy your details and share in Apex Skool:
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={onCopySkoolPost}
+              className="min-h-[42px] rounded-lg border border-purple-500/40 px-3 font-mono text-[10px] font-black uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              {copiedSkool ? <Check size={13} /> : <Copy size={13} />}
+              <span>{copiedSkool ? "COPIED" : "COPY DETAILS"}</span>
+            </button>
+            <a
+              href={CONFIG.LINKS.SKOOL_AUDIT}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={onCopySkoolPost}
+              className="min-h-[42px] rounded-lg bg-purple-600 text-white px-3 font-mono text-[10px] font-black uppercase inline-flex items-center justify-center gap-1.5"
+            >
+              <span>OPEN SKOOL</span>
+              <ExternalLink size={12} />
+            </a>
+          </div>
+        </div>
+      )}
+
+      <button
+        type="submit"
+        disabled={isSubmitting || isVideoUploading}
+        className="w-full min-h-[48px] rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-60 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-transform active:scale-[0.99] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+      >
+        {isSubmitting ? (
+          <>
+            <Loader2 size={15} className="animate-spin" />
+            <span>SENDING FOR APPROVAL...</span>
+          </>
+        ) : isVideoUploading ? (
+          <>
+            <Loader2 size={15} className="animate-spin" />
+            <span>FINISHING VIDEO UPLOAD...</span>
+          </>
+        ) : (
+          <>
+            <Send size={14} />
+            <span>VERIFY A SEND</span>
+          </>
+        )}
+      </button>
+    </form>
+  );
+}

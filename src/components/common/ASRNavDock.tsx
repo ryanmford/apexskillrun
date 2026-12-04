@@ -208,11 +208,14 @@ export const ASRNavDock = React.memo(
               const isActive = activeTabId === item.id;
               const Icon = item.icon;
 
+              const submitAriaLabel =
+                item.id === "submit" ? "Submit a send or challenge" : `View ${item.label}`;
+
               return (
                 <button
                   key={item.id}
                   type="button"
-                  aria-label={`View ${item.label}`}
+                  aria-label={submitAriaLabel}
                   aria-current={isActive ? "page" : undefined}
                   onPointerEnter={() => preloadRouteChunk(item.id)}
                   onTouchStart={() => preloadRouteChunk(item.id)}
@@ -251,7 +254,7 @@ export const ASRNavDock = React.memo(
                 >
                   <div className="relative flex flex-col items-center justify-center z-10 w-full h-full pointer-events-none">
                     <div
-                      className="asr-nav-icon"
+                      className="asr-nav-icon relative"
                       style={{
                         transform: isActive ? "translateY(-1px)" : "translateY(0)",
                         color: isActive

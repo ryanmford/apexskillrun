@@ -1,0 +1,939 @@
+import type { SkillData } from "../types";
+import { normalizeName, parseMediaTimestampSeconds } from "./asr-utils";
+
+export type VideoPlatform = "youtube" | "vimeo" | "instagram" | "gdrive" | "upload";
+
+export interface NormalizedVideoProof {
+  ok: true;
+  platform: VideoPlatform;
+  tier: "recommended" | "supported" | "drive";
+  normalizedUrl: string;
+  youtubeId?: string;
+  startSeconds?: number;
+  notice?: string;
+  needsCanonicalExpand?: boolean;
+}
+
+export interface VideoProofError {
+  ok: false;
+  error: string;
+}
+
+export type VideoProofValidationResult = NormalizedVideoProof | VideoProofError;
+
+/**
+ * Resolves the configured API origin for submission endpoints so static GitHub Pages
+ * builds can relay cleanly to a Node/Cloud Run API host via VITE_API_ORIGIN.
+ */
+export function getSubmitApiOrigin(): string {
+  try {
+    const raw = String(
+      (import.meta as unknown as { env?: { VITE_API_ORIGIN?: string } })?.env
+        ?.VITE_API_ORIGIN || "",
+    ).trim();
+    if (!raw) return "";
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";
+    return parsed.origin;
+  } catch {
+    return "";
+  }
+}
+
+export function getSubmitApiUrl(apiPath: string): string {
+  const cleanPath = apiPath.startsWith("/") ? apiPath : `/${apiPath}`;
+  const origin = getSubmitApiOrigin();
+  return origin ? `${origin}${cleanPath}` : cleanPath;
+}
+
+/**
+ * Returns true on static GitHub Pages builds where no external Express API origin
+ * (`VITE_API_ORIGIN`) has been configured, so the UI avoids doomed `/api/*` requests.
+ */
+export function isStaticDeployWithoutApi(): boolean {
+  try {
+    const env = (import.meta as unknown as {
+      env?: { VITE_STATIC_DEPLOY?: string; VITE_API_ORIGIN?: string };
+    })?.env;
+    return env?.VITE_STATIC_DEPLOY === "true" && !getSubmitApiOrigin();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Quick check for whether a pasted/shared URL or string points to Google Maps
+ * (or raw lat, lng coordinates) rather than a video platform.
+ */
+export function isLikelyGoogleMapsLink(raw: string): boolean {
+  const s = String(raw || "").trim();
+  if (!s) return false;
+  if (parseAndFormatCoordinates(s)) return true;
+  const extracted = extractFirstUrlFromText(s) || s;
+  return /maps\.app\.goo\.gl|goo\.gl\/maps|google\.com\/maps|maps\.google\.com/i.test(extracted);
+}
+
+export function getClientUploadPublicOrigin(): string | null {
+  try {
+    const raw = String(
+      (import.meta as unknown as { env?: { VITE_UPLOAD_PUBLIC_ORIGIN?: string } })?.env
+        ?.VITE_UPLOAD_PUBLIC_ORIGIN || "",
+    ).trim();
+    if (!raw) return null;
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "https:") return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Extracts the first usable URL from dirty mobile share strings such as
+ * "Check out this clip! https://youtube.com/shorts/LS8PR7rTSxk #parkour".
+ */
+export function extractFirstUrlFromText(raw: string): string {
+  const text = String(raw || "").trim();
+  if (!text) return "";
+
+  const stripTrailing = (candidate: string) =>
+    candidate.replace(/[.,!?;:'")\]}>]+$/g, "").trim();
+
+  const httpMatch = text.match(/https?:\/\/[^\s<>"']+/i);
+  if (httpMatch?.[0]) {
+    return stripTrailing(httpMatch[0]);
+  }
+
+  const bareMatch = text.match(
+    /\b(?:(?:www|m)\.)?(?:youtu\.be|youtube\.com|vimeo\.com|instagram\.com|drive\.google\.com|maps\.app\.goo\.gl|goo\.gl|maps\.google\.com|google\.com\/maps)[^\s<>"']*/i,
+  );
+  if (bareMatch?.[0]) {
+    return stripTrailing(bareMatch[0]);
+  }
+
+  return "";
+}
+
+export interface LocalSubmissionReceipt {
+  sendId: string;
+  kind: "send" | "challenge";
+  challengeName: string;
+  playerName: string;
+  division: "M" | "F";
+  date: string;
+  videoUrl: string;
+  submittedAt: number;
+  provisional?: boolean;
+  city?: string;
+  country?: string;
+}
+
+export interface SubmissionStatusEntry {
+  status: "approved" | "pending" | "rejected";
+  note?: string;
+  challenge?: string;
+  player?: string;
+}
+
+export const PENDING_SUBMISSIONS_STORAGE_KEY = "asr_pending_submissions_v1";
+export const LAST_SUBMITTER_STORAGE_KEY = "asr_last_submitter_v1";
+export const SUBMIT_DRAFT_STORAGE_KEY = "asr_submit_draft_v1";
+
+const YOUTUBE_ID_REGEX = /^[a-zA-Z0-9_-]{11}$/;
+const SHORT_MAP_HOSTS = new Set(["maps.app.goo.gl", "goo.gl"]);
+const FULL_MAP_HOSTS = new Set([
+  "google.com",
+  "www.google.com",
+  "maps.google.com",
+  "m.google.com",
+]);
+const SOCIAL_REDIRECT_HOSTS = new Set([
+  "instagram.com",
+  "www.instagram.com",
+  "m.instagram.com",
+]);
+
+/**
+ * Formats a Date object as local YYYY-MM-DD (never UTC ISO slice) so evening
+ * submissions in Americas/Pacific timezones do not drift into tomorrow's date.
+ */
+export function formatLocalIsoDate(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Returns yesterday's date in local YYYY-MM-DD format.
+ */
+export function formatLocalYesterdayIsoDate(now: Date = new Date()): string {
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  return formatLocalIsoDate(d);
+}
+
+/**
+ * Generates a short human-readable submission reference ID (e.g. SND-4K92F1 or CHL-8M2P7X).
+ */
+export function createSubmissionId(kind: "send" | "challenge"): string {
+  const prefix = kind === "challenge" ? "CHL" : "SND";
+  const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+  let code = "";
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    const bytes = new Uint8Array(6);
+    crypto.getRandomValues(bytes);
+    for (let i = 0; i < bytes.length; i++) {
+      code += alphabet[bytes[i] % alphabet.length];
+    }
+  } else {
+    for (let i = 0; i < 6; i++) {
+      code += alphabet[Math.floor(Math.random() * alphabet.length)];
+    }
+  }
+  return `${prefix}-${code}`;
+}
+
+/**
+ * Collapses newlines, trims, bounds length, and prefixes spreadsheet formula
+ * triggers (=, +, -, @, tab) with a leading apostrophe to prevent CSV/Sheets
+ * formula injection.
+ */
+export function sanitizeSheetCell(
+  value: unknown,
+  maxLength: number = 300,
+): string {
+  if (value === null || value === undefined) return "";
+  const cleaned = String(value)
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\s{2,}/g, " ")
+    .trim()
+    .slice(0, maxLength);
+  if (!cleaned) return "";
+  if (/^[=+\-@]/.test(cleaned)) {
+    return `'${cleaned}`;
+  }
+  return cleaned;
+}
+
+/**
+ * Validates and normalizes a `lat, lng` coordinate string.
+ */
+export function parseAndFormatCoordinates(
+  raw: string | null | undefined,
+): { lat: number; lng: number; formatted: string } | null {
+  if (!raw) return null;
+  const cleaned = String(raw).trim();
+  const match = cleaned.match(
+    /^(-?\d{1,2}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)$/,
+  );
+  if (!match) return null;
+  const lat = Number(match[1]);
+  const lng = Number(match[2]);
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    lat < -90 ||
+    lat > 90 ||
+    lng < -180 ||
+    lng > 180
+  ) {
+    return null;
+  }
+  return {
+    lat,
+    lng,
+    formatted: `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
+  };
+}
+
+/**
+ * Extracts coordinates from an expanded Google Maps URL (@lat,lng, !3d...!4d..., or q=lat,lng).
+ */
+export function extractCoordsFromMapsUrl(
+  rawUrl: string,
+): { lat: number; lng: number; formatted: string } | null {
+  if (!rawUrl) return null;
+  const s = String(rawUrl).trim();
+
+  // Direct coordinate paste fallback
+  const direct = parseAndFormatCoordinates(s);
+  if (direct) return direct;
+
+  // !3dLAT!4dLNG (exact place pin — more accurate than viewport @lat,lng)
+  const bangMatch = s.match(/!3d(-?\d{1,2}(?:\.\d+)?)!4d(-?\d{1,3}(?:\.\d+)?)/);
+  if (bangMatch) {
+    const parsed = parseAndFormatCoordinates(`${bangMatch[1]}, ${bangMatch[2]}`);
+    if (parsed) return parsed;
+  }
+
+  // Query parameters (?q=lat,lng or ?ll=lat,lng or ?query=lat,lng or destination=lat,lng)
+  try {
+    const parsedUrl = new URL(s);
+    for (const key of ["q", "ll", "query", "destination", "center"]) {
+      const val = parsedUrl.searchParams.get(key);
+      if (val) {
+        const parsed = parseAndFormatCoordinates(val);
+        if (parsed) return parsed;
+      }
+    }
+  } catch {
+    // ignore URL parse error and fall through to regex
+  }
+
+  // Viewport @lat,lng,zoom
+  const atMatch = s.match(/@(-?\d{1,2}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)/);
+  if (atMatch) {
+    const parsed = parseAndFormatCoordinates(`${atMatch[1]}, ${atMatch[2]}`);
+    if (parsed) return parsed;
+  }
+
+  return null;
+}
+
+/**
+ * Checks whether a URL is a strictly allowlisted Google Maps link safe for server-side redirect expansion.
+ */
+export function isAllowedGoogleMapsUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    if (SHORT_MAP_HOSTS.has(host)) return true;
+    if (FULL_MAP_HOSTS.has(host)) {
+      return (
+        host === "maps.google.com" ||
+        parsed.pathname.toLowerCase().startsWith("/maps")
+      );
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Checks whether a URL is strictly on an allowlisted Instagram host safe
+ * for bounded server-side redirect canonicalization.
+ */
+export function isAllowedSocialRedirectUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== "https:") return false;
+    return SOCIAL_REDIRECT_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Validates and canonicalizes video proof URLs across our 4 allowlisted hosts
+ * plus optional direct-upload public storage origin (R2):
+ * YouTube (recommended), Vimeo (recommended), Instagram (supported),
+ * Google Drive (raw upload fallback), and Direct Upload (R2).
+ */
+export function validateAndNormalizeVideoUrl(
+  rawUrl: string,
+  optionalStartSeconds?: number,
+  allowedUploadOrigin?: string | null,
+): VideoProofValidationResult {
+  const extracted = extractFirstUrlFromText(rawUrl) || (rawUrl || "").trim();
+  if (!extracted) {
+    return { ok: false, error: "Paste a video link or upload a clip from your phone." };
+  }
+
+  if (/^(?:javascript|data|vbscript|file):/i.test(extracted)) {
+    return {
+      ok: false,
+      error: "Only standard web links (https://) are allowed.",
+    };
+  }
+
+  const withProtocol = /^https?:\/\//i.test(extracted)
+    ? extracted
+    : `https://${extracted}`;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(withProtocol);
+  } catch {
+    return {
+      ok: false,
+      error: "Paste a valid link from YouTube, Instagram, Vimeo, or Google Drive.",
+    };
+  }
+
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return {
+      ok: false,
+      error: "Only standard web links (https://) are allowed.",
+    };
+  }
+
+  const host = parsed.hostname.toLowerCase().replace(/^m\./, "");
+  const pathname = parsed.pathname.replace(/\/+$/, "");
+
+  // 1. YouTube (Recommended)
+  if (
+    host === "youtu.be" ||
+    host === "youtube.com" ||
+    host === "www.youtube.com" ||
+    host === "youtube-nocookie.com" ||
+    host === "www.youtube-nocookie.com"
+  ) {
+    let ytId: string | null;
+    let isShorts = false;
+
+    if (host === "youtu.be") {
+      ytId = pathname.split("/").filter(Boolean)[0] || null;
+    } else if (pathname.startsWith("/shorts/")) {
+      ytId = pathname.split("/")[2] || null;
+      isShorts = true;
+    } else if (pathname.startsWith("/embed/")) {
+      ytId = pathname.split("/")[2] || null;
+    } else if (pathname.startsWith("/live/")) {
+      ytId = pathname.split("/")[2] || null;
+    } else {
+      ytId = parsed.searchParams.get("v");
+    }
+
+    if (!ytId || !YOUTUBE_ID_REGEX.test(ytId)) {
+      return {
+        ok: false,
+        error: "Could not find a valid YouTube video ID in that link.",
+      };
+    }
+
+    const urlStart =
+      parseMediaTimestampSeconds(parsed.searchParams.get("t")) ??
+      parseMediaTimestampSeconds(parsed.searchParams.get("start")) ??
+      parseMediaTimestampSeconds(parsed.hash.replace(/^#/, ""));
+    const startSec =
+      typeof optionalStartSeconds === "number" &&
+      Number.isFinite(optionalStartSeconds) &&
+      optionalStartSeconds > 0
+        ? Math.floor(optionalStartSeconds)
+        : urlStart;
+
+    const base = isShorts
+      ? `https://youtube.com/shorts/${ytId}`
+      : `https://www.youtube.com/watch?v=${ytId}`;
+    const normalizedUrl =
+      startSec && startSec > 0
+        ? isShorts
+          ? `https://www.youtube.com/watch?v=${ytId}&t=${startSec}s`
+          : `${base}&t=${startSec}s`
+        : base;
+
+    return {
+      ok: true,
+      platform: "youtube",
+      tier: "recommended",
+      normalizedUrl,
+      youtubeId: ytId,
+      startSeconds: startSec,
+    };
+  }
+
+  // 2. Vimeo (Recommended)
+  if (
+    host === "vimeo.com" ||
+    host === "www.vimeo.com" ||
+    host === "player.vimeo.com"
+  ) {
+    const match = pathname.match(/^\/(?:video\/)?(\d+)(?:\/|$)/i);
+    if (!match?.[1]) {
+      return { ok: false, error: "Could not find a valid Vimeo video ID." };
+    }
+    const startSec =
+      typeof optionalStartSeconds === "number" && optionalStartSeconds > 0
+        ? Math.floor(optionalStartSeconds)
+        : parseMediaTimestampSeconds(parsed.hash.replace(/^#/, ""));
+    const normalizedUrl =
+      startSec && startSec > 0
+        ? `https://vimeo.com/${match[1]}#t=${startSec}s`
+        : `https://vimeo.com/${match[1]}`;
+    return {
+      ok: true,
+      platform: "vimeo",
+      tier: "recommended",
+      normalizedUrl,
+      startSeconds: startSec,
+    };
+  }
+
+  // 3. Instagram (Supported — mobile /share/ links, direct /reel/, and /<user>/reel/)
+  if (host === "instagram.com" || host === "www.instagram.com") {
+    const igShareMatch = pathname.match(
+      /^\/share\/(?:(reel|p|tv)\/)?([A-Za-z0-9_-]{4,})(?:\/|$)/i,
+    );
+    if (igShareMatch?.[2]) {
+      const shareKind = igShareMatch[1] ? `${igShareMatch[1].toLowerCase()}/` : "";
+      return {
+        ok: true,
+        platform: "instagram",
+        tier: "supported",
+        normalizedUrl: `https://www.instagram.com/share/${shareKind}${igShareMatch[2]}/`,
+        notice: "Account must be Public so admins can verify your clip.",
+        needsCanonicalExpand: true,
+      };
+    }
+
+    const igMatch = pathname.match(
+      /^\/(?:[^/]+\/)?(reel|reels|p|tv)\/([A-Za-z0-9_-]+)(?:\/|$)/i,
+    );
+    if (igMatch?.[2]) {
+      const kind = igMatch[1].toLowerCase() === "reels" ? "reel" : igMatch[1].toLowerCase();
+      const shortcode = igMatch[2];
+      return {
+        ok: true,
+        platform: "instagram",
+        tier: "supported",
+        normalizedUrl: `https://www.instagram.com/${kind}/${shortcode}/`,
+        notice: "Account must be Public so admins can verify your clip.",
+      };
+    }
+
+    return {
+      ok: false,
+      error: "Paste a direct Instagram Reel, Post, or Share link (instagram.com/reel/... or /share/...).",
+    };
+  }
+
+  // 4. Reject TikTok explicitly with clear athlete-friendly guidance
+  if (
+    host === "tiktok.com" ||
+    host === "www.tiktok.com" ||
+    host === "vm.tiktok.com" ||
+    host === "vt.tiktok.com"
+  ) {
+    return {
+      ok: false,
+      error:
+        "TikTok links aren't accepted. Upload the clip from your phone or use YouTube, Instagram, Vimeo, or Google Drive.",
+    };
+  }
+
+  // 5. Google Drive (Raw Upload Fallback)
+  if (host === "drive.google.com") {
+    const fileMatch = pathname.match(/^\/file\/d\/([a-zA-Z0-9_-]+)/i);
+    const idParam = parsed.searchParams.get("id");
+    const fileId = fileMatch?.[1] || (idParam && /^[a-zA-Z0-9_-]{10,}$/.test(idParam) ? idParam : null);
+    if (!fileId) {
+      return {
+        ok: false,
+        error: "Paste a direct Google Drive file link (drive.google.com/file/d/...), not a folder.",
+      };
+    }
+    return {
+      ok: true,
+      platform: "gdrive",
+      tier: "drive",
+      normalizedUrl: `https://drive.google.com/file/d/${fileId}/view`,
+      notice: "Set sharing to 'Anyone with the link' (or upload into the ASR Drive folder).",
+    };
+  }
+
+  // 6. Direct uploaded clip on our configured public upload origin (e.g. Cloudflare R2)
+  const effectiveUploadOrigin = allowedUploadOrigin ?? getClientUploadPublicOrigin();
+  if (
+    effectiveUploadOrigin &&
+    parsed.protocol === "https:" &&
+    parsed.origin.toLowerCase() === effectiveUploadOrigin.toLowerCase() &&
+    /\.(mp4|mov|webm|m4v)$/i.test(pathname)
+  ) {
+    return {
+      ok: true,
+      platform: "upload",
+      tier: "recommended",
+      normalizedUrl: `${parsed.origin}${pathname}`,
+    };
+  }
+
+  return {
+    ok: false,
+    error: "Use a YouTube, Instagram, Vimeo, or Google Drive link.",
+  };
+}
+
+/**
+ * Predicts the next sequential `<CITY> <N>` challenge name from live `masterSkillList`
+ * so setters see an immediate preview before admin confirmation.
+ */
+export function suggestNextCityChallengeName(
+  city: string,
+  masterSkillList: SkillData[] = [],
+): string {
+  const cleanCity = (city || "")
+    .replace(/[\r\n\t]+/g, " ")
+    .trim()
+    .toUpperCase();
+  if (!cleanCity) return "";
+
+  let maxNum = 0;
+  const escaped = cleanCity.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = new RegExp(`^${escaped}\\s+(\\d+)$`, "i");
+
+  for (const item of masterSkillList) {
+    const name = String(item?.name || "").trim();
+    const m = name.match(pattern);
+    if (m?.[1]) {
+      const n = parseInt(m[1], 10);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  }
+  return `${cleanCity} ${maxNum + 1}`;
+}
+
+function boundedLevenshtein(a: string, b: string, maxDist: number): number {
+  const lenA = a.length;
+  const lenB = b.length;
+  if (Math.abs(lenA - lenB) > maxDist) return maxDist + 1;
+  if (lenA === 0) return lenB;
+  if (lenB === 0) return lenA;
+
+  let prev = new Array<number>(lenB + 1);
+  let curr = new Array<number>(lenB + 1);
+  for (let j = 0; j <= lenB; j++) prev[j] = j;
+
+  for (let i = 1; i <= lenA; i++) {
+    curr[0] = i;
+    let rowMin = i;
+    const chA = a.charCodeAt(i - 1);
+    for (let j = 1; j <= lenB; j++) {
+      const cost = chA === b.charCodeAt(j - 1) ? 0 : 1;
+      const val = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+      curr[j] = val;
+      if (val < rowMin) rowMin = val;
+    }
+    if (rowMin > maxDist) return maxDist + 1;
+    const tmp = prev;
+    prev = curr;
+    curr = tmp;
+  }
+  return prev[lenB];
+}
+
+/**
+ * Detects likely spelling typos (within 1-2 edits) against the existing player roster
+ * so athletes don't accidentally create fractured duplicate profiles.
+ */
+export function findClosestPlayerMatch<T extends { name: string; sends?: number }>(
+  rawName: string,
+  players: T[],
+): T | null {
+  const norm = normalizeName(rawName);
+  if (!norm || norm.length < 4) return null;
+
+  const maxDist = norm.length >= 7 ? 2 : 1;
+  let best: T | null = null;
+  let bestDist = maxDist + 1;
+  let bestSends = -1;
+
+  for (const p of players) {
+    const pNorm = normalizeName(p.name);
+    if (!pNorm) continue;
+    if (pNorm === norm) return null; // Exact match already handled
+    const dist = boundedLevenshtein(norm, pNorm, maxDist);
+    if (dist <= maxDist) {
+      const sends = p.sends || 0;
+      if (dist < bestDist || (dist === bestDist && sends > bestSends)) {
+        best = p;
+        bestDist = dist;
+        bestSends = sends;
+      }
+    }
+  }
+
+  return best;
+}
+
+/**
+ * Validates ISO YYYY-MM-DD date strings within reasonable league bounds (2015 to tomorrow).
+ */
+export function isValidSubmissionDate(dateStr: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const parsed = new Date(Date.UTC(y, m - 1, d));
+  if (
+    parsed.getUTCFullYear() !== y ||
+    parsed.getUTCMonth() !== m - 1 ||
+    parsed.getUTCDate() !== d
+  ) {
+    return false;
+  }
+  const nowPlusTwoDays = Date.now() + 2 * 24 * 60 * 60 * 1000;
+  const minTime = Date.UTC(2015, 0, 1);
+  const ts = parsed.getTime();
+  return ts >= minTime && ts <= nowPlusTwoDays;
+}
+
+/**
+ * Builds the 1-tap Apex Skool post template after an in-app submission so players/setters
+ * can share their clip for faster audit, LVL calibration, and community discussion.
+ */
+export function buildPostSubmitSkoolTemplate(params: {
+  kind: "send" | "challenge";
+  sendId: string;
+  challengeName: string;
+  playerName: string;
+  videoUrl: string;
+  date: string;
+  lvl?: number;
+  location?: string;
+  description?: string;
+}): string {
+  if (params.kind === "challenge") {
+    const lines = [
+      `NEW CHALLENGE SUBMITTED — ${params.challengeName}`,
+      `Submission ID: ${params.sendId}`,
+      params.location ? `Location: ${params.location}` : null,
+      params.lvl ? `Proposed Level: LVL ${Math.round(params.lvl)}` : null,
+      params.description ? `Line: ${params.description}` : null,
+      `Setter / 1st Send: ${params.playerName} (${params.date})`,
+      `Video Proof: ${params.videoUrl}`,
+      `Open for audit & LVL feedback.`,
+    ];
+    return lines.filter(Boolean).join("\n");
+  }
+
+  const lines = [
+    `SEND SUBMITTED — ${params.challengeName}${params.lvl ? ` (LVL ${Math.round(params.lvl)})` : ""}`,
+    `Submission ID: ${params.sendId}`,
+    `Player: ${params.playerName}`,
+    `Date: ${params.date}`,
+    params.location ? `Location: ${params.location}` : null,
+    `Video Proof: ${params.videoUrl}`,
+  ];
+  return lines.filter(Boolean).join("\n");
+}
+
+/**
+ * Reads local pending submission receipts stored on this browser.
+ */
+export function loadLocalReceipts(): LocalSubmissionReceipt[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(PENDING_SUBMISSIONS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    // Keep receipts for up to 30 days
+    const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    return parsed
+      .filter(
+        (r): r is LocalSubmissionReceipt =>
+          Boolean(r && typeof r.sendId === "string" && typeof r.challengeName === "string") &&
+          (!r.submittedAt || r.submittedAt >= cutoff),
+      )
+      .slice(0, 20);
+  } catch {
+    return [];
+  }
+}
+
+export function saveLocalReceipt(receipt: LocalSubmissionReceipt): LocalSubmissionReceipt[] {
+  const existing = loadLocalReceipts().filter((r) => r.sendId !== receipt.sendId);
+  const next = [receipt, ...existing].slice(0, 20);
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(PENDING_SUBMISSIONS_STORAGE_KEY, JSON.stringify(next));
+      window.dispatchEvent(new CustomEvent("asr:receipts-updated"));
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return next;
+}
+
+export function removeLocalReceipt(sendId: string): LocalSubmissionReceipt[] {
+  const next = loadLocalReceipts().filter((r) => r.sendId !== sendId);
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(PENDING_SUBMISSIONS_STORAGE_KEY, JSON.stringify(next));
+      window.dispatchEvent(new CustomEvent("asr:receipts-updated"));
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return next;
+}
+
+export interface LastSubmitterPrefs {
+  playerName: string;
+  division: "M" | "F";
+  country?: string;
+}
+
+export function loadLastSubmitter(): LastSubmitterPrefs | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(LAST_SUBMITTER_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.playerName === "string" && parsed.playerName.trim()) {
+      return {
+        playerName: parsed.playerName.trim(),
+        division: parsed.division === "F" ? "F" : "M",
+        country: typeof parsed.country === "string" ? parsed.country : undefined,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastSubmitter(prefs: LastSubmitterPrefs): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(LAST_SUBMITTER_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/**
+ * Checks if a local receipt has already been verified in live snapshot data
+ * (either via matching `sendId` status map or matching `(playerName, challengeName)` in history).
+ */
+export function resolveReceiptStatus(
+  receipt: LocalSubmissionReceipt,
+  submissionStatuses?: Record<string, SubmissionStatusEntry>,
+  isVerifiedInSkillRecords?: boolean,
+): { state: "pending" | "approved" | "rejected"; note?: string } {
+  const entry = submissionStatuses?.[receipt.sendId];
+  if (entry?.status === "rejected") {
+    return { state: "rejected", note: entry.note };
+  }
+  if (entry?.status === "approved" || isVerifiedInSkillRecords) {
+    return { state: "approved" };
+  }
+  return { state: "pending" };
+}
+
+/**
+ * Helper for matching a receipt against a specific challenge page name.
+ */
+export function matchesChallengeReceipt(
+  receipt: LocalSubmissionReceipt,
+  challengeName: string,
+): boolean {
+  return normalizeName(receipt.challengeName) === normalizeName(challengeName);
+}
+
+export interface ReceiptSummaryCounts {
+  total: number;
+  pending: number;
+  approved: number;
+  rejected: number;
+}
+
+export function summarizeReceipts(
+  receipts: LocalSubmissionReceipt[],
+  submissionStatuses?: Record<string, SubmissionStatusEntry>,
+  skillRunsHistory?: Record<string, Array<{ pKey?: string }>>,
+  lbAT?: { M?: Record<string, Record<string, unknown>>; F?: Record<string, Record<string, unknown>> },
+): ReceiptSummaryCounts {
+  let pending = 0;
+  let approved = 0;
+  let rejected = 0;
+
+  for (const r of receipts) {
+    const upperC = r.challengeName.toUpperCase();
+    const pKey = normalizeName(r.playerName);
+    const history = skillRunsHistory?.[upperC] || [];
+    const lbM = lbAT?.M?.[upperC];
+    const lbF = lbAT?.F?.[upperC];
+    const verifiedByHistory =
+      history.some((h) => h.pKey === pKey) ||
+      Boolean(lbM && lbM[pKey] !== undefined) ||
+      Boolean(lbF && lbF[pKey] !== undefined);
+    const status = resolveReceiptStatus(r, submissionStatuses, verifiedByHistory);
+    if (status.state === "approved") approved++;
+    else if (status.state === "rejected") rejected++;
+    else pending++;
+  }
+
+  return { total: receipts.length, pending, approved, rejected };
+}
+
+export interface SubmitFormDraft {
+  savedAt: number;
+  mode: "send" | "challenge";
+  challengeStep?: 1 | 2 | 3;
+  // Send fields
+  selectedChallengeName?: string;
+  selectedChallengeLvl?: number;
+  selectedChallengeLocation?: string;
+  playerName?: string;
+  division?: "M" | "F" | "";
+  playerCountry?: string;
+  videoUrl?: string;
+  startAtText?: string;
+  sendDate?: string;
+  filmer?: string;
+  shoes?: string;
+  camera?: string;
+  // Challenge fields
+  coordsInput?: string;
+  city?: string;
+  stateProv?: string;
+  country?: string;
+  challengeType?: string;
+  textures?: string;
+  description?: string;
+  proposedLvl?: number;
+  leadSetters?: string;
+  assistantSetters?: string;
+  firstSender?: string;
+  firstSenderDivision?: "M" | "F" | "";
+  challengeVideoUrl?: string;
+  challengeStartAtText?: string;
+  dateSet?: string;
+  challengeFilmer?: string;
+}
+
+export function loadSubmitDraft(): SubmitFormDraft | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw =
+      window.localStorage.getItem(SUBMIT_DRAFT_STORAGE_KEY) ||
+      window.sessionStorage.getItem(SUBMIT_DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SubmitFormDraft;
+    if (!parsed || typeof parsed !== "object") return null;
+    // Expire drafts after 6 hours
+    if (parsed.savedAt && Date.now() - parsed.savedAt > 6 * 60 * 60 * 1000) {
+      window.localStorage.removeItem(SUBMIT_DRAFT_STORAGE_KEY);
+      window.sessionStorage.removeItem(SUBMIT_DRAFT_STORAGE_KEY);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSubmitDraft(draft: SubmitFormDraft): void {
+  if (typeof window === "undefined") return;
+  try {
+    const serialized = JSON.stringify(draft);
+    window.localStorage.setItem(SUBMIT_DRAFT_STORAGE_KEY, serialized);
+  } catch {
+    try {
+      window.sessionStorage.setItem(SUBMIT_DRAFT_STORAGE_KEY, JSON.stringify(draft));
+    } catch {
+      // ignore storage errors
+    }
+  }
+}
+
+export function clearSubmitDraft(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(SUBMIT_DRAFT_STORAGE_KEY);
+    window.sessionStorage.removeItem(SUBMIT_DRAFT_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}

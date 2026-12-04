@@ -41,6 +41,10 @@ interface ASRDataState {
   recentFeed: FeedItem[];
   skillRunsHistory: Record<string, RunHistoryEntry[]>;
   weeklySendActivity: WeeklyActivityPoint[];
+  submissionStatuses: Record<
+    string,
+    { status: "approved" | "pending" | "rejected"; note?: string }
+  >;
 
   // Computed Data
   masterSkillList: SkillData[];
@@ -140,6 +144,7 @@ export const useDataStore = create<ASRDataState>((set) => {
     recentFeed: [],
     skillRunsHistory: {},
     weeklySendActivity: [],
+    submissionStatuses: {},
 
     masterSkillList: [],
     searchLocations: [],
@@ -204,6 +209,9 @@ export const useDataStore = create<ASRDataState>((set) => {
         if (state.snapshotKind === "full" && nextKind === "directory" && state.data.length > 0) {
           return {
             ...state,
+            submissionStatuses: payload.submissionStatuses
+              ? { ...state.submissionStatuses, ...payload.submissionStatuses }
+              : state.submissionStatuses,
             lastUpdated: payload.lastUpdated ?? state.lastUpdated,
             hasPartialError: payload.hasPartialError ?? state.hasPartialError,
           };
@@ -215,6 +223,7 @@ export const useDataStore = create<ASRDataState>((set) => {
             ...state,
             ...payload,
             snapshotKind: "directory",
+            submissionStatuses: payload.submissionStatuses ?? state.submissionStatuses,
             atPerfs: { ...state.atPerfs, ...(payload.atPerfs || {}) },
             opPerfs: { ...state.opPerfs, ...(payload.opPerfs || {}) },
             season26Perfs: {

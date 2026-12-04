@@ -85,6 +85,7 @@ const SET_LIST_MAPPING = {
   elev: ["elev", "gain", "elevation"],
   rating: ["rating", "diff", "difficulty", "points"],
   type: ["type", "style"],
+  textures: ["textures", "texture", "surface"],
   city: ["city", "town", "location"],
   country: ["country", "nation"],
   flag: ["flag", "emoji"],
@@ -163,6 +164,10 @@ const LIVE_FEED_MAPPING = {
   proof: ["proof", "link", "video", "url"],
   fire: ["🔥"],
   filmer: ["filmer", "videographer", "filmed by"],
+  sendId: ["send id", "submission id"],
+  country: ["country"],
+  flag: ["🏴", "flag"],
+  reviewNote: ["review note", "admin note", "rejection note"],
 };
 
 export const processRankingData = (csv: string, gender: string) => {
@@ -253,6 +258,15 @@ export const processSetListData = (csv: string) => {
       const isOpenSkill = isOpenRaw === "YES" || isOpenRaw === "TRUE" || isOpenRaw.includes("OPEN");
       const is2026Skill = is2026Raw === "YES" || is2026Raw === "TRUE" || is2026Raw.includes("2026");
       const isAllTimeSkill = isAllTimeRaw === "YES" || isAllTimeRaw === "TRUE" || isAllTimeRaw.includes("ALL");
+
+      // Gate unapproved / pending Setter submissions when division gate columns exist
+      const hasDivisionCols =
+        Array.isArray(vals.__headers) &&
+        vals.__headers.some((h) => h.includes("all-time?") || h.includes("2026?"));
+      if (hasDivisionCols && !isAllTimeSkill && !is2026Skill) {
+        return;
+      }
+
       const leadsRaw = (vals.leads || "").trim();
       const assistsRaw = (vals.assists || "").trim();
 
@@ -273,6 +287,7 @@ export const processSetListData = (csv: string) => {
         length: String(vals.length || "").trim(),
         elevation: (vals.elev || "").trim(),
         type: (vals.type || "").trim(),
+        textures: (vals.textures || "").trim(),
         dateSet: (vals.dateSet || "").trim(),
         setter: leadsRaw + (assistsRaw ? `, ${assistsRaw}` : ""),
         leadSetters: leadsRaw,
@@ -366,6 +381,10 @@ export interface ProcessedLiveFeedResult {
   filmerCredits: Record<string, number>;
   recentFeed: FeedItem[];
   skillRunsHistory?: Record<string, RunHistoryEntry[]>;
+  submissionStatuses?: Record<
+    string,
+    { status: "approved" | "pending" | "rejected"; note?: string }
+  >;
 }
 
 export const processLiveFeedData = (
@@ -391,6 +410,7 @@ export const processLiveFeedData = (
     s26RawBest: {},
     filmerCredits: {},
     recentFeed: [],
+    submissionStatuses: {},
   };
   if (!csv) return result;
   const lines = csv
@@ -424,10 +444,33 @@ export const processLiveFeedData = (
   const openRunsHistory: Record<string, RunHistoryEntry[]> = {};
   const season26RunsHistory: Record<string, RunHistoryEntry[]> = {};
 
+  const submissionStatuses: Record<
+    string,
+    { status: "approved" | "pending" | "rejected"; note?: string }
+  > = {};
+
   dataRows.forEach((vals) => {
     const pName = (vals.athlete || "").trim();
     const rawSkill = (vals.challenge || "").trim();
+    const rawResultStr = String(vals.result || "").trim();
+    const rawSendId = String(vals.sendId || "").trim().toUpperCase();
     const numericValue = cleanNumeric(vals.result);
+
+    // Track private status by generated Send ID (SND-*/CHL-*) for submitter's local receipt
+    if (/^(?:SND|CHL)-[A-Z0-9]{4,12}$/.test(rawSendId)) {
+      const reviewNote = String(vals.reviewNote || "").trim().slice(0, 140);
+      if (numericValue !== null) {
+        submissionStatuses[rawSendId] = { status: "approved" };
+      } else if (rawResultStr.includes("❌") || rawResultStr.toUpperCase() === "REJECTED") {
+        submissionStatuses[rawSendId] = {
+          status: "rejected",
+          ...(reviewNote ? { note: reviewNote } : {}),
+        };
+      } else {
+        submissionStatuses[rawSendId] = { status: "pending" };
+      }
+    }
+
     if (!pName || !rawSkill || numericValue === null) return;
 
     const rawGenderValue = (vals.gender || "").toUpperCase().trim();
@@ -475,6 +518,13 @@ export const processLiveFeedData = (
         filmerCreditsCount[filmerKey] = (filmerCreditsCount[filmerKey] || 0) + 1;
       }
 
+      const feedCountryRaw = String(vals.country || "").trim();
+      const feedFlagRaw = String(vals.flag || "").trim();
+      const feedGeo =
+        feedCountryRaw || feedFlagRaw
+          ? fixCountryEntity(feedCountryRaw, feedFlagRaw)
+          : null;
+
       if (!athleteMetadata[pKey]) {
         athleteMetadata[pKey] = {
           sends: 0,
@@ -482,16 +532,33 @@ export const processLiveFeedData = (
           pKey,
           name: pName,
           gender: pGender,
-          region: "🏳️",
+          region: feedGeo?.flag || "🏳️",
           location: "",
           homeGym: "",
           teamLocation: "",
-          countryName: "",
-          searchKey: normalizeForSearch(pName),
+          countryName: feedGeo?.name && feedGeo.name !== "Unknown" ? feedGeo.name : "",
+          searchKey: normalizeForSearch(
+            `${pName} ${feedGeo?.name && feedGeo.name !== "Unknown" ? feedGeo.name : ""}`,
+          ),
         };
-      } else if (pName.length > (athleteMetadata[pKey].name || "").length) {
-        athleteMetadata[pKey].name = pName;
-        athleteDisplayNameMap[pKey] = pName;
+      } else {
+        if (pName.length > (athleteMetadata[pKey].name || "").length) {
+          athleteMetadata[pKey].name = pName;
+          athleteDisplayNameMap[pKey] = pName;
+        }
+        if (
+          feedGeo &&
+          (!athleteMetadata[pKey].region || athleteMetadata[pKey].region === "🏳️")
+        ) {
+          athleteMetadata[pKey].region = feedGeo.flag;
+        }
+        if (
+          feedGeo &&
+          feedGeo.name !== "Unknown" &&
+          !athleteMetadata[pKey].countryName
+        ) {
+          athleteMetadata[pKey].countryName = feedGeo.name;
+        }
       }
 
       if (!allTimeAthleteBestTimes[pKey]) allTimeAthleteBestTimes[pKey] = {};
@@ -697,7 +764,12 @@ export const processLiveFeedData = (
   result.filmerCredits = filmerCreditsCount;
 
   const chronologicalRuns = [...dataRows]
-    .filter((send: Record<string, unknown>) => !isPlaceholderPlayer((String(send.athlete) || "").trim()))
+    .filter((send: Record<string, unknown>) => {
+      const pName = String(send.athlete || "").trim();
+      const cName = String(send.challenge || "").trim();
+      if (!pName || !cName || isPlaceholderPlayer(pName)) return false;
+      return cleanNumeric(send.result as string | number) !== null;
+    })
     .sort((a: Record<string, unknown>, b: Record<string, unknown>) => {
       const dateA = a.date ? parseSafeDate(a.date as string)?.getTime() || 0 : 0;
       const dateB = b.date ? parseSafeDate(b.date as string)?.getTime() || 0 : 0;
@@ -915,6 +987,7 @@ export const processLiveFeedData = (
       return (a.latestRunDate?.getTime() || Infinity) - (b.latestRunDate?.getTime() || Infinity);
     });
 
+  result.submissionStatuses = submissionStatuses;
   return result;
 };
 

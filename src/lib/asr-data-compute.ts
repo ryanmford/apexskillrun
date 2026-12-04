@@ -112,6 +112,7 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
     season26RawBest: processed.season26RawBest,
     recentFeed: processed.recentFeed,
     skillRunsHistory: processed.skillRunsHistory,
+    submissionStatuses: processed.submissionStatuses || {},
     hasError: hasTotalError,
     hasPartialError: hasPartialError,
     lastUpdated: Date.now(),

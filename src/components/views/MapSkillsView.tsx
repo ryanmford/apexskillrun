@@ -28,7 +28,7 @@ import {
   extractPlayerClearedSkills,
   filterChallengesByLocationAndSetter,
 } from "../../lib/asr-snapshot";
-import { ChevronLeft, ChevronRight, X, Compass, Navigation, Radar, MapPin, User, Sliders, Pin, ArrowUpRight, Sparkles } from "lucide-react";
+import { ChevronLeft, ChevronRight, X, Compass, Navigation, Radar, MapPin, User, Sliders, Pin, ArrowUpRight, Sparkles, Plus } from "lucide-react";
 import { ASRSearchInput } from "../common/ASRSearchInput";
 import { StackedSpotPicker } from "./map/StackedSpotPicker";
 import type { ASRMapHandle } from "../ASRMap";
@@ -123,6 +123,8 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
   const mapFilterMode = useAppStore(s => s.mapFilterMode);
   const setMapFilterMode = useAppStore(s => s.setMapFilterMode);
   const setIsMapInspectorOpen = useAppStore(s => s.setIsMapInspectorOpen);
+  const openSubmitModal = useAppStore(s => s.openSubmitModal);
+  const mapViewport = useAppStore(s => s.mapViewport);
 
   const rawFilterParam = searchParams.get("filter");
   React.useEffect(() => {
@@ -1225,6 +1227,29 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
                 SENDS
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => {
+                const coords = userLocation
+                  ? `${userLocation[0].toFixed(6)}, ${userLocation[1].toFixed(6)}`
+                  : mapViewport?.center
+                    ? `${mapViewport.center[1].toFixed(6)}, ${mapViewport.center[0].toFixed(6)}`
+                    : undefined;
+                openSubmitModal({
+                  mode: "challenge",
+                  coordinates: coords,
+                });
+              }}
+              className={cn(
+                "flex items-center gap-1 px-2.5 py-1 rounded-full border text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 outline-none cursor-pointer",
+                isDark
+                  ? "bg-purple-500/15 border-purple-500/35 text-purple-300 hover:bg-purple-500/25"
+                  : "bg-purple-50 border-purple-500/35 text-purple-700 hover:bg-purple-100"
+              )}
+            >
+              <Plus size={10} strokeWidth={2.8} />
+              <span>SET</span>
+            </button>
           </div>
         </div>
       </div>

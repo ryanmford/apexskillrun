@@ -833,6 +833,7 @@ export function hydrateSnapshot<T extends ASRDataContext>(raw: T): T {
       : raw.teamList_teams_2026 || [],
     recentFeed: hydratedFeed,
     searchLocations,
+    submissionStatuses: raw.submissionStatuses || {},
   };
   delete out.__compact;
   delete out.__directory;
@@ -877,6 +878,7 @@ export function serializeDirectorySnapshot(
     kpiTrends: state.kpiTrends || null,
     settersWithImpact: state.settersWithImpact || [],
     teamsAggregated: dehydrateTeamsAggregated(state.teamsAggregated),
+    submissionStatuses: state.submissionStatuses || {},
     hasError: Boolean(state.hasError),
     hasPartialError: Boolean(state.hasPartialError),
     lastUpdated: state.lastUpdated || Date.now(),

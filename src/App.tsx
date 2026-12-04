@@ -94,6 +94,11 @@ import {
   useInspectorData,
 } from "./hooks/useDerivedData";
 import { fetchPlayerDetail, useFetchASRData } from "./hooks/useASRData";
+import {
+  extractCoordsFromMapsUrl,
+  extractFirstUrlFromText,
+  isLikelyGoogleMapsLink,
+} from "./lib/submission-utils";
 
 function LegacyMapRedirect() {
   const { id } = useParams();
@@ -167,6 +172,7 @@ function MainAppContent({
   const setShowOnboarding = useAppStore((s) => s.setShowOnboarding);
   const playingVideoUrl = useAppStore((s) => s.playingVideoUrl);
   const isSubmitModalOpen = useAppStore((s) => s.isSubmitModalOpen);
+  const openSubmitModal = useAppStore((s) => s.openSubmitModal);
   const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
 
   const { eventType, setEventType } = useURLState();
@@ -224,6 +230,46 @@ function MainAppContent({
   useEffect(() => {
     trackPageview(activeLocation.pathname);
   }, [activeLocation.pathname]);
+
+  // Consume PWA Web Share Target params (?share_url= / ?share_text= / ?share_title=)
+  useEffect(() => {
+    if (!activeLocation.search) return;
+    const params = new URLSearchParams(activeLocation.search);
+    const shareUrl = params.get("share_url");
+    const shareText = params.get("share_text");
+    const shareTitle = params.get("share_title");
+    if (!shareUrl && !shareText && !shareTitle) return;
+
+    const extracted =
+      extractFirstUrlFromText(shareUrl || "") ||
+      extractFirstUrlFromText(shareText || "") ||
+      extractFirstUrlFromText(shareTitle || "");
+
+    params.delete("share_url");
+    params.delete("share_text");
+    params.delete("share_title");
+    const cleanSearch = params.toString();
+    navigate(`${activeLocation.pathname}${cleanSearch ? `?${cleanSearch}` : ""}`, {
+      replace: true,
+      state: activeLocation.state,
+    });
+
+    const rawCombined = [shareUrl, shareText, shareTitle].filter(Boolean).join(" ").trim();
+    const isMapsShare = isLikelyGoogleMapsLink(extracted || rawCombined);
+    if (isMapsShare) {
+      const directCoords = extractCoordsFromMapsUrl(extracted || rawCombined);
+      openSubmitModal({
+        mode: "challenge",
+        coordinates: directCoords?.formatted || undefined,
+        mapsLink: directCoords ? undefined : extracted || undefined,
+      });
+    } else {
+      openSubmitModal({
+        mode: "send",
+        videoUrl: extracted || undefined,
+      });
+    }
+  }, [activeLocation.pathname, activeLocation.search, activeLocation.state, navigate, openSubmitModal]);
 
   let backgroundLocation = activeLocation;
   while (

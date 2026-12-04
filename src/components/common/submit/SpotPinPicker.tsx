@@ -1,0 +1,639 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  ClipboardPaste,
+  Crosshair,
+  ExternalLink,
+  Layers,
+  Loader2,
+  MapPin,
+  Pencil,
+  Search,
+  X,
+} from "lucide-react";
+import { cn } from "../../../lib/asr-utils";
+import {
+  DEFAULT_MAPBOX_SATELLITE_STYLE,
+  getMapboxAccessToken,
+  getMapboxGlStyleUrl,
+} from "../../../lib/mapbox";
+import {
+  extractCoordsFromMapsUrl,
+  extractFirstUrlFromText,
+  getSubmitApiUrl,
+  parseAndFormatCoordinates,
+} from "../../../lib/submission-utils";
+import {
+  forwardGeocodeMapbox,
+  type NearbyPinMarker,
+  type PlaceSearchResult,
+} from "./types";
+
+interface SpotPinPickerProps {
+  coordsInput: string;
+  onCoordsChange: (next: string) => void;
+  onApplyCoordsAndGeocode: (lat: number, lng: number) => Promise<void>;
+  onSelectGeocodedPlace: (place: PlaceSearchResult) => void;
+  city: string;
+  stateProv: string;
+  country: string;
+  onCityChange: (v: string) => void;
+  onStateChange: (v: string) => void;
+  onCountryChange: (v: string) => void;
+  userLocation: [number, number] | null;
+  onUseCurrentGps: () => void;
+  isLocatingGps: boolean;
+  geoMessage: string | null;
+  onGeoMessage: (msg: string | null) => void;
+  nearbyChallenges?: NearbyPinMarker[];
+  isDark: boolean;
+  inputCls: string;
+  labelCls: string;
+  bodyTextCls: string;
+  surfaceCls: string;
+}
+
+export function SpotPinPicker({
+  coordsInput,
+  onCoordsChange,
+  onApplyCoordsAndGeocode,
+  onSelectGeocodedPlace,
+  city,
+  stateProv,
+  country,
+  onCityChange,
+  onStateChange,
+  onCountryChange,
+  userLocation,
+  onUseCurrentGps,
+  isLocatingGps,
+  geoMessage,
+  onGeoMessage,
+  nearbyChallenges = [],
+  isDark,
+  inputCls,
+  labelCls,
+  bodyTextCls,
+  surfaceCls,
+}: SpotPinPickerProps) {
+  const [searchOrLink, setSearchOrLink] = useState("");
+  const [isResolvingLink, setIsResolvingLink] = useState(false);
+  const [placeResults, setPlaceResults] = useState<PlaceSearchResult[]>([]);
+  const [isSearchingPlaces, setIsSearchingPlaces] = useState(false);
+  const [showInteractiveMap, setShowInteractiveMap] = useState(false);
+  const [mapStyleMode, setMapStyleMode] = useState<"satellite" | "street">("satellite");
+  const [showManualCityFields, setShowManualCityFields] = useState(false);
+  const [showRawCoords, setShowRawCoords] = useState(false);
+
+  const mapContainerRef = useRef<HTMLDivElement | null>(null);
+  const mapInstanceRef = useRef<{
+    remove: () => void;
+    flyTo: (opts: { center: [number, number]; zoom?: number }) => void;
+  } | null>(null);
+  const markerRef = useRef<{ setLngLat: (lngLat: [number, number]) => void } | null>(null);
+  const nearbyMarkersRef = useRef<Array<{ remove: () => void }>>([]);
+  const geocodeTimerRef = useRef<number | null>(null);
+  const onApplyRef = useRef(onApplyCoordsAndGeocode);
+  onApplyRef.current = onApplyCoordsAndGeocode;
+  const nearbyChallengesRef = useRef(nearbyChallenges);
+  nearbyChallengesRef.current = nearbyChallenges;
+
+  const parsedCoords = useMemo(() => parseAndFormatCoordinates(coordsInput), [coordsInput]);
+
+  // Debounced forward geocoding when the athlete types a place/park/address (not a Maps URL)
+  useEffect(() => {
+    const q = searchOrLink.trim();
+    if (geocodeTimerRef.current !== null) window.clearTimeout(geocodeTimerRef.current);
+
+    if (
+      q.length < 2 ||
+      /^https?:\/\//i.test(q) ||
+      /maps\.app\.goo\.gl|google\.com\/maps|goo\.gl/i.test(q) ||
+      parseAndFormatCoordinates(q)
+    ) {
+      setPlaceResults([]);
+      setIsSearchingPlaces(false);
+      return;
+    }
+
+    setIsSearchingPlaces(true);
+    geocodeTimerRef.current = window.setTimeout(async () => {
+      const results = await forwardGeocodeMapbox(q, userLocation);
+      setPlaceResults(results);
+      setIsSearchingPlaces(false);
+    }, 280);
+
+    return () => {
+      if (geocodeTimerRef.current !== null) window.clearTimeout(geocodeTimerRef.current);
+    };
+  }, [searchOrLink, userLocation]);
+
+  const initialMapCoordsRef = useRef<{ lat: number; lng: number; zoom: number }>({
+    lat: 39.7392,
+    lng: -104.9903,
+    zoom: 3,
+  });
+  if (!showInteractiveMap) {
+    initialMapCoordsRef.current = {
+      lat: parsedCoords?.lat ?? userLocation?.[0] ?? 39.7392,
+      lng: parsedCoords?.lng ?? userLocation?.[1] ?? -104.9903,
+      zoom: parsedCoords ? 18 : userLocation ? 16 : 3,
+    };
+  }
+
+  const latestCoordsRef = useRef(parsedCoords);
+  latestCoordsRef.current = parsedCoords;
+
+  // Interactive draggable Mapbox GL pin picker (defaults to Satellite zoom 18 so walls/rails are visible)
+  useEffect(() => {
+    if (!showInteractiveMap || !mapContainerRef.current) return;
+    let cancelled = false;
+    const token = getMapboxAccessToken();
+    if (!token) return;
+
+    const currentCoords = latestCoordsRef.current;
+    const activeLat = currentCoords?.lat ?? initialMapCoordsRef.current.lat;
+    const activeLng = currentCoords?.lng ?? initialMapCoordsRef.current.lng;
+    const activeZoom = currentCoords ? 18 : initialMapCoordsRef.current.zoom;
+    const glMode = mapStyleMode === "satellite" ? "satellite" : isDark ? "dark" : "light";
+
+    (async () => {
+      try {
+        const mapboxMod = await import("mapbox-gl");
+        if (cancelled || !mapContainerRef.current) return;
+        const mapboxgl = mapboxMod.default;
+        mapboxgl.accessToken = token;
+
+        const map = new mapboxgl.Map({
+          container: mapContainerRef.current,
+          style: getMapboxGlStyleUrl(glMode),
+          center: [activeLng, activeLat],
+          zoom: activeZoom,
+          attributionControl: false,
+        });
+
+        // Render existing nearby ASR challenges as subtle reference dots so setters avoid duplicates
+        const existingDots: Array<{ remove: () => void }> = [];
+        for (const item of nearbyChallengesRef.current.slice(0, 20)) {
+          const el = document.createElement("div");
+          el.className =
+            "w-3 h-3 rounded-full bg-zinc-950/85 border-2 border-white/80 shadow-sm cursor-pointer";
+          el.title = item.lvl ? `${item.name} (LVL ${Math.round(item.lvl)})` : item.name;
+          const popup = new mapboxgl.Popup({ offset: 10, closeButton: false }).setText(
+            item.lvl ? `${item.name} · LVL ${Math.round(item.lvl)}` : item.name,
+          );
+          const m = new mapboxgl.Marker({ element: el })
+            .setLngLat([item.lng, item.lat])
+            .setPopup(popup)
+            .addTo(map);
+          existingDots.push(m);
+        }
+        nearbyMarkersRef.current = existingDots;
+
+        const marker = new mapboxgl.Marker({ color: "#a855f7", draggable: true })
+          .setLngLat([activeLng, activeLat])
+          .addTo(map);
+
+        marker.on("dragend", () => {
+          const pos = marker.getLngLat();
+          void onApplyRef.current(pos.lat, pos.lng);
+        });
+
+        map.on("click", (evt) => {
+          marker.setLngLat([evt.lngLat.lng, evt.lngLat.lat]);
+          void onApplyRef.current(evt.lngLat.lat, evt.lngLat.lng);
+        });
+
+        mapInstanceRef.current = map;
+        markerRef.current = marker;
+      } catch {
+        // Fallback to static preview if WebGL unavailable
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      for (const m of nearbyMarkersRef.current) m.remove();
+      nearbyMarkersRef.current = [];
+      mapInstanceRef.current?.remove();
+      mapInstanceRef.current = null;
+      markerRef.current = null;
+    };
+  }, [showInteractiveMap, mapStyleMode, isDark]);
+
+  // Keep open interactive marker synced when coords update via GPS / search / Maps link
+  useEffect(() => {
+    if (!parsedCoords || !markerRef.current || !mapInstanceRef.current) return;
+    markerRef.current.setLngLat([parsedCoords.lng, parsedCoords.lat]);
+    mapInstanceRef.current.flyTo({ center: [parsedCoords.lng, parsedCoords.lat], zoom: 18 });
+  }, [parsedCoords]);
+
+  const resolveLinkOrCoords = async (rawInput: string) => {
+    const cleaned = extractFirstUrlFromText(rawInput) || rawInput.trim();
+    if (!cleaned) return;
+    onGeoMessage(null);
+
+    const instant = extractCoordsFromMapsUrl(cleaned);
+    if (instant) {
+      await onApplyCoordsAndGeocode(instant.lat, instant.lng);
+      setSearchOrLink("");
+      setPlaceResults([]);
+      return;
+    }
+
+    if (!/maps\.app\.goo\.gl|goo\.gl|google\.com\/maps|maps\.google\.com/i.test(cleaned)) {
+      return;
+    }
+
+    setIsResolvingLink(true);
+    try {
+      const resp = await fetch(getSubmitApiUrl("/api/resolve-map-link"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: cleaned }),
+      });
+      const json = (await resp.json().catch(() => ({}))) as {
+        ok?: boolean;
+        lat?: number;
+        lng?: number;
+        error?: string;
+      };
+      if (resp.ok && json.ok && typeof json.lat === "number" && typeof json.lng === "number") {
+        await onApplyCoordsAndGeocode(json.lat, json.lng);
+        setSearchOrLink("");
+        setPlaceResults([]);
+      } else {
+        onGeoMessage(
+          json.error || "Could not read that Maps link. Search the spot name or drop a pin on the map.",
+        );
+      }
+    } catch {
+      onGeoMessage("Could not expand that link. Search the spot name or drop a pin on the map.");
+    } finally {
+      setIsResolvingLink(false);
+    }
+  };
+
+  const handlePasteMapsLink = async () => {
+    if (typeof navigator === "undefined" || !navigator.clipboard?.readText) return;
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      if (text) {
+        setSearchOrLink(text);
+        await resolveLinkOrCoords(text);
+      }
+    } catch {
+      // ignore clipboard permission errors
+    }
+  };
+
+  const staticPinPreviewUrl = useMemo(() => {
+    if (!parsedCoords) return null;
+    const token = getMapboxAccessToken();
+    if (!token) return null;
+    const style =
+      mapStyleMode === "satellite"
+        ? DEFAULT_MAPBOX_SATELLITE_STYLE
+        : isDark
+          ? "mapbox/dark-v11"
+          : "mapbox/light-v11";
+    const lon = parsedCoords.lng.toFixed(5);
+    const lat = parsedCoords.lat.toFixed(5);
+    return `https://api.mapbox.com/styles/v1/${style}/static/pin-s+a855f7(${lon},${lat})/${lon},${lat},17,0/640x220@2x?access_token=${encodeURIComponent(token)}`;
+  }, [parsedCoords, isDark, mapStyleMode]);
+
+  const verifyPinMapsUrl = parsedCoords
+    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(parsedCoords.formatted)}`
+    : null;
+
+  const hasAutoLocation = Boolean(city.trim() && country.trim());
+  const showCityInputs = showManualCityFields || (Boolean(parsedCoords) && !hasAutoLocation);
+
+  return (
+    <div className="space-y-3">
+      {/* Unified Search Place OR Paste Google Maps Link + Quick GPS & Map Pin buttons */}
+      <div className="space-y-2">
+        <label htmlFor="asr-spot-search" className={labelCls}>
+          Where is the spot?
+        </label>
+
+        <div className="relative">
+          <Search
+            size={15}
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 opacity-50"
+          />
+          <input
+            id="asr-spot-search"
+            type="text"
+            value={searchOrLink}
+            onChange={(e) => {
+              const val = e.target.value;
+              setSearchOrLink(val);
+              if (extractCoordsFromMapsUrl(val)) {
+                void resolveLinkOrCoords(val);
+              }
+            }}
+            onPaste={(e) => {
+              const pasted = e.clipboardData?.getData("text")?.trim();
+              if (
+                pasted &&
+                (/maps\.app\.goo\.gl|google\.com\/maps|maps\.google\.com/i.test(pasted) ||
+                  extractCoordsFromMapsUrl(pasted))
+              ) {
+                e.preventDefault();
+                setSearchOrLink(pasted);
+                void resolveLinkOrCoords(pasted);
+              }
+            }}
+            onBlur={() => {
+              if (
+                searchOrLink.trim() &&
+                /maps\.app\.goo\.gl|google\.com\/maps|maps\.google\.com/i.test(searchOrLink)
+              ) {
+                void resolveLinkOrCoords(searchOrLink);
+              }
+            }}
+            placeholder="Search a park, campus, address, or paste Maps link..."
+            className={cn(inputCls, "pl-9 pr-20")}
+          />
+          <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
+            {isResolvingLink || isSearchingPlaces ? (
+              <Loader2 size={14} className="animate-spin text-purple-500 mr-1.5" />
+            ) : searchOrLink ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchOrLink("");
+                  setPlaceResults([]);
+                }}
+                aria-label="Clear spot search"
+                className="min-w-[32px] min-h-[32px] flex items-center justify-center opacity-55 hover:opacity-100 cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handlePasteMapsLink()}
+                className={cn(
+                  "min-h-[32px] px-2.5 rounded-lg font-mono text-[10px] font-black uppercase inline-flex items-center gap-1 cursor-pointer transition-colors",
+                  isDark
+                    ? "bg-white/[0.08] text-zinc-200 hover:bg-white/[0.14]"
+                    : "bg-black/[0.06] text-zinc-700 hover:bg-black/[0.11]",
+                )}
+              >
+                <ClipboardPaste size={11} />
+                <span>PASTE</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Place search dropdown */}
+        {placeResults.length > 0 && (
+          <div
+            className={cn(
+              "rounded-xl border divide-y overflow-hidden",
+              isDark
+                ? "bg-[#09090d] border-white/[0.1] divide-white/[0.06]"
+                : "bg-white border-black/[0.1] divide-black/[0.06]",
+            )}
+          >
+            {placeResults.map((place) => (
+              <button
+                key={place.id}
+                type="button"
+                onClick={() => {
+                  onSelectGeocodedPlace(place);
+                  setSearchOrLink("");
+                  setPlaceResults([]);
+                  setShowInteractiveMap(true);
+                }}
+                className={cn(
+                  "w-full min-h-[44px] px-3 py-2 flex items-start gap-2 text-left cursor-pointer",
+                  isDark ? "hover:bg-white/[0.05]" : "hover:bg-black/[0.03]",
+                )}
+              >
+                <MapPin size={14} className="text-purple-500 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold truncate">{place.name}</div>
+                  <div className="text-[11px] opacity-60 truncate">{place.placeName}</div>
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Quick 2-button bar: Use GPS (if at spot) OR Drop/Drag Pin (if at home) */}
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={onUseCurrentGps}
+            disabled={isLocatingGps}
+            className={cn(
+              "min-h-[44px] px-3 rounded-xl border font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors",
+              isDark
+                ? "bg-purple-500/15 border-purple-500/35 text-purple-200 hover:bg-purple-500/25"
+                : "bg-purple-50 border-purple-500/35 text-purple-800 hover:bg-purple-100",
+            )}
+          >
+            {isLocatingGps ? <Loader2 size={13} className="animate-spin" /> : <Crosshair size={13} />}
+            <span>I&apos;M AT THE SPOT (GPS)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowInteractiveMap((v) => !v)}
+            className={cn(
+              "min-h-[44px] px-3 rounded-xl border font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors",
+              showInteractiveMap
+                ? "bg-purple-600 border-purple-500 text-white"
+                : isDark
+                  ? "border-white/[0.12] text-zinc-200 hover:bg-white/[0.05]"
+                  : "border-black/[0.12] text-zinc-800 hover:bg-black/[0.04]",
+            )}
+          >
+            <MapPin size={13} />
+            <span>{showInteractiveMap ? "HIDE MAP" : "DROP / DRAG PIN"}</span>
+          </button>
+        </div>
+
+        {geoMessage && <p className={cn("text-[11px]", bodyTextCls)}>{geoMessage}</p>}
+
+        {/* Interactive Draggable Pin Map (Satellite by default for exact walls/rails) */}
+        {showInteractiveMap && (
+          <div className="space-y-1.5">
+            <div className="relative">
+              <div
+                ref={mapContainerRef}
+                className="w-full h-56 rounded-xl overflow-hidden border border-purple-500/35"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  setMapStyleMode((prev) => (prev === "satellite" ? "street" : "satellite"))
+                }
+                aria-label="Toggle satellite or street map"
+                className="absolute top-2 right-2 min-h-[34px] px-2.5 rounded-lg bg-black/75 hover:bg-black/90 text-white border border-white/15 font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Layers size={11} />
+                <span>{mapStyleMode === "satellite" ? "MAP" : "SATELLITE"}</span>
+              </button>
+            </div>
+            <p className={cn("text-[11px]", bodyTextCls)}>
+              Tap anywhere or drag the purple pin onto the exact obstacle.
+              {nearbyChallenges.length > 0 ? " White dots show existing ASR spots nearby." : ""}
+            </p>
+          </div>
+        )}
+
+        {/* Static pin preview when interactive map is closed */}
+        {!showInteractiveMap && staticPinPreviewUrl && (
+          <div className="relative overflow-hidden rounded-xl border border-purple-500/30">
+            <img
+              src={staticPinPreviewUrl}
+              alt="Challenge location pin preview"
+              referrerPolicy="no-referrer"
+              className="w-full h-24 object-cover"
+            />
+            <div className="absolute bottom-2 right-2 flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setShowInteractiveMap(true)}
+                className="px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 cursor-pointer"
+              >
+                <MapPin size={10} />
+                <span>ADJUST PIN</span>
+              </button>
+              {verifyPinMapsUrl && (
+                <a
+                  href={verifyPinMapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-2.5 py-1 rounded-lg bg-black/75 hover:bg-black/90 text-white font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1"
+                >
+                  <span>MAPS</span>
+                  <ExternalLink size={10} />
+                </a>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Collapsed 1-line geocoded location summary (expands cleanly on tap or when geocoding couldn't fill city/country) */}
+      {hasAutoLocation && !showManualCityFields ? (
+        <div
+          className={cn(
+            "rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs",
+            surfaceCls,
+          )}
+        >
+          <div className="flex items-center gap-1.5 min-w-0">
+            <MapPin size={13} className="text-purple-500 shrink-0" />
+            <span className="font-semibold truncate">
+              {[city, stateProv, country].filter(Boolean).join(", ")}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowManualCityFields(true)}
+            className="shrink-0 min-h-[32px] px-2 font-mono text-[10px] font-black uppercase text-purple-500 hover:underline inline-flex items-center gap-1 cursor-pointer"
+          >
+            <Pencil size={10} />
+            <span>EDIT</span>
+          </button>
+        </div>
+      ) : null}
+
+      {showCityInputs && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div>
+            <label htmlFor="asr-set-city" className={labelCls}>
+              City
+            </label>
+            <input
+              id="asr-set-city"
+              type="text"
+              value={city}
+              onChange={(e) => onCityChange(e.target.value)}
+              placeholder="Denver"
+              className={inputCls}
+            />
+          </div>
+          <div>
+            <label htmlFor="asr-set-state" className={labelCls}>
+              State / Prov
+            </label>
+            <input
+              id="asr-set-state"
+              type="text"
+              value={stateProv}
+              onChange={(e) => onStateChange(e.target.value)}
+              placeholder="Colorado"
+              className={inputCls}
+            />
+          </div>
+          <div>
+            <label htmlFor="asr-set-country" className={labelCls}>
+              Country
+            </label>
+            <input
+              id="asr-set-country"
+              type="text"
+              value={country}
+              onChange={(e) => onCountryChange(e.target.value)}
+              placeholder="USA"
+              className={inputCls}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Tucked-away raw coordinate input for power setters */}
+      <div>
+        {!showRawCoords ? (
+          <button
+            type="button"
+            onClick={() => setShowRawCoords(true)}
+            className={cn(
+              "min-h-[32px] text-[11px] font-mono opacity-65 hover:opacity-100 cursor-pointer",
+              bodyTextCls,
+            )}
+          >
+            {parsedCoords
+              ? `GPS: ${parsedCoords.formatted} · Edit`
+              : "Have raw GPS coordinates? Enter manually"}
+          </button>
+        ) : (
+          <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <label htmlFor="asr-set-coords" className={labelCls}>
+                Raw GPS Coordinates
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowRawCoords(false)}
+                className="text-[10px] font-mono uppercase opacity-60 hover:opacity-100 cursor-pointer mb-1"
+              >
+                Hide
+              </button>
+            </div>
+            <input
+              id="asr-set-coords"
+              type="text"
+              value={coordsInput}
+              onChange={(e) => onCoordsChange(e.target.value)}
+              onBlur={() => {
+                const p = parseAndFormatCoordinates(coordsInput);
+                if (p && !city.trim()) {
+                  void onApplyCoordsAndGeocode(p.lat, p.lng);
+                }
+              }}
+              placeholder="40.007276, -105.269440"
+              className={cn(inputCls, "font-mono")}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

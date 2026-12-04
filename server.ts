@@ -19,7 +19,7 @@ import {
   buildSitemapXml,
   normalizeOrigin,
 } from "./src/lib/asr-seo.ts";
-import { CONFIG, createSlug, isPlaceholderPlayer, normalizeName } from "./src/lib/asr-utils.ts";
+import { CONFIG, createSlug, fixCountryEntity, isPlaceholderPlayer, normalizeName } from "./src/lib/asr-utils.ts";
 import {
   buildPlayerDetailPayload,
   buildChallengeDetailPayload,
@@ -28,6 +28,23 @@ import {
   getSafeHostFromHeaders,
   isValidSheetGid,
 } from "./src/lib/server-utils.ts";
+import {
+  createSubmissionId,
+  extractCoordsFromMapsUrl,
+  isAllowedGoogleMapsUrl,
+  isAllowedSocialRedirectUrl,
+  isValidSubmissionDate,
+  parseAndFormatCoordinates,
+  sanitizeSheetCell,
+  suggestNextCityChallengeName,
+  validateAndNormalizeVideoUrl,
+} from "./src/lib/submission-utils.ts";
+import {
+  finalizeGoogleDriveUpload,
+  getConfiguredUploadPublicOrigin,
+  getDirectUploadCapabilities,
+  initiateDirectVideoUpload,
+} from "./src/lib/direct-upload.ts";
 import type { TeamsAggregatedMap } from "./src/types.ts";
 
 function requestQueryToSearchParams(query: express.Request["query"]): URLSearchParams {
@@ -83,7 +100,14 @@ class SlidingWindowRateLimiter {
 const ogCache = new OgImageCache();
 const ogRateLimiter = new SlidingWindowRateLimiter(30, 60_000);
 const refreshRateLimiter = new SlidingWindowRateLimiter(3, 60_000);
+const adminRefreshRateLimiter = new SlidingWindowRateLimiter(25, 60_000);
 const proxyRateLimiter = new SlidingWindowRateLimiter(60, 60_000);
+// Jam/gym Wi-Fi friendly burst (30 per IP / 10 min) + per-player throttle (6 / 10 min)
+const submitIpRateLimiter = new SlidingWindowRateLimiter(30, 10 * 60_000);
+const submitActorRateLimiter = new SlidingWindowRateLimiter(6, 10 * 60_000);
+const uploadInitRateLimiter = new SlidingWindowRateLimiter(15, 10 * 60_000);
+const mapResolveRateLimiter = new SlidingWindowRateLimiter(25, 60_000);
+const videoExpandRateLimiter = new SlidingWindowRateLimiter(25, 60_000);
 const detailApiStats = {
   playersHits: 0,
   playersMisses: 0,
@@ -209,7 +233,7 @@ function buildProductionCsp(scriptHashes: string[]): string {
     "font-src 'self' data: https://fonts.gstatic.com",
     "img-src 'self' data: blob: https: http:",
     "media-src 'self' blob: https:",
-    "connect-src 'self' https://api.mapbox.com https://events.mapbox.com https://*.tiles.mapbox.com https://docs.google.com https://raw.githubusercontent.com https://cdnjs.cloudflare.com https://www.google-analytics.com https://*.google-analytics.com",
+    "connect-src 'self' https://api.mapbox.com https://events.mapbox.com https://*.tiles.mapbox.com https://docs.google.com https://raw.githubusercontent.com https://cdnjs.cloudflare.com https://www.google-analytics.com https://*.google-analytics.com https://*.r2.cloudflarestorage.com https://www.googleapis.com",
     "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://www.instagram.com https://drive.google.com https://player.vimeo.com https://www.tiktok.com",
     "object-src 'none'",
     "base-uri 'self'",
@@ -303,6 +327,7 @@ async function startServer() {
 
       if (wantRefresh) {
         const expectedToken = process.env.ADMIN_REFRESH_TOKEN;
+        let isAdminAuthed = false;
         if (expectedToken) {
           const authHeader = String(req.headers.authorization || "");
           const bearer = authHeader.toLowerCase().startsWith("bearer ")
@@ -313,8 +338,10 @@ async function startServer() {
           if (!constantTimeTokenMatch(providedToken, expectedToken)) {
             return res.status(403).json({ error: "Forbidden" });
           }
+          isAdminAuthed = true;
         }
-        const rl = refreshRateLimiter.allow(getClientIp(req));
+        const limiter = isAdminAuthed ? adminRefreshRateLimiter : refreshRateLimiter;
+        const rl = limiter.allow(getClientIp(req));
         if (!rl.allowed) {
           res.setHeader("Retry-After", String(rl.retryAfterSec));
           return res.status(429).json({ error: "Rate limit exceeded" });
@@ -477,6 +504,614 @@ async function startServer() {
       console.error("Proxy Fetch Error:", error);
       res.status(500).send("Failed to fetch sheet data");
     }
+  });
+
+  // ---------------------------------------------------------------------------
+  // In-App Submission Relay, Direct Video Upload & Google Maps Link Resolver
+  // ---------------------------------------------------------------------------
+  const submitJsonParser = express.json({ limit: "32kb" });
+
+  // Strict origin allowlist so static apexskillrun.com can call our API relay cleanly
+  const allowedCorsOrigins = new Set<string>([
+    "https://apexskillrun.com",
+    "https://www.apexskillrun.com",
+  ]);
+  const envSiteOrigin = normalizeOrigin(process.env.SITE_ORIGIN || "");
+  if (envSiteOrigin) allowedCorsOrigins.add(envSiteOrigin);
+  for (const rawOrig of String(process.env.CORS_ALLOWED_ORIGINS || "").split(",")) {
+    const clean = normalizeOrigin(rawOrig.trim());
+    if (clean) allowedCorsOrigins.add(clean);
+  }
+
+  const applySubmitCors: express.RequestHandler = (req, res, next) => {
+    const reqOrigin = typeof req.headers.origin === "string" ? req.headers.origin.trim() : "";
+    if (reqOrigin) {
+      const isDevLocal =
+        !isProd && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(reqOrigin);
+      if (isDevLocal || allowedCorsOrigins.has(reqOrigin)) {
+        res.setHeader("Access-Control-Allow-Origin", reqOrigin);
+        res.setHeader("Vary", "Origin");
+        res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+        res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+        res.setHeader("Access-Control-Max-Age", "600");
+      }
+    }
+    if (req.method === "OPTIONS") {
+      return res.status(204).end();
+    }
+    next();
+  };
+
+  app.use("/api/submit", applySubmitCors);
+  app.use("/api/resolve-map-link", applySubmitCors);
+
+  // Reports whether direct camera-roll video upload is configured on this server
+  app.get("/api/submit/capabilities", (_req, res) => {
+    res.setHeader("Cache-Control", "public, max-age=120");
+    return res.json({
+      ok: true,
+      webhookConfigured: Boolean(String(process.env.APPS_SCRIPT_WEBHOOK_URL || "").trim()),
+      ...getDirectUploadCapabilities(),
+    });
+  });
+
+  // Pre-submit canonicalizer for mobile Instagram /share/ links so PREVIEW works
+  app.post("/api/submit/expand-video", submitJsonParser, async (req, res) => {
+    const rl = videoExpandRateLimiter.allow(getClientIp(req));
+    if (!rl.allowed) {
+      res.setHeader("Retry-After", String(rl.retryAfterSec));
+      return res.status(429).json({ ok: false, error: "Too many preview checks. Wait a moment." });
+    }
+    const rawUrl = typeof req.body?.url === "string" ? req.body.url.trim() : "";
+    if (!rawUrl || rawUrl.length > 1000) {
+      return res.status(400).json({ ok: false, error: "Provide a video link to preview." });
+    }
+    const check = validateAndNormalizeVideoUrl(rawUrl, undefined, getConfiguredUploadPublicOrigin());
+    if (check.ok === false) {
+      return res.status(400).json({ ok: false, error: check.error });
+    }
+    const expandedUrl = check.needsCanonicalExpand
+      ? await tryCanonicalizeSocialVideoUrl(check.normalizedUrl)
+      : check.normalizedUrl;
+    return res.json({ ok: true, normalizedUrl: expandedUrl });
+  });
+
+  // Direct camera-roll video upload session init (Cloudflare R2 presigned PUT or Google Drive resumable)
+  app.post("/api/submit/upload-init", submitJsonParser, async (req, res) => {
+    const rl = uploadInitRateLimiter.allow(getClientIp(req));
+    if (!rl.allowed) {
+      res.setHeader("Retry-After", String(rl.retryAfterSec));
+      return res.status(429).json({
+        ok: false,
+        error: "Too many video uploads from this connection. Wait a few minutes.",
+      });
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const contentType = typeof body.contentType === "string" ? body.contentType : "";
+    const fileName = typeof body.fileName === "string" ? body.fileName.slice(0, 140) : "";
+    const sizeBytes = Number(body.sizeBytes);
+    const challenge = typeof body.challenge === "string" ? body.challenge : "";
+    const player = typeof body.player === "string" ? body.player : "";
+    const reqOrigin = typeof req.headers.origin === "string" ? req.headers.origin : undefined;
+
+    const result = await initiateDirectVideoUpload({
+      contentType,
+      fileName,
+      sizeBytes,
+      challenge,
+      player,
+      requestOrigin: reqOrigin,
+    });
+    if (result.ok === false) {
+      return res.status(result.status).json({ ok: false, error: result.error });
+    }
+    return res.json(result);
+  });
+
+  // Finalize Google Drive resumable upload (sets anyone-with-link viewer permission)
+  app.post("/api/submit/upload-complete", submitJsonParser, async (req, res) => {
+    const rl = uploadInitRateLimiter.allow(getClientIp(req));
+    if (!rl.allowed) {
+      res.setHeader("Retry-After", String(rl.retryAfterSec));
+      return res.status(429).json({ ok: false, error: "Rate limit exceeded." });
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const fileId = typeof body.fileId === "string" ? body.fileId : "";
+    const uploadToken = typeof body.uploadToken === "string" ? body.uploadToken : "";
+    const result = await finalizeGoogleDriveUpload({ fileId, uploadToken });
+    if (result.ok === false) {
+      return res.status(result.status).json({ ok: false, error: result.error });
+    }
+    return res.json(result);
+  });
+
+  const isAllowedAppsScriptUrl = (raw: string): boolean => {
+    try {
+      const u = new URL(raw.trim());
+      if (u.protocol !== "https:") return false;
+      const host = u.hostname.toLowerCase();
+      return host === "script.google.com" || host === "script.googleusercontent.com";
+    } catch {
+      return false;
+    }
+  };
+
+  const verifyYouTubeReachable = async (
+    youtubeId: string,
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!/^[a-zA-Z0-9_-]{11}$/.test(youtubeId)) {
+      return { ok: false, error: "Invalid YouTube video ID." };
+    }
+    try {
+      const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(
+        `https://www.youtube.com/watch?v=${youtubeId}`,
+      )}&format=json`;
+      const resp = await fetch(oembedUrl, {
+        method: "GET",
+        signal: AbortSignal.timeout(4500),
+      });
+      if (resp.status === 401 || resp.status === 403 || resp.status === 404) {
+        return {
+          ok: false,
+          error:
+            "This YouTube video is private, deleted, or unavailable. Set it to Public or Unlisted and try again.",
+        };
+      }
+      return { ok: true };
+    } catch {
+      // Fail open on transient YouTube timeout so valid submissions aren't blocked
+      return { ok: true };
+    }
+  };
+
+  // Best-effort SSRF-safe canonicalization for mobile Instagram /share/ links
+  const tryCanonicalizeSocialVideoUrl = async (rawUrl: string): Promise<string> => {
+    if (!isAllowedSocialRedirectUrl(rawUrl)) return rawUrl;
+    let current = rawUrl;
+    try {
+      for (let hop = 0; hop < 3; hop++) {
+        if (!isAllowedSocialRedirectUrl(current)) break;
+        const resp = await fetch(current, {
+          method: "GET",
+          redirect: "manual",
+          headers: {
+            "User-Agent":
+              "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+          },
+          signal: AbortSignal.timeout(3500),
+        });
+        const loc = resp.headers.get("location");
+        if (!loc) break;
+        const nextUrl = new URL(loc, current).toString();
+        const rechecked = validateAndNormalizeVideoUrl(nextUrl);
+        if (rechecked.ok && !rechecked.needsCanonicalExpand) {
+          return rechecked.normalizedUrl;
+        }
+        current = nextUrl;
+      }
+    } catch {
+      // Fail open: keep the valid mobile share URL
+    }
+    return rawUrl;
+  };
+
+  const forwardToAppsScript = async (
+    payload: Record<string, unknown>,
+  ): Promise<
+    | { ok: true; data: Record<string, unknown> }
+    | { ok: false; status: number; code?: string; error: string }
+  > => {
+    const webhookUrl = String(process.env.APPS_SCRIPT_WEBHOOK_URL || "").trim();
+    if (!webhookUrl) {
+      return {
+        ok: false,
+        status: 503,
+        code: "WEBHOOK_NOT_CONFIGURED",
+        error:
+          "In-app submissions are temporarily paused. Copy your clip details and post directly in Apex Skool.",
+      };
+    }
+    if (!isAllowedAppsScriptUrl(webhookUrl)) {
+      console.error("Invalid APPS_SCRIPT_WEBHOOK_URL host configured.");
+      return {
+        ok: false,
+        status: 500,
+        error: "Submission service is temporarily unavailable. Please try again shortly.",
+      };
+    }
+
+    const secret = String(process.env.APPS_SCRIPT_SECRET || "").trim();
+    try {
+      const resp = await fetch(webhookUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json; charset=utf-8" },
+        body: JSON.stringify({ ...payload, secret }),
+        redirect: "follow",
+        signal: AbortSignal.timeout(15000),
+      });
+      const text = await resp.text();
+      let parsed: Record<string, unknown> = {};
+      try {
+        parsed = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        // Apps Script occasionally wraps HTML errors if not deployed as "Anyone"
+        if (!resp.ok) {
+          return {
+            ok: false,
+            status: 502,
+            error: "Couldn't save right now. Try again in a moment or share it in Apex Skool.",
+          };
+        }
+      }
+      if (!resp.ok || parsed.status === "error") {
+        const msg =
+          typeof parsed.message === "string" && parsed.message.trim()
+            ? parsed.message.trim().slice(0, 180)
+            : "Could not save your submission right now. Try again shortly.";
+        return { ok: false, status: resp.ok ? 400 : 502, error: msg };
+      }
+      return { ok: true, data: parsed };
+    } catch (err) {
+      console.error("Apps Script Relay Error:", err);
+      return {
+        ok: false,
+        status: 504,
+        error: "Timed out while saving your submission. Try again or share it in Apex Skool.",
+      };
+    }
+  };
+
+  // Unshorten strictly allowlisted Google Maps links (maps.app.goo.gl -> lat, lng)
+  app.post("/api/resolve-map-link", submitJsonParser, async (req, res) => {
+    const rl = mapResolveRateLimiter.allow(getClientIp(req));
+    if (!rl.allowed) {
+      res.setHeader("Retry-After", String(rl.retryAfterSec));
+      return res.status(429).json({ ok: false, error: "Too many map link checks. Wait a moment." });
+    }
+
+    const rawUrl = typeof req.body?.url === "string" ? req.body.url.trim() : "";
+    if (!rawUrl || rawUrl.length > 1000) {
+      return res.status(400).json({ ok: false, error: "Paste a Google Maps link or coordinates." });
+    }
+
+    const immediate = extractCoordsFromMapsUrl(rawUrl);
+    if (immediate) {
+      return res.json({ ok: true, ...immediate });
+    }
+
+    if (!isAllowedGoogleMapsUrl(rawUrl)) {
+      return res.status(400).json({
+        ok: false,
+        error: "Only Google Maps links (maps.app.goo.gl or google.com/maps) are supported.",
+      });
+    }
+
+    try {
+      let currentUrl = rawUrl;
+      for (let hop = 0; hop < 4; hop++) {
+        if (!isAllowedGoogleMapsUrl(currentUrl)) {
+          return res.status(400).json({ ok: false, error: "Redirect left Google Maps." });
+        }
+        const resp = await fetch(currentUrl, {
+          method: "GET",
+          redirect: "manual",
+          headers: {
+            "User-Agent":
+              "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+          },
+          signal: AbortSignal.timeout(6000),
+        });
+        const loc = resp.headers.get("location");
+        if (!loc) break;
+        const resolvedNext = new URL(loc, currentUrl).toString();
+        const found = extractCoordsFromMapsUrl(resolvedNext);
+        if (found) {
+          return res.json({ ok: true, ...found });
+        }
+        currentUrl = resolvedNext;
+      }
+      return res.status(422).json({
+        ok: false,
+        error: "Could not read exact coordinates from that Maps link. Drop a pin or use GPS instead.",
+      });
+    } catch {
+      return res.status(502).json({
+        ok: false,
+        error: "Could not expand that Google Maps link right now. Paste coordinates or tap Use GPS.",
+      });
+    }
+  });
+
+  // Player Send submission -> LIVE FEED (pending ⏳ in Col E)
+  app.post("/api/submit/send", submitJsonParser, async (req, res) => {
+    const clientIp = getClientIp(req);
+    const ipRl = submitIpRateLimiter.allow(clientIp);
+    if (!ipRl.allowed) {
+      res.setHeader("Retry-After", String(ipRl.retryAfterSec));
+      return res.status(429).json({
+        ok: false,
+        error: "Too many submissions from this connection. Please wait a few minutes.",
+      });
+    }
+
+    const body = (req.body || {}) as Record<string, unknown>;
+
+    // Silent honeypot trap for bots
+    if (typeof body.website === "string" && body.website.trim().length > 0) {
+      return res.json({ ok: true, sendId: createSubmissionId("send") });
+    }
+
+    const rawChallenge = sanitizeSheetCell(body.challenge, 100).toUpperCase();
+    const rawPlayer = sanitizeSheetCell(body.player, 80);
+    const actorRl = submitActorRateLimiter.allow(`${clientIp}:${normalizeName(rawPlayer) || "anon"}`);
+    if (!actorRl.allowed) {
+      res.setHeader("Retry-After", String(actorRl.retryAfterSec));
+      return res.status(429).json({
+        ok: false,
+        error: "Too many submissions for this player in a short time. Wait a few minutes.",
+      });
+    }
+
+    const division = String(body.division || "").trim().toUpperCase() === "F" ? "F" : "M";
+    const date = typeof body.date === "string" ? body.date.trim() : "";
+    const rawVideoUrl = typeof body.videoUrl === "string" ? body.videoUrl.trim() : "";
+    const optionalStartSec =
+      typeof body.startSeconds === "number" && Number.isFinite(body.startSeconds)
+        ? Math.max(0, Math.floor(body.startSeconds))
+        : undefined;
+
+    if (!rawChallenge || rawChallenge.length < 2) {
+      return res.status(400).json({ ok: false, error: "Select a Challenge." });
+    }
+    if (!rawPlayer || rawPlayer.length < 2) {
+      return res.status(400).json({ ok: false, error: "Enter the Player name." });
+    }
+    if (!isValidSubmissionDate(date)) {
+      return res.status(400).json({ ok: false, error: "Enter a valid send date (YYYY-MM-DD)." });
+    }
+
+    const videoCheck = validateAndNormalizeVideoUrl(
+      rawVideoUrl,
+      optionalStartSec,
+      getConfiguredUploadPublicOrigin(),
+    );
+    if (videoCheck.ok === false) {
+      return res.status(400).json({ ok: false, error: videoCheck.error });
+    }
+
+    const finalVideoUrl = videoCheck.needsCanonicalExpand
+      ? await tryCanonicalizeSocialVideoUrl(videoCheck.normalizedUrl)
+      : videoCheck.normalizedUrl;
+
+    if (videoCheck.platform === "youtube" && videoCheck.youtubeId) {
+      const ytReachable = await verifyYouTubeReachable(videoCheck.youtubeId);
+      if (!ytReachable.ok) {
+        return res.status(400).json({ ok: false, error: ytReachable.error });
+      }
+    }
+
+    // Check against live snapshot for exact already-verified duplicate clip
+    const bundle = await getServerSnapshot().catch(() => null);
+    if (bundle?.full) {
+      const pKey = normalizeName(rawPlayer);
+      const existingHistory = bundle.full.skillRunsHistory?.[rawChallenge] || [];
+      const exactDup = existingHistory.some(
+        (r) =>
+          r.pKey === pKey &&
+          String(r.videoUrl || "").trim().toLowerCase() ===
+            finalVideoUrl.toLowerCase(),
+      );
+      if (exactDup) {
+        return res.status(409).json({
+          ok: false,
+          error: "This exact video is already verified on the live board for this player and challenge.",
+        });
+      }
+    }
+
+    const rawSendId =
+      typeof body.sendId === "string" && /^SND-[A-Z0-9]{4,12}$/.test(body.sendId.trim().toUpperCase())
+        ? body.sendId.trim().toUpperCase()
+        : createSubmissionId("send");
+
+    const countryRaw = sanitizeSheetCell(body.country, 60);
+    const geo = countryRaw ? fixCountryEntity(countryRaw, "") : null;
+    const resolvedCountry = geo && geo.name !== "Unknown" ? geo.name : countryRaw;
+    const resolvedFlag = geo && geo.flag !== "🏳️" ? geo.flag : "";
+
+    const relay = await forwardToAppsScript({
+      submissionType: "send",
+      sendId: rawSendId,
+      date,
+      challenge: rawChallenge,
+      player: rawPlayer,
+      division,
+      event: sanitizeSheetCell(body.event, 40),
+      videoUrl: finalVideoUrl,
+      filmer: sanitizeSheetCell(body.filmer, 80),
+      camera: sanitizeSheetCell(body.camera, 60),
+      shoes: sanitizeSheetCell(body.shoes, 60),
+      country: resolvedCountry,
+      flag: resolvedFlag,
+    });
+
+    if (relay.ok === false) {
+      return res.status(relay.status).json({
+        ok: false,
+        code: relay.code,
+        error: relay.error,
+      });
+    }
+
+    return res.json({
+      ok: true,
+      sendId: rawSendId,
+      challenge: rawChallenge,
+      player: rawPlayer,
+      division,
+      date,
+      normalizedUrl: finalVideoUrl,
+    });
+  });
+
+  // Setter New Challenge + Inaugural 1st Send submission
+  app.post("/api/submit/challenge", submitJsonParser, async (req, res) => {
+    const clientIp = getClientIp(req);
+    const ipRl = submitIpRateLimiter.allow(clientIp);
+    if (!ipRl.allowed) {
+      res.setHeader("Retry-After", String(ipRl.retryAfterSec));
+      return res.status(429).json({
+        ok: false,
+        error: "Too many submissions from this connection. Please wait a few minutes.",
+      });
+    }
+
+    const body = (req.body || {}) as Record<string, unknown>;
+
+    if (typeof body.website === "string" && body.website.trim().length > 0) {
+      return res.json({ ok: true, sendId: createSubmissionId("challenge") });
+    }
+
+    const city = sanitizeSheetCell(body.city, 60);
+    const state = sanitizeSheetCell(body.state, 60);
+    const countryInput = sanitizeSheetCell(body.country, 60);
+    const coords = parseAndFormatCoordinates(
+      typeof body.coordinates === "string" ? body.coordinates : "",
+    );
+    const description = sanitizeSheetCell(body.description, 260);
+    const type = sanitizeSheetCell(body.type, 40) || "Street";
+    const textures = sanitizeSheetCell(body.textures, 120);
+    const leadSetters = sanitizeSheetCell(body.leadSetters, 120);
+    const assistantSetters = sanitizeSheetCell(body.assistantSetters, 120);
+    const firstSender = sanitizeSheetCell(body.firstSender, 80) || leadSetters.split(",")[0]?.trim() || "";
+    const actorRl = submitActorRateLimiter.allow(`${clientIp}:${normalizeName(firstSender) || "anon"}`);
+    if (!actorRl.allowed) {
+      res.setHeader("Retry-After", String(actorRl.retryAfterSec));
+      return res.status(429).json({
+        ok: false,
+        error: "Too many submissions in a short time. Please wait a few minutes.",
+      });
+    }
+
+    const division = String(body.division || "").trim().toUpperCase() === "F" ? "F" : "M";
+    const date = typeof body.date === "string" ? body.date.trim() : "";
+    const rawVideoUrl = typeof body.videoUrl === "string" ? body.videoUrl.trim() : "";
+    const optionalStartSec =
+      typeof body.startSeconds === "number" && Number.isFinite(body.startSeconds)
+        ? Math.max(0, Math.floor(body.startSeconds))
+        : undefined;
+    const rawLvl = Number(body.proposedLvl);
+    const proposedLvl =
+      Number.isFinite(rawLvl) && rawLvl >= 1 && rawLvl <= 100 ? Math.round(rawLvl) : 0;
+
+    if (!city || city.length < 2) {
+      return res.status(400).json({ ok: false, error: "Enter the Challenge city." });
+    }
+    if (!countryInput || countryInput.length < 2) {
+      return res.status(400).json({ ok: false, error: "Enter the Challenge country." });
+    }
+    if (!coords) {
+      return res.status(400).json({
+        ok: false,
+        error: "Drop a pin, tap Use GPS, or paste a Google Maps link.",
+      });
+    }
+    if (!description || description.length < 6) {
+      return res.status(400).json({
+        ok: false,
+        error: "Describe the movement sequence and start/finish landmarks.",
+      });
+    }
+    if (!leadSetters) {
+      return res.status(400).json({ ok: false, error: "Enter at least one Lead Setter." });
+    }
+    if (!isValidSubmissionDate(date)) {
+      return res.status(400).json({ ok: false, error: "Enter a valid date (YYYY-MM-DD)." });
+    }
+
+    const videoCheck = validateAndNormalizeVideoUrl(
+      rawVideoUrl,
+      optionalStartSec,
+      getConfiguredUploadPublicOrigin(),
+    );
+    if (videoCheck.ok === false) {
+      return res.status(400).json({ ok: false, error: videoCheck.error });
+    }
+
+    const finalVideoUrl = videoCheck.needsCanonicalExpand
+      ? await tryCanonicalizeSocialVideoUrl(videoCheck.normalizedUrl)
+      : videoCheck.normalizedUrl;
+
+    if (videoCheck.platform === "youtube" && videoCheck.youtubeId) {
+      const ytReachable = await verifyYouTubeReachable(videoCheck.youtubeId);
+      if (!ytReachable.ok) {
+        return res.status(400).json({ ok: false, error: ytReachable.error });
+      }
+    }
+
+    const geo = fixCountryEntity(countryInput, "");
+    const resolvedCountry = geo.name !== "Unknown" ? geo.name : countryInput;
+    const resolvedFlag = geo.flag !== "🏳️" ? geo.flag : "";
+
+    const bundle = await getServerSnapshot().catch(() => null);
+    const fallbackChallengeName = suggestNextCityChallengeName(
+      city,
+      bundle?.full?.masterSkillList || [],
+    );
+
+    const rawSendId =
+      typeof body.sendId === "string" && /^CHL-[A-Z0-9]{4,12}$/.test(body.sendId.trim().toUpperCase())
+        ? body.sendId.trim().toUpperCase()
+        : createSubmissionId("challenge");
+
+    const relay = await forwardToAppsScript({
+      submissionType: "new_challenge",
+      sendId: rawSendId,
+      city,
+      state,
+      country: resolvedCountry,
+      flag: resolvedFlag,
+      coordinates: coords.formatted,
+      googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(coords.formatted)}`,
+      fallbackChallengeName,
+      description,
+      proposedLvl: proposedLvl > 0 ? String(proposedLvl) : "",
+      type,
+      textures,
+      leadSetters,
+      assistantSetters,
+      player: firstSender,
+      division,
+      date,
+      videoUrl: finalVideoUrl,
+      filmer: sanitizeSheetCell(body.filmer, 80),
+      camera: sanitizeSheetCell(body.camera, 60),
+      shoes: sanitizeSheetCell(body.shoes, 60),
+    });
+
+    if (relay.ok === false) {
+      return res.status(relay.status).json({
+        ok: false,
+        code: relay.code,
+        error: relay.error,
+      });
+    }
+
+    const assignedName =
+      typeof relay.data.challengeName === "string" && relay.data.challengeName.trim()
+        ? relay.data.challengeName.trim().toUpperCase()
+        : fallbackChallengeName;
+
+    return res.json({
+      ok: true,
+      sendId: rawSendId,
+      challengeName: assignedName,
+      player: firstSender,
+      division,
+      date,
+      normalizedUrl: finalVideoUrl,
+      coordinates: coords.formatted,
+    });
   });
 
   // Dynamic OG Images (rate-limited, byte-bounded LRU, snapshot-ETag keyed)

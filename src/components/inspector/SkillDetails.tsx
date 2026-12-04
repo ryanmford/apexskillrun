@@ -8,6 +8,8 @@ import {
   ArrowUpRight,
   Copy,
   Check,
+  Clock,
+  X,
   Map as MapIcon,
 } from "lucide-react";
 import {
@@ -25,8 +27,16 @@ import {
   slugify,
   buildApwEntityPath,
   buildSisterAppUrl,
+  normalizeName,
 } from "../../lib/asr-utils";
 import { extractPlayerClearedSkills } from "../../lib/asr-snapshot";
+import {
+  loadLocalReceipts,
+  matchesChallengeReceipt,
+  removeLocalReceipt,
+  resolveReceiptStatus,
+  type LocalSubmissionReceipt,
+} from "../../lib/submission-utils";
 import { fetchChallengeDetail } from "../../hooks/useASRData";
 import { useOnlineStatus } from "../../hooks/useOnlineStatus";
 import { useAppStore } from "../../store/useAppStore";
@@ -103,6 +113,8 @@ export const SkillDetails = React.memo(
     const hydratedChallenges = useDataStore((s) => s.hydratedChallenges);
     const detailLoading = useDataStore((s) => s.detailLoading);
 
+    const submissionStatuses = useDataStore((s) => s.submissionStatuses);
+
     const cName = (challenge?.name || "").toUpperCase();
     const meta = (cMet[cName] || challenge || {}) as SkillData;
     const cSlug = slugify(cName);
@@ -114,7 +126,38 @@ export const SkillDetails = React.memo(
           !hydratedChallenges[cName]));
 
     const [coordsCopied, setCoordsCopied] = useState(false);
+    const [localReceipts, setLocalReceipts] = useState<LocalSubmissionReceipt[]>(() =>
+      loadLocalReceipts(),
+    );
     const copyTimerRef = useRef<number | null>(null);
+
+    useEffect(() => {
+      const syncReceipts = () => setLocalReceipts(loadLocalReceipts());
+      window.addEventListener("asr:receipts-updated", syncReceipts);
+      window.addEventListener("storage", syncReceipts);
+      return () => {
+        window.removeEventListener("asr:receipts-updated", syncReceipts);
+        window.removeEventListener("storage", syncReceipts);
+      };
+    }, []);
+
+    const pendingChallengeReceipts = useMemo(() => {
+      const history = skillRunsHistory[cName] || [];
+      const lbM = lbATStore?.M?.[cName];
+      const lbF = lbATStore?.F?.[cName];
+      return localReceipts
+        .filter((r) => matchesChallengeReceipt(r, cName))
+        .map((r) => {
+          const pKey = normalizeName(r.playerName);
+          const verifiedByHistory =
+            history.some((h) => h.pKey === pKey) ||
+            Boolean(lbM && lbM[pKey] !== undefined) ||
+            Boolean(lbF && lbF[pKey] !== undefined);
+          const status = resolveReceiptStatus(r, submissionStatuses, verifiedByHistory);
+          return { receipt: r, status };
+        })
+        .filter((item) => item.status.state !== "approved");
+    }, [localReceipts, cName, skillRunsHistory, lbATStore, submissionStatuses]);
 
     useEffect(() => {
       return () => {
@@ -642,6 +685,14 @@ export const SkillDetails = React.memo(
           label: "Type",
           value: meta.type || "Standard",
         },
+        ...(meta.textures
+          ? [
+              {
+                label: "Textures",
+                value: meta.textures,
+              },
+            ]
+          : []),
         {
           label: "Date Set",
           value: meta.dateSet || "-",
@@ -686,6 +737,7 @@ export const SkillDetails = React.memo(
       tierCfg.label,
       meta.difficulty,
       meta.type,
+      meta.textures,
       meta.dateSet,
       totalAllTimePlayers,
       hasLength,
@@ -984,6 +1036,51 @@ export const SkillDetails = React.memo(
                   ]}
                 />
               </div>
+
+              {pendingChallengeReceipts.length > 0 && (
+                <div className="space-y-1.5">
+                  {pendingChallengeReceipts.map(({ receipt, status }) => (
+                    <div
+                      key={receipt.sendId}
+                      className={cn(
+                        "rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs",
+                        status.state === "rejected"
+                          ? isDark
+                            ? "bg-rose-500/10 border-rose-500/30 text-rose-200"
+                            : "bg-rose-50 border-rose-500/30 text-rose-900"
+                          : isDark
+                            ? "bg-amber-500/10 border-amber-500/30 text-amber-200"
+                            : "bg-amber-50 border-amber-500/30 text-amber-900",
+                      )}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 font-mono text-[10px] font-black uppercase tracking-wider">
+                          <Clock size={11} className="shrink-0" />
+                          <span>
+                            {status.state === "rejected"
+                              ? `NOT APPROVED · #${receipt.sendId}`
+                              : `PENDING AUDIT · #${receipt.sendId}`}
+                          </span>
+                        </div>
+                        <div className="text-xs font-semibold truncate mt-0.5">
+                          {receipt.playerName} · {receipt.date}
+                        </div>
+                        {status.state === "rejected" && status.note && (
+                          <div className="text-[11px] opacity-85 mt-0.5">{status.note}</div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setLocalReceipts(removeLocalReceipt(receipt.sendId))}
+                        aria-label={`Dismiss ${receipt.sendId}`}
+                        className="min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center opacity-70 hover:opacity-100 cursor-pointer shrink-0"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               {divisionExcludedMessage ? (
                 <ASREmptyState

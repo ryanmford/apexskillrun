@@ -10,9 +10,17 @@ export interface RecentSearchItem {
 export type MapFilterMode = "all" | "unsent" | "upgrades" | "sent";
 
 export interface SubmitModalContext {
+  mode?: "send" | "challenge";
   challengeName?: string;
   challengeLvl?: number;
   location?: string;
+  coordinates?: string;
+  city?: string;
+  stateProv?: string;
+  country?: string;
+  videoUrl?: string;
+  mapsLink?: string;
+  showReceipts?: boolean;
 }
 
 export interface AppState {

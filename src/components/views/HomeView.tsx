@@ -7,6 +7,7 @@ import { ASRLiveTicker } from "../common/ASRLiveTicker";
 import { CompactPromoFooter } from "../common/ASRPrimitives";
 import { HomeHero } from "./home/HomeHero";
 import { HomePinnedCard } from "./home/HomePinnedCard";
+import { HomeSubmissionBanner } from "./home/HomeSubmissionBanner";
 import { HomeSpotlights } from "./home/HomeSpotlights";
 import { HomeKpiGrid } from "./home/HomeKpiGrid";
 import { HomeRecentFeeds } from "./home/HomeRecentFeeds";
@@ -43,6 +44,8 @@ export const HomeView = React.memo(() => {
 
       <div className="w-full max-w-7xl mx-auto px-4 pt-2 sm:pt-4 flex flex-col gap-2 sm:gap-4">
         <div id="home-content" className="scroll-mt-20 sm:scroll-mt-24" />
+
+        <HomeSubmissionBanner theme={theme} />
 
         <HomePinnedCard theme={theme} />
 

@@ -123,7 +123,7 @@ export const ASRVideoModal = () => {
 
   return (
     <div
-      className="fixed inset-0 z-[130] flex items-center justify-center pointer-events-auto p-3 sm:p-6 lg:p-10"
+      className="fixed inset-0 z-[260] flex items-center justify-center pointer-events-auto p-3 sm:p-6 lg:p-10"
       role="dialog"
       aria-modal="true"
       aria-label={playingVideoTitle || "Video Proof Player"}

@@ -6,10 +6,11 @@ import {
   ShieldCheck,
   ChevronLeft,
   ChevronRight,
-  ExternalLink,
+  Plus,
 } from "lucide-react";
 import { ThemeContext } from "../../theme-context";
 import { CONFIG, trackEvent, cn } from "../../lib/asr-utils";
+import { useAppStore } from "../../store/useAppStore";
 import { ASRModalShell } from "./ASRModalShell";
 
 interface ASROnboardingProps {
@@ -19,6 +20,7 @@ interface ASROnboardingProps {
 
 export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
   const theme = useContext(ThemeContext);
+  const openSubmitModal = useAppStore((s) => s.openSubmitModal);
   const [step, setStep] = useState(0);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -93,11 +95,13 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
         Icon: Video,
       },
       {
-        tabLabel: "3. Verify",
-        title: "3. Get verified",
+        tabLabel: "3. Submit",
+        title: "3. Submit in app",
         desc: (
           <>
-            Post your raw video proof in{" "}
+            Tap <strong className="font-black">+ Submit</strong> anywhere in the
+            app. Upload your clip or paste a YouTube, Instagram, Vimeo, or
+            Drive link. Join{" "}
             <a
               href={CONFIG.SKOOL_LINK}
               target="_blank"
@@ -112,12 +116,12 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
             >
               Apex Skool
             </a>{" "}
-            for community audit. Send 3+ unique challenges to earn your official
-            global rank.
+            for community discussion. Send 3+ unique challenges to earn your
+            official global rank.
           </>
         ),
         Icon: ShieldCheck,
-        action: "JOIN APEX SKOOL",
+        action: "SUBMIT A SEND",
       },
     ],
     [],
@@ -257,26 +261,22 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
           )}
 
           {current.action ? (
-            <a
-              href={CONFIG.SKOOL_LINK}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() =>
-                trackEvent("outbound_click", {
-                  link_url: CONFIG.SKOOL_LINK,
-                  link_type: "onboarding_action",
-                })
-              }
+            <button
+              type="button"
+              onClick={() => {
+                trackEvent("select_content", {
+                  content_type: "onboarding_submit_cta",
+                });
+                onClose();
+                openSubmitModal({ mode: "send" });
+              }}
               className={cn(
-                "flex-1 min-h-[44px] px-4 rounded-xl font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-transform active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
-                isDark
-                  ? "bg-white text-black hover:bg-zinc-200"
-                  : "bg-zinc-900 text-white hover:bg-zinc-800",
+                "flex-1 min-h-[44px] px-4 rounded-xl font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-transform active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 bg-purple-600 hover:bg-purple-500 text-white",
               )}
             >
+              <Plus size={15} strokeWidth={2.75} />
               <span>{current.action}</span>
-              <ExternalLink size={14} />
-            </a>
+            </button>
           ) : (
             <button
               type="button"
