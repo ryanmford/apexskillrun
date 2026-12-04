@@ -159,7 +159,10 @@ export function SpotPinPicker({
 
     (async () => {
       try {
-        const mapboxMod = await import("mapbox-gl");
+        const [mapboxMod] = await Promise.all([
+          import("mapbox-gl"),
+          import("mapbox-gl/dist/mapbox-gl.css"),
+        ]);
         if (cancelled || !mapContainerRef.current) return;
         const mapboxgl = mapboxMod.default;
         mapboxgl.accessToken = token;
@@ -173,6 +176,11 @@ export function SpotPinPicker({
           maxZoom: 21,
           attributionControl: false,
         });
+
+        map.addControl(
+          new mapboxgl.AttributionControl({ compact: true }),
+          "bottom-left",
+        );
 
         const marker = new mapboxgl.Marker({ color: "#a855f7", draggable: true })
           .setLngLat([activeLng, activeLat])
@@ -477,7 +485,10 @@ export function SpotPinPicker({
             <div className="relative">
               <div
                 ref={mapContainerRef}
-                className="w-full h-56 rounded-xl overflow-hidden border border-purple-500/40"
+                className={cn(
+                  "asr-mapbox-map w-full h-56 rounded-xl overflow-hidden border border-purple-500/40",
+                  mapStyleMode === "satellite" && "asr-map-satellite",
+                )}
               />
               <button
                 type="button"

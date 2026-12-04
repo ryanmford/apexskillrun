@@ -647,7 +647,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
 
       map.addControl(
         new mapboxgl.AttributionControl({ compact: true }),
-        "bottom-right",
+        "bottom-left",
       );
 
       mapRef.current = map;
@@ -1162,7 +1162,14 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         id="asr-map-container"
         className={cn("relative w-full h-full overflow-hidden", className)}
       >
-        <div ref={containerRef} className="w-full h-full" />
+        <div
+          ref={containerRef}
+          className={cn(
+            "asr-mapbox-map asr-mapbox-fullscreen w-full h-full",
+            isSidebarOpen && "asr-map-sidebar-open",
+            mapLayerMode === "satellite" && "asr-map-satellite",
+          )}
+        />
 
         {/* Desktop Pin Hover Tooltip */}
         {hoverTooltip && hoverTooltip.name && (

@@ -458,12 +458,133 @@ video::-webkit-media-controls-start-playback-button {
   }
 }
 
-/* Mapbox GL compact attribution polish */
-.mapboxgl-ctrl-attrib.mapboxgl-compact {
-  margin: 0 8px 8px 0;
-  background-color: rgba(24, 24, 27, 0.65);
-  color: rgba(255, 255, 255, 0.75);
+/* Mapbox GL subtle, ToS-compliant wordmark & compact attribution (APW parity) */
+.asr-mapbox-map .mapboxgl-canvas {
+  outline: none;
 }
-.mapboxgl-ctrl-attrib a {
+
+.asr-mapbox-map .mapboxgl-ctrl-bottom-left {
+  bottom: 6px;
+  left: 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  z-index: 15;
+  transition: left 200ms ease;
+}
+
+.asr-mapbox-map.asr-mapbox-fullscreen .mapboxgl-ctrl-bottom-left {
+  bottom: calc(5rem + var(--safe-bottom));
+  left: 10px;
+}
+
+@media (min-width: 768px) {
+  .asr-mapbox-map.asr-mapbox-fullscreen .mapboxgl-ctrl-bottom-left {
+    bottom: 10px;
+    left: 12px;
+  }
+
+  .asr-mapbox-map.asr-mapbox-fullscreen.asr-map-sidebar-open .mapboxgl-ctrl-bottom-left {
+    left: 428px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .asr-mapbox-map.asr-mapbox-fullscreen.asr-map-sidebar-open .mapboxgl-ctrl-bottom-left {
+    left: 478px;
+  }
+}
+
+.asr-mapbox-map .mapboxgl-ctrl-bottom-left .mapboxgl-ctrl {
+  margin: 0;
+}
+
+/* Subtle Mapbox wordmark across light, dark, and satellite styles */
+.asr-mapbox-map a.mapboxgl-ctrl-logo {
+  opacity: 0.34;
+  transform: scale(0.8);
+  transform-origin: left center;
+  transition: opacity 180ms ease;
+}
+
+.asr-mapbox-map a.mapboxgl-ctrl-logo:hover,
+.asr-mapbox-map a.mapboxgl-ctrl-logo:focus-visible {
+  opacity: 0.82;
+}
+
+html:not(.dark) .asr-mapbox-map:not(.asr-map-satellite) a.mapboxgl-ctrl-logo {
+  filter: invert(1);
+  opacity: 0.36;
+}
+
+html:not(.dark) .asr-mapbox-map:not(.asr-map-satellite) a.mapboxgl-ctrl-logo:hover,
+html:not(.dark) .asr-mapbox-map:not(.asr-map-satellite) a.mapboxgl-ctrl-logo:focus-visible {
+  opacity: 0.78;
+}
+
+/* Subtle compact (i) attribution toggle that reveals cleanly on hover/focus/expand */
+.asr-mapbox-map .mapboxgl-ctrl-attrib.mapboxgl-compact {
+  margin: 0;
+  background-color: rgba(255, 255, 255, 0.45);
+  color: #27272a;
+  border: 1px solid rgba(24, 24, 27, 0.08);
+  border-radius: 9999px;
+  opacity: 0.42;
+  transform: scale(0.82);
+  transform-origin: left center;
+  transition:
+    opacity 180ms ease,
+    background-color 180ms ease,
+    border-color 180ms ease,
+    transform 180ms ease;
+}
+
+.asr-mapbox-map .mapboxgl-ctrl-attrib.mapboxgl-compact:hover,
+.asr-mapbox-map .mapboxgl-ctrl-attrib.mapboxgl-compact:focus-within,
+.asr-mapbox-map .mapboxgl-ctrl-attrib.mapboxgl-compact.mapboxgl-compact-show {
+  background-color: rgba(255, 255, 255, 0.92);
+  border-color: rgba(24, 24, 27, 0.14);
+  opacity: 0.96;
+  transform: scale(1);
+}
+
+.asr-mapbox-map .mapboxgl-ctrl-attrib.mapboxgl-compact .mapboxgl-ctrl-attrib-button {
+  background-color: transparent;
+  opacity: 0.72;
+}
+
+html.dark .asr-mapbox-map .mapboxgl-ctrl-attrib.mapboxgl-compact,
+.asr-mapbox-map.asr-map-satellite .mapboxgl-ctrl-attrib.mapboxgl-compact {
+  background-color: rgba(9, 9, 11, 0.42);
+  color: #e4e4e7;
+  border-color: rgba(255, 255, 255, 0.08);
+  opacity: 0.38;
+}
+
+html.dark .asr-mapbox-map .mapboxgl-ctrl-attrib.mapboxgl-compact:hover,
+html.dark .asr-mapbox-map .mapboxgl-ctrl-attrib.mapboxgl-compact:focus-within,
+html.dark .asr-mapbox-map .mapboxgl-ctrl-attrib.mapboxgl-compact.mapboxgl-compact-show,
+.asr-mapbox-map.asr-map-satellite .mapboxgl-ctrl-attrib.mapboxgl-compact:hover,
+.asr-mapbox-map.asr-map-satellite .mapboxgl-ctrl-attrib.mapboxgl-compact:focus-within,
+.asr-mapbox-map.asr-map-satellite .mapboxgl-ctrl-attrib.mapboxgl-compact.mapboxgl-compact-show {
+  background-color: rgba(9, 9, 11, 0.9);
+  border-color: rgba(255, 255, 255, 0.14);
+  opacity: 0.96;
+}
+
+.asr-mapbox-map .mapboxgl-ctrl-attrib a {
   color: inherit;
 }
+
+html.dark .asr-mapbox-map .mapboxgl-ctrl-attrib a,
+.asr-mapbox-map.asr-map-satellite .mapboxgl-ctrl-attrib a {
+  color: #d4d4d8;
+}
+
+html.dark .asr-mapbox-map .mapboxgl-ctrl-attrib.mapboxgl-compact .mapboxgl-ctrl-attrib-button,
+.asr-mapbox-map.asr-map-satellite .mapboxgl-ctrl-attrib.mapboxgl-compact .mapboxgl-ctrl-attrib-button {
+  background-color: transparent;
+  filter: invert(0.84);
+  opacity: 0.78;
+}
+

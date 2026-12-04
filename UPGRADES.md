@@ -8,6 +8,11 @@ Keep entries concise (4–6 lines). Do **not** log Skill-Run-only scoring math o
 
 ## Shipped Here (Available for Sister Apps)
 
+### [SKILL-032] 2026-12-04 — Subtle APW-Parity Mapbox Wordmark & Compact Attribution Chrome
+* **Files:** `src/index.css`, `src/components/ASRMap.tsx`, `src/components/common/submit/SpotPinPicker.tsx`
+* **Change:** Paired the Mapbox wordmark and compact `(i)` attribution toggle in `bottom-left` across both `ASRMap` and `SpotPinPicker`, scoped high-specificity `.asr-mapbox-map` rules so lazy-loaded `mapbox-gl.css` cannot override them, toned down default scale/opacity with clean hover/expand reveal across light/dark/satellite styles (eliminating the solid-white `(i)` button background in dark/satellite modes), and shifted desktop `bottom-left` controls right of the open sidebar (`428px` / `478px`) and mobile controls above the bottom nav dock.
+* **Applies To:** `apexspeedrun`, `apexparkourworld` (v2 polish: transparent `.mapboxgl-ctrl-attrib-button` background + `SpotPinPicker` parity)
+
 ### [SKILL-031] 2026-12-04 — Denver Default/Reset Globe View & Intentional-Only Map Reset with Viewport Memory
 * **Files:** `src/components/views/map/map-utils.ts`, `src/store/useAppStore.ts`, `src/components/ASRMap.tsx`, `src/App.tsx`, `src/components/common/ASRNavDock.tsx`, `src/components/views/MapSkillsView.tsx`, `src/lib/__tests__/map-and-seo.test.ts`
 * **Change:** Centered `DEFAULT_WORLD_CENTER` on Denver, Colorado (`[-104.9903, 39.7392]`) at `DEFAULT_WORLD_ZOOM = 2.2`; wired the map `RotateCcw` button to `resetView` (instead of `fitToChallenges`) and added a dedicated `mapResetTrigger` in `useAppStore` so clicking the active Challenges/Map nav bar button on either desktop (`ASRHeader`) or mobile (`ASRNavDock`) intentionally resets the map and filters to Denver without triggering a Google Sheets refetch, while clicking away to other views/inspectors and returning preserves the user's saved `mapViewport` (including non-programmatic unmount persistence).
