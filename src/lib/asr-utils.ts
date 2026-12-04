@@ -33,7 +33,7 @@ export const CONFIG = {
     YOUTUBE: "https://www.youtube.com/apexmovement",
     BEACONS: "https://beacons.ai/apexskillrun",
     DRIVE_UPLOAD:
-      "https://drive.google.com/drive/folders/1EPR8ZK09w8PtZ9XrC7N7lW7P8nPJ-anN?usp=sharing",
+      "https://drive.google.com/drive/folders/1yD5y2olgKOFz0p7bsM3jZCrHHnqx8gGy?usp=sharing",
     SKOOL_AUDIT:
       "https://www.skool.com/apexmovement/share-verify-asr-clips-here",
   },

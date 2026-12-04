@@ -90,7 +90,7 @@ function getGoogleDriveConfig() {
   const refreshToken = String(process.env.GDRIVE_REFRESH_TOKEN || "").trim();
   const folderId =
     String(process.env.GDRIVE_UPLOAD_FOLDER_ID || "").trim() ||
-    "1EPR8ZK09w8PtZ9XrC7N7lW7P8nPJ-anN";
+    "1yD5y2olgKOFz0p7bsM3jZCrHHnqx8gGy";
 
   if (!clientId || !clientSecret || !refreshToken) {
     return null;
