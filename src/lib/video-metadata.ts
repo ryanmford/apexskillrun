@@ -93,7 +93,7 @@ const CONTAINER_ATOMS = new Set(["moov", "udta", "meta", "ilst", "trak"]);
  *
  * Strictly bounded by atom count & recursion depth so corrupt/huge files never hang.
  */
-export function parseMp4MoovMetadata(buffer: ArrayBuffer): ExtractedVideoMetadata {
+export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMetadata {
   const view = new DataView(buffer);
   const bytes = new Uint8Array(buffer);
   const result: ExtractedVideoMetadata = {};
