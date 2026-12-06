@@ -135,7 +135,7 @@ export function SpotPinPicker({
     let best: { name: string; lvl?: number; meters: number } | null = null;
     for (const item of nearbyChallenges) {
       const meters = Math.round(
-        computeDistanceKm(parsedCoords.lat, parsedCoords.lng, item.lat, item.lng) * 1000,
+        computeDistanceKm([parsedCoords.lat, parsedCoords.lng], [item.lat, item.lng]) * 1000,
       );
       if (meters <= 25 && (!best || meters < best.meters)) {
         best = { name: item.name, lvl: item.lvl, meters };
