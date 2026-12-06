@@ -9,6 +9,17 @@ const MAC_EPOCH_OFFSET_SEC = 2082844800; // Seconds between 1904-01-01 and 1970-
 const MIN_VALID_UNIX_MS = Date.UTC(2015, 0, 1);
 const VIDEO_EXT_REGEX = /\.(mp4|mov|webm|m4v|3gp|3g2|mpeg|mpg)$/i;
 
+const ISO_BMFF_BRANDS = new Set([
+  "ftyp",
+  "moov",
+  "mdat",
+  "wide",
+  "free",
+  "skip",
+  "pnot",
+  "pict",
+]);
+
 /**
  * Checks whether a picked File looks like a video even on Android gallery pickers
  * that sometimes provide an empty or application/octet-stream MIME type.
@@ -20,6 +31,89 @@ export function isLikelyVideoFile(file: { type?: string; name?: string }): boole
     return VIDEO_EXT_REGEX.test(String(file.name || "").trim());
   }
   return false;
+}
+
+/**
+ * Inspects the first 12–16 bytes of a buffer for valid video container magic headers:
+ * - ISO-BMFF / MP4 / QuickTime MOV / M4V / 3GP (`ftyp`, `moov`, `mdat`, `wide`, `free`, `skip` at offset 4)
+ * - WebM / Matroska EBML (`0x1A 0x45 0xDF 0xA3` at offset 0)
+ * - AVI (`RIFF....AVI ` at offsets 0 & 8)
+ * - Ogg (`OggS` at offset 0)
+ * - MPEG-PS (`0x00 0x00 0x01 0xBA` or `0xB3`) / MPEG-TS (`0x47` sync byte)
+ * - FLV (`FLV` at offset 0)
+ */
+export function hasValidVideoMagicBytes(bytes: Uint8Array): boolean {
+  if (!bytes || bytes.byteLength < 12) return false;
+
+  // ISO-BMFF / MP4 / MOV: 4-byte box size + 4-byte ASCII box type at bytes 4..7
+  const boxType = String.fromCharCode(bytes[4], bytes[5], bytes[6], bytes[7]);
+  if (ISO_BMFF_BRANDS.has(boxType)) return true;
+
+  // WebM / MKV (EBML header)
+  if (
+    bytes[0] === 0x1a &&
+    bytes[1] === 0x45 &&
+    bytes[2] === 0xdf &&
+    bytes[3] === 0xa3
+  ) {
+    return true;
+  }
+
+  // AVI: "RIFF" .... "AVI "
+  if (
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x41 &&
+    bytes[9] === 0x56 &&
+    bytes[10] === 0x49 &&
+    bytes[11] === 0x20
+  ) {
+    return true;
+  }
+
+  // Ogg Theora / Opus ("OggS")
+  if (
+    bytes[0] === 0x4f &&
+    bytes[1] === 0x67 &&
+    bytes[2] === 0x67 &&
+    bytes[3] === 0x53
+  ) {
+    return true;
+  }
+
+  // MPEG Program Stream (00 00 01 BA or 00 00 01 B3)
+  if (
+    bytes[0] === 0x00 &&
+    bytes[1] === 0x00 &&
+    bytes[2] === 0x01 &&
+    (bytes[3] === 0xba || bytes[3] === 0xb3)
+  ) {
+    return true;
+  }
+
+  // MPEG Transport Stream (0x47 sync byte; if >= 192 bytes, verify second 188-byte packet sync)
+  if (bytes[0] === 0x47 && (bytes.byteLength < 192 || bytes[188] === 0x47)) {
+    return true;
+  }
+
+  // FLV ("FLV\x01")
+  if (bytes[0] === 0x46 && bytes[1] === 0x4c && bytes[2] === 0x56) {
+    return true;
+  }
+
+  return false;
+}
+
+export async function sniffVideoContainer(file: Blob): Promise<boolean> {
+  if (!file || file.size < 16) return false;
+  try {
+    const headerBuf = await file.slice(0, Math.min(file.size, 256)).arrayBuffer();
+    return hasValidVideoMagicBytes(new Uint8Array(headerBuf));
+  } catch {
+    return false;
+  }
 }
 
 export function formatFileSizeMb(bytes: number): string {

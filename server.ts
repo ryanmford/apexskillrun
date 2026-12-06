@@ -224,6 +224,22 @@ function buildProductionCsp(scriptHashes: string[]): string {
     "https://www.googletagmanager.com",
   ].join(" ");
 
+  const uploadPublicOrigin = getConfiguredUploadPublicOrigin();
+  const connectSources = [
+    "'self'",
+    "https://api.mapbox.com",
+    "https://events.mapbox.com",
+    "https://*.tiles.mapbox.com",
+    "https://docs.google.com",
+    "https://raw.githubusercontent.com",
+    "https://cdnjs.cloudflare.com",
+    "https://www.google-analytics.com",
+    "https://*.google-analytics.com",
+    "https://*.r2.cloudflarestorage.com",
+    "https://www.googleapis.com",
+    ...(uploadPublicOrigin ? [uploadPublicOrigin] : []),
+  ].join(" ");
+
   return [
     "default-src 'self'",
     `script-src ${scriptSrc}`,
@@ -231,10 +247,10 @@ function buildProductionCsp(scriptHashes: string[]): string {
     "child-src 'self' blob:",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://api.mapbox.com",
     "font-src 'self' data: https://fonts.gstatic.com",
-    "img-src 'self' data: blob: https: http:",
+    "img-src 'self' data: blob: https:",
     "media-src 'self' blob: https:",
-    "connect-src 'self' https://api.mapbox.com https://events.mapbox.com https://*.tiles.mapbox.com https://docs.google.com https://raw.githubusercontent.com https://cdnjs.cloudflare.com https://www.google-analytics.com https://*.google-analytics.com https://*.r2.cloudflarestorage.com https://www.googleapis.com",
-    "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://www.instagram.com https://drive.google.com https://player.vimeo.com https://www.tiktok.com",
+    `connect-src ${connectSources}`,
+    "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://www.instagram.com https://drive.google.com https://player.vimeo.com",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
@@ -984,11 +1000,13 @@ async function startServer() {
       });
     }
 
+    const uploadToken = typeof body.uploadToken === "string" ? body.uploadToken.trim() : "";
     const driveFileId = extractGoogleDriveFileId(finalVideoUrl);
-    if (driveFileId) {
+    if (driveFileId && uploadToken) {
       await Promise.race([
         renameGoogleDriveUploadedFile({
           fileId: driveFileId,
+          uploadToken,
           challenge: rawChallenge,
           player: rawPlayer,
         }).catch(() => false),
@@ -1162,11 +1180,13 @@ async function startServer() {
         ? relay.data.challengeName.trim().toUpperCase()
         : fallbackChallengeName;
 
+    const uploadToken = typeof body.uploadToken === "string" ? body.uploadToken.trim() : "";
     const driveFileId = extractGoogleDriveFileId(finalVideoUrl);
-    if (driveFileId) {
+    if (driveFileId && uploadToken) {
       await Promise.race([
         renameGoogleDriveUploadedFile({
           fileId: driveFileId,
+          uploadToken,
           challenge: assignedName,
           player: firstSender,
         }).catch(() => false),

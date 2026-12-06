@@ -25,10 +25,12 @@ import {
   initiateDirectVideoUpload,
   issueDriveUploadToken,
   parseAndVerifyDriveUploadToken,
+  renameGoogleDriveUploadedFile,
   resolveVideoMimeAndExt,
   verifyDriveUploadToken,
 } from "../direct-upload";
 import {
+  hasValidVideoMagicBytes,
   isLikelyVideoFile,
   parseIso6709Coords,
   parseMp4MoovMetadata,
@@ -227,6 +229,54 @@ describe("submission-utils validation & security helpers", () => {
       state: "Colorado",
       country: "USA",
     });
+
+    // District / neighborhood fallback when neither place nor locality exists
+    expect(
+      parseMapboxReverseFeatures([
+        {
+          place_type: ["neighborhood"],
+          text: "Shibuya",
+          context: [
+            { id: "district.123", text: "Tokyo" },
+            { id: "country.888", text: "Japan" },
+          ],
+        },
+      ]),
+    ).toEqual({
+      city: "Tokyo",
+      state: "",
+      country: "Japan",
+    });
+
+    // Unicode diacritic smart title-casing (preserves intentional mixed-case, fixes ALL-CAPS & lowercase)
+    expect(
+      normalizeLocationFields({ city: "ÉVRY", state: "ÎLE-DE-FRANCE", country: "FRANCE" }),
+    ).toEqual({
+      city: "Évry",
+      state: "Île-De-France",
+      country: "France",
+    });
+    expect(
+      normalizeLocationFields({ city: "münchen", state: "bayern", country: "germany" }),
+    ).toEqual({
+      city: "München",
+      state: "Bayern",
+      country: "Germany",
+    });
+    expect(
+      normalizeLocationFields({ city: "ŁÓDŹ", state: "", country: "POLAND" }),
+    ).toEqual({
+      city: "Łódź",
+      state: "",
+      country: "Poland",
+    });
+    expect(
+      normalizeLocationFields({ city: "Évry-Courcouronnes", state: "", country: "France" }),
+    ).toEqual({
+      city: "Évry-Courcouronnes",
+      state: "",
+      country: "France",
+    });
   });
 
   it("extracts URLs from dirty Instagram/YouTube mobile share strings and validates configured R2 upload origins", () => {
@@ -342,6 +392,9 @@ describe("submission-utils validation & security helpers", () => {
       pending: 1,
       approved: 2,
       rejected: 1,
+      latestDisplayName: "DENVER 1",
+      latestApprovedName: "DENVER 1",
+      latestPendingName: "DENVER 1",
     });
 
     // Regression: re-submission for an already-sent challenge must stay PENDING even when
@@ -397,6 +450,16 @@ describe("submission-utils validation & security helpers", () => {
         false,
       ),
     ).toEqual({ state: "approved", challengeName: "DENVER 15" });
+
+    const challengeSummary = summarizeReceipts(
+      [pendingChallengeReceipt],
+      { "CHL-DEN999": { status: "approved", challenge: "DENVER 15" } },
+      {},
+      { M: { "DENVER 15": { zachwiegert: 1 } }, F: {} },
+    );
+    expect(challengeSummary.approved).toBe(1);
+    expect(challengeSummary.latestApprovedName).toBe("DENVER 15");
+    expect(challengeSummary.latestDisplayName).toBe("DENVER 15");
   });
 
   it("generates AWS SigV4 presigned R2 PUT URLs, rejects invalid MIME/size, and validates HMAC Drive tokens", async () => {
@@ -447,7 +510,7 @@ describe("submission-utils validation & security helpers", () => {
     expect(caps.maxMb).toBeGreaterThan(0);
   });
 
-  it("resolves Android empty/octet-stream video pickers safely by extension and rejects non-videos", () => {
+  it("resolves Android empty/octet-stream video pickers safely by extension and rejects non-videos", async () => {
     expect(resolveVideoMimeAndExt("video/quicktime", "IMG_1234.MOV")).toEqual({
       mime: "video/quicktime",
       ext: "mov",
@@ -467,6 +530,39 @@ describe("submission-utils validation & security helpers", () => {
     expect(isLikelyVideoFile({ type: "application/octet-stream", name: "send.mp4" })).toBe(true);
     expect(isLikelyVideoFile({ type: "application/octet-stream", name: "doc.pdf" })).toBe(false);
     expect(isLikelyVideoFile({ type: "image/jpeg", name: "photo.jpg" })).toBe(false);
+
+    // Container magic-byte sniffing catches disguised HTML/EXE payloads renamed to .mp4
+    expect(
+      hasValidVideoMagicBytes(
+        new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]),
+      ),
+    ).toBe(true); // MP4 ftyp
+    expect(
+      hasValidVideoMagicBytes(
+        new Uint8Array([0x00, 0x00, 0x00, 0x08, 0x77, 0x69, 0x64, 0x65, 0x00, 0x00, 0x00, 0x00]),
+      ),
+    ).toBe(true); // QuickTime MOV wide
+    expect(
+      hasValidVideoMagicBytes(
+        new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01, 0x42, 0xf7, 0x81]),
+      ),
+    ).toBe(true); // WebM EBML
+    expect(
+      hasValidVideoMagicBytes(new TextEncoder().encode("<!DOCTYPE html><html><body>xss</body>")),
+    ).toBe(false);
+    expect(
+      hasValidVideoMagicBytes(new Uint8Array([0x4d, 0x5a, 0x90, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00])),
+    ).toBe(false); // PE/EXE
+
+    // Drive rename fails closed without a valid HMAC uploadToken or configured Drive env
+    await expect(
+      renameGoogleDriveUploadedFile({
+        fileId: "1AbCdEfGhIjKlMnOpQrSt",
+        uploadToken: "invalid.token",
+        challenge: "DENVER 1",
+        player: "Ryan Ford",
+      }),
+    ).resolves.toBe(false);
   });
 
   it("detects Google Maps share links and catches close player name typos", () => {

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Check,
@@ -9,7 +9,7 @@ import {
   RotateCcw,
   X,
 } from "lucide-react";
-import { cn, normalizeName } from "../../../lib/asr-utils";
+import { cn, copyTextWithFallback, normalizeName } from "../../../lib/asr-utils";
 import {
   resolveReceiptStatus,
   type LocalSubmissionReceipt,
@@ -52,14 +52,27 @@ export function SubmitReceiptsSection({
 }: SubmitReceiptsSectionProps) {
   const [showAll, setShowAll] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleCopyCode = async (sendId: string) => {
-    try {
-      await navigator.clipboard.writeText(sendId);
+    const ok = await copyTextWithFallback(sendId);
+    if (ok) {
       setCopiedId(sendId);
-      window.setTimeout(() => setCopiedId((prev) => (prev === sendId ? null : prev)), 1800);
-    } catch {
-      // ignore clipboard restrictions
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedId((prev) => (prev === sendId ? null : prev));
+        copyTimerRef.current = null;
+      }, 1800);
     }
   };
 

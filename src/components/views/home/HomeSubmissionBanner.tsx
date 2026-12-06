@@ -33,7 +33,10 @@ export const HomeSubmissionBanner = React.memo(
       return null;
     }
 
-    const latestChallenge = receipts[0]?.challengeName || "Submission";
+    const latestApproved =
+      summary.latestApprovedName || summary.latestDisplayName || receipts[0]?.challengeName || "Submission";
+    const latestPending =
+      summary.latestPendingName || summary.latestDisplayName || receipts[0]?.challengeName || "Submission";
 
     const headline =
       summary.rejected > 0
@@ -42,10 +45,10 @@ export const HomeSubmissionBanner = React.memo(
           : `${summary.rejected} submissions need attention`
         : summary.approved > 0 && summary.pending === 0
           ? summary.approved === 1
-            ? `${latestChallenge} approved`
+            ? `${latestApproved} approved`
             : `${summary.approved} sends approved`
           : summary.pending === 1
-            ? `${latestChallenge} pending approval`
+            ? `${latestPending} pending approval`
             : `${summary.pending} submissions pending approval`;
 
     const subline =

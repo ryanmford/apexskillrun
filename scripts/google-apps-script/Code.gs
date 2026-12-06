@@ -89,13 +89,26 @@ function sanitizeCell_(val, maxLen) {
 function toSmartTitleCase_(raw) {
   var s = String(raw || "").trim();
   if (!s) return "";
-  var hasLower = /[a-z]/.test(s);
-  var hasUpper = /[A-Z]/.test(s);
-  // Preserve intentional mixed casing like "McLean" or "Joinville-le-Pont"
+  var hasLower = /\p{Ll}/u.test(s);
+  var hasUpper = /\p{Lu}/u.test(s);
+  // Preserve intentional mixed casing like "McLean", "Joinville-le-Pont", or "Évry-Courcouronnes"
   if (hasLower && hasUpper) return s;
-  return s.toLowerCase().replace(/(^|[\s\-'/])([a-z\u00c0-\u024f])/g, function (_m, sep, ch) {
+  return s.toLowerCase().replace(/(^|[\s\-'/(])(\p{Ll})/gu, function (_m, sep, ch) {
     return sep + ch.toUpperCase();
   });
+}
+
+function timingSafeEqualStrings_(a, b) {
+  var strA = String(a || "");
+  var strB = String(b || "");
+  var maxLen = Math.max(strA.length, strB.length);
+  var diff = strA.length ^ strB.length;
+  for (var i = 0; i < maxLen; i++) {
+    var codeA = i < strA.length ? strA.charCodeAt(i) : 0;
+    var codeB = i < strB.length ? strB.charCodeAt(i) : 0;
+    diff |= codeA ^ codeB;
+  }
+  return diff === 0;
 }
 
 function normalizeLocationFields_(city, state, country) {
@@ -217,52 +230,22 @@ function insertAtTopOfLiveFeed_(sheet, rowValues) {
 }
 
 /**
- * Inserts a new PENDING challenge row immediately below the last populated Course (Col C)
- * in CHALLENGE STATS — never trapped below blank pre-numbered placeholder rows (#103..#110).
+ * Inserts a new PENDING challenge row right at the TOP of CHALLENGE STATS
+ * (directly below the header row, matching newest-first LIVE FEED sorting).
  */
 function insertIntoChallengeStats_(setsSheet, rowValues, sendId) {
   var headerRow = findHeaderRow_(setsSheet, 3, "course"); // Col C = "Course"
   var sendIdCol = findChallengeSendIdCol_(setsSheet, headerRow, true);
-  var lastSheetRow = setsSheet.getLastRow();
-  var lastPopulatedCourseRow = headerRow;
+  var targetRow = headerRow + 1;
 
-  if (lastSheetRow > headerRow) {
-    var courseColVals = setsSheet
-      .getRange(headerRow + 1, 3, lastSheetRow - headerRow, 1)
-      .getDisplayValues();
-    for (var i = courseColVals.length - 1; i >= 0; i--) {
-      if (String(courseColVals[i][0] || "").trim()) {
-        lastPopulatedCourseRow = headerRow + 1 + i;
-        break;
-      }
-    }
-  }
+  setsSheet.insertRowAfter(headerRow);
 
-  var targetRow = lastPopulatedCourseRow + 1;
-  var canReuseRow = false;
-
-  if (targetRow <= setsSheet.getMaxRows()) {
-    // Reuse an empty pre-numbered placeholder row (only Col B "#" filled, Cols C..T empty)
-    var probeWidth = Math.max(18, rowValues.length - 2);
-    var probeVals = setsSheet.getRange(targetRow, 3, 1, probeWidth).getDisplayValues()[0];
-    var hasAnyData = false;
-    for (var p = 0; p < probeVals.length; p++) {
-      if (String(probeVals[p] || "").trim()) {
-        hasAnyData = true;
-        break;
-      }
-    }
-    canReuseRow = !hasAnyData;
-  }
-
-  if (!canReuseRow) {
-    setsSheet.insertRowAfter(lastPopulatedCourseRow);
-  }
-
-  if (lastPopulatedCourseRow > headerRow) {
-    var formatWidth = Math.max(rowValues.length, sendIdCol);
-    var templateRange = setsSheet.getRange(lastPopulatedCourseRow, 1, 1, formatWidth);
-    var destRange = setsSheet.getRange(targetRow, 1, 1, formatWidth);
+  // Copy formatting & data validation from the existing top data row below it
+  // (avoids inheriting bold black header formatting)
+  var lastCol = Math.max(rowValues.length, sendIdCol, setsSheet.getLastColumn());
+  if (setsSheet.getLastRow() >= targetRow + 1) {
+    var templateRange = setsSheet.getRange(targetRow + 1, 1, 1, lastCol);
+    var destRange = setsSheet.getRange(targetRow, 1, 1, lastCol);
     templateRange.copyTo(destRange, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
     templateRange.copyTo(destRange, SpreadsheetApp.CopyPasteType.PASTE_DATA_VALIDATION, false);
   }
@@ -402,7 +385,7 @@ function findChallengeRowBySendIdOrCourse_(setsSheet, sendId, fallbackCourseName
     var courseVals = setsSheet
       .getRange(headerRow + 1, 3, lastRow - headerRow, 1)
       .getDisplayValues();
-    for (var j = courseVals.length - 1; j >= 0; j--) {
+    for (var j = 0; j < courseVals.length; j++) {
       if (String(courseVals[j][0] || "").trim().toUpperCase() === targetCourse) {
         return headerRow + 1 + j;
       }
@@ -582,7 +565,7 @@ function doPost(e) {
     }
 
     var expectedSecret = getProp_("APPS_SCRIPT_SECRET", "");
-    if (expectedSecret && String(payload.secret || "") !== expectedSecret) {
+    if (expectedSecret && !timingSafeEqualStrings_(payload.secret, expectedSecret)) {
       return jsonResponse_({ status: "error", message: "Unauthorized" });
     }
 
@@ -630,7 +613,7 @@ function doPost(e) {
     var suggestedFinalName = "";
     var normLoc = normalizeLocationFields_(payload.city, payload.state, payload.country);
 
-    // 1. New Challenge: insert amber PENDING row immediately below last real Course in CHALLENGE STATS
+    // 1. New Challenge: insert amber PENDING row at the top of CHALLENGE STATS (Row 4)
     if (submissionType === "new_challenge") {
       var sets = getSheetByIdOrName_(ss, SETS_SHEET_GID, SETS_SHEET_NAME);
       if (!sets) {

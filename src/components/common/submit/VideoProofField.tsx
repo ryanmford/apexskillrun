@@ -27,6 +27,7 @@ import {
   formatFileSizeMb,
   formatVideoDuration,
   isLikelyVideoFile,
+  sniffVideoContainer,
 } from "../../../lib/video-metadata";
 import type { UploadCapabilities, VideoMetaDetected } from "./types";
 
@@ -36,6 +37,10 @@ const GDRIVE_LARGE_FILE_THRESHOLD = 25 * 1024 * 1024;
 const MAX_CHUNK_RETRIES = 5;
 const CHUNK_RETRY_DELAYS_MS = [1000, 2000, 4000, 6000, 8000];
 const CHUNK_TIMEOUT_MS = 45_000;
+const R2_STALL_TIMEOUT_MS = 45_000;
+const R2_MAX_CEILING_MS = 10 * 60_000;
+const R2_MAX_RETRIES = 2;
+const R2_RETRY_DELAYS_MS = [1200, 2800];
 
 interface WakeLockSentinelLike {
   release: () => Promise<void>;
@@ -360,11 +365,31 @@ export function VideoProofField({
     contentType?: string;
     contentRange?: string;
     timeoutMs?: number;
+    stallTimeoutMs?: number;
     onChunkProgress?: (loadedBytes: number) => void;
   }): Promise<{ status: number; responseText: string; rangeHeader: string | null }> => {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       activeXhrRef.current = xhr;
+      let stallTimer: number | null = null;
+      let timedOutByStall = false;
+
+      const clearStallTimer = () => {
+        if (stallTimer !== null) {
+          window.clearTimeout(stallTimer);
+          stallTimer = null;
+        }
+      };
+
+      const resetStallTimer = () => {
+        if (!params.stallTimeoutMs) return;
+        clearStallTimer();
+        stallTimer = window.setTimeout(() => {
+          timedOutByStall = true;
+          xhr.abort();
+        }, params.stallTimeoutMs);
+      };
+
       xhr.open("PUT", params.url, true);
       xhr.timeout = params.timeoutMs ?? CHUNK_TIMEOUT_MS;
       if (params.contentType) {
@@ -373,14 +398,14 @@ export function VideoProofField({
       if (params.contentRange) {
         xhr.setRequestHeader("Content-Range", params.contentRange);
       }
-      if (params.onChunkProgress) {
-        xhr.upload.onprogress = (evt) => {
-          if (evt.lengthComputable) {
-            params.onChunkProgress?.(evt.loaded);
-          }
-        };
-      }
+      xhr.upload.onprogress = (evt) => {
+        resetStallTimer();
+        if (evt.lengthComputable && params.onChunkProgress) {
+          params.onChunkProgress(evt.loaded);
+        }
+      };
       xhr.onload = () => {
+        clearStallTimer();
         activeXhrRef.current = null;
         resolve({
           status: xhr.status,
@@ -389,17 +414,21 @@ export function VideoProofField({
         });
       };
       xhr.onerror = () => {
+        clearStallTimer();
         activeXhrRef.current = null;
         reject(new Error("NETWORK_ERROR"));
       };
       xhr.ontimeout = () => {
+        clearStallTimer();
         activeXhrRef.current = null;
         reject(new Error("TIMEOUT"));
       };
       xhr.onabort = () => {
+        clearStallTimer();
         activeXhrRef.current = null;
-        reject(new Error("ABORTED"));
+        reject(new Error(timedOutByStall && !abortedRef.current ? "TIMEOUT" : "ABORTED"));
       };
+      resetStallTimer();
       xhr.send(params.body);
     });
   };
@@ -578,6 +607,7 @@ export function VideoProofField({
             fileName: metaSeed.fileName,
             sizeBytes: metaSeed.sizeBytes,
             durationSec: durationRef.current ?? undefined,
+            uploadToken,
           });
           onChange(doneJson.publicUrl);
           setUploadProgress(null);
@@ -621,6 +651,13 @@ export function VideoProofField({
     if (file.size > capabilities.maxBytes) {
       setUploadErrorSynced(
         `This clip is ${formatFileSizeMb(file.size)} (limit ${capabilities.maxMb} MB). Trim the walk-up in Photos — 10–25 sec clips upload fast.`,
+      );
+      return;
+    }
+    const validContainer = await sniffVideoContainer(file);
+    if (!validContainer) {
+      setUploadErrorSynced(
+        "This file doesn't look like a playable video clip. Pick an MP4, MOV, or WebM from your camera roll.",
       );
       return;
     }
@@ -742,24 +779,63 @@ export function VideoProofField({
       }
 
       if (initJson.provider === "r2" && initJson.publicUrl) {
-        const res = await sendXhrPut({
-          url: initJson.uploadUrl,
-          body: file,
-          contentType: resolvedContentType,
-          timeoutMs: 120_000,
-          onChunkProgress: (loaded) => {
-            setUploadedBytes(loaded);
-            if (file.size > 0) {
-              setUploadProgress(Math.max(1, Math.min(98, Math.round((loaded / file.size) * 100))));
+        let r2Success = false;
+        for (let attempt = 0; attempt <= R2_MAX_RETRIES; attempt++) {
+          if (abortedRef.current) return;
+          try {
+            if (attempt > 0) {
+              setUploadStatusNote(`Reconnecting (${attempt}/${R2_MAX_RETRIES})...`);
             }
-          },
-        });
-        if (abortedRef.current) return;
-        if (res.status < 200 || res.status >= 300) {
-          throw new Error(
-            "Upload couldn't finish. Check your connection and try again, or paste a link instead.",
-          );
+            const res = await sendXhrPut({
+              url: initJson.uploadUrl,
+              body: file,
+              contentType: resolvedContentType,
+              timeoutMs: R2_MAX_CEILING_MS,
+              stallTimeoutMs: R2_STALL_TIMEOUT_MS,
+              onChunkProgress: (loaded) => {
+                setUploadStatusNote(null);
+                setUploadedBytes(loaded);
+                if (file.size > 0) {
+                  setUploadProgress(
+                    Math.max(1, Math.min(98, Math.round((loaded / file.size) * 100))),
+                  );
+                }
+              },
+            });
+            if (abortedRef.current) return;
+            if (res.status >= 200 && res.status < 300) {
+              r2Success = true;
+              break;
+            }
+            if (res.status >= 500 || res.status === 429 || res.status === 408) {
+              throw new Error(`HTTP_${res.status}`);
+            }
+            throw new Error(
+              "Upload couldn't finish. Check your connection and try again, or paste a link instead.",
+            );
+          } catch (err) {
+            if (err instanceof Error && err.message === "ABORTED") throw err;
+            const isRetryable =
+              err instanceof Error &&
+              (err.message === "NETWORK_ERROR" ||
+                err.message === "TIMEOUT" ||
+                err.message.startsWith("HTTP_"));
+            if (!isRetryable || attempt >= R2_MAX_RETRIES) {
+              throw new Error(
+                err instanceof Error &&
+                  !err.message.startsWith("HTTP_") &&
+                  err.message !== "NETWORK_ERROR" &&
+                  err.message !== "TIMEOUT"
+                  ? err.message
+                  : "Connection dropped while uploading. Check your signal and try again.",
+                { cause: err },
+              );
+            }
+            const delayMs = R2_RETRY_DELAYS_MS[attempt] ?? 2800;
+            await new Promise((r) => window.setTimeout(r, delayMs));
+          }
         }
+        if (!r2Success) return;
         onUploadedClipMetaChange?.({
           url: initJson.publicUrl,
           fileName: file.name,

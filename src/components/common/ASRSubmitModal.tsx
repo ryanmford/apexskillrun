@@ -38,6 +38,7 @@ import {
   getSubmitApiUrl,
   isDirectWebhookMode,
   isStaticDeployWithoutApi,
+  isValidSubmissionDate,
   loadLastSubmitter,
   loadLocalReceipts,
   loadSubmitDraft,
@@ -512,10 +513,31 @@ export function ASRSubmitModal() {
       setPlayerName(savedDraft.playerName ?? id.name);
       setDivision(savedDraft.division ?? id.div);
       setPlayerCountry(savedDraft.playerCountry ?? id.country);
+      const todayIso = formatLocalIsoDate();
+      const draftDayIso = savedDraft.savedAt
+        ? formatLocalIsoDate(new Date(savedDraft.savedAt))
+        : todayIso;
+      const resolvedSendDate =
+        savedDraft.sendDate &&
+        isValidSubmissionDate(savedDraft.sendDate) &&
+        !(savedDraft.sendDate === draftDayIso && draftDayIso !== todayIso && !savedDraft.videoUrl)
+          ? savedDraft.sendDate
+          : todayIso;
+      const resolvedDateSet =
+        savedDraft.dateSet &&
+        isValidSubmissionDate(savedDraft.dateSet) &&
+        !(
+          savedDraft.dateSet === draftDayIso &&
+          draftDayIso !== todayIso &&
+          !savedDraft.challengeVideoUrl
+        )
+          ? savedDraft.dateSet
+          : todayIso;
+
       setVideoUrl(savedDraft.videoUrl || "");
       setSendUploadedMeta(savedDraft.sendUploadedMeta || null);
       setStartAtText(savedDraft.startAtText || "");
-      setSendDate(savedDraft.sendDate || formatLocalIsoDate());
+      setSendDate(resolvedSendDate);
       setFilmer(savedDraft.filmer || "");
       setShoes(savedDraft.shoes ?? id.shoe);
       setCamera(savedDraft.camera || "");
@@ -539,7 +561,7 @@ export function ASRSubmitModal() {
       setChallengeVideoUrl(savedDraft.challengeVideoUrl || "");
       setChallengeUploadedMeta(savedDraft.challengeUploadedMeta || null);
       setChallengeStartAtText(savedDraft.challengeStartAtText || "");
-      setDateSet(savedDraft.dateSet || formatLocalIsoDate());
+      setDateSet(resolvedDateSet);
       setChallengeFilmer(savedDraft.challengeFilmer || "");
       setDraftRestored(true);
       hydratedOpenRef.current = true;
@@ -1174,18 +1196,21 @@ export function ASRSubmitModal() {
   };
 
   const handleSelectGeocodedPlace = (place: PlaceSearchResult) => {
-    reverseGeoSeqRef.current++;
-    setIsReverseGeocoding(false);
-    const formatted = `${place.lat.toFixed(6)}, ${place.lng.toFixed(6)}`;
-    setCoordsInput(formatted);
-    setCoordsFromVideoMeta(false);
-    if (place.city || place.country) {
+    if (place.city && place.country) {
+      reverseGeoSeqRef.current++;
+      setIsReverseGeocoding(false);
+      const formatted = `${place.lat.toFixed(6)}, ${place.lng.toFixed(6)}`;
+      setCoordsInput(formatted);
+      setCoordsFromVideoMeta(false);
       setCity(place.city);
-      setStateProv(place.state);
+      setStateProv(place.state || "");
       setCountry(place.country);
       setGeoAutoFillVersion((v) => v + 1);
+      setGeoMessage("Pin placed. Drag it on the map to fine-tune the exact obstacle.");
+      return;
     }
-    setGeoMessage("Pin placed. Drag it on the map to fine-tune the exact obstacle.");
+    // Forward POI/address lacks full city or country context -> reverse-geocode exact coordinates so stale values never stick
+    void applyCoordsAndGeocode(place.lat, place.lng);
   };
 
   const shouldOfferFallback = (status: number, code?: string) =>
@@ -1200,6 +1225,7 @@ export function ASRSubmitModal() {
     if (playerName.trim().length < 2) return "STEP 3: ENTER YOUR NAME";
     const resolvedDiv = exactMatchedPlayer?.gender || division;
     if (resolvedDiv !== "M" && resolvedDiv !== "F") return "STEP 3: PICK MEN OR WOMEN";
+    if (!isValidSubmissionDate(sendDate)) return "SELECT A VALID SEND DATE";
     return null;
   }, [
     selectedChallenge,
@@ -1208,6 +1234,7 @@ export function ASRSubmitModal() {
     playerName,
     exactMatchedPlayer,
     division,
+    sendDate,
   ]);
 
   // Step-by-step guidance for Send mode sticky CTA (smoothly scrolls to exact missing step)
@@ -1246,6 +1273,12 @@ export function ASRSubmitModal() {
         targetId: "asr-step-player",
       };
     }
+    if (!isValidSubmissionDate(sendDate)) {
+      return {
+        label: "SELECT A VALID SEND DATE",
+        targetId: "asr-step-date",
+      };
+    }
     return null;
   }, [
     selectedChallenge,
@@ -1256,6 +1289,7 @@ export function ASRSubmitModal() {
     playerName,
     exactMatchedPlayer,
     division,
+    sendDate,
   ]);
 
   const scrollToGuidedStep = (targetId: string, focusSelector?: string) => {
@@ -1276,12 +1310,15 @@ export function ASRSubmitModal() {
     if (firstSenderDivision !== "M" && firstSenderDivision !== "F") {
       return "PICK DIVISION ON STEP 1";
     }
+    if (!isValidSubmissionDate(dateSet)) {
+      return "SELECT VALID DATE ON STEP 1";
+    }
     if (!hasValidSpot) return "PIN THE SPOT ON STEP 2";
     if (description.trim().length < 6) return "DESCRIBE THE LINE TO SUBMIT";
     if (proposedLvl === null || proposedLvl < 1) return "PICK A LEVEL TIER TO SUBMIT";
     if (!leadSetters.trim()) return "ENTER LEAD SETTER TO SUBMIT";
     return null;
-  }, [firstSenderDivision, hasValidSpot, description, proposedLvl, leadSetters]);
+  }, [firstSenderDivision, dateSet, hasValidSpot, description, proposedLvl, leadSetters]);
 
   const executeSubmitSend = useCallback(async () => {
     setSubmitError(null);
@@ -1315,6 +1352,10 @@ export function ASRSubmitModal() {
     const resolvedDiv = exactMatchedPlayer?.gender || division;
     if (resolvedDiv !== "M" && resolvedDiv !== "F") {
       setSubmitError("Tap MEN or WOMEN to pick your division.");
+      return;
+    }
+    if (!isValidSubmissionDate(sendDate)) {
+      setSubmitError("Enter a valid send date.");
       return;
     }
 
@@ -1397,6 +1438,10 @@ export function ASRSubmitModal() {
           finalSendId = json.sendId || sendId;
         }
       } else {
+        const sendUploadToken =
+          sendUploadedMeta?.url === sendVideoCheck.normalizedUrl
+            ? sendUploadedMeta.uploadToken
+            : undefined;
         const resp = await fetch(getSubmitApiUrl("/api/submit/send"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1409,6 +1454,7 @@ export function ASRSubmitModal() {
             date: sendDate,
             videoUrl: sendVideoCheck.normalizedUrl,
             startSeconds: sendVideoCheck.startSeconds,
+            uploadToken: sendUploadToken,
             filmer: filmer.trim(),
             camera: camera.trim(),
             shoes: shoes.trim(),
@@ -1459,6 +1505,9 @@ export function ASRSubmitModal() {
         videoUrl: finalUrl,
         submittedAt: Date.now(),
         hadPriorSend: alreadySentChallenge || undefined,
+        filmer: filmer.trim().slice(0, 80) || undefined,
+        shoes: shoes.trim().slice(0, 60) || undefined,
+        camera: camera.trim().slice(0, 60) || undefined,
       });
       setReceipts(nextReceipts);
       pendingSendIdRef.current = null;
@@ -1489,6 +1538,7 @@ export function ASRSubmitModal() {
     division,
     isVideoUploading,
     sendVideoCheck,
+    sendUploadedMeta,
     honeypot,
     playerCountry,
     sendDate,
@@ -1513,6 +1563,11 @@ export function ASRSubmitModal() {
     if (firstSenderDivision !== "M" && firstSenderDivision !== "F") {
       setChallengeStep(1);
       setSubmitError("Tap MEN or WOMEN to pick the division for the 1st send.");
+      return;
+    }
+    if (!isValidSubmissionDate(dateSet)) {
+      setChallengeStep(1);
+      setSubmitError("Enter a valid date set.");
       return;
     }
     if (!parsedCoords) {
@@ -1557,6 +1612,8 @@ export function ASRSubmitModal() {
     }
 
     const cleanSender = firstSender.trim() || leadSetters.split(",")[0]?.trim() || "";
+    const senderShoe =
+      shoes.trim() || (cleanSender ? atMet?.[normalizeName(cleanSender)]?.shoe || "" : "");
     const sendId = pendingSendIdRef.current || createSubmissionId("challenge");
     pendingSendIdRef.current = sendId;
 
@@ -1610,6 +1667,7 @@ export function ASRSubmitModal() {
               date: dateSet,
               videoUrl: challengeVideoCheck.normalizedUrl,
               filmer: sanitizeSheetCell(challengeFilmer.trim(), 80),
+              shoes: sanitizeSheetCell(senderShoe, 60),
               website: honeypot,
             }),
           });
@@ -1637,6 +1695,10 @@ export function ASRSubmitModal() {
           finalChallengeName = json.challengeName || finalChallengeName;
         }
       } else {
+        const challengeUploadToken =
+          challengeUploadedMeta?.url === challengeVideoCheck.normalizedUrl
+            ? challengeUploadedMeta.uploadToken
+            : undefined;
         const resp = await fetch(getSubmitApiUrl("/api/submit/challenge"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1658,7 +1720,9 @@ export function ASRSubmitModal() {
             date: dateSet,
             videoUrl: challengeVideoCheck.normalizedUrl,
             startSeconds: challengeVideoCheck.startSeconds,
+            uploadToken: challengeUploadToken,
             filmer: challengeFilmer.trim(),
+            shoes: senderShoe,
             website: honeypot,
           }),
         });
@@ -1709,7 +1773,16 @@ export function ASRSubmitModal() {
         submittedAt: Date.now(),
         provisional: true,
         city: normLoc.city,
+        stateProv: normLoc.state || undefined,
         country: normLoc.country,
+        coordinates: parsedCoords.formatted,
+        challengeType: challengeType || "Street",
+        description: description.trim().slice(0, 260),
+        proposedLvl: Math.round(proposedLvl),
+        leadSetters: leadSetters.trim().slice(0, 120),
+        assistantSetters: assistantSetters.trim().slice(0, 120) || undefined,
+        filmer: challengeFilmer.trim().slice(0, 80) || undefined,
+        shoes: senderShoe.slice(0, 60) || undefined,
       });
       setReceipts(nextReceipts);
       pendingSendIdRef.current = null;
@@ -1741,7 +1814,10 @@ export function ASRSubmitModal() {
     leadSetters,
     isVideoUploading,
     challengeVideoCheck,
+    challengeUploadedMeta,
     firstSender,
+    shoes,
+    atMet,
     honeypot,
     stateProv,
     proposedLvl,
@@ -1863,9 +1939,23 @@ export function ASRSubmitModal() {
       setChallengeStep(1);
       setFirstSender(receipt.playerName);
       setFirstSenderDivision(receipt.division);
-      setDateSet(receipt.date);
-      if (receipt.city) setCity(receipt.city);
-      if (receipt.country) setCountry(receipt.country);
+      setDateSet(isValidSubmissionDate(receipt.date) ? receipt.date : formatLocalIsoDate());
+      setCity(receipt.city || "");
+      setStateProv(receipt.stateProv || "");
+      setCountry(receipt.country || "");
+      if (receipt.coordinates) {
+        setCoordsInput(receipt.coordinates);
+        setCoordsFromVideoMeta(false);
+      }
+      if (receipt.challengeType) setChallengeType(receipt.challengeType);
+      if (receipt.description) setDescription(receipt.description);
+      if (typeof receipt.proposedLvl === "number" && receipt.proposedLvl >= 1) {
+        setProposedLvl(receipt.proposedLvl);
+      }
+      setLeadSetters(receipt.leadSetters || receipt.playerName);
+      setAssistantSetters(receipt.assistantSetters || "");
+      setChallengeFilmer(receipt.filmer || "");
+      if (receipt.shoes) setShoes(receipt.shoes);
       setChallengeVideoUrl("");
       setChallengeUploadedMeta(null);
       setChallengeStartAtText("");
@@ -1881,7 +1971,10 @@ export function ASRSubmitModal() {
       setChallengeQuery("");
       setPlayerName(receipt.playerName);
       setDivision(receipt.division);
-      setSendDate(receipt.date);
+      setSendDate(isValidSubmissionDate(receipt.date) ? receipt.date : formatLocalIsoDate());
+      if (receipt.filmer) setFilmer(receipt.filmer);
+      if (receipt.shoes) setShoes(receipt.shoes);
+      if (receipt.camera) setCamera(receipt.camera);
       setVideoUrl("");
       setSendUploadedMeta(null);
       setStartAtText("");
@@ -2397,7 +2490,7 @@ export function ASRSubmitModal() {
               nearbyError={nearbyError}
               onLocateNearby={handleLocateNearbyChallenges}
               onBridgeToNewChallenge={(qClean) => {
-                if (!city && /^[a-zA-Z\s-]{2,35}$/.test(qClean)) {
+                if (!city && /^[\p{L}\s.'-]{2,35}$/u.test(qClean)) {
                   setCity(qClean);
                 }
                 setMode("challenge");
@@ -2471,7 +2564,7 @@ export function ASRSubmitModal() {
                     setAutoSubmitQueued(false);
                   }}
                   className={cn(
-                    "min-h-[34px] text-[11px] font-medium hover:text-purple-500 transition-colors cursor-pointer",
+                    "min-h-[44px] px-3 text-xs font-medium hover:text-purple-500 transition-colors cursor-pointer",
                     bodyTextCls,
                   )}
                 >

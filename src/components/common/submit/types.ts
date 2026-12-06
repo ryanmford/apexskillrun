@@ -137,6 +137,8 @@ export function parseMapboxReverseFeatures(
 ): { city: string; state: string; country: string } | null {
   let placeCity = "";
   let localityCity = "";
+  let districtCity = "";
+  let neighborhoodCity = "";
   let state = "";
   let country = "";
 
@@ -144,6 +146,8 @@ export function parseMapboxReverseFeatures(
     const types = f.place_type || [];
     if (!placeCity && types.includes("place") && f.text) placeCity = f.text;
     if (!localityCity && types.includes("locality") && f.text) localityCity = f.text;
+    if (!districtCity && types.includes("district") && f.text) districtCity = f.text;
+    if (!neighborhoodCity && types.includes("neighborhood") && f.text) neighborhoodCity = f.text;
     if (!state && types.includes("region") && f.text) state = f.text;
     if (!country && types.includes("country") && f.text) country = f.text;
 
@@ -151,12 +155,15 @@ export function parseMapboxReverseFeatures(
       const cid = ctx.id || "";
       if (!placeCity && cid.startsWith("place.") && ctx.text) placeCity = ctx.text;
       if (!localityCity && cid.startsWith("locality.") && ctx.text) localityCity = ctx.text;
+      if (!districtCity && cid.startsWith("district.") && ctx.text) districtCity = ctx.text;
+      if (!neighborhoodCity && cid.startsWith("neighborhood.") && ctx.text)
+        neighborhoodCity = ctx.text;
       if (!state && cid.startsWith("region.") && ctx.text) state = ctx.text;
       if (!country && cid.startsWith("country.") && ctx.text) country = ctx.text;
     }
   }
 
-  const city = placeCity || localityCity;
+  const city = placeCity || localityCity || districtCity || neighborhoodCity;
   if (!city && !country) return null;
   return normalizeLocationFields({ city, state, country });
 }

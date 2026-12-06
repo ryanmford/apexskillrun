@@ -338,6 +338,7 @@ export interface UploadedClipMeta {
   fileName?: string;
   sizeBytes?: number;
   durationSec?: number;
+  uploadToken?: string;
 }
 
 export interface LocalSubmissionReceipt {
@@ -352,7 +353,17 @@ export interface LocalSubmissionReceipt {
   provisional?: boolean;
   hadPriorSend?: boolean;
   city?: string;
+  stateProv?: string;
   country?: string;
+  coordinates?: string;
+  challengeType?: string;
+  description?: string;
+  proposedLvl?: number;
+  leadSetters?: string;
+  assistantSetters?: string;
+  filmer?: string;
+  shoes?: string;
+  camera?: string;
 }
 
 export interface SubmissionStatusEntry {
@@ -881,11 +892,11 @@ const US_CA_REGION_ABBREVS: Record<string, string> = {
 function toSmartTitleCase(raw: string): string {
   const s = String(raw || "").trim();
   if (!s) return "";
-  const hasLower = /[a-z\u00e0-\u00ff]/.test(s);
-  const hasUpper = /[A-Z\u00c0-\u00df]/.test(s);
+  const hasLower = /\p{Ll}/u.test(s);
+  const hasUpper = /\p{Lu}/u.test(s);
   // Preserve intentional mixed casing like "McLean", "Joinville-le-Pont", or "Évry-Courcouronnes"
   if (hasLower && hasUpper) return s;
-  return s.toLowerCase().replace(/(^|[\s\-'/])([a-z\u00e0-\u024f])/g, (_m, sep: string, ch: string) => {
+  return s.toLowerCase().replace(/(^|[\s\-'/(])(\p{Ll})/gu, (_m, sep: string, ch: string) => {
     return `${sep}${ch.toUpperCase()}`;
   });
 }
@@ -1193,6 +1204,9 @@ export interface ReceiptSummaryCounts {
   pending: number;
   approved: number;
   rejected: number;
+  latestDisplayName?: string;
+  latestApprovedName?: string;
+  latestPendingName?: string;
 }
 
 export function summarizeReceipts(
@@ -1204,9 +1218,14 @@ export function summarizeReceipts(
   let pending = 0;
   let approved = 0;
   let rejected = 0;
+  let latestDisplayName: string | undefined;
+  let latestApprovedName: string | undefined;
+  let latestPendingName: string | undefined;
 
   for (const r of receipts) {
-    const upperC = r.challengeName.toUpperCase();
+    const preStatus = resolveReceiptStatus(r, submissionStatuses, false);
+    const effectiveName = preStatus.challengeName || r.challengeName;
+    const upperC = effectiveName.toUpperCase();
     const pKey = normalizeName(r.playerName);
     const history = skillRunsHistory?.[upperC] || [];
     const lbM = lbAT?.M?.[upperC];
@@ -1216,12 +1235,28 @@ export function summarizeReceipts(
       Boolean(lbM && lbM[pKey] !== undefined) ||
       Boolean(lbF && lbF[pKey] !== undefined);
     const status = resolveReceiptStatus(r, submissionStatuses, verifiedByHistory);
-    if (status.state === "approved") approved++;
-    else if (status.state === "rejected") rejected++;
-    else pending++;
+    const displayName = status.challengeName || effectiveName;
+    if (!latestDisplayName) latestDisplayName = displayName;
+    if (status.state === "approved") {
+      approved++;
+      if (!latestApprovedName) latestApprovedName = displayName;
+    } else if (status.state === "rejected") {
+      rejected++;
+    } else {
+      pending++;
+      if (!latestPendingName) latestPendingName = displayName;
+    }
   }
 
-  return { total: receipts.length, pending, approved, rejected };
+  return {
+    total: receipts.length,
+    pending,
+    approved,
+    rejected,
+    latestDisplayName,
+    latestApprovedName,
+    latestPendingName,
+  };
 }
 
 export interface SubmitFormDraft {

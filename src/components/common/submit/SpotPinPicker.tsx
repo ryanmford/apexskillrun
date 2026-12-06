@@ -627,7 +627,7 @@ export function SpotPinPicker({
               <button
                 type="button"
                 onClick={() => setShowInteractiveMap(true)}
-                className="shrink-0 min-h-[36px] px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-600 dark:text-amber-200 font-mono text-[11px] font-black uppercase tracking-wider cursor-pointer"
+                className="shrink-0 min-h-[44px] px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-600 dark:text-amber-200 font-mono text-xs font-black uppercase tracking-wider cursor-pointer"
               >
                 REFINE
               </button>

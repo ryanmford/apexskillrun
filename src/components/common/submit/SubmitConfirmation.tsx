@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, CheckCircle2, Copy, ExternalLink, MessageSquare } from "lucide-react";
-import { cn, CONFIG } from "../../../lib/asr-utils";
+import { cn, CONFIG, copyTextWithFallback } from "../../../lib/asr-utils";
 import type { ConfirmationPayload } from "./types";
 
 interface SubmitConfirmationProps {
@@ -25,14 +25,27 @@ export function SubmitConfirmation({
   surfaceCls,
 }: SubmitConfirmationProps) {
   const [copiedCode, setCopiedCode] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleCopyCode = async () => {
-    try {
-      await navigator.clipboard.writeText(confirmation.sendId);
+    const ok = await copyTextWithFallback(confirmation.sendId);
+    if (ok) {
       setCopiedCode(true);
-      window.setTimeout(() => setCopiedCode(false), 1800);
-    } catch {
-      // ignore clipboard restrictions
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedCode(false);
+        copyTimerRef.current = null;
+      }, 1800);
     }
   };
 

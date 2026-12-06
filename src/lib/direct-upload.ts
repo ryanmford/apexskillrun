@@ -84,17 +84,25 @@ function getR2Config() {
   return { accountId, accessKeyId, secretAccessKey, bucket, publicUrl };
 }
 
+const DEFAULT_ASR_DRIVE_FOLDER_ID = "1yD5y2olgKOFz0p7bsM3jZCrHHnqx8gGy";
+let loggedDefaultDriveFolderNotice = false;
+
 function getGoogleDriveConfig() {
   const clientId = String(process.env.GDRIVE_CLIENT_ID || "").trim();
   const clientSecret = String(process.env.GDRIVE_CLIENT_SECRET || "").trim();
   const refreshToken = String(process.env.GDRIVE_REFRESH_TOKEN || "").trim();
-  const folderId =
-    String(process.env.GDRIVE_UPLOAD_FOLDER_ID || "").trim() ||
-    "1yD5y2olgKOFz0p7bsM3jZCrHHnqx8gGy";
-
   if (!clientId || !clientSecret || !refreshToken) {
     return null;
   }
+
+  const explicitFolderId = String(process.env.GDRIVE_UPLOAD_FOLDER_ID || "").trim();
+  if (!explicitFolderId && !loggedDefaultDriveFolderNotice) {
+    loggedDefaultDriveFolderNotice = true;
+    console.info(
+      "[direct-upload] GDRIVE_UPLOAD_FOLDER_ID not set; using built-in Apex Skill Run Drive folder default. Set GDRIVE_UPLOAD_FOLDER_ID explicitly on sister apps.",
+    );
+  }
+  const folderId = explicitFolderId || DEFAULT_ASR_DRIVE_FOLDER_ID;
   return { clientId, clientSecret, refreshToken, folderId };
 }
 
@@ -234,7 +242,8 @@ export function createR2PresignedPutUrl(params: {
 }
 
 export function issueDriveUploadToken(uploadSessionId: string): string {
-  const exp = Date.now() + 60 * 60_000;
+  // 6-hour validity matches local submit draft expiration so resumed drafts can still rename cleanly
+  const exp = Date.now() + 6 * 60 * 60_000;
   const payload = `${uploadSessionId}.${exp}`;
   const sig = crypto
     .createHmac("sha256", getUploadSigningSecret())
@@ -591,16 +600,19 @@ export async function finalizeGoogleDriveUpload(params: {
 /**
  * Best-effort rename for ASR-uploaded Google Drive clips after the final Send or Challenge
  * metadata is submitted (especially helpful for Video-First flows where challenge/city
- * wasn't known yet during upload-init). Strictly restricted to files living inside
- * our upload folder whose current filename matches our generated `_<10-hex>.<ext>` suffix.
+ * wasn't known yet during upload-init). Strictly requires a valid HMAC `uploadToken` proving
+ * the caller owns that exact upload `sessionId` inside our configured Drive upload folder.
  */
 export async function renameGoogleDriveUploadedFile(params: {
   fileId: string;
+  uploadToken: string;
   challenge: string;
   player: string;
 }): Promise<boolean> {
   const gd = getGoogleDriveConfig();
   if (!gd) return false;
+  const verifiedToken = parseAndVerifyDriveUploadToken(params.uploadToken);
+  if (!verifiedToken) return false;
   const cleanFileId = String(params.fileId || "").trim();
   if (!/^[a-zA-Z0-9_-]{10,120}$/.test(cleanFileId)) return false;
 
@@ -633,6 +645,7 @@ export async function renameGoogleDriveUploadedFile(params: {
     if (!suffixMatch) return false;
 
     const randomId = suffixMatch[1].toLowerCase();
+    if (randomId !== verifiedToken.sessionId.toLowerCase()) return false;
     const ext = suffixMatch[2].toLowerCase();
     const challengeSlug = sanitizeUploadSlug(params.challenge, "send");
     const playerSlug = sanitizeUploadSlug(params.player, "player");

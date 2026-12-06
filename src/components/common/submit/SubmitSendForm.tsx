@@ -158,10 +158,29 @@ export function SubmitSendForm({
   surfaceCls,
 }: SubmitSendFormProps) {
   const [playerDropdownOpen, setPlayerDropdownOpen] = useState(false);
+  const [challengeActiveIdx, setChallengeActiveIdx] = useState(-1);
+  const [playerActiveIdx, setPlayerActiveIdx] = useState(-1);
   const [editingIdentity, setEditingIdentity] = useState(() => !canCollapseIdentity);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showOptionalFields, setShowOptionalFields] = useState(false);
   const errorRef = useRef<HTMLDivElement | null>(null);
+  const playerBlurTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (playerBlurTimerRef.current !== null) {
+        window.clearTimeout(playerBlurTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    setChallengeActiveIdx(-1);
+  }, [challengeQuery, matchedChallenges.length]);
+
+  useEffect(() => {
+    setPlayerActiveIdx(-1);
+  }, [playerName, matchedPlayers.length]);
 
   useEffect(() => {
     if (!canCollapseIdentity) {
@@ -315,12 +334,57 @@ export function SubmitSendForm({
                   className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 opacity-55"
                 />
                 <input
+                  id="asr-send-challenge-search"
                   type="text"
+                  role="combobox"
+                  aria-expanded={matchedChallenges.length > 0}
+                  aria-controls={
+                    matchedChallenges.length > 0 ? "asr-send-challenge-listbox" : undefined
+                  }
+                  aria-activedescendant={
+                    matchedChallenges.length > 0 && challengeActiveIdx >= 0
+                      ? `asr-send-challenge-opt-${challengeActiveIdx}`
+                      : undefined
+                  }
+                  aria-autocomplete="list"
                   value={challengeQuery}
                   onChange={(e) => onChallengeQueryChange(e.target.value)}
                   onBlur={onAutoMatchChallengeQuery}
+                  onKeyDown={(e) => {
+                    if (matchedChallenges.length === 0) return;
+                    if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      setChallengeActiveIdx((prev) => (prev + 1) % matchedChallenges.length);
+                    } else if (e.key === "ArrowUp") {
+                      e.preventDefault();
+                      setChallengeActiveIdx((prev) =>
+                        prev <= 0 ? matchedChallenges.length - 1 : prev - 1,
+                      );
+                    } else if (
+                      e.key === "Enter" &&
+                      challengeActiveIdx >= 0 &&
+                      matchedChallenges[challengeActiveIdx]
+                    ) {
+                      e.preventDefault();
+                      const c = matchedChallenges[challengeActiveIdx];
+                      const lvl = Math.round(getSkillRating(c));
+                      const loc = [c.city, c.country].filter(Boolean).join(", ");
+                      onSelectChallenge({
+                        name: c.name,
+                        lvl: lvl > 0 ? lvl : undefined,
+                        location: loc || undefined,
+                      });
+                      onChallengeQueryChange("");
+                      setChallengeActiveIdx(-1);
+                    } else if (e.key === "Escape") {
+                      e.preventDefault();
+                      onChallengeQueryChange("");
+                      setChallengeActiveIdx(-1);
+                    }
+                  }}
                   placeholder="Type challenge name (e.g. DENVER 14)..."
                   aria-label="Search challenge"
+                  autoComplete="off"
                   className={cn(inputCls, "pl-9 pr-11")}
                 />
                 {challengeQuery && (
@@ -434,6 +498,8 @@ export function SubmitSendForm({
 
             {matchedChallenges.length > 0 && (
               <div
+                id="asr-send-challenge-listbox"
+                role="listbox"
                 className={cn(
                   "rounded-xl border divide-y overflow-hidden",
                   isDark
@@ -441,13 +507,19 @@ export function SubmitSendForm({
                     : "bg-white border-black/[0.1] divide-black/[0.06]",
                 )}
               >
-                {matchedChallenges.map((c) => {
+                {matchedChallenges.map((c, idx) => {
                   const lvl = Math.round(getSkillRating(c));
                   const loc = [c.city, c.country].filter(Boolean).join(", ");
+                  const isActive = idx === challengeActiveIdx;
                   return (
                     <button
                       key={c.name}
+                      id={`asr-send-challenge-opt-${idx}`}
                       type="button"
+                      role="option"
+                      aria-selected={isActive}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onMouseEnter={() => setChallengeActiveIdx(idx)}
                       onClick={() => {
                         onSelectChallenge({
                           name: c.name,
@@ -458,7 +530,13 @@ export function SubmitSendForm({
                       }}
                       className={cn(
                         "w-full min-h-[44px] px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer",
-                        isDark ? "hover:bg-white/[0.05]" : "hover:bg-black/[0.03]",
+                        isActive
+                          ? isDark
+                            ? "bg-purple-500/15"
+                            : "bg-purple-50"
+                          : isDark
+                            ? "hover:bg-white/[0.05]"
+                            : "hover:bg-black/[0.03]",
                       )}
                     >
                       <div className="min-w-0">
@@ -585,12 +663,58 @@ export function SubmitSendForm({
             <input
               id="asr-send-player"
               type="text"
+              role="combobox"
+              aria-expanded={playerDropdownOpen && matchedPlayers.length > 0}
+              aria-controls={
+                playerDropdownOpen && matchedPlayers.length > 0
+                  ? "asr-send-player-listbox"
+                  : undefined
+              }
+              aria-activedescendant={
+                playerDropdownOpen && matchedPlayers.length > 0 && playerActiveIdx >= 0
+                  ? `asr-send-player-opt-${playerActiveIdx}`
+                  : undefined
+              }
+              aria-autocomplete="list"
               value={playerName}
               onFocus={() => setPlayerDropdownOpen(true)}
-              onBlur={() => window.setTimeout(() => setPlayerDropdownOpen(false), 200)}
+              onBlur={() => {
+                if (playerBlurTimerRef.current !== null) {
+                  window.clearTimeout(playerBlurTimerRef.current);
+                }
+                playerBlurTimerRef.current = window.setTimeout(() => {
+                  setPlayerDropdownOpen(false);
+                  playerBlurTimerRef.current = null;
+                }, 180);
+              }}
               onChange={(e) => {
                 onPlayerNameChange(e.target.value);
                 setPlayerDropdownOpen(true);
+              }}
+              onKeyDown={(e) => {
+                if (!playerDropdownOpen || matchedPlayers.length === 0) return;
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  setPlayerActiveIdx((prev) => (prev + 1) % matchedPlayers.length);
+                } else if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setPlayerActiveIdx((prev) =>
+                    prev <= 0 ? matchedPlayers.length - 1 : prev - 1,
+                  );
+                } else if (
+                  e.key === "Enter" &&
+                  playerActiveIdx >= 0 &&
+                  matchedPlayers[playerActiveIdx]
+                ) {
+                  e.preventDefault();
+                  onPickMatchedPlayer(matchedPlayers[playerActiveIdx]);
+                  setPlayerDropdownOpen(false);
+                  setPlayerActiveIdx(-1);
+                } else if (e.key === "Escape") {
+                  e.preventDefault();
+                  setPlayerDropdownOpen(false);
+                  setPlayerActiveIdx(-1);
+                }
               }}
               placeholder="First & last name (e.g. Taylor Carpenter)"
               autoComplete="name"
@@ -602,6 +726,7 @@ export function SubmitSendForm({
                 onClick={() => {
                   onPlayerNameChange("");
                   setPlayerDropdownOpen(true);
+                  setPlayerActiveIdx(-1);
                 }}
                 aria-label="Clear player name"
                 className="absolute right-0.5 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center opacity-65 hover:opacity-100 cursor-pointer"
@@ -613,6 +738,8 @@ export function SubmitSendForm({
 
           {playerDropdownOpen && matchedPlayers.length > 0 && (
             <div
+              id="asr-send-player-listbox"
+              role="listbox"
               className={cn(
                 "mt-1 rounded-xl border divide-y overflow-hidden",
                 isDark
@@ -620,29 +747,42 @@ export function SubmitSendForm({
                   : "bg-white border-black/[0.1] divide-black/[0.06]",
               )}
             >
-              {matchedPlayers.map((p) => (
-                <button
-                  key={p.pKey}
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    onPickMatchedPlayer(p);
-                    setPlayerDropdownOpen(false);
-                  }}
-                  className={cn(
-                    "w-full min-h-[44px] px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer",
-                    isDark ? "hover:bg-white/[0.05]" : "hover:bg-black/[0.03]",
-                  )}
-                >
-                  <span className="font-semibold text-xs truncate">
-                    {p.region ? `${p.region} ` : ""}
-                    {p.name}
-                  </span>
-                  <span className="font-mono text-[10px] opacity-60 shrink-0 tabular-nums">
-                    {p.gender === "F" ? "WOMEN" : "MEN"} · {p.sends || 0} SENDS
-                  </span>
-                </button>
-              ))}
+              {matchedPlayers.map((p, idx) => {
+                const isActive = idx === playerActiveIdx;
+                return (
+                  <button
+                    key={p.pKey}
+                    id={`asr-send-player-opt-${idx}`}
+                    type="button"
+                    role="option"
+                    aria-selected={isActive}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onMouseEnter={() => setPlayerActiveIdx(idx)}
+                    onClick={() => {
+                      onPickMatchedPlayer(p);
+                      setPlayerDropdownOpen(false);
+                    }}
+                    className={cn(
+                      "w-full min-h-[44px] px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer",
+                      isActive
+                        ? isDark
+                          ? "bg-purple-500/15"
+                          : "bg-purple-50"
+                        : isDark
+                          ? "hover:bg-white/[0.05]"
+                          : "hover:bg-black/[0.03]",
+                    )}
+                  >
+                    <span className="font-semibold text-xs truncate">
+                      {p.region ? `${p.region} ` : ""}
+                      {p.name}
+                    </span>
+                    <span className="font-mono text-[10px] opacity-60 shrink-0 tabular-nums">
+                      {p.gender === "F" ? "WOMEN" : "MEN"} · {p.sends || 0} SENDS
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           )}
 
@@ -687,6 +827,8 @@ export function SubmitSendForm({
           {!exactMatchedPlayer && playerName.trim().length >= 2 && (
             <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div
+                role="radiogroup"
+                aria-label="Player division"
                 className={cn(
                   "grid grid-cols-2 gap-1 p-1 rounded-xl border",
                   !division
@@ -700,9 +842,11 @@ export function SubmitSendForm({
                   <button
                     key={div}
                     type="button"
+                    role="radio"
+                    aria-checked={division === div}
                     onClick={() => onDivisionChange(div)}
                     className={cn(
-                      "min-h-[42px] rounded-lg font-mono text-xs font-black uppercase cursor-pointer transition-colors",
+                      "min-h-[44px] rounded-lg font-mono text-xs font-black uppercase cursor-pointer transition-colors",
                       division === div
                         ? "bg-purple-600 text-white"
                         : "opacity-75 hover:opacity-100",
@@ -726,7 +870,7 @@ export function SubmitSendForm({
       )}
 
       {/* Compact 1-line Date & Optional Attribution bar */}
-      <div className="space-y-2 pt-0.5">
+      <div id="asr-step-date" className="space-y-2 pt-0.5 scroll-mt-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"

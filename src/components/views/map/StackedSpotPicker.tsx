@@ -1,9 +1,11 @@
-import React, { useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { X, CheckCircle2, ChevronRight, MapPin, Navigation } from "lucide-react";
 import type { SkillData } from "../../../types";
 import { cn, getSkillRating, getSkillTierConfig, formatLocation } from "../../../lib/asr-utils";
 import { useModalBehavior } from "../../../hooks/useModalBehavior";
 import { useSwipeSheet } from "../../../hooks/useSwipeSheet";
+
+type StackSortMode = "lvl_desc" | "lvl_asc" | "unsent";
 
 interface StackedSpotPickerProps {
   challenges: SkillData[];
@@ -24,9 +26,14 @@ export const StackedSpotPicker = React.memo(
     theme,
   }: StackedSpotPickerProps) => {
     const isOpen = challenges.length > 0;
+    const [sortMode, setSortMode] = useState<StackSortMode>("lvl_desc");
     const containerRef = useRef<HTMLDivElement>(null);
     const backdropRef = useRef<HTMLDivElement>(null);
     const scrollRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+      if (!isOpen) setSortMode("lvl_desc");
+    }, [isOpen]);
 
     useModalBehavior(isOpen, onClose, containerRef);
 
@@ -39,10 +46,31 @@ export const StackedSpotPicker = React.memo(
       mobileOnly: true,
     });
 
+    const displayedChallenges = useMemo(() => {
+      if (challenges.length === 0) return [];
+      const base =
+        sortMode === "unsent" && clearedSet && clearedSet.size > 0
+          ? challenges.filter((c) => !clearedSet.has((c.name || "").toUpperCase()))
+          : challenges;
+      if (sortMode === "lvl_asc") {
+        return [...base].sort((a, b) => {
+          const ra = getSkillRating(a) || 999;
+          const rb = getSkillRating(b) || 999;
+          return ra - rb;
+        });
+      }
+      if (sortMode === "unsent") {
+        return [...base].sort((a, b) => getSkillRating(b) - getSkillRating(a));
+      }
+      return base;
+    }, [challenges, sortMode, clearedSet]);
+
     if (!isOpen) return null;
 
     const first = challenges[0];
     const spotLocation = formatLocation(first);
+    const hasCleared = Boolean(clearedSet && clearedSet.size > 0);
+    const showQuickSort = challenges.length >= 6;
 
     return (
       <div
@@ -110,6 +138,42 @@ export const StackedSpotPicker = React.memo(
             </div>
           </div>
 
+          {showQuickSort && (
+            <div
+              className={cn(
+                "px-3 py-1.5 border-b flex items-center gap-1.5 shrink-0",
+                theme === "dark" ? "border-white/8 bg-white/[0.02]" : "border-black/6 bg-black/[0.015]",
+              )}
+            >
+              {(
+                [
+                  { id: "lvl_desc", label: "HARDEST" },
+                  { id: "lvl_asc", label: "EASIEST" },
+                  ...(hasCleared ? ([{ id: "unsent", label: "UNSENT" }] as const) : []),
+                ] as const
+              ).map((opt) => {
+                const active = sortMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setSortMode(opt.id)}
+                    className={cn(
+                      "min-h-[40px] px-3 rounded-lg font-mono text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer",
+                      active
+                        ? "bg-purple-600 text-white"
+                        : theme === "dark"
+                          ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                          : "text-zinc-600 hover:text-zinc-950 hover:bg-black/[0.05]",
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {/* Challenge Rows */}
           <div
             ref={scrollRef}
@@ -118,7 +182,12 @@ export const StackedSpotPicker = React.memo(
               theme === "dark" ? "divide-white/[0.06]" : "divide-black/[0.06]",
             )}
           >
-            {challenges.map((c) => {
+            {displayedChallenges.length === 0 ? (
+              <div className="p-6 text-center text-xs font-mono uppercase opacity-65">
+                All challenges at this spot cleared!
+              </div>
+            ) : (
+              displayedChallenges.map((c) => {
               const upper = (c.name || "").toUpperCase();
               const lvl = Math.round(getSkillRating(c));
               const tier = getSkillTierConfig(lvl);
@@ -208,7 +277,8 @@ export const StackedSpotPicker = React.memo(
                   )}
                 </div>
               );
-            })}
+              })
+            )}
           </div>
         </div>
       </div>

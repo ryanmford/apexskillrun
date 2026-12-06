@@ -7,6 +7,8 @@ import {
   Copy,
   ExternalLink,
   Loader2,
+  Minus,
+  Plus,
   SlidersHorizontal,
   Sparkles,
   Video,
@@ -397,10 +399,14 @@ export function SubmitChallengeForm({
             />
           </div>
           <div>
-            <label className={labelCls}>Division</label>
+            <span id="asr-set-division-label" className={labelCls}>
+              Division
+            </span>
             <div
+              role="radiogroup"
+              aria-labelledby="asr-set-division-label"
               className={cn(
-                "grid grid-cols-2 gap-1 p-1 rounded-xl border min-h-[44px]",
+                "grid grid-cols-2 gap-1 p-1 rounded-xl border min-h-[46px]",
                 !firstSenderDivision
                   ? "border-purple-500/50 bg-purple-500/[0.05]"
                   : isDark
@@ -412,12 +418,14 @@ export function SubmitChallengeForm({
                 <button
                   key={div}
                   type="button"
+                  role="radio"
+                  aria-checked={firstSenderDivision === div}
                   onClick={() => {
                     onFirstSenderDivisionChange(div);
                     onStepHintChange(null);
                   }}
                   className={cn(
-                    "rounded-lg font-mono text-[11px] font-black uppercase cursor-pointer transition-colors",
+                    "min-h-[44px] rounded-lg font-mono text-xs font-black uppercase cursor-pointer transition-colors",
                     firstSenderDivision === div
                       ? "bg-purple-600 text-white"
                       : "opacity-70 hover:opacity-100",
@@ -561,7 +569,7 @@ export function SubmitChallengeForm({
             />
           </div>
 
-          {/* Tier Quick-Tap Buttons + Fine-Tune Slider */}
+          {/* Tier Quick-Tap Buttons + Fine-Tune Slider & Steppers */}
           <div
             className={cn(
               "rounded-xl border p-3.5 space-y-3 transition-colors",
@@ -569,15 +577,15 @@ export function SubmitChallengeForm({
             )}
           >
             <div className="flex items-center justify-between gap-2">
-              <label
-                htmlFor="asr-set-lvl"
+              <span
+                id="asr-set-lvl-label"
                 className={cn(
                   "text-xs font-display font-black uppercase tracking-[0.12em]",
                   isDark ? "text-zinc-300" : "text-zinc-700",
                 )}
               >
                 Estimated Difficulty (Level)
-              </label>
+              </span>
               {proposedLvl !== null && proposedTier ? (
                 <span className="font-mono text-xs font-black tabular-nums">
                   LVL {proposedLvl} · {proposedTier.tierName}
@@ -589,13 +597,19 @@ export function SubmitChallengeForm({
               )}
             </div>
 
-            <div className="grid grid-cols-5 gap-1">
+            <div
+              role="radiogroup"
+              aria-labelledby="asr-set-lvl-label"
+              className="grid grid-cols-5 gap-1"
+            >
               {LEVEL_TIER_PRESETS.map((tier) => {
                 const isSelected = Boolean(proposedTier && proposedTier.tierName === tier.label);
                 return (
                   <button
                     key={tier.label}
                     type="button"
+                    role="radio"
+                    aria-checked={isSelected}
                     onClick={() => onProposedLvlChange(tier.midpoint)}
                     className={cn(
                       "min-h-[46px] rounded-lg border px-1 py-1 flex flex-col items-center justify-center leading-tight cursor-pointer transition-colors",
@@ -617,19 +631,49 @@ export function SubmitChallengeForm({
               })}
             </div>
 
-            <input
-              id="asr-set-lvl"
-              type="range"
-              min={1}
-              max={100}
-              step={1}
-              value={proposedLvl ?? 50}
-              onChange={(e) => onProposedLvlChange(Number(e.target.value))}
-              className={cn(
-                "w-full accent-purple-600 cursor-pointer",
-                proposedLvl === null && "opacity-65",
-              )}
-            />
+            {proposedLvl !== null && (
+              <div className="flex items-center gap-2.5 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => onProposedLvlChange(Math.max(1, proposedLvl - 1))}
+                  disabled={proposedLvl <= 1}
+                  aria-label="Decrease level by 1"
+                  className={cn(
+                    "min-w-[44px] min-h-[44px] rounded-xl border flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed",
+                    isDark
+                      ? "border-white/[0.14] text-zinc-200 hover:bg-white/[0.07]"
+                      : "border-black/[0.14] text-zinc-800 hover:bg-black/[0.05]",
+                  )}
+                >
+                  <Minus size={16} strokeWidth={2.5} />
+                </button>
+                <input
+                  id="asr-set-lvl"
+                  type="range"
+                  min={1}
+                  max={100}
+                  step={1}
+                  value={proposedLvl}
+                  aria-label="Fine-tune level from 1 to 100"
+                  onChange={(e) => onProposedLvlChange(Number(e.target.value))}
+                  className="flex-1 accent-purple-600 cursor-pointer h-6"
+                />
+                <button
+                  type="button"
+                  onClick={() => onProposedLvlChange(Math.min(100, proposedLvl + 1))}
+                  disabled={proposedLvl >= 100}
+                  aria-label="Increase level by 1"
+                  className={cn(
+                    "min-w-[44px] min-h-[44px] rounded-xl border flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed",
+                    isDark
+                      ? "border-white/[0.14] text-zinc-200 hover:bg-white/[0.07]"
+                      : "border-black/[0.14] text-zinc-800 hover:bg-black/[0.05]",
+                  )}
+                >
+                  <Plus size={16} strokeWidth={2.5} />
+                </button>
+              </div>
+            )}
 
             <p className={cn("text-xs leading-snug", bodyTextCls)}>
               {proposedTierPreset ? (
@@ -637,10 +681,11 @@ export function SubmitChallengeForm({
                   <strong className={isDark ? "text-zinc-200" : "text-zinc-900"}>
                     {proposedTierPreset.label}:
                   </strong>{" "}
-                  {proposedTierPreset.desc}. Just your best guess — admins confirm the final Level.
+                  {proposedTierPreset.desc}. Use − / + or slide to fine-tune — admins confirm the
+                  final Level.
                 </>
               ) : (
-                "Tap a difficulty tier above or drag the slider — admins confirm the final Level."
+                "Tap one of the 5 tiers above to pick a starting Level — admins confirm the final rating."
               )}
             </p>
           </div>

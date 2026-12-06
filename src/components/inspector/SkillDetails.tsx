@@ -781,7 +781,7 @@ export const SkillDetails = React.memo(
                     {distanceFromUserKm.toFixed(2)} KM
                   </span>
                 )}
-                <div className="inline-flex items-center gap-1 ml-auto shrink-0">
+                <div className="inline-flex items-center gap-1.5 ml-auto shrink-0">
                   {destinationParam && (
                     <button
                       type="button"
@@ -789,7 +789,7 @@ export const SkillDetails = React.memo(
                       title={`Copy GPS coordinates (${destinationParam})`}
                       aria-label="Copy GPS coordinates"
                       className={cn(
-                        "min-h-[32px] px-2 rounded-lg border inline-flex items-center gap-1 text-[10px] font-mono font-black uppercase transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                        "min-h-[44px] -my-1 px-3 rounded-xl border inline-flex items-center gap-1.5 text-[11px] font-mono font-black uppercase transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                         coordsCopied
                           ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-500"
                           : isDark
@@ -797,7 +797,7 @@ export const SkillDetails = React.memo(
                             : "bg-zinc-100 border-black/10 text-zinc-700 hover:text-black",
                       )}
                     >
-                      {coordsCopied ? <Check size={11} /> : <Copy size={11} />}
+                      {coordsCopied ? <Check size={12} /> : <Copy size={12} />}
                       <span>{coordsCopied ? "COPIED" : "GPS"}</span>
                     </button>
                   )}
@@ -806,13 +806,13 @@ export const SkillDetails = React.memo(
                     onClick={handleViewOnMap}
                     aria-label="View challenge on map"
                     className={cn(
-                      "min-h-[32px] px-2 rounded-lg border inline-flex items-center gap-1 text-[10px] font-mono font-black uppercase transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                      "min-h-[44px] -my-1 px-3 rounded-xl border inline-flex items-center gap-1.5 text-[11px] font-mono font-black uppercase transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                       isDark
                         ? "bg-zinc-900 border-white/10 text-zinc-300 hover:text-white"
                         : "bg-zinc-100 border-black/10 text-zinc-700 hover:text-black",
                     )}
                   >
-                    <MapIcon size={11} />
+                    <MapIcon size={12} />
                     <span>MAP</span>
                   </button>
                 </div>
@@ -825,7 +825,7 @@ export const SkillDetails = React.memo(
                     onClick={handleFilterMapByTier}
                     title={`Filter map to ${tierCfg.label} challenges`}
                     className={cn(
-                      "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                      "min-h-[44px] -my-1 inline-flex items-center gap-1.5 px-3 rounded-full border text-[11px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                       isDark ? tierCfg.badgeDarkCls : tierCfg.badgeLightCls,
                     )}
                   >
@@ -989,7 +989,7 @@ export const SkillDetails = React.memo(
             options={[
               {
                 value: "leaderboards",
-                label: `LEADERBOARDS (${divisionSendCount})`,
+                label: `SENDS (${divisionSendCount})`,
               },
               { value: "info", label: "INFO" },
             ]}

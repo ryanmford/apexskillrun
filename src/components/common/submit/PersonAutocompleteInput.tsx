@@ -101,6 +101,7 @@ export function PersonAutocompleteInput({
 
   const hasClear = showClear && value.trim().length > 0;
   const showDropdown = open && matches.length > 0;
+  const listboxId = `${id}-listbox`;
 
   return (
     <div className="relative">
@@ -111,6 +112,10 @@ export function PersonAutocompleteInput({
           type="text"
           role="combobox"
           aria-expanded={showDropdown}
+          aria-controls={showDropdown ? listboxId : undefined}
+          aria-activedescendant={
+            showDropdown && activeIndex >= 0 ? `${id}-opt-${activeIndex}` : undefined
+          }
           aria-autocomplete="list"
           value={value}
           onFocus={() => setOpen(true)}
@@ -163,6 +168,7 @@ export function PersonAutocompleteInput({
 
       {showDropdown && (
         <div
+          id={listboxId}
           role="listbox"
           className={cn(
             "mt-1 rounded-xl border divide-y overflow-hidden",
@@ -174,6 +180,7 @@ export function PersonAutocompleteInput({
           {matches.map((p, idx) => (
             <button
               key={p.key}
+              id={`${id}-opt-${idx}`}
               type="button"
               role="option"
               aria-selected={idx === activeIndex}
