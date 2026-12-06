@@ -163,7 +163,10 @@ export function ASRSubmitModal() {
   const [coordsInput, setCoordsInput] = useState("");
   const [coordsFromVideoMeta, setCoordsFromVideoMeta] = useState(false);
   const [isLocatingGps, setIsLocatingGps] = useState(false);
+  const [isReverseGeocoding, setIsReverseGeocoding] = useState(false);
+  const [geoAutoFillVersion, setGeoAutoFillVersion] = useState(0);
   const [geoMessage, setGeoMessage] = useState<string | null>(null);
+  const reverseGeoSeqRef = useRef(0);
   const [city, setCity] = useState("");
   const [stateProv, setStateProv] = useState("");
   const [country, setCountry] = useState("");
@@ -298,19 +301,44 @@ export function ASRSubmitModal() {
   }, []);
 
   const applyCoordsAndGeocode = useCallback(
-    async (lat: number, lng: number, fromVideoMeta = false) => {
+    async (
+      lat: number,
+      lng: number,
+      opts?: boolean | { fromVideoMeta?: boolean; accuracyMeters?: number | null },
+    ) => {
+      const fromVideoMeta = typeof opts === "boolean" ? opts : Boolean(opts?.fromVideoMeta);
+      const accuracyMeters =
+        typeof opts === "object" && opts && typeof opts.accuracyMeters === "number" && Number.isFinite(opts.accuracyMeters)
+          ? Math.round(opts.accuracyMeters)
+          : null;
+
+      const reqSeq = ++reverseGeoSeqRef.current;
       const formatted = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
       setCoordsInput(formatted);
       setCoordsFromVideoMeta(fromVideoMeta);
+      setIsReverseGeocoding(true);
       setGeoMessage("Pin locked. Looking up city...");
+
       const geo = await reverseGeocodeMapbox(lat, lng);
+      if (reqSeq !== reverseGeoSeqRef.current) return;
+      setIsReverseGeocoding(false);
+
       if (geo) {
-        if (geo.city) setCity(geo.city);
-        if (geo.state) setStateProv(geo.state);
-        if (geo.country) setCountry(geo.country);
-        setGeoMessage(
-          `Locked ${[geo.city, geo.state, geo.country].filter(Boolean).join(", ") || formatted}.`,
-        );
+        // Always overwrite all three fields on a fresh geocode so stale state/country from an earlier spot never lingers
+        setCity(geo.city);
+        setStateProv(geo.state);
+        setCountry(geo.country);
+        setGeoAutoFillVersion((v) => v + 1);
+        const locLabel = [geo.city, geo.state, geo.country].filter(Boolean).join(", ") || formatted;
+        if (accuracyMeters !== null && accuracyMeters > 30) {
+          setGeoMessage(
+            `Locked ${locLabel} (±${accuracyMeters}m GPS) — tap Adjust Pin to drag onto the exact takeoff.`,
+          );
+        } else if (accuracyMeters !== null && accuracyMeters > 0) {
+          setGeoMessage(`Locked ${locLabel} (±${accuracyMeters}m GPS).`);
+        } else {
+          setGeoMessage(`Locked ${locLabel}.`);
+        }
       } else {
         setGeoMessage("Pin locked. Enter city & country below.");
       }
@@ -1107,29 +1135,56 @@ export function ASRSubmitModal() {
       return;
     }
     setIsLocatingGps(true);
-    setGeoMessage(null);
+    setGeoMessage("Getting your GPS location...");
+
+    const onSuccess = async (pos: GeolocationPosition) => {
+      setIsLocatingGps(false);
+      setUserLocation([pos.coords.latitude, pos.coords.longitude]);
+      setUserLocationAccuracy(pos.coords.accuracy || null);
+      await applyCoordsAndGeocode(pos.coords.latitude, pos.coords.longitude, {
+        accuracyMeters: pos.coords.accuracy,
+      });
+    };
+
+    const onFinalError = (err: GeolocationPositionError) => {
+      setIsLocatingGps(false);
+      setGeoMessage(
+        err.code === 1
+          ? "Location access denied. Search the spot or drop a pin on the map."
+          : "Couldn't get a GPS fix right now. Search the spot or drop a pin on the map.",
+      );
+    };
+
     navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        setIsLocatingGps(false);
-        setUserLocation([pos.coords.latitude, pos.coords.longitude]);
-        setUserLocationAccuracy(pos.coords.accuracy || null);
-        await applyCoordsAndGeocode(pos.coords.latitude, pos.coords.longitude);
-      },
-      () => {
-        setIsLocatingGps(false);
-        setGeoMessage("Location access denied. Search the spot or drop a pin on the map.");
+      (pos) => void onSuccess(pos),
+      (err) => {
+        // If high-accuracy GPS times out or is unavailable (common indoors/desktop), retry once with standard accuracy
+        if (err.code !== 1) {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => void onSuccess(pos),
+            onFinalError,
+            { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 },
+          );
+          return;
+        }
+        onFinalError(err);
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 },
     );
   };
 
   const handleSelectGeocodedPlace = (place: PlaceSearchResult) => {
+    reverseGeoSeqRef.current++;
+    setIsReverseGeocoding(false);
     const formatted = `${place.lat.toFixed(6)}, ${place.lng.toFixed(6)}`;
     setCoordsInput(formatted);
     setCoordsFromVideoMeta(false);
-    if (place.city) setCity(place.city);
-    if (place.state) setStateProv(place.state);
-    if (place.country) setCountry(place.country);
+    if (place.city || place.country) {
+      setCity(place.city);
+      setStateProv(place.state);
+      setCountry(place.country);
+      setGeoAutoFillVersion((v) => v + 1);
+    }
     setGeoMessage("Pin placed. Drag it on the map to fine-tune the exact obstacle.");
   };
 
@@ -1749,6 +1804,10 @@ export function ASRSubmitModal() {
       );
       return;
     }
+    const normLoc = normalizeLocationFields({ city, state: stateProv, country });
+    setCity(normLoc.city);
+    setStateProv(normLoc.state);
+    setCountry(normLoc.country);
     setChallengeStepHint(null);
     setChallengeStep(3);
   };
@@ -2445,6 +2504,8 @@ export function ASRSubmitModal() {
             userLocation={userLocation}
             onUseCurrentGps={handleUseCurrentGps}
             isLocatingGps={isLocatingGps}
+            isReverseGeocoding={isReverseGeocoding}
+            geoAutoFillVersion={geoAutoFillVersion}
             geoMessage={geoMessage}
             onGeoMessage={setGeoMessage}
             nearbyChallenges={nearbyPinMarkers}

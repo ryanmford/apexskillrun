@@ -52,6 +52,8 @@ interface SubmitChallengeFormProps {
   userLocation: [number, number] | null;
   onUseCurrentGps: () => void;
   isLocatingGps: boolean;
+  isReverseGeocoding?: boolean;
+  geoAutoFillVersion?: number;
   geoMessage: string | null;
   onGeoMessage: (msg: string | null) => void;
   nearbyChallenges: NearbyPinMarker[];
@@ -128,6 +130,8 @@ export function SubmitChallengeForm({
   userLocation,
   onUseCurrentGps,
   isLocatingGps,
+  isReverseGeocoding = false,
+  geoAutoFillVersion = 0,
   geoMessage,
   onGeoMessage,
   nearbyChallenges,
@@ -511,6 +515,8 @@ export function SubmitChallengeForm({
             userLocation={userLocation}
             onUseCurrentGps={onUseCurrentGps}
             isLocatingGps={isLocatingGps}
+            isReverseGeocoding={isReverseGeocoding}
+            geoAutoFillVersion={geoAutoFillVersion}
             geoMessage={geoMessage}
             onGeoMessage={onGeoMessage}
             nearbyChallenges={nearbyChallenges}
@@ -529,7 +535,7 @@ export function SubmitChallengeForm({
                 surfaceCls,
               )}
             >
-              <span className="opacity-70">Suggested Name</span>
+              <span className="opacity-70">Next City Name</span>
               <span className="font-display font-black uppercase text-purple-500">
                 {provisionalChallengeName}
               </span>

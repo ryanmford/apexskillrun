@@ -35,6 +35,7 @@ import {
 } from "../video-metadata";
 import { processLiveFeedData, processSetListData } from "../asr-data";
 import { hydrateSnapshot, serializeDirectorySnapshot } from "../asr-snapshot";
+import { parseMapboxReverseFeatures } from "../../components/common/submit/types";
 import type { ASRDataContext, PlayerProfile, SkillData } from "../../types";
 
 describe("submission-utils validation & security helpers", () => {
@@ -180,6 +181,51 @@ describe("submission-utils validation & security helpers", () => {
       city: "McLean",
       state: "Virginia",
       country: "UK",
+    });
+
+    // Mapbox v5 reverse-geocode feature parser: prioritizes place over locality/ward
+    expect(
+      parseMapboxReverseFeatures([
+        {
+          place_type: ["place"],
+          text: "Seattle",
+          context: [
+            { id: "region.66796", text: "Washington" },
+            { id: "country.8940", text: "United States" },
+          ],
+        },
+        { place_type: ["region"], text: "Washington" },
+        { place_type: ["country"], text: "United States" },
+      ]),
+    ).toEqual({
+      city: "Seattle",
+      state: "Washington",
+      country: "USA",
+    });
+
+    expect(
+      parseMapboxReverseFeatures([
+        { place_type: ["locality"], text: "Westminster" },
+        { place_type: ["place"], text: "London" },
+        { place_type: ["region"], text: "England" },
+        { place_type: ["country"], text: "United Kingdom" },
+      ]),
+    ).toEqual({
+      city: "London",
+      state: "England",
+      country: "UK",
+    });
+
+    expect(
+      parseMapboxReverseFeatures([
+        { place_type: ["locality"], text: "Small Village" },
+        { place_type: ["region"], text: "Colorado" },
+        { place_type: ["country"], text: "United States" },
+      ]),
+    ).toEqual({
+      city: "Small Village",
+      state: "Colorado",
+      country: "USA",
     });
   });
 

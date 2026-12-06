@@ -118,6 +118,49 @@ export function rankTextMatch(rawLabel: string, normQuery: string): number {
   return 3;
 }
 
+export interface MapboxGeocodeFeature {
+  id?: string;
+  text?: string;
+  place_name?: string;
+  center?: [number, number];
+  place_type?: string[];
+  context?: Array<{ id?: string; text?: string }>;
+}
+
+/**
+ * Extracts normalized { city, state, country } from Mapbox Geocoding v5 features.
+ * Prioritizes `place` (e.g., Tokyo, London, Seattle) over `locality` (ward/borough)
+ * while still falling back to `locality` for unincorporated towns.
+ */
+export function parseMapboxReverseFeatures(
+  features: MapboxGeocodeFeature[],
+): { city: string; state: string; country: string } | null {
+  let placeCity = "";
+  let localityCity = "";
+  let state = "";
+  let country = "";
+
+  for (const f of features) {
+    const types = f.place_type || [];
+    if (!placeCity && types.includes("place") && f.text) placeCity = f.text;
+    if (!localityCity && types.includes("locality") && f.text) localityCity = f.text;
+    if (!state && types.includes("region") && f.text) state = f.text;
+    if (!country && types.includes("country") && f.text) country = f.text;
+
+    for (const ctx of f.context || []) {
+      const cid = ctx.id || "";
+      if (!placeCity && cid.startsWith("place.") && ctx.text) placeCity = ctx.text;
+      if (!localityCity && cid.startsWith("locality.") && ctx.text) localityCity = ctx.text;
+      if (!state && cid.startsWith("region.") && ctx.text) state = ctx.text;
+      if (!country && cid.startsWith("country.") && ctx.text) country = ctx.text;
+    }
+  }
+
+  const city = placeCity || localityCity;
+  if (!city && !country) return null;
+  return normalizeLocationFields({ city, state, country });
+}
+
 export async function reverseGeocodeMapbox(
   lat: number,
   lng: number,
@@ -125,35 +168,13 @@ export async function reverseGeocodeMapbox(
   try {
     const token = getMapboxAccessToken();
     if (!token) return null;
-    const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${lng.toFixed(6)},${lat.toFixed(6)}.json?types=place,locality,region,country&limit=5&access_token=${encodeURIComponent(token)}`;
+    // NOTE: Mapbox Geocoding v5 rejects `limit` when multiple `types` are passed (HTTP 422).
+    // Omitting `limit` returns one matching feature per requested type in hierarchy order.
+    const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${lng.toFixed(6)},${lat.toFixed(6)}.json?types=place,locality,region,country&language=en&access_token=${encodeURIComponent(token)}`;
     const resp = await fetch(url, { signal: createTimeoutSignal(6000) });
     if (!resp.ok) return null;
-    const json = (await resp.json()) as {
-      features?: Array<{
-        id?: string;
-        text?: string;
-        place_type?: string[];
-        context?: Array<{ id?: string; text?: string }>;
-      }>;
-    };
-    const features = json.features || [];
-    let city = "";
-    let state = "";
-    let country = "";
-    for (const f of features) {
-      const types = f.place_type || [];
-      if (!city && (types.includes("place") || types.includes("locality")) && f.text) city = f.text;
-      if (!state && types.includes("region") && f.text) state = f.text;
-      if (!country && types.includes("country") && f.text) country = f.text;
-      for (const ctx of f.context || []) {
-        const cid = ctx.id || "";
-        if (!city && cid.startsWith("place.") && ctx.text) city = ctx.text;
-        if (!state && cid.startsWith("region.") && ctx.text) state = ctx.text;
-        if (!country && cid.startsWith("country.") && ctx.text) country = ctx.text;
-      }
-    }
-    if (!city && !country) return null;
-    return normalizeLocationFields({ city, state, country });
+    const json = (await resp.json()) as { features?: MapboxGeocodeFeature[] };
+    return parseMapboxReverseFeatures(json.features || []);
   } catch {
     return null;
   }
@@ -172,42 +193,24 @@ export async function forwardGeocodeMapbox(
     const proxParam = proximity
       ? `&proximity=${proximity[1].toFixed(4)},${proximity[0].toFixed(4)}`
       : "";
-    const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(clean)}.json?limit=5&types=poi,address,neighborhood,locality,place${proxParam}&access_token=${encodeURIComponent(token)}`;
+    const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(clean)}.json?limit=5&types=poi,address,neighborhood,locality,place&language=en${proxParam}&access_token=${encodeURIComponent(token)}`;
     const resp = await fetch(url, { signal: externalSignal ?? createTimeoutSignal(6000) });
     if (!resp.ok) return [];
-    const json = (await resp.json()) as {
-      features?: Array<{
-        id?: string;
-        text?: string;
-        place_name?: string;
-        center?: [number, number];
-        place_type?: string[];
-        context?: Array<{ id?: string; text?: string }>;
-      }>;
-    };
+    const json = (await resp.json()) as { features?: MapboxGeocodeFeature[] };
     const out: PlaceSearchResult[] = [];
     for (const f of json.features || []) {
       if (!f.center || f.center.length < 2) continue;
       const [lng, lat] = f.center;
-      let city = f.place_type?.includes("place") ? f.text || "" : "";
-      let state = "";
-      let country = "";
-      for (const ctx of f.context || []) {
-        const cid = ctx.id || "";
-        if (!city && cid.startsWith("place.") && ctx.text) city = ctx.text;
-        if (!state && cid.startsWith("region.") && ctx.text) state = ctx.text;
-        if (!country && cid.startsWith("country.") && ctx.text) country = ctx.text;
-      }
-      const normalized = normalizeLocationFields({ city, state, country });
+      const parsed = parseMapboxReverseFeatures([f]);
       out.push({
         id: f.id || `${lat},${lng}`,
         name: f.text || f.place_name || clean,
         placeName: f.place_name || f.text || clean,
         lat,
         lng,
-        city: normalized.city,
-        state: normalized.state,
-        country: normalized.country,
+        city: parsed?.city || "",
+        state: parsed?.state || "",
+        country: parsed?.country || "",
       });
     }
     return out;

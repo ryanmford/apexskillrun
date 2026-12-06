@@ -23,9 +23,11 @@ import {
   extractFirstUrlFromText,
   getSubmitApiUrl,
   isStaticDeployWithoutApi,
+  normalizeLocationFields,
   parseAndFormatCoordinates,
 } from "../../../lib/submission-utils";
 import {
+  computeDistanceKm,
   forwardGeocodeMapbox,
   type NearbyPinMarker,
   type PlaceSearchResult,
@@ -45,6 +47,8 @@ interface SpotPinPickerProps {
   userLocation: [number, number] | null;
   onUseCurrentGps: () => void;
   isLocatingGps: boolean;
+  isReverseGeocoding?: boolean;
+  geoAutoFillVersion?: number;
   geoMessage: string | null;
   onGeoMessage: (msg: string | null) => void;
   nearbyChallenges?: NearbyPinMarker[];
@@ -70,6 +74,8 @@ export function SpotPinPicker({
   userLocation,
   onUseCurrentGps,
   isLocatingGps,
+  isReverseGeocoding = false,
+  geoAutoFillVersion = 0,
   geoMessage,
   onGeoMessage,
   nearbyChallenges = [],
@@ -106,10 +112,37 @@ export function SpotPinPicker({
   const skipNextFlyToRef = useRef(false);
   const currentGlStyleRef = useRef<string>("");
   const coordsInputRef = useRef<HTMLInputElement | null>(null);
+  const lastGeocodedCoordsRef = useRef<string>("");
+  const lastSeenAutoFillRef = useRef<number>(geoAutoFillVersion);
   const onApplyRef = useRef(onApplyCoordsAndGeocode);
   onApplyRef.current = onApplyCoordsAndGeocode;
 
   const parsedCoords = useMemo(() => parseAndFormatCoordinates(coordsInput), [coordsInput]);
+
+  // Auto-collapse manual City/State/Country boxes ONLY when a fresh pin/GPS/search cleanly auto-fills them
+  useEffect(() => {
+    if (geoAutoFillVersion > 0 && geoAutoFillVersion !== lastSeenAutoFillRef.current) {
+      lastSeenAutoFillRef.current = geoAutoFillVersion;
+      setShowManualCityFields(false);
+      if (parsedCoords) {
+        lastGeocodedCoordsRef.current = parsedCoords.formatted;
+      }
+    }
+  }, [geoAutoFillVersion, parsedCoords]);
+
+  const closestExistingSpot = useMemo<{ name: string; lvl?: number; meters: number } | null>(() => {
+    if (!parsedCoords || nearbyChallenges.length === 0) return null;
+    let best: { name: string; lvl?: number; meters: number } | null = null;
+    for (const item of nearbyChallenges) {
+      const meters = Math.round(
+        computeDistanceKm(parsedCoords.lat, parsedCoords.lng, item.lat, item.lng) * 1000,
+      );
+      if (meters <= 25 && (!best || meters < best.meters)) {
+        best = { name: item.name, lvl: item.lvl, meters };
+      }
+    }
+    return best;
+  }, [parsedCoords, nearbyChallenges]);
 
   // Debounced forward geocoding with AbortController + sequence guard so stale responses never overwrite newer typing
   useEffect(() => {
@@ -432,7 +465,7 @@ export function SpotPinPicker({
             )}
           >
             {isLocatingGps ? <Loader2 size={15} className="animate-spin" /> : <Crosshair size={15} />}
-            <span>USE MY LOCATION</span>
+            <span>{isLocatingGps ? "LOCATING..." : "USE MY LOCATION"}</span>
           </button>
           <button
             type="button"
@@ -545,7 +578,34 @@ export function SpotPinPicker({
           </div>
         )}
 
-        {geoMessage && <p className={cn("text-[13px] leading-snug", bodyTextCls)}>{geoMessage}</p>}
+        {geoMessage && (
+          <p className={cn("text-[13px] leading-snug flex items-center gap-1.5", bodyTextCls)}>
+            {isReverseGeocoding && (
+              <Loader2 size={13} className="animate-spin text-purple-500 shrink-0" />
+            )}
+            <span>{geoMessage}</span>
+          </p>
+        )}
+
+        {closestExistingSpot && (
+          <div
+            role="status"
+            className={cn(
+              "rounded-xl border px-3 py-2 text-xs flex items-start gap-2",
+              isDark
+                ? "bg-amber-500/10 border-amber-500/35 text-amber-200"
+                : "bg-amber-50 border-amber-500/40 text-amber-950",
+            )}
+          >
+            <AlertCircle size={14} className="text-amber-500 shrink-0 mt-0.5" />
+            <span className="leading-snug">
+              Existing challenge {closestExistingSpot.meters}m away:{" "}
+              <strong className="font-display uppercase">{closestExistingSpot.name}</strong>
+              {closestExistingSpot.lvl ? ` (LVL ${Math.round(closestExistingSpot.lvl)})` : ""} — make
+              sure this is a new line.
+            </span>
+          </div>
+        )}
 
         {coordsFromVideoMeta && parsedCoords && (
           <div
@@ -674,7 +734,13 @@ export function SpotPinPicker({
               id="asr-set-city"
               type="text"
               value={city}
+              onFocus={() => setShowManualCityFields(true)}
               onChange={(e) => onCityChange(e.target.value)}
+              onBlur={() => {
+                if (city.trim()) {
+                  onCityChange(normalizeLocationFields({ city }).city);
+                }
+              }}
               placeholder="Denver"
               className={inputCls}
             />
@@ -687,7 +753,13 @@ export function SpotPinPicker({
               id="asr-set-state"
               type="text"
               value={stateProv}
+              onFocus={() => setShowManualCityFields(true)}
               onChange={(e) => onStateChange(e.target.value)}
+              onBlur={() => {
+                if (stateProv.trim()) {
+                  onStateChange(normalizeLocationFields({ state: stateProv }).state);
+                }
+              }}
               placeholder="Colorado"
               className={inputCls}
             />
@@ -700,7 +772,13 @@ export function SpotPinPicker({
               id="asr-set-country"
               type="text"
               value={country}
+              onFocus={() => setShowManualCityFields(true)}
               onChange={(e) => onCountryChange(e.target.value)}
+              onBlur={() => {
+                if (country.trim()) {
+                  onCountryChange(normalizeLocationFields({ country }).country);
+                }
+              }}
               placeholder="USA"
               className={inputCls}
             />
@@ -771,7 +849,8 @@ export function SpotPinPicker({
                     return;
                   }
                   const p = parseAndFormatCoordinates(trimmed);
-                  if (p && !city.trim()) {
+                  if (p && (p.formatted !== lastGeocodedCoordsRef.current || !city.trim())) {
+                    lastGeocodedCoordsRef.current = p.formatted;
                     void onApplyCoordsAndGeocode(p.lat, p.lng);
                   }
                 }}
