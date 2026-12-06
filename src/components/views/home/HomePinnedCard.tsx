@@ -1,10 +1,11 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Pin, ArrowLeftRight, Radar, ArrowUpRight, X } from "lucide-react";
 import { useAppStore } from "../../../store/useAppStore";
 import { useDataStore } from "../../../store/useDataStore";
 import { useAppNavigation } from "../../../hooks/useDerivedData";
 import {
+  fetchPlayerDetail,
   prefetchPlayerDetail,
   cancelPrefetchPlayerDetail,
 } from "../../../hooks/useASRData";
@@ -13,6 +14,7 @@ import {
   computeActivityStreaks,
   computeRatingUpgradeMetrics,
   getCombinedFlags,
+  matchesPlayerIdentity,
   normalizeName,
   slugify,
 } from "../../../lib/asr-utils";
@@ -38,14 +40,19 @@ export const HomePinnedCard = React.memo(
     const location = useLocation();
     const { navigateToEntity } = useAppNavigation();
 
+    useEffect(() => {
+      if (!pinnedPlayerKey || snapshotKind !== "directory") return;
+      const normKey = normalizeName(pinnedPlayerKey);
+      if (normKey && !hydratedPlayers[normKey]) {
+        fetchPlayerDetail(pinnedPlayerKey).catch(() => {});
+      }
+    }, [pinnedPlayerKey, snapshotKind, hydratedPlayers]);
+
     const pinnedData = useMemo(() => {
       if (!pinnedPlayerKey) return null;
       const all = [...(playerList_M_AT || []), ...(playerList_F_AT || [])];
       const player = all.find(
-        (p) =>
-          p &&
-          !p.isDivider &&
-          (p.pKey === pinnedPlayerKey || p.name === pinnedPlayerKey),
+        (p) => p && !p.isDivider && matchesPlayerIdentity(p, pinnedPlayerKey),
       );
       if (!player) return null;
 

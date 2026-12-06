@@ -221,29 +221,32 @@ export const ASRRankList = ({
       }
     };
 
-    let observer: IntersectionObserver | null = null;
-    try {
-      observer = new IntersectionObserver(
-        (entries) => {
-          if (entries[0]?.isIntersecting) {
-            loadMore();
-          }
-        },
-        {
-          root: isElement ? (container as HTMLElement) : null,
-          rootMargin: "350px 0px 350px 0px",
-          threshold: 0,
-        },
-      );
-      if (loaderRef.current) {
-        observer.observe(loaderRef.current);
+    if (typeof IntersectionObserver !== "undefined") {
+      try {
+        const observer = new IntersectionObserver(
+          (entries) => {
+            if (entries[0]?.isIntersecting) {
+              loadMore();
+            }
+          },
+          {
+            root: isElement ? (container as HTMLElement) : null,
+            rootMargin: "400px 0px 400px 0px",
+            threshold: 0,
+          },
+        );
+        if (loaderRef.current) {
+          observer.observe(loaderRef.current);
+        }
+        checkVisibility();
+        return () => observer.disconnect();
+      } catch {
+        // Fallback to passive scroll listener below
       }
-    } catch {
-      // Fallback to scroll listeners
     }
 
     let rafId: number | null = null;
-    const onScrollOrTouch = () => {
+    const onScrollFallback = () => {
       if (rafId !== null) return;
       rafId = requestAnimationFrame(() => {
         rafId = null;
@@ -251,26 +254,14 @@ export const ASRRankList = ({
       });
     };
 
-    container.addEventListener("scroll", onScrollOrTouch, { passive: true });
-    if (isElement) {
-      window.addEventListener("scroll", onScrollOrTouch, { passive: true });
-    }
-    window.addEventListener("resize", onScrollOrTouch, { passive: true });
-    container.addEventListener("touchmove", onScrollOrTouch, { passive: true });
-    container.addEventListener("touchend", onScrollOrTouch, { passive: true });
-
+    container.addEventListener("scroll", onScrollFallback, { passive: true });
+    window.addEventListener("resize", onScrollFallback, { passive: true });
     checkVisibility();
 
     return () => {
-      if (observer) observer.disconnect();
       if (rafId !== null) cancelAnimationFrame(rafId);
-      container.removeEventListener("scroll", onScrollOrTouch);
-      if (isElement) {
-        window.removeEventListener("scroll", onScrollOrTouch);
-      }
-      window.removeEventListener("resize", onScrollOrTouch);
-      container.removeEventListener("touchmove", onScrollOrTouch);
-      container.removeEventListener("touchend", onScrollOrTouch);
+      container.removeEventListener("scroll", onScrollFallback);
+      window.removeEventListener("resize", onScrollFallback);
     };
   }, [
     finalAthletes.length,

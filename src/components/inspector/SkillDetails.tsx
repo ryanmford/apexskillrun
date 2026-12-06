@@ -11,6 +11,9 @@ import {
   Clock,
   X,
   Map as MapIcon,
+  Bookmark,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import {
   cn,
@@ -28,6 +31,7 @@ import {
   buildApwEntityPath,
   buildSisterAppUrl,
   normalizeName,
+  matchesPlayerIdentity,
 } from "../../lib/asr-utils";
 import { extractPlayerClearedSkills } from "../../lib/asr-snapshot";
 import {
@@ -41,6 +45,7 @@ import { fetchChallengeDetail } from "../../hooks/useASRData";
 import { useOnlineStatus } from "../../hooks/useOnlineStatus";
 import { useAppStore } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
+import { useSessionQueueStore } from "../../store/useSessionQueueStore";
 import {
   ProfileHeader,
   ASRPatronPill,
@@ -125,7 +130,14 @@ export const SkillDetails = React.memo(
         (Boolean(dataContext.isDirectoryOnly || snapshotKind === "directory") &&
           !hydratedChallenges[cName]));
 
+    const isQueuedInSession = useSessionQueueStore((s) =>
+      cName ? s.queuedNames.includes(cName) : false,
+    );
+    const toggleSessionChallenge = useSessionQueueStore((s) => s.toggleChallenge);
+
     const [coordsCopied, setCoordsCopied] = useState(false);
+    const [notesExpanded, setNotesExpanded] = useState(false);
+    const [inlineDemoOpen, setInlineDemoOpen] = useState(false);
     const [localReceipts, setLocalReceipts] = useState<LocalSubmissionReceipt[]>(() =>
       loadLocalReceipts(),
     );
@@ -573,10 +585,7 @@ export const SkillDetails = React.memo(
       if (!pinnedPlayerKey) return null;
       const all = [...(playerList_M_AT || []), ...(playerList_F_AT || [])];
       const player = all.find(
-        (p: PlayerProfile) =>
-          p &&
-          !p.isDivider &&
-          (p.pKey === pinnedPlayerKey || p.name === pinnedPlayerKey),
+        (p: PlayerProfile) => p && !p.isDivider && matchesPlayerIdentity(p, pinnedPlayerKey),
       );
       if (!player) return null;
       const { cleared, scores } = extractPlayerClearedSkills(
@@ -650,6 +659,48 @@ export const SkillDetails = React.memo(
         location: formatLocation(meta),
       });
     };
+
+    const inlinePreviewMedia = useMemo(() => {
+      if (!rulesUrl) return null;
+      const raw = rulesUrl.trim();
+      if (/\.(mp4|webm|mov|m4v)(\?|#|$)/i.test(raw)) {
+        return { kind: "video" as const, src: raw };
+      }
+      const ytMatch = raw.match(
+        /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/,
+      );
+      if (ytMatch) {
+        return {
+          kind: "iframe" as const,
+          src: `https://www.youtube-nocookie.com/embed/${ytMatch[1]}?playsinline=1&rel=0`,
+        };
+      }
+      const driveMatch = raw.match(/drive\.google\.com\/file\/d\/([^/]+)/);
+      if (driveMatch) {
+        return {
+          kind: "iframe" as const,
+          src: `https://drive.google.com/file/d/${driveMatch[1]}/preview`,
+        };
+      }
+      return null;
+    }, [rulesUrl]);
+
+    const scoutingMetaParts = useMemo(() => {
+      const parts: string[] = [];
+      if (meta.type && meta.type.toUpperCase() !== "STANDARD") {
+        parts.push(meta.type.toUpperCase());
+      }
+      if (meta.textures) {
+        parts.push(String(meta.textures).toUpperCase());
+      }
+      const rawLeads = String(meta.leadSetters || meta.setter || "").trim();
+      if (rawLeads) {
+        parts.push(`SET BY ${rawLeads.toUpperCase()}`);
+      }
+      return parts;
+    }, [meta.type, meta.textures, meta.leadSetters, meta.setter]);
+
+    const cleanNotes = typeof meta.notes === "string" ? meta.notes.trim() : "";
 
     const hasPaidSponsor = Boolean(
       typeof meta.sponsorName === "string" && meta.sponsorName.trim(),
@@ -801,6 +852,37 @@ export const SkillDetails = React.memo(
                       <span>{coordsCopied ? "COPIED" : "GPS"}</span>
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (cName) toggleSessionChallenge(cName);
+                    }}
+                    aria-pressed={isQueuedInSession}
+                    aria-label={
+                      isQueuedInSession
+                        ? "Remove challenge from session queue"
+                        : "Add challenge to session queue"
+                    }
+                    title={
+                      isQueuedInSession
+                        ? "Queued in your outdoor session"
+                        : "Bookmark into today's session queue"
+                    }
+                    className={cn(
+                      "min-h-[44px] -my-1 px-3 rounded-xl border inline-flex items-center gap-1.5 text-[11px] font-mono font-black uppercase transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                      isQueuedInSession
+                        ? "bg-purple-500/15 border-purple-500/40 text-purple-400"
+                        : isDark
+                          ? "bg-zinc-900 border-white/10 text-zinc-300 hover:text-white"
+                          : "bg-zinc-100 border-black/10 text-zinc-700 hover:text-black",
+                    )}
+                  >
+                    <Bookmark
+                      size={12}
+                      className={cn(isQueuedInSession && "fill-current")}
+                    />
+                    <span>{isQueuedInSession ? "QUEUED" : "SESSION"}</span>
+                  </button>
                   <button
                     type="button"
                     onClick={handleViewOnMap}
@@ -999,6 +1081,97 @@ export const SkillDetails = React.memo(
         <div className="flex flex-col flex-1">
           {contentTab === "leaderboards" && (
             <InspectorTabContainer tight>
+              {(scoutingMetaParts.length > 0 || cleanNotes || inlinePreviewMedia) && (
+                <div
+                  className={cn(
+                    "pb-2.5 border-b flex flex-col gap-1.5",
+                    isDark ? "border-white/[0.07]" : "border-black/[0.07]",
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    {scoutingMetaParts.length > 0 ? (
+                      <p className="text-[11px] font-mono font-bold uppercase tracking-wider opacity-70 min-w-0">
+                        {scoutingMetaParts.join(" · ")}
+                      </p>
+                    ) : (
+                      <span className="text-[10px] font-mono font-bold uppercase tracking-widest opacity-55">
+                        SPOT RULES & DEMO
+                      </span>
+                    )}
+
+                    {inlinePreviewMedia && (
+                      <button
+                        type="button"
+                        onClick={() => setInlineDemoOpen((prev) => !prev)}
+                        aria-expanded={inlineDemoOpen}
+                        className={cn(
+                          "min-h-[32px] px-2.5 rounded-lg border inline-flex items-center gap-1 text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 shrink-0",
+                          inlineDemoOpen
+                            ? "bg-purple-600 border-purple-500 text-white"
+                            : isDark
+                              ? "bg-white/[0.04] border-white/10 text-zinc-300 hover:text-white"
+                              : "bg-black/[0.03] border-black/10 text-zinc-700 hover:text-black",
+                        )}
+                      >
+                        <Play size={10} className="fill-current" />
+                        <span>{inlineDemoOpen ? "HIDE CLIP" : "INLINE CLIP"}</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {cleanNotes && (
+                    <div className="flex flex-col items-start gap-1">
+                      <p
+                        className={cn(
+                          "text-xs leading-relaxed whitespace-pre-wrap",
+                          isDark ? "text-zinc-300" : "text-zinc-700",
+                          !notesExpanded && "line-clamp-2",
+                        )}
+                      >
+                        {cleanNotes}
+                      </p>
+                      {cleanNotes.length > 120 && (
+                        <button
+                          type="button"
+                          onClick={() => setNotesExpanded((prev) => !prev)}
+                          className="inline-flex items-center gap-0.5 text-[10px] font-mono font-black uppercase tracking-wider text-purple-500 hover:opacity-80 cursor-pointer outline-none"
+                        >
+                          <span>{notesExpanded ? "LESS" : "FULL RULES"}</span>
+                          {notesExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {inlineDemoOpen && inlinePreviewMedia && (
+                    <div
+                      className={cn(
+                        "mt-1 w-full aspect-video rounded-xl overflow-hidden border bg-black",
+                        isDark ? "border-white/10" : "border-black/10",
+                      )}
+                    >
+                      {inlinePreviewMedia.kind === "video" ? (
+                        <video
+                          src={inlinePreviewMedia.src}
+                          controls
+                          playsInline
+                          preload="metadata"
+                          className="w-full h-full object-contain bg-black"
+                        />
+                      ) : (
+                        <iframe
+                          src={inlinePreviewMedia.src}
+                          title={`${cName} inline demo`}
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                          allowFullScreen
+                          className="w-full h-full border-0"
+                        />
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <InspectorSegmentedControl
                   ariaLabel="Gender division"

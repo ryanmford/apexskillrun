@@ -393,13 +393,15 @@ function MainAppContent({
         )}
       />
 
-      {/* Global Noise Texture */}
-      <div
-        className={cn(
-          "fixed inset-0 pointer-events-none textured-surface transition-opacity duration-500",
-          theme === "dark" ? "opacity-[0.03] mix-blend-screen" : "opacity-[0.04] mix-blend-multiply",
-        )}
-      />
+      {/* Global Noise Texture (unmounted over full-bleed WebGL map; zero mix-blend-mode) */}
+      {view !== "challenges" && (
+        <div
+          className={cn(
+            "fixed inset-0 pointer-events-none textured-surface",
+            theme === "dark" ? "opacity-[0.045]" : "opacity-[0.035]",
+          )}
+        />
+      )}
 
       <a
         href="#main-content"
@@ -435,7 +437,13 @@ function MainAppContent({
           activeEntitySlug={inspectorData?.data?.name ? slugify(inspectorData.data.name) : null}
           activeEntityType={inspectorData?.type || null}
           activeEntityName={inspectorData?.data?.name || null}
-          hideTabs={view === "hof" || view === "setters" || view === "home"}
+          hideTabs={
+            view === "hof" ||
+            view === "setters" ||
+            view === "home" ||
+            (view === "rankings" &&
+              new URLSearchParams(backgroundLocation.search).get("mode") === "setters")
+          }
           isTransparent={view === "home"}
           overDarkHero={overDarkHero}
         />

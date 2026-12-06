@@ -44,6 +44,7 @@ interface ASRDataTableProps<T = Record<string, unknown>> {
   middleLabel?: React.ReactNode;
   showVideoColumn?: boolean;
   enableHoverSync?: boolean;
+  highlightItemKey?: string | null;
 }
 
 interface VirtualTableRowItem extends Record<string, unknown> {
@@ -78,6 +79,7 @@ interface MemoizedVirtualRowProps<T> {
   onItemClick?: (item: T) => void;
   onItemHover?: (item: T, isHovering: boolean) => void;
   activeSkillId?: string | null;
+  highlightItemKey?: string | null;
   measureElement: (node: Element | null) => void;
 }
 
@@ -95,6 +97,7 @@ const MemoizedVirtualRow = React.memo(
     onItemClick,
     onItemHover,
     activeSkillId,
+    highlightItemKey,
     measureElement,
   }: MemoizedVirtualRowProps<Record<string, unknown>>) => {
     const absoluteTransform = `translateY(${virtualRow.start}px)`;
@@ -214,10 +217,14 @@ const MemoizedVirtualRow = React.memo(
           onClick={handleClick}
           onHover={handleHover}
           isHighlighted={Boolean(
-            activeSkillId &&
+            (activeSkillId &&
               (item.id === activeSkillId ||
                 item.pKey === activeSkillId ||
-                item.name === activeSkillId),
+                item.name === activeSkillId)) ||
+              (highlightItemKey &&
+                (item.id === highlightItemKey ||
+                  item.pKey === highlightItemKey ||
+                  item.name === highlightItemKey)),
           )}
           showVideoIcon={showVideoColumn}
         />
@@ -247,6 +254,7 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
         showVideoColumn = false,
         scrollElementRef,
         enableHoverSync = false,
+        highlightItemKey = null,
       },
       ref,
     ) => {
@@ -566,6 +574,7 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
                     onItemClick={onItemClick}
                     onItemHover={handleItemHover}
                     activeSkillId={activeSkillId}
+                    highlightItemKey={highlightItemKey}
                     measureElement={virtualizer.measureElement}
                   />
                 );

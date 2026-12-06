@@ -22,6 +22,7 @@ import {
   parseCalendarDate,
   normalizeSocialUrl,
   pruneOrphanedDividers,
+  matchesPlayerIdentity,
 } from "../asr-utils";
 import { parseSafeDate, validateMinimumFeedIntegrity, calculateWofStats } from "../asr-data";
 import { computeAllState } from "../asr-data-compute";
@@ -313,6 +314,16 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
       expect(heroSource).toContain(`/${base}.mp4`);
       expect(heroSource).toContain(`/posters/${base}.webp`);
     }
+
+    for (const iconFile of [
+      "favicon-32x32.png",
+      "apple-touch-icon.png",
+      "pwa-192x192.png",
+      "pwa-512x512.png",
+      "pwa-maskable-512x512.png",
+    ]) {
+      expect(fs.existsSync(path.join(repoRoot, "public", iconFile))).toBe(true);
+    }
   });
 
   it("blocks degraded feeds and sharp count drops", () => {
@@ -430,10 +441,22 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
   it("folds special Latin & diacritics cleanly and resolves /challenges/evry-1 -> ÉVRY 1", () => {
     expect(foldSpecialLatin("søren østergaard")).toBe("soren ostergaard");
     expect(foldSpecialLatin("łukasz straße")).toBe("lukasz strasse");
+    expect(foldSpecialLatin("İsmail Çelik")).toBe("ismail Çelik");
+    expect(normalizeName("İsmail Çelik")).toBe("ismailcelik");
+    expect(createSlug("Guðmundur Þór")).toBe("gudmundur-thor");
     expect(createSlug("ÉVRY 1")).toBe("evry-1");
     expect(createSlug("Søren Østergaard")).toBe("soren-ostergaard");
     expect(createSlug("Łukasz Straße")).toBe("lukasz-strasse");
     expect(normalizeName("ÉVRY 1")).toBe(normalizeName("evry-1"));
+    expect(
+      matchesPlayerIdentity(
+        { name: "Søren Østergaard", pKey: "soren ostergaard" },
+        "soren-ostergaard",
+      ),
+    ).toBe(true);
+    expect(
+      matchesPlayerIdentity({ name: "İsmail Çelik", pKey: "ismailcelik" }, "İsmail Çelik"),
+    ).toBe(true);
 
     const evryChallenge = { name: "ÉVRY 1", points: 55, city: "Évry", country: "France" };
     const sorenPlayer = { name: "Søren Østergaard", pKey: "soren ostergaard", country: "Denmark" };

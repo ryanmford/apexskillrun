@@ -472,47 +472,74 @@ async function startServer() {
     }
   });
 
-  // Hardened Google Sheets CSV proxy (strict gid allowlist + rate limit)
+  // Short-TTL per-GID response cache + in-flight request coalescing for Google Sheets CSV proxy
+  const sheetProxyCache = new Map<string, { csv: string; expiresAt: number }>();
+  const sheetProxyInflight = new Map<string, Promise<string>>();
+  const SHEET_PROXY_TTL_MS = 20_000;
+
+  // Hardened Google Sheets CSV proxy (strict gid allowlist + rate limit + 20s coalesced cache)
   app.get("/api/proxy-sheet", async (req, res) => {
+    const gid = typeof req.query.gid === "string" ? req.query.gid.trim() : "";
+    if (!isValidSheetGid(gid) || !ALLOWED_SHEET_GIDS.has(gid)) {
+      return res.status(400).send("Invalid gid");
+    }
+
+    const now = Date.now();
+    const cached = sheetProxyCache.get(gid);
+    if (cached && cached.expiresAt > now) {
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Cache-Control", "public, max-age=60");
+      return res.send(cached.csv);
+    }
+
     const rl = proxyRateLimiter.allow(getClientIp(req));
     if (!rl.allowed) {
       res.setHeader("Retry-After", String(rl.retryAfterSec));
       return res.status(429).send("Rate limit exceeded");
     }
 
-    const gid = typeof req.query.gid === "string" ? req.query.gid.trim() : "";
-    if (!isValidSheetGid(gid) || !ALLOWED_SHEET_GIDS.has(gid)) {
-      return res.status(400).send("Invalid gid");
-    }
-
     const rawCb = typeof req.query.cb === "string" ? req.query.cb.trim() : "";
-    const safeCb = DIGITS_ONLY_REGEX.test(rawCb) ? rawCb : String(Date.now());
+    const safeCb = DIGITS_ONLY_REGEX.test(rawCb) ? rawCb : String(now);
 
     try {
-      const url = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:csv&gid=${encodeURIComponent(gid)}&cb=${safeCb}`;
+      let pending = sheetProxyInflight.get(gid);
+      if (!pending) {
+        pending = (async () => {
+          const url = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:csv&gid=${encodeURIComponent(gid)}&cb=${safeCb}`;
+          let response: Response | undefined;
+          let retries = 3;
+          while (retries > 0) {
+            response = await fetch(url, {
+              headers: {
+                "User-Agent":
+                  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+              },
+              signal: AbortSignal.timeout(12000),
+            });
+            if (response.ok) break;
+            retries--;
+            if (retries > 0) await new Promise((r) => setTimeout(r, 800));
+          }
 
-      let response: Response | undefined;
-      let retries = 3;
-      while (retries > 0) {
-        response = await fetch(url, {
-          headers: {
-            "User-Agent":
-              "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-          },
-          signal: AbortSignal.timeout(12000),
+          if (!response || !response.ok) {
+            const status = response ? response.status : "Unknown";
+            console.error(`Google Sheets final response: ${status}`);
+            throw new Error(`Google Sheets responded with ${status}`);
+          }
+
+          const csvText = await response.text();
+          sheetProxyCache.set(gid, {
+            csv: csvText,
+            expiresAt: Date.now() + SHEET_PROXY_TTL_MS,
+          });
+          return csvText;
+        })().finally(() => {
+          sheetProxyInflight.delete(gid);
         });
-        if (response.ok) break;
-        retries--;
-        if (retries > 0) await new Promise((r) => setTimeout(r, 800));
+        sheetProxyInflight.set(gid, pending);
       }
 
-      if (!response || !response.ok) {
-        const status = response ? response.status : "Unknown";
-        console.error(`Google Sheets final response: ${status}`);
-        throw new Error(`Google Sheets responded with ${status}`);
-      }
-
-      const data = await response.text();
+      const data = await pending;
       res.setHeader("Content-Type", "text/csv; charset=utf-8");
       res.setHeader("Cache-Control", "public, max-age=60");
       res.send(data);
@@ -1335,7 +1362,13 @@ async function startServer() {
   ): string => {
     const baseUrl = resolveBaseUrl(req);
     const canonicalUrl = `${baseUrl}${req.path === "/" ? "/" : req.path}`;
-    const ogImageUrl = `${baseUrl}/api/og.png?path=${encodeURIComponent(req.path)}&query=${encodeURIComponent(searchParams.toString())}`;
+    const ogParams = new URLSearchParams();
+    for (const key of ["mode", "eventType", "setter", "country", "city"]) {
+      const val = searchParams.get(key);
+      if (val) ogParams.set(key, val);
+    }
+    const cleanOgQuery = ogParams.toString();
+    const ogImageUrl = `${baseUrl}/api/og.png?path=${encodeURIComponent(req.path)}${cleanOgQuery ? `&query=${encodeURIComponent(cleanOgQuery)}` : ""}`;
     const ogType =
       meta.ogType === "player" || meta.ogType === "setter"
         ? "profile"

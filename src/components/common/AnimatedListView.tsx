@@ -3,9 +3,16 @@ import { useSearchParams, useLocation } from "react-router-dom";
 import { useDebounce } from "../../hooks/useDataHooks";
 import { PageHeader } from "../common/PageHeader";
 import { ASRSearchInput } from "./ASRSearchInput";
-import { ASRDataTable } from "../list/ASRDataTable";
+import { ASRDataTable, type ASRDataTableRef } from "../list/ASRDataTable";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { normalizeForSearch, pruneOrphanedDividers } from "../../lib/asr-utils";
+
+export interface AnimatedListViewHandle<T> {
+  scrollToMatch: (
+    predicate: (item: T) => boolean,
+    align?: "start" | "center" | "end" | "auto",
+  ) => boolean;
+}
 
 interface ListItemBase {
   isDivider?: boolean;
@@ -43,8 +50,10 @@ interface AnimatedListViewProps<T extends ListItemBase> {
   viewType?: "hairline" | "card" | "table";
   hideSubtitle?: boolean;
   hideTitle?: boolean;
-  categoryName?: "Players" | "Teams" | "Challenges";
+  categoryName?: "Players" | "Teams" | "Challenges" | "Setters";
   showVideoColumn?: boolean;
+  highlightItemKey?: string | null;
+  listRef?: React.Ref<AnimatedListViewHandle<T>>;
   children?: React.ReactNode | ((props: { searchedData: T[] }) => React.ReactNode);
 }
 
@@ -65,6 +74,8 @@ function AnimatedListViewInner<T extends ListItemBase>({
   hideSubtitle = false,
   hideTitle = false,
   showVideoColumn = false,
+  highlightItemKey = null,
+  listRef,
   children,
 }: AnimatedListViewProps<T>) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -106,6 +117,25 @@ function AnimatedListViewInner<T extends ListItemBase>({
     return pruneOrphanedDividers(rawMatches);
   }, [effectiveSearch, data]);
 
+  const tableRef = React.useRef<ASRDataTableRef>(null);
+  const searchedDataRef = React.useRef<T[]>(searchedData);
+  searchedDataRef.current = searchedData;
+
+  React.useImperativeHandle(
+    listRef,
+    () => ({
+      scrollToMatch: (predicate, align = "center") => {
+        const idx = searchedDataRef.current.findIndex(
+          (row) => row && !row.isDivider && predicate(row),
+        );
+        if (idx < 0) return false;
+        tableRef.current?.scrollToIndex(idx, align);
+        return true;
+      },
+    }),
+    [],
+  );
+
   return (
     <div className="flex flex-col flex-1 w-full max-w-5xl mx-auto">
       <PageHeader title={hideTitle ? undefined : title} theme={theme}>
@@ -133,6 +163,7 @@ function AnimatedListViewInner<T extends ListItemBase>({
       ) : (
         <ErrorBoundary fallbackMessage="Failed to render the data list.">
           <ASRDataTable
+            ref={tableRef}
             data={searchedData}
             isLoading={isLoading}
             viewType={viewType}
@@ -141,6 +172,7 @@ function AnimatedListViewInner<T extends ListItemBase>({
             columns={columns}
             hideSubtitle={hideSubtitle}
             showVideoColumn={showVideoColumn}
+            highlightItemKey={highlightItemKey}
           />
         </ErrorBoundary>
       )}

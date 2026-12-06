@@ -74,6 +74,26 @@ export default defineConfig(({ mode }) => {
               },
             },
             {
+              urlPattern: ({ url }) =>
+                /^\/api\/(?:players|challenges)\/[^/]+$/i.test(url.pathname) ||
+                /^\/data\/(?:players|challenges)\/[^/]+\.json$/i.test(url.pathname),
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'asr-entity-detail-cache',
+                expiration: { maxEntries: 160, maxAgeSeconds: 60 * 60 * 24 * 7 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+            {
+              urlPattern: ({ url }) => /\/posters\/[^/]+\.webp$/i.test(url.pathname),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'asr-posters-cache',
+                expiration: { maxEntries: 20, maxAgeSeconds: 60 * 60 * 24 * 30 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+            {
               urlPattern: /^https:\/\/api\.mapbox\.com\/.*/i,
               handler: 'CacheFirst',
               options: {

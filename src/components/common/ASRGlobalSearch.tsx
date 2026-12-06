@@ -25,7 +25,13 @@ import {
   prefetchChallengeDetail,
   cancelPrefetchChallengeDetail,
 } from "../../hooks/useASRData";
-import { cn, normalizeForSearch, getSkillRating, getSkillTierConfig } from "../../lib/asr-utils";
+import {
+  cn,
+  normalizeForSearch,
+  getSkillRating,
+  getSkillTierConfig,
+  matchesPlayerIdentity,
+} from "../../lib/asr-utils";
 import { buildSearchLocations } from "../../lib/asr-snapshot";
 import { PlayerProfile, SearchLocationItem } from "../../types";
 import { ASREmptyState } from "./ASREmptyState";
@@ -150,13 +156,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
 
   const pinnedPlayer = useMemo(() => {
     if (!pinnedPlayerKey) return null;
-    return (
-      allPlayers.find(
-        (p) =>
-          p.pKey === pinnedPlayerKey ||
-          normalizeForSearch(p.name) === normalizeForSearch(pinnedPlayerKey),
-      ) || null
-    );
+    return allPlayers.find((p) => matchesPlayerIdentity(p, pinnedPlayerKey)) || null;
   }, [pinnedPlayerKey, allPlayers]);
 
   const locationsList = useMemo<SearchLocationItem[]>(() => {
@@ -185,15 +185,20 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
     const trimmed = deferredQuery.trim();
     const out: CommandItem[] = [];
 
-    if (trimmed.length < 2) {
-      // 1. Pinned Player
+    if (trimmed.length < 1) {
+      // 1. Pinned Player + 1-Tap Unsent Upgrade Radar
       if (pinnedPlayer) {
+        const pKey = String(pinnedPlayer.pKey || pinnedPlayer.name || "");
         out.push({
-          id: `pinned-${pinnedPlayer.pKey || pinnedPlayer.name}`,
+          id: `pinned-${pKey}`,
           section: "Pinned Record",
           label: pinnedPlayer.name,
           meta: `${pinnedPlayer.rating ? Number(pinnedPlayer.rating).toFixed(2) : "0.00"} Rating · ${pinnedPlayer.challenges || 0} Challenges`,
           icon: <Pin size={15} className="text-purple-500" />,
+          onPrefetch: () => {
+            if (pKey) prefetchPlayerDetail(pKey);
+          },
+          onCancelPrefetch: cancelPrefetchPlayerDetail,
           onSelect: () =>
             selectEntity(
               "player",
@@ -205,6 +210,17 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
                 flag: pinnedPlayer.flag,
               },
             ),
+        });
+        out.push({
+          id: `pinned-radar-${pKey}`,
+          section: "Pinned Record",
+          label: "Scout Unsent Challenges on Map",
+          meta: `Filter map to ${pinnedPlayer.name}'s unsent challenges`,
+          icon: <Compass size={15} className="text-purple-500" />,
+          onSelect: () => {
+            handleClose();
+            navigate("/challenges?unsent=1");
+          },
         });
       }
 
@@ -286,11 +302,22 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
           id: "jump-rankings",
           section: "Quick Jumps",
           label: "Global Rankings",
-          meta: "Players, Setters, Gyms, Teams, Regions",
+          meta: "Players, Setters, Gyms, Teams",
           icon: <Users size={15} className="opacity-65" />,
           onSelect: () => {
             handleClose();
             navigate("/rankings");
+          },
+        },
+        {
+          id: "jump-setters",
+          section: "Quick Jumps",
+          label: "Challenge Setters",
+          meta: `${(settersList || []).filter((s) => !s.isDivider).length} credited setters by impact`,
+          icon: <Wrench size={15} className="opacity-65" />,
+          onSelect: () => {
+            handleClose();
+            navigate("/rankings?mode=setters");
           },
         },
         {
@@ -595,11 +622,18 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
 
   useEffect(() => {
     const activeItem = items[activeIndex];
-    activeItem?.onPrefetch?.();
-    if (!navViaKeyboardRef.current) return;
-    navViaKeyboardRef.current = false;
-    const activeEl = listRef.current?.querySelector<HTMLElement>(`[data-cmd-idx="${activeIndex}"]`);
-    activeEl?.scrollIntoView({ block: "nearest" });
+    const prefetchTimer = window.setTimeout(() => {
+      activeItem?.onPrefetch?.();
+    }, 120);
+    if (navViaKeyboardRef.current) {
+      navViaKeyboardRef.current = false;
+      const activeEl = listRef.current?.querySelector<HTMLElement>(`[data-cmd-idx="${activeIndex}"]`);
+      activeEl?.scrollIntoView({ block: "nearest" });
+    }
+    return () => {
+      window.clearTimeout(prefetchTimer);
+      activeItem?.onCancelPrefetch?.();
+    };
   }, [activeIndex, items]);
 
   // Group items by section while preserving flat index

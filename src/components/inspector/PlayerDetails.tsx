@@ -6,7 +6,6 @@ import {
   ShieldAlert,
   Building2,
   Users,
-  X,
   MapPin,
   ArrowUpRight,
   Pin,
@@ -46,12 +45,6 @@ import {
   SectionTitle,
   InspectorTabContainer,
 } from "./InspectorComponents";
-import { TokenChip, TrophyStand, FlatCard } from "./VaultComponents";
-import {
-  InteractiveCard,
-  InteractiveTrophy,
-  InteractiveToken,
-} from "./InteractiveCollectibles";
 import { ASRRankList } from "../list/ASRRankList";
 import { ASREmptyState } from "../common/ASREmptyState";
 import { ListSkeleton } from "../common/Skeletons";
@@ -62,7 +55,7 @@ import { ASRRatingSimulator } from "./ASRRatingSimulator";
 import { PlayerProfile, ASRDataContext } from "../../types";
 import { usePlayerDetailsData } from "../../hooks/useInspectorFormatting";
 
-type PlayerTab = "sends" | "sets" | "bio" | "vault";
+type PlayerTab = "sends" | "sets" | "bio";
 type PlayerDivision = "all-time" | "2026";
 type PlayerSortKey = "points" | "date";
 
@@ -74,13 +67,8 @@ interface PlayerDetailsProps {
   initialTab?: string;
 }
 
-const PLAYER_VALID_TABS: PlayerTab[] = ["sends", "sets", "vault", "bio"];
+const PLAYER_VALID_TABS: PlayerTab[] = ["sends", "sets", "bio"];
 const PLAYER_VALID_MODES: PlayerDivision[] = ["all-time", "2026"];
-
-type SelectedVaultItem =
-  | { type: "card"; item: React.ComponentProps<typeof InteractiveCard>["card"] }
-  | { type: "trophy"; item: React.ComponentProps<typeof InteractiveTrophy>["trophy"] }
-  | { type: "token"; item: React.ComponentProps<typeof InteractiveToken>["token"] };
 
 export const PlayerDetails = React.memo(
   ({
@@ -211,9 +199,6 @@ export const PlayerDetails = React.memo(
       );
     };
 
-    const [selectedItem, setSelectedItem] =
-      useState<SelectedVaultItem | null>(null);
-
     const scrollRef = React.useContext(ModalScrollContext);
     const scrollToTop = () => {
       if (scrollRef?.current && scrollRef.current.scrollTop > 150) {
@@ -232,8 +217,7 @@ export const PlayerDetails = React.memo(
       calculatedAvgLength,
       vitals,
       rankListRuns,
-      vaultItems,
-    } = usePlayerDetailsData(player, contentMode, dataContext);
+    } = usePlayerDetailsData(player, contentMode, dataContext, false);
 
     const displayName = meta?.name || player.name;
     const pSlug = slugify(displayName);
@@ -256,20 +240,8 @@ export const PlayerDetails = React.memo(
       const hasShoe = Boolean(rawShoe && rawShoe !== "-");
       return {
         model: hasShoe ? rawShoe : "SHOES UNKNOWN",
-        hasDetails: hasShoe,
       };
     }, [vitals.shoe]);
-
-    const affiliateLink = useMemo(() => {
-      const modelLower = (assignedShoe.model || "").toLowerCase();
-      if (
-        modelLower.includes("strike movement") ||
-        modelLower.includes("strike mvmnt")
-      ) {
-        return "https://strike-mvmnt.com/";
-      }
-      return `https://www.amazon.com/s?k=${encodeURIComponent(assignedShoe.model)}&tag=apexskillrun-20`;
-    }, [assignedShoe.model]);
 
     const matchesLocationFilter = React.useCallback(
       (item: Record<string, unknown>) => {
@@ -634,7 +606,7 @@ export const PlayerDetails = React.memo(
                 ariaLabel="Player sections"
                 theme={theme}
                 fullWidth
-                value={uiTab === "vault" ? "bio" : uiTab}
+                value={uiTab}
                 onChange={(t) => handleTabChange(t as PlayerTab)}
                 options={[
                   { value: "sends", label: "SENDS" },
@@ -874,61 +846,6 @@ export const PlayerDetails = React.memo(
                 </InspectorTabContainer>
               )}
 
-              {contentTab === "vault" && (
-                <InspectorTabContainer tight className="text-center">
-                  <div className="flex flex-col gap-4">
-                    <SectionTitle noPadding>TOKENS</SectionTitle>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {vaultItems.tokens.map((token) => (
-                        <TokenChip
-                          key={token.id}
-                          theme={theme}
-                          token={token}
-                          onClick={() =>
-                            Number(token.count) > 0 &&
-                            setSelectedItem({ type: "token", item: token })
-                          }
-                        />
-                      ))}
-                    </div>
-                  </div>
-
-                  {vaultItems.trophies.length > 0 && (
-                    <div className="flex flex-col gap-4 items-center">
-                      <SectionTitle noPadding>TROPHIES</SectionTitle>
-                      <div className="flex flex-wrap justify-center gap-4">
-                        {vaultItems.trophies.map((trophy) => (
-                          <TrophyStand
-                            key={trophy.id}
-                            trophy={trophy}
-                            theme={theme}
-                            onClick={() =>
-                              setSelectedItem({ type: "trophy", item: trophy })
-                            }
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="flex flex-col gap-4">
-                    <SectionTitle noPadding>CARDS</SectionTitle>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {vaultItems.cards.map((card) => (
-                        <FlatCard
-                          key={card.id}
-                          card={card}
-                          theme={theme}
-                          onClick={() =>
-                            setSelectedItem({ type: "card", item: card })
-                          }
-                        />
-                      ))}
-                    </div>
-                  </div>
-                </InspectorTabContainer>
-              )}
-
               {contentTab === "bio" && (
                 <InspectorTabContainer tight>
                   {/* Weekly activity locked to All-Time sends */}
@@ -1028,7 +945,7 @@ export const PlayerDetails = React.memo(
                     </div>
                   </div>
 
-                  {/* Footwear */}
+                  {/* Footwear (Strictly non-commercial plain text on personal profiles) */}
                   <div className="flex flex-col gap-2">
                     <SectionTitle>FOOTWEAR</SectionTitle>
                     <BioRow
@@ -1036,7 +953,6 @@ export const PlayerDetails = React.memo(
                       icon={<Footprints size={16} />}
                       label="SHOE"
                       value={assignedShoe.model}
-                      href={assignedShoe.hasDetails ? affiliateLink : undefined}
                     />
                   </div>
 
@@ -1125,58 +1041,6 @@ export const PlayerDetails = React.memo(
               </div>
             </div>
           </>
-        )}
-
-        {/* Interactive Vault Modal */}
-        {selectedItem && (
-          <div
-            className={cn(
-              "fixed inset-0 z-[130] flex items-center justify-center p-4 sm:backdrop-blur-md asr-backdrop-in",
-              isDark ? "bg-black/90" : "bg-white/85",
-            )}
-          >
-            <div
-              className="absolute inset-0"
-              onClick={() => setSelectedItem(null)}
-            />
-            <div className="relative z-10 flex flex-col items-center w-full max-w-sm asr-dialog-in">
-              <button
-                type="button"
-                onClick={() => setSelectedItem(null)}
-                aria-label="Close preview"
-                className={cn(
-                  "absolute -top-12 right-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full transition-colors cursor-pointer outline-none focus-visible:ring-2",
-                  isDark
-                    ? "bg-white/10 hover:bg-white/20 text-white focus-visible:ring-white"
-                    : "bg-black/10 hover:bg-black/20 text-black focus-visible:ring-black",
-                )}
-              >
-                <X size={22} />
-              </button>
-
-              {selectedItem.type === "card" && (
-                <InteractiveCard
-                  card={selectedItem.item}
-                  player={meta}
-                  theme={theme}
-                />
-              )}
-              {selectedItem.type === "trophy" && (
-                <InteractiveTrophy
-                  trophy={selectedItem.item}
-                  player={meta}
-                  theme={theme}
-                />
-              )}
-              {selectedItem.type === "token" && (
-                <InteractiveToken
-                  token={selectedItem.item}
-                  player={meta}
-                  theme={theme}
-                />
-              )}
-            </div>
-          </div>
         )}
       </div>
     );

@@ -176,22 +176,56 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
     }
   }, [activeSnap, H, resetSignal, getVisualY, applyVisualY]);
 
+  const handleCycleSnap = useCallback(() => {
+    const positiveSnaps = sortedSnaps.filter((s) => s > 0);
+    if (positiveSnaps.length <= 1 || !onSnapChange) return;
+    const currentSnap =
+      activeSnap !== undefined && activeSnap !== null ? activeSnap : initialSnap;
+    let currentIdx = 0;
+    let bestDiff = Infinity;
+    for (let i = 0; i < positiveSnaps.length; i++) {
+      const diff = Math.abs(positiveSnaps[i] - currentSnap);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        currentIdx = i;
+      }
+    }
+    const nextSnap = positiveSnaps[(currentIdx + 1) % positiveSnaps.length];
+    const targetY = getVisualY(nextSnap);
+    applyVisualY(targetY, true);
+    skipEffectSnapRef.current = nextSnap;
+    onSnapChange(nextSnap);
+  }, [activeSnap, applyVisualY, getVisualY, initialSnap, onSnapChange, sortedSnaps]);
+
+  const scrollableOriginRef = useRef<HTMLElement | null>(null);
+
   const handlePointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       if (e.pointerType === "mouse" && e.button !== 0) return;
 
       const target = e.target as HTMLElement | null;
-      if (target?.closest("input, textarea, select")) return;
+      if (target?.closest("input, textarea, select, button, a")) {
+        // Still allow dragging from the dedicated sheet handle button
+        if (!target?.closest("[data-sheet-handle='true']")) {
+          return;
+        }
+      }
 
-      // When fully expanded, let scrollable list content scroll natively while keeping
-      // the drag handle and non-scrollable header draggable to pull the sheet down.
+      const scrollableEl = target?.closest(
+        "[data-sheet-scrollable='true']",
+      ) as HTMLElement | null;
+      scrollableOriginRef.current = scrollableEl;
+
+      // At 0.5+ snaps, let scrollable list content scroll natively; only allow sheet pull-down when scrolled to top
       if (
         activeSnap !== undefined &&
         activeSnap !== null &&
-        activeSnap >= 0.8 &&
-        target?.closest("[data-sheet-scrollable='true']")
+        activeSnap >= 0.45 &&
+        scrollableEl
       ) {
-        return;
+        if (scrollableEl.scrollTop > 2) {
+          return;
+        }
       }
 
       const currentY = currentYRef.current;
@@ -227,6 +261,22 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
       const deltaFromStart = e.clientY - drag.startClientY;
       if (!drag.started) {
         if (Math.abs(deltaFromStart) < DRAG_ACTIVATION_PX) return;
+
+        // If touch started inside scrollable list at 0.5+ snap and user swipes upward (to scroll down list), yield to native scroll
+        const scrollableEl = scrollableOriginRef.current;
+        if (
+          scrollableEl &&
+          activeSnap !== undefined &&
+          activeSnap !== null &&
+          activeSnap >= 0.45
+        ) {
+          if (deltaFromStart < 0 || scrollableEl.scrollTop > 2) {
+            dragStateRef.current = null;
+            scrollableOriginRef.current = null;
+            return;
+          }
+        }
+
         drag.started = true;
         try {
           containerRef.current?.setPointerCapture(e.pointerId);
@@ -255,12 +305,13 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
 
       applyVisualY(nextY, false);
     },
-    [applyVisualY, getVisualY, maxSnap, minSnap],
+    [activeSnap, applyVisualY, getVisualY, maxSnap, minSnap],
   );
 
   const finishDrag = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       const drag = dragStateRef.current;
+      scrollableOriginRef.current = null;
       if (!drag || drag.pointerId !== e.pointerId) return;
       dragStateRef.current = null;
 
@@ -320,6 +371,13 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
     [activeSnap, applyVisualY, getLogicalY, getVisualY, onSnapChange, sortedSnaps],
   );
 
+  const effectiveSnap =
+    activeSnap !== undefined && activeSnap !== null ? activeSnap : initialSnap;
+  const offscreenBottomCompensationPx =
+    effectiveSnap > 0
+      ? Math.max(0, Math.round(H * (1 - effectiveSnap))) + 76
+      : 0;
+
   return (
     <>
       {/* Optional backdrop: removed from compositor when fully transparent at resting snap */}
@@ -344,11 +402,22 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
           transform: `translate3d(0, ${currentYRef.current}px, 0)`,
         }}
       >
-        <div className="w-full flex justify-center py-3 shrink-0 touch-none cursor-grab active:cursor-grabbing">
-          <div className="w-10 h-1 rounded-full bg-black/15 dark:bg-white/15" />
-        </div>
+        <button
+          type="button"
+          data-sheet-handle="true"
+          onClick={handleCycleSnap}
+          aria-label="Cycle sheet height"
+          className="w-full min-h-[36px] flex items-center justify-center py-2.5 shrink-0 touch-none cursor-grab active:cursor-grabbing outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+        >
+          <span className="w-10 h-1 rounded-full bg-black/15 dark:bg-white/20" />
+        </button>
 
-        <div className="flex-1 w-full overflow-hidden flex flex-col pb-[env(safe-area-inset-bottom)]">
+        <div
+          className="flex-1 w-full overflow-hidden flex flex-col"
+          style={{
+            paddingBottom: `calc(${offscreenBottomCompensationPx}px + env(safe-area-inset-bottom, 0px))`,
+          }}
+        >
           {children}
         </div>
       </div>

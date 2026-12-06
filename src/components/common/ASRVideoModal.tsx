@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
-import { X, ExternalLink, Loader2, AlertTriangle } from "lucide-react";
+import { X, ExternalLink, Loader2, AlertTriangle, RotateCcw } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAppStore } from "../../store/useAppStore";
 import { cn, formatMediaTimestamp, isSafeHttpUrl, resolveVideoEmbed } from "../../lib/asr-utils";
@@ -16,11 +16,13 @@ export const ASRVideoModal = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [hasMediaError, setHasMediaError] = useState(false);
   const [timedOut, setTimedOut] = useState(false);
+  const [replayNonce, setReplayNonce] = useState(0);
 
   const location = useLocation();
   const navigate = useNavigate();
   const containerRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const closingExplicitlyRef = useRef(false);
   const lastState = useRef(
     Boolean((location.state as Record<string, unknown>)?.videoModal),
@@ -35,8 +37,25 @@ export const ASRVideoModal = () => {
       setIsLoading(true);
       setHasMediaError(false);
       setTimedOut(false);
+      setReplayNonce(0);
     }
   }, [playingVideoUrl]);
+
+  const handleReplayFromTimestamp = useCallback(() => {
+    if (!embedSpec || embedSpec.startSeconds === undefined) return;
+    if (embedSpec.kind === "video" && videoRef.current) {
+      try {
+        videoRef.current.currentTime = embedSpec.startSeconds;
+        videoRef.current.play()?.catch(() => {});
+        return;
+      } catch {
+        // fallback to remount
+      }
+    }
+    setIsLoading(true);
+    setTimedOut(false);
+    setReplayNonce((n) => n + 1);
+  }, [embedSpec]);
 
   // 7-second iframe timeout recovery (prevents stuck black spinner if host blocks framing)
   useEffect(() => {
@@ -45,7 +64,7 @@ export const ASRVideoModal = () => {
       setTimedOut(true);
     }, IFRAME_LOAD_TIMEOUT_MS);
     return () => window.clearTimeout(timer);
-  }, [isOpen, embedSpec, isLoading]);
+  }, [isOpen, embedSpec, isLoading, replayNonce]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -111,6 +130,8 @@ export const ASRVideoModal = () => {
 
   const showEmbed = Boolean(embedSpec) && !hasMediaError;
   const layout = embedSpec?.layout || "landscape";
+  const hasStartTimestamp =
+    Boolean(embedSpec) && embedSpec?.startSeconds !== undefined && embedSpec.startSeconds > 0;
 
   const frameSizeClass =
     !showEmbed
@@ -123,7 +144,7 @@ export const ASRVideoModal = () => {
 
   return (
     <div
-      className="fixed inset-0 z-[260] flex items-center justify-center pointer-events-auto p-3 sm:p-6 lg:p-10"
+      className="fixed inset-0 z-[260] flex items-end sm:items-center justify-center pointer-events-auto p-0 sm:p-6 lg:p-10"
       role="dialog"
       aria-modal="true"
       aria-label={playingVideoTitle || "Video Proof Player"}
@@ -139,14 +160,14 @@ export const ASRVideoModal = () => {
         ref={containerRef}
         tabIndex={-1}
         className={cn(
-          "relative mx-auto overflow-hidden flex flex-col pointer-events-auto bg-[#050507] text-white rounded-2xl border border-white/[0.08] shadow-[0_25px_80px_rgba(0,0,0,0.75)] outline-none asr-dialog-in",
+          "relative mx-auto overflow-hidden flex flex-col pointer-events-auto bg-[#050507] text-white rounded-t-3xl sm:rounded-2xl border-t sm:border border-white/[0.08] shadow-[0_25px_80px_rgba(0,0,0,0.75)] outline-none asr-sheet-in sm:asr-dialog-in pb-[env(safe-area-inset-bottom,0px)] sm:pb-0",
           frameSizeClass,
         )}
       >
         {/* Top Controls Bar */}
         <div
           {...handleProps}
-          className="flex flex-col px-4 pt-2 sm:pt-3 pb-3 border-b border-white/[0.08] bg-[#050507] shrink-0 touch-none sm:touch-auto"
+          className="flex flex-col px-4 pt-2.5 sm:pt-3 pb-3 border-b border-white/[0.08] bg-[#050507] shrink-0 touch-none sm:touch-auto"
         >
           <div className="sm:hidden flex justify-center pb-2">
             <div className="w-10 h-1 rounded-full bg-white/20" />
@@ -169,6 +190,17 @@ export const ASRVideoModal = () => {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              {hasStartTimestamp && embedSpec?.startSeconds !== undefined && (
+                <button
+                  type="button"
+                  onClick={handleReplayFromTimestamp}
+                  title={`Replay from ${formatMediaTimestamp(embedSpec.startSeconds)}`}
+                  className="hidden sm:inline-flex min-h-[44px] px-3 rounded-xl border border-purple-500/35 bg-purple-500/15 hover:bg-purple-500/25 text-purple-200 hover:text-white text-[11px] font-mono font-black uppercase tracking-wider items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer"
+                >
+                  <RotateCcw size={13} />
+                  <span>{formatMediaTimestamp(embedSpec.startSeconds)}</span>
+                </button>
+              )}
               {safeExternalUrl && (
                 <a
                   href={safeExternalUrl}
@@ -184,7 +216,7 @@ export const ASRVideoModal = () => {
                 type="button"
                 onClick={handleClose}
                 aria-label="Close video"
-                className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center bg-white/5 text-zinc-200 hover:bg-white/15 hover:text-white transition-colors border border-white/10 outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+                className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center bg-white/5 text-zinc-200 hover:bg-white/15 hover:text-white transition-colors border border-white/10 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer"
               >
                 <X size={18} strokeWidth={2.5} />
               </button>
@@ -221,7 +253,8 @@ export const ASRVideoModal = () => {
 
             {embedSpec.kind === "video" ? (
               <video
-                key={embedSpec.src}
+                ref={videoRef}
+                key={`${embedSpec.src}#${replayNonce}`}
                 src={embedSpec.src}
                 controls
                 autoPlay
@@ -240,7 +273,7 @@ export const ASRVideoModal = () => {
               />
             ) : (
               <iframe
-                key={embedSpec.src}
+                key={`${embedSpec.src}#${replayNonce}`}
                 onLoad={() => {
                   setIsLoading(false);
                   setTimedOut(false);
@@ -287,6 +320,30 @@ export const ASRVideoModal = () => {
             )}
           </div>
         )}
+
+        {/* Mobile Thumb-Zone Action Bar */}
+        <div className="sm:hidden flex items-center gap-2 px-4 py-3 border-t border-white/[0.08] bg-[#050507] shrink-0">
+          {hasStartTimestamp && embedSpec?.startSeconds !== undefined && (
+            <button
+              type="button"
+              onClick={handleReplayFromTimestamp}
+              className="flex-1 min-h-[44px] px-3 rounded-xl border border-purple-500/35 bg-purple-500/15 active:bg-purple-500/25 text-purple-200 text-xs font-mono font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer"
+            >
+              <RotateCcw size={14} />
+              <span>Replay {formatMediaTimestamp(embedSpec.startSeconds)}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleClose}
+            className={cn(
+              "min-h-[44px] px-4 rounded-xl bg-white/10 active:bg-white/20 text-white text-xs font-display font-black uppercase tracking-wider inline-flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer",
+              hasStartTimestamp ? "w-auto min-w-[96px]" : "w-full",
+            )}
+          >
+            Done
+          </button>
+        </div>
       </div>
     </div>
   );

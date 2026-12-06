@@ -72,7 +72,7 @@ All ranking and stat math lives in `src/lib/asr-data.ts`, `src/lib/asr-data-comp
   * **Challenges (`scope="challenge"`):** Primary commercial surface. Unsponsored challenges render a slim `AdoptChallengeStrip` plus 1 rotated `CompactPromoFooter`; already-sponsored challenges render their top flat `ASRPatronPill` plus 1 rotated `CompactPromoFooter` (no `Adopt` strip, no redundant Submit CTA).
   * **Pages & Community Entities (`scope="page"` — Home, Rankings, HOF, Gyms/Teams, Regions):** Strictly 1 non-repeating rotated `CompactPromoFooter` across commercial + ecosystem + free offers (`Apex Denver` geo-targeted to Colorado/US + 150km GPS radius, `3×` CO weight, self-excluded on Apex Denver's own profile; `Apex Parkour Scaling Skool` `3×` weighted on Gyms; automatic `utm_source=apexskillrun` on outbound HTTP links; standardized `Apex Movement CO` branding).
 * **Footwear Attribution & Filtering:**
-  * Player bios display footwear (`vitals.shoe`) linked directly to Strike MVMNT or Amazon affiliate search (`tag=apexskillrun-20`).
+  * Player bios display footwear (`vitals.shoe`) as non-commercial plain text (consistent with the strict free-only personal-profile policy; never inject outbound affiliate links on personal profiles).
   * Footwear brands must always be excluded from Team leaderboards via `isFootwearTeam()` in `src/lib/asr-data.ts`.
 * **Deterministic "Of The Day" Curation (`HomeView.tsx`):** Send of the Day, Player of the Day, and Challenge of the Day are deterministically seeded by the `America/Denver` calendar date. Challenges of the Day must have at least 1 real Men's send and 1 real Women's send.
 

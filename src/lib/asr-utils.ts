@@ -99,16 +99,23 @@ export const cn = (...classes: (string | undefined | null | false)[]) => classes
 
 export const foldSpecialLatin = (s: string): string =>
   s
-    .replace(/ø/g, "o")
-    .replace(/ł/g, "l")
-    .replace(/đ/g, "d")
-    .replace(/æ/g, "ae")
-    .replace(/œ/g, "oe")
-    .replace(/ß/g, "ss");
+    .replace(/İ/g, "i")
+    .replace(/ı/g, "i")
+    .replace(/[Øø]/g, "o")
+    .replace(/[Łł]/g, "l")
+    .replace(/[ĐđÐð]/g, "d")
+    .replace(/[Þþ]/g, "th")
+    .replace(/[Ħħ]/g, "h")
+    .replace(/[Ŧŧ]/g, "t")
+    .replace(/[Ŀŀ]/g, "l")
+    .replace(/[Ææ]/g, "ae")
+    .replace(/[Œœ]/g, "oe")
+    .replace(/[ẞß]/g, "ss");
 
 export const normalizeForSearch = (str: string | null | undefined): string => {
   if (!str) return "";
-  return foldSpecialLatin(str.toLowerCase())
+  return foldSpecialLatin(String(str))
+    .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "");
 };
@@ -119,7 +126,8 @@ const ALIAS_MAP: Record<string, string> = {
 
 export const createSlug = (n: string) => {
   if (!n) return "";
-  return foldSpecialLatin(String(n).toLowerCase())
+  return foldSpecialLatin(String(n))
+    .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9\s-]/g, "") // remove anything that's not a letter, number, space, or hyphen
@@ -129,7 +137,8 @@ export const createSlug = (n: string) => {
 
 export const normalizeName = (n: string) => {
   if (!n) return "";
-  const raw = foldSpecialLatin(String(n).toLowerCase())
+  const raw = foldSpecialLatin(String(n))
+    .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]/g, "")
@@ -139,11 +148,26 @@ export const normalizeName = (n: string) => {
 
 export const slugify = (value: string): string => {
   if (!value) return "";
-  return foldSpecialLatin(String(value).toLowerCase())
+  return foldSpecialLatin(String(value))
+    .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
+};
+
+export const matchesPlayerIdentity = (
+  candidate: { pKey?: string; name?: string } | null | undefined,
+  targetKey: string | null | undefined,
+): boolean => {
+  if (!candidate || !targetKey) return false;
+  if (candidate.pKey === targetKey || candidate.name === targetKey) return true;
+  const normTarget = normalizeName(targetKey);
+  if (!normTarget) return false;
+  return (
+    normalizeName(candidate.pKey || "") === normTarget ||
+    normalizeName(candidate.name || "") === normTarget
+  );
 };
 
 const normalizeCountryName = (name: string) => {

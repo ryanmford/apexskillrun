@@ -1,10 +1,11 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { ChevronDown, ArrowUpDown, Flame } from "lucide-react";
 import { useDataStore } from "../../store/useDataStore";
 import { useSettersDerived } from "../../hooks/useDerivedData";
 import {
   prefetchPlayerDetail,
   cancelPrefetchPlayerDetail,
+  promoteToFullSnapshot,
 } from "../../hooks/useASRData";
 import { calculateWofStats } from "../../lib/asr-data";
 import {
@@ -90,6 +91,7 @@ export const ASRWallOfFame = React.memo(
     const lbAT = useDataStore((s) => s.lbAT);
     const atMet = useDataStore((s) => s.atMet);
     const cMet = useDataStore((s) => s.cMet);
+    const snapshotKind = useDataStore((s) => s.snapshotKind);
     const hasError = useDataStore((s) => s.hasError);
     const isLoading = useDataStore((s) => s.isLoading);
     const isOnline = useOnlineStatus();
@@ -98,20 +100,28 @@ export const ASRWallOfFame = React.memo(
     const [medalSort, setMedalSort] = useState<MedalSortKey>("gold");
     const [activeWindow, setActiveWindow] = useState<"30d" | "year">("30d");
 
+    useEffect(() => {
+      if (snapshotKind === "directory" && isOnline) {
+        promoteToFullSnapshot().catch(() => {});
+      }
+    }, [snapshotKind, isOnline]);
+
+    const isFullSnapshot = snapshotKind !== "directory";
+
     const stats = useMemo(() => {
       if (!data || data.length === 0) return null;
       return calculateWofStats(
         data,
-        atPerfs,
+        isFullSnapshot ? atPerfs : {},
         lbAT,
         atMet,
         settersWithImpact,
         cMet,
       );
-    }, [data, lbAT, atMet, atPerfs, settersWithImpact, cMet]);
+    }, [data, lbAT, atMet, atPerfs, isFullSnapshot, settersWithImpact, cMet]);
 
     const activityBoards = useMemo(() => {
-      if (!data || data.length === 0 || !atPerfs) {
+      if (!isFullSnapshot || !data || data.length === 0 || !atPerfs) {
         return { active30d: [] as Array<HofEntry & { value: number }>, activeYear: [] as Array<HofEntry & { value: number }>, consistent: [] as Array<HofEntry & { bestMonthStreak: number; currentMonthStreak: number }> };
       }
 
@@ -166,7 +176,7 @@ export const ASRWallOfFame = React.memo(
       );
 
       return { active30d, activeYear, consistent };
-    }, [data, atPerfs]);
+    }, [data, atPerfs, isFullSnapshot]);
 
     const hasActivityBoards =
       activityBoards.active30d.length > 0 ||

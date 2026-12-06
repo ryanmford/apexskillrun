@@ -12,6 +12,7 @@ export const usePlayerDetailsData = (
   player: PlayerProfile,
   activeMode: "all-time" | "2026",
   dataContext: ASRDataContext,
+  includeVault = false,
 ) => {
   const playerLB_AT = dataContext.playerLB_AT || EMPTY_LB;
   const playerLB_2026 = dataContext.playerLB_2026 || EMPTY_LB;
@@ -232,6 +233,14 @@ export const usePlayerDetailsData = (
   }, [sends]);
 
   const vaultItems = useMemo(() => {
+    if (!includeVault) {
+      return {
+        podium: { gold: 0, silver: 0, bronze: 0 },
+        tokens: [],
+        trophies: [],
+        cards: [],
+      };
+    }
     const allTimeStats = { ...(playerLB_AT?.M || {}), ...(playerLB_AT?.F || {}) } as Record<string, PlayerProfile>;
     const vaultAtData = allTimeStats[pKey] || ({} as Partial<PlayerProfile>);
 
@@ -297,7 +306,7 @@ export const usePlayerDetailsData = (
     }
 
     return { podium, tokens, trophies, cards };
-  }, [meta, allRuns, setterInfo, pKey, playerLB_AT]);
+  }, [includeVault, meta, allRuns, setterInfo, pKey, playerLB_AT]);
 
   return {
     meta,

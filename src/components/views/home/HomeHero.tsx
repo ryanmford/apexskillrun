@@ -11,19 +11,9 @@ interface HeroVideoAsset {
   poster: string;
 }
 
+const LOCAL_HERO_COUNT = 3;
+
 const ALL_HERO_VIDEOS: HeroVideoAsset[] = [
-  {
-    src: "/jason-bergeron-UMC-1.mp4",
-    fallbackSrc:
-      "https://raw.githubusercontent.com/ryanmford/apexskillrun-old/main/public/jason-bergeron-UMC-1.mp4",
-    poster: "/posters/jason-bergeron-UMC-1.webp",
-  },
-  {
-    src: "/olof-wood-tac-stride-plyo-stick.mp4",
-    fallbackSrc:
-      "https://raw.githubusercontent.com/ryanmford/apexskillrun-old/main/public/olof-wood-tac-stride-plyo-stick.mp4",
-    poster: "/posters/olof-wood-tac-stride-plyo-stick.webp",
-  },
   {
     src: "/hero-clip-0060.mp4",
     poster: "/posters/hero-clip-0060.webp",
@@ -35,6 +25,14 @@ const ALL_HERO_VIDEOS: HeroVideoAsset[] = [
   {
     src: "/hero-clip-7801.mp4",
     poster: "/posters/hero-clip-7801.webp",
+  },
+  {
+    src: "https://raw.githubusercontent.com/ryanmford/apexskillrun-old/main/public/jason-bergeron-UMC-1.mp4",
+    poster: "/posters/jason-bergeron-UMC-1.webp",
+  },
+  {
+    src: "https://raw.githubusercontent.com/ryanmford/apexskillrun-old/main/public/olof-wood-tac-stride-plyo-stick.mp4",
+    poster: "/posters/olof-wood-tac-stride-plyo-stick.webp",
   },
 ];
 
@@ -86,7 +84,8 @@ function getNextWorkingIndex(
 
 function pickInitialHeroIndex(): number {
   const key = "asr_skill_hero_video_index";
-  let nextIndex = Math.floor(Math.random() * ALL_HERO_VIDEOS.length);
+  // Cold session defaults to same-origin local MP4s for zero-latency range streaming
+  let nextIndex = Math.floor(Math.random() * LOCAL_HERO_COUNT);
   try {
     const saved = sessionStorage.getItem(key);
     if (saved !== null) {

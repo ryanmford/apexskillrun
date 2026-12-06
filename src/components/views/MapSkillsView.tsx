@@ -23,6 +23,7 @@ import {
   normalizeName,
   computeRatingUpgradeMetrics,
   scrollToTopSmooth,
+  matchesPlayerIdentity,
 } from "../../lib/asr-utils";
 import {
   extractPlayerClearedSkills,
@@ -32,6 +33,7 @@ import { computeDistanceKm } from "../../lib/geo-utils";
 import { ChevronLeft, ChevronRight, X, Compass, Navigation, Radar, MapPin, User, Sliders, Pin, ArrowUpRight, Sparkles, Plus } from "lucide-react";
 import { ASRSearchInput } from "../common/ASRSearchInput";
 import { StackedSpotPicker } from "./map/StackedSpotPicker";
+import { SessionQueuePanel } from "./map/SessionQueuePanel";
 import type { ASRMapHandle } from "../ASRMap";
 
 const ASRMap = React.lazy(() => import("../ASRMap").then((m) => ({ default: m.ASRMap })));
@@ -113,15 +115,20 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
   const mapViewport = useAppStore(s => s.mapViewport);
 
   const rawFilterParam = searchParams.get("filter");
+  const rawUnsentShorthand = searchParams.get("unsent");
   React.useEffect(() => {
     if (rawFilterParam === "unsent" || rawFilterParam === "upgrades" || rawFilterParam === "sent") {
       if (mapFilterMode !== rawFilterParam) {
         setMapFilterMode(rawFilterParam);
       }
+    } else if (rawUnsentShorthand === "1" || rawUnsentShorthand === "true") {
+      if (mapFilterMode !== "unsent") {
+        setMapFilterMode("unsent");
+      }
     } else if (rawFilterParam === "all" && mapFilterMode !== "all") {
       setMapFilterMode("all");
     }
-  }, [rawFilterParam, mapFilterMode, setMapFilterMode]);
+  }, [rawFilterParam, rawUnsentShorthand, mapFilterMode, setMapFilterMode]);
 
   const handleSetMapFilterMode = React.useCallback(
     (nextMode: "all" | "unsent" | "upgrades" | "sent") => {
@@ -202,6 +209,8 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
   const {
     pinnedPlayerName,
     pinnedPlayerObj,
+    pinnedScores,
+    pinnedDivisionLB,
     clearedSet,
     upgradeDeltaMap,
     pinnedUniqueCount,
@@ -211,6 +220,8 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
       return {
         pinnedPlayerName: null as string | null,
         pinnedPlayerObj: null as PlayerProfile | null,
+        pinnedScores: undefined as number[] | undefined,
+        pinnedDivisionLB: undefined as PlayerProfile[] | undefined,
         clearedSet: undefined as Set<string> | undefined,
         upgradeDeltaMap: undefined as Map<string, number> | undefined,
         pinnedUniqueCount: 0,
@@ -226,7 +237,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
 
     const matchPlayer = (list: PlayerProfile[]) =>
       list.find(
-        (p: PlayerProfile) => p && !p.isDivider && (p.pKey === pinnedPlayerKey || p.name === pinnedPlayerKey),
+        (p: PlayerProfile) => p && !p.isDivider && matchesPlayerIdentity(p, pinnedPlayerKey),
       );
 
     const divPlayer = matchPlayer(divPlayers);
@@ -235,6 +246,8 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
       return {
         pinnedPlayerName: null,
         pinnedPlayerObj: null,
+        pinnedScores: undefined,
+        pinnedDivisionLB: undefined,
         clearedSet: undefined,
         upgradeDeltaMap: undefined,
         pinnedUniqueCount: 0,
@@ -263,9 +276,21 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
       if (delta > 0) deltaMap.set(upper, delta);
     });
     const uniqueCount = Math.max(divPlayer?.challenges || 0, cleared.size);
+    const playerGender = player.gender === "F" ? "F" : "M";
+    const genderLb =
+      eventType === "2026"
+        ? playerGender === "F"
+          ? playerList_F_2026
+          : playerList_M_2026
+        : playerGender === "F"
+          ? playerList_F_AT
+          : playerList_M_AT;
+
     return {
       pinnedPlayerName: player.name as string,
       pinnedPlayerObj: player,
+      pinnedScores: scores,
+      pinnedDivisionLB: genderLb || [],
       clearedSet: cleared,
       upgradeDeltaMap: deltaMap,
       pinnedUniqueCount: uniqueCount,
@@ -1178,6 +1203,18 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
           </div>
         )}
 
+        {/* Local Session Queue Circuit & Live Rating Projection */}
+        <SessionQueuePanel
+          theme={theme}
+          cMet={cMet}
+          skillList={validSkillList}
+          clearedSet={clearedSet}
+          pinnedPlayer={pinnedPlayerObj}
+          pinnedScores={pinnedScores}
+          divisionLeaderboard={pinnedDivisionLB}
+          onSelectChallenge={handleItemClick}
+        />
+
         {/* Viewport Count & Proximity Sort Controls */}
         <div className="flex items-center justify-between px-1">
           <span className="text-[11px] font-black uppercase tracking-widest opacity-55 tabular-nums">
@@ -1257,7 +1294,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
           }
         }}
         className="flex-1 px-0 pb-4 pt-0 overflow-y-auto overscroll-none"
-        style={{ touchAction: currentSnap >= 0.8 ? 'pan-y' : 'none' }}
+        style={{ touchAction: currentSnap >= 0.45 ? 'pan-y' : 'none' }}
       >
         {!isLoading && visibleRealSkillsCount === 0 && nearestOverallSkill ? (
           <div className="px-4">

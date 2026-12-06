@@ -733,6 +733,7 @@ export async function getPageMeta(
       parts.length === 0 ||
       parts[0] === "home" ||
       parts[0] === "rankings" ||
+      parts[0] === "setters" ||
       parts[0] === "challenges" ||
       parts[0] === "map" ||
       parts[0] === "hof" ||
@@ -794,6 +795,17 @@ export async function getPageMeta(
           { value: String(totalSkills), label: "CHALLENGES" },
           { value: String(totalPlayers), label: "PLAYERS" },
           { value: String(totalRuns), label: "SENDS" },
+          { value: String(totalCountries), label: "COUNTRIES" },
+        ];
+      } else if (parts[0] === "setters") {
+        const totalSetters = Number((activeData.settersWithImpact || []).length || 0);
+        title = "CHALLENGE SETTERS — APEX SKILL RUN";
+        description = `SETTERS: ${totalSetters} | CHALLENGES: ${totalSkills} | SENDS: ${totalRuns}`;
+        ogType = "directory";
+        ogStats = [
+          { value: String(totalSetters), label: "SETTERS" },
+          { value: String(totalSkills), label: "CHALLENGES" },
+          { value: String(totalRuns), label: "IMPACT" },
           { value: String(totalCountries), label: "COUNTRIES" },
         ];
       } else if (parts[0] === "rankings") {

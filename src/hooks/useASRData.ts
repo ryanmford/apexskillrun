@@ -122,8 +122,82 @@ interface DetailCacheEntry<T> {
 }
 
 const inFlightDetailPromises = new Map<string, Promise<boolean>>();
+const inFlightPrefetchPromises = new Map<string, Promise<void>>();
+const inMemoryPlayerDetails = new Map<string, PlayerDetailPayload>();
+const inMemoryChallengeDetails = new Map<string, ChallengeDetailPayload>();
 const prefetchTimers = new Map<string, ReturnType<typeof setTimeout>>();
 let activePrefetchCount = 0;
+let inFlightFullPromote: Promise<boolean> | null = null;
+
+function rememberPlayerDetail(normKey: string, payload: PlayerDetailPayload) {
+  inMemoryPlayerDetails.delete(normKey);
+  inMemoryPlayerDetails.set(normKey, payload);
+  if (inMemoryPlayerDetails.size > MAX_DETAIL_CACHE_ITEMS) {
+    const oldest = inMemoryPlayerDetails.keys().next().value;
+    if (oldest) inMemoryPlayerDetails.delete(oldest);
+  }
+}
+
+function rememberChallengeDetail(routeSlug: string, payload: ChallengeDetailPayload) {
+  inMemoryChallengeDetails.delete(routeSlug);
+  inMemoryChallengeDetails.set(routeSlug, payload);
+  if (inMemoryChallengeDetails.size > MAX_DETAIL_CACHE_ITEMS) {
+    const oldest = inMemoryChallengeDetails.keys().next().value;
+    if (oldest) inMemoryChallengeDetails.delete(oldest);
+  }
+}
+
+export async function promoteToFullSnapshot(): Promise<boolean> {
+  const store = useDataStore.getState();
+  if (store.snapshotKind === "full") return true;
+  if (inFlightFullPromote) return inFlightFullPromote;
+
+  inFlightFullPromote = (async () => {
+    try {
+      if (!snapshotEndpointUnavailable) {
+        const res = await fetch("/api/snapshot?full=1", {
+          headers: { Accept: "application/json" },
+        });
+        const ct = (res.headers.get("content-type") || "").toLowerCase();
+        if (res.ok && ct.includes("application/json")) {
+          const rawSnap = (await res.json()) as ASRDataContext;
+          if (rawSnap && Array.isArray(rawSnap.data) && rawSnap.data.length > 0) {
+            const snap = hydrateSnapshot(rawSnap);
+            useDataStore.getState().setData({ ...snap, snapshotKind: "full", isLoading: false });
+            localforage.setItem(CONFIG.SNAPSHOT_KEY, rawSnap).catch(() => {});
+            const newEtag = res.headers.get("etag");
+            if (newEtag) {
+              localforage.setItem(SNAPSHOT_ETAG_KEY, newEtag).catch(() => {});
+            }
+            return true;
+          }
+        }
+      }
+
+      const base = getBaseUrl();
+      const staticRes = await fetch(`${base}snapshot.json`, {
+        headers: { Accept: "application/json" },
+      });
+      const staticCt = (staticRes.headers.get("content-type") || "").toLowerCase();
+      if (staticRes.ok && staticCt.includes("application/json")) {
+        const rawPrebuilt = (await staticRes.json()) as ASRDataContext;
+        if (rawPrebuilt && Array.isArray(rawPrebuilt.data) && rawPrebuilt.data.length > 0) {
+          const prebuilt = hydrateSnapshot(rawPrebuilt);
+          useDataStore.getState().setData({ ...prebuilt, snapshotKind: "full", isLoading: false });
+          localforage.setItem(CONFIG.SNAPSHOT_KEY, rawPrebuilt).catch(() => {});
+          return true;
+        }
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      inFlightFullPromote = null;
+    }
+  })();
+
+  return inFlightFullPromote;
+}
 
 async function readDetailCache<T>(cacheKey: string): Promise<T | null> {
   try {
@@ -210,6 +284,12 @@ export async function fetchPlayerDetail(slugOrKey: string): Promise<boolean> {
     return true;
   }
 
+  const memHit = inMemoryPlayerDetails.get(normKey);
+  if (memHit && memHit.pKey) {
+    store.hydratePlayerDetail(memHit);
+    return true;
+  }
+
   const cacheKey = `player:${normKey}`;
   const existingPromise = inFlightDetailPromises.get(cacheKey);
   if (existingPromise) return existingPromise;
@@ -219,14 +299,16 @@ export async function fetchPlayerDetail(slugOrKey: string): Promise<boolean> {
     try {
       const cached = await readDetailCache<PlayerDetailPayload>(cacheKey);
       if (cached && cached.pKey) {
+        rememberPlayerDetail(normKey, cached);
         useDataStore.getState().hydratePlayerDetail(cached);
         useDataStore.getState().setDetailStatus(cacheKey, false, null);
         return true;
       }
 
+      const currentStore = useDataStore.getState();
       const displayName =
-        store.atMet?.[normKey]?.name ||
-        store.setterMet?.[normKey]?.name ||
+        currentStore.atMet?.[normKey]?.name ||
+        currentStore.setterMet?.[normKey]?.name ||
         slugOrKey;
       const routeSlug = slugify(displayName) || normKey;
       const base = getBaseUrl();
@@ -237,6 +319,7 @@ export async function fetchPlayerDetail(slugOrKey: string): Promise<boolean> {
       );
 
       if (payload && payload.pKey) {
+        rememberPlayerDetail(normKey, payload);
         useDataStore.getState().hydratePlayerDetail(payload);
         useDataStore.getState().setDetailStatus(cacheKey, false, null);
         writeDetailCache(cacheKey, payload).catch(() => {});
@@ -270,6 +353,12 @@ export async function fetchChallengeDetail(
     return true;
   }
 
+  const memHit = inMemoryChallengeDetails.get(routeSlug);
+  if (memHit && memHit.cName) {
+    store.hydrateChallengeDetail(memHit);
+    return true;
+  }
+
   const cacheKey = `challenge:${routeSlug}`;
   const existingPromise = inFlightDetailPromises.get(cacheKey);
   if (existingPromise) return existingPromise;
@@ -279,6 +368,7 @@ export async function fetchChallengeDetail(
     try {
       const cached = await readDetailCache<ChallengeDetailPayload>(cacheKey);
       if (cached && cached.cName) {
+        rememberChallengeDetail(routeSlug, cached);
         useDataStore.getState().hydrateChallengeDetail(cached);
         useDataStore.getState().setDetailStatus(cacheKey, false, null);
         return true;
@@ -291,6 +381,7 @@ export async function fetchChallengeDetail(
       );
 
       if (payload && payload.cName) {
+        rememberChallengeDetail(routeSlug, payload);
         useDataStore.getState().hydrateChallengeDetail(payload);
         useDataStore.getState().setDetailStatus(cacheKey, false, null);
         writeDetailCache(cacheKey, payload).catch(() => {});
@@ -313,9 +404,84 @@ export async function fetchChallengeDetail(
   return promise;
 }
 
+async function warmPlayerCacheOnly(slugOrKey: string): Promise<void> {
+  const normKey = normalizeName(slugOrKey);
+  if (!normKey || inMemoryPlayerDetails.has(normKey)) return;
+  const store = useDataStore.getState();
+  if (store.snapshotKind === "full" || store.hydratedPlayers[normKey]) return;
+
+  const cacheKey = `player:${normKey}`;
+  if (inFlightPrefetchPromises.has(cacheKey) || inFlightDetailPromises.has(cacheKey)) return;
+
+  const task = (async () => {
+    try {
+      const cached = await readDetailCache<PlayerDetailPayload>(cacheKey);
+      if (cached && cached.pKey) {
+        rememberPlayerDetail(normKey, cached);
+        return;
+      }
+      const currentStore = useDataStore.getState();
+      const displayName =
+        currentStore.atMet?.[normKey]?.name ||
+        currentStore.setterMet?.[normKey]?.name ||
+        slugOrKey;
+      const routeSlug = slugify(displayName) || normKey;
+      const base = getBaseUrl();
+      const payload = await fetchJsonDetail<PlayerDetailPayload>(
+        `/api/players/${encodeURIComponent(routeSlug)}`,
+        `${base}data/players/${encodeURIComponent(routeSlug)}.json`,
+      );
+      if (payload && payload.pKey) {
+        rememberPlayerDetail(normKey, payload);
+        writeDetailCache(cacheKey, payload).catch(() => {});
+      }
+    } finally {
+      inFlightPrefetchPromises.delete(cacheKey);
+    }
+  })();
+
+  inFlightPrefetchPromises.set(cacheKey, task);
+  return task;
+}
+
+async function warmChallengeCacheOnly(slugOrName: string): Promise<void> {
+  const routeSlug = slugify(slugOrName) || normalizeName(slugOrName);
+  const upperName = String(slugOrName || "").trim().toUpperCase();
+  if (!routeSlug || inMemoryChallengeDetails.has(routeSlug)) return;
+  const store = useDataStore.getState();
+  if (store.snapshotKind === "full" || store.hydratedChallenges[upperName]) return;
+
+  const cacheKey = `challenge:${routeSlug}`;
+  if (inFlightPrefetchPromises.has(cacheKey) || inFlightDetailPromises.has(cacheKey)) return;
+
+  const task = (async () => {
+    try {
+      const cached = await readDetailCache<ChallengeDetailPayload>(cacheKey);
+      if (cached && cached.cName) {
+        rememberChallengeDetail(routeSlug, cached);
+        return;
+      }
+      const base = getBaseUrl();
+      const payload = await fetchJsonDetail<ChallengeDetailPayload>(
+        `/api/challenges/${encodeURIComponent(routeSlug)}`,
+        `${base}data/challenges/${encodeURIComponent(routeSlug)}.json`,
+      );
+      if (payload && payload.cName) {
+        rememberChallengeDetail(routeSlug, payload);
+        writeDetailCache(cacheKey, payload).catch(() => {});
+      }
+    } finally {
+      inFlightPrefetchPromises.delete(cacheKey);
+    }
+  })();
+
+  inFlightPrefetchPromises.set(cacheKey, task);
+  return task;
+}
+
 export function prefetchPlayerDetail(slugOrKey: string): void {
   const normKey = normalizeName(slugOrKey);
-  if (!normKey) return;
+  if (!normKey || inMemoryPlayerDetails.has(normKey)) return;
   const store = useDataStore.getState();
   if (store.snapshotKind === "full" || store.hydratedPlayers[normKey]) return;
 
@@ -326,7 +492,7 @@ export function prefetchPlayerDetail(slugOrKey: string): void {
     prefetchTimers.delete(timerKey);
     if (activePrefetchCount >= MAX_CONCURRENT_PREFETCH) return;
     activePrefetchCount++;
-    fetchPlayerDetail(slugOrKey).finally(() => {
+    warmPlayerCacheOnly(slugOrKey).finally(() => {
       activePrefetchCount = Math.max(0, activePrefetchCount - 1);
     });
   }, PREFETCH_DEBOUNCE_MS);
@@ -355,7 +521,7 @@ export function cancelPrefetchPlayerDetail(slugOrKey?: string): void {
 export function prefetchChallengeDetail(slugOrName: string): void {
   const routeSlug = slugify(slugOrName) || normalizeName(slugOrName);
   const upperName = String(slugOrName || "").trim().toUpperCase();
-  if (!routeSlug) return;
+  if (!routeSlug || inMemoryChallengeDetails.has(routeSlug)) return;
   const store = useDataStore.getState();
   if (store.snapshotKind === "full" || store.hydratedChallenges[upperName]) {
     return;
@@ -368,7 +534,7 @@ export function prefetchChallengeDetail(slugOrName: string): void {
     prefetchTimers.delete(timerKey);
     if (activePrefetchCount >= MAX_CONCURRENT_PREFETCH) return;
     activePrefetchCount++;
-    fetchChallengeDetail(slugOrName).finally(() => {
+    warmChallengeCacheOnly(slugOrName).finally(() => {
       activePrefetchCount = Math.max(0, activePrefetchCount - 1);
     });
   }, PREFETCH_DEBOUNCE_MS);
