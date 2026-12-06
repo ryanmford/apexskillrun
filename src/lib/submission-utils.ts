@@ -811,6 +811,128 @@ export function suggestNextCityChallengeName(
   return `${cleanCity} ${maxNum + 1}`;
 }
 
+const US_CA_REGION_ABBREVS: Record<string, string> = {
+  AL: "Alabama",
+  AK: "Alaska",
+  AZ: "Arizona",
+  AR: "Arkansas",
+  CA: "California",
+  CO: "Colorado",
+  CT: "Connecticut",
+  DE: "Delaware",
+  FL: "Florida",
+  GA: "Georgia",
+  HI: "Hawaii",
+  ID: "Idaho",
+  IL: "Illinois",
+  IN: "Indiana",
+  IA: "Iowa",
+  KS: "Kansas",
+  KY: "Kentucky",
+  LA: "Louisiana",
+  ME: "Maine",
+  MD: "Maryland",
+  MA: "Massachusetts",
+  MI: "Michigan",
+  MN: "Minnesota",
+  MS: "Mississippi",
+  MO: "Missouri",
+  MT: "Montana",
+  NE: "Nebraska",
+  NV: "Nevada",
+  NH: "New Hampshire",
+  NJ: "New Jersey",
+  NM: "New Mexico",
+  NY: "New York",
+  NC: "North Carolina",
+  ND: "North Dakota",
+  OH: "Ohio",
+  OK: "Oklahoma",
+  OR: "Oregon",
+  PA: "Pennsylvania",
+  RI: "Rhode Island",
+  SC: "South Carolina",
+  SD: "South Dakota",
+  TN: "Tennessee",
+  TX: "Texas",
+  UT: "Utah",
+  VT: "Vermont",
+  VA: "Virginia",
+  WA: "Washington",
+  WV: "West Virginia",
+  WI: "Wisconsin",
+  WY: "Wyoming",
+  DC: "District of Columbia",
+  AB: "Alberta",
+  BC: "British Columbia",
+  MB: "Manitoba",
+  NB: "New Brunswick",
+  NL: "Newfoundland and Labrador",
+  NS: "Nova Scotia",
+  NT: "Northwest Territories",
+  NU: "Nunavut",
+  ON: "Ontario",
+  PE: "Prince Edward Island",
+  QC: "Quebec",
+  SK: "Saskatchewan",
+  YT: "Yukon",
+};
+
+function toSmartTitleCase(raw: string): string {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  const hasLower = /[a-z\u00e0-\u00ff]/.test(s);
+  const hasUpper = /[A-Z\u00c0-\u00df]/.test(s);
+  // Preserve intentional mixed casing like "McLean", "Joinville-le-Pont", or "Évry-Courcouronnes"
+  if (hasLower && hasUpper) return s;
+  return s.toLowerCase().replace(/(^|[\s\-'/])([a-z\u00e0-\u024f])/g, (_m, sep: string, ch: string) => {
+    return `${sep}${ch.toUpperCase()}`;
+  });
+}
+
+/**
+ * Normalizes setter-submitted city, state/province, and country values so the sheet stays clean:
+ * - Expands US/Canada 2-letter abbreviations ("CO" -> "Colorado", "BC" -> "British Columbia")
+ * - Fixes all-lowercase / all-caps city & state names ("denver" -> "Denver")
+ * - Normalizes country casing ("FRANCE" -> "France", keeping "USA" / "UK" / "UAE")
+ */
+export function normalizeLocationFields(input: {
+  city?: string;
+  state?: string;
+  country?: string;
+}): { city: string; state: string; country: string } {
+  const cleanCity = toSmartTitleCase(String(input.city || "").trim());
+
+  const rawState = String(input.state || "").trim();
+  let cleanState = rawState;
+  if (rawState) {
+    const upperState = rawState.toUpperCase();
+    cleanState = US_CA_REGION_ABBREVS[upperState] || toSmartTitleCase(rawState);
+  }
+
+  const rawCountry = String(input.country || "").trim();
+  let cleanCountry = rawCountry;
+  if (rawCountry) {
+    const upperCountry = rawCountry.toUpperCase();
+    if (
+      upperCountry === "USA" ||
+      upperCountry === "US" ||
+      upperCountry === "UNITED STATES" ||
+      upperCountry === "UNITED STATES OF AMERICA"
+    ) {
+      cleanCountry = "USA";
+    } else if (upperCountry === "UK" || upperCountry === "UNITED KINGDOM") {
+      cleanCountry = "UK";
+    } else if (upperCountry === "UAE") {
+      cleanCountry = "UAE";
+    } else {
+      cleanCountry = toSmartTitleCase(rawCountry);
+    }
+  }
+
+  return { city: cleanCity, state: cleanState, country: cleanCountry };
+}
+
 function boundedLevenshtein(a: string, b: string, maxDist: number): number {
   const lenA = a.length;
   const lenB = b.length;
@@ -1027,16 +1149,28 @@ export function resolveReceiptStatus(
   receipt: LocalSubmissionReceipt,
   submissionStatuses?: Record<string, SubmissionStatusEntry>,
   isVerifiedInSkillRecords?: boolean,
-): { state: "pending" | "approved" | "rejected"; note?: string } {
+): { state: "pending" | "approved" | "rejected"; note?: string; challengeName?: string } {
   const entry = submissionStatuses?.[receipt.sendId];
+  const resolvedChallenge =
+    entry?.challenge && !/\(PENDING\)$/i.test(entry.challenge) ? entry.challenge : undefined;
   if (entry?.status === "rejected") {
-    return { state: "rejected", note: entry.note };
+    return {
+      state: "rejected",
+      note: entry.note,
+      ...(resolvedChallenge ? { challengeName: resolvedChallenge } : {}),
+    };
   }
   if (entry?.status === "approved") {
-    return { state: "approved" };
+    return {
+      state: "approved",
+      ...(resolvedChallenge ? { challengeName: resolvedChallenge } : {}),
+    };
   }
   if (entry?.status === "pending") {
-    return { state: "pending" };
+    return {
+      state: "pending",
+      ...(resolvedChallenge ? { challengeName: resolvedChallenge } : {}),
+    };
   }
   if (!receipt.hadPriorSend && isVerifiedInSkillRecords) {
     return { state: "approved" };
@@ -1116,7 +1250,7 @@ export interface SubmitFormDraft {
   challengeType?: string;
   textures?: string;
   description?: string;
-  proposedLvl?: number;
+  proposedLvl?: number | null;
   leadSetters?: string;
   assistantSetters?: string;
   firstSender?: string;

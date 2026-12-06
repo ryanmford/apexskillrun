@@ -43,7 +43,7 @@ interface ASRDataState {
   weeklySendActivity: WeeklyActivityPoint[];
   submissionStatuses: Record<
     string,
-    { status: "approved" | "pending" | "rejected"; note?: string }
+    { status: "approved" | "pending" | "rejected"; note?: string; challenge?: string }
   >;
 
   // Computed Data

@@ -55,13 +55,14 @@ interface SubmitChallengeFormProps {
   geoMessage: string | null;
   onGeoMessage: (msg: string | null) => void;
   nearbyChallenges: NearbyPinMarker[];
+  coordsFromVideoMeta?: boolean;
   provisionalChallengeName: string;
   challengeType: string;
   onChallengeTypeChange: (v: string) => void;
   challengeTypeOptions: string[];
   description: string;
   onDescriptionChange: (v: string) => void;
-  proposedLvl: number;
+  proposedLvl: number | null;
   onProposedLvlChange: (v: number) => void;
   leadSetters: string;
   onLeadSettersChange: (v: string) => void;
@@ -130,6 +131,7 @@ export function SubmitChallengeForm({
   geoMessage,
   onGeoMessage,
   nearbyChallenges,
+  coordsFromVideoMeta = false,
   provisionalChallengeName,
   challengeType,
   onChallengeTypeChange,
@@ -191,10 +193,16 @@ export function SubmitChallengeForm({
     }
   }, [submitError, stepHint]);
 
-  const proposedTier = useMemo(() => getSkillTierConfig(proposedLvl), [proposedLvl]);
+  const proposedTier = useMemo(
+    () => (proposedLvl !== null ? getSkillTierConfig(proposedLvl) : null),
+    [proposedLvl],
+  );
   const proposedTierPreset = useMemo(
-    () => LEVEL_TIER_PRESETS.find((t) => t.label === proposedTier.tierName) || LEVEL_TIER_PRESETS[2],
-    [proposedTier.tierName],
+    () =>
+      proposedTier
+        ? LEVEL_TIER_PRESETS.find((t) => t.label === proposedTier.tierName) || LEVEL_TIER_PRESETS[2]
+        : null,
+    [proposedTier],
   );
 
   const step1Valid = Boolean(
@@ -204,7 +212,12 @@ export function SubmitChallengeForm({
   const step2Valid = Boolean(
     parseAndFormatCoordinates(coordsInput) && city.trim() && country.trim(),
   );
-  const step3Valid = Boolean(description.trim().length >= 6 && leadSetters.trim().length >= 2);
+  const step3Valid = Boolean(
+    description.trim().length >= 6 &&
+      proposedLvl !== null &&
+      proposedLvl >= 1 &&
+      leadSetters.trim().length >= 2,
+  );
 
   const todayIso = formatLocalIsoDate();
   const yesterdayIso = formatLocalYesterdayIsoDate();
@@ -501,6 +514,7 @@ export function SubmitChallengeForm({
             geoMessage={geoMessage}
             onGeoMessage={onGeoMessage}
             nearbyChallenges={nearbyChallenges}
+            coordsFromVideoMeta={coordsFromVideoMeta}
             isDark={isDark}
             inputCls={inputCls}
             labelCls={labelCls}
@@ -542,7 +556,12 @@ export function SubmitChallengeForm({
           </div>
 
           {/* Tier Quick-Tap Buttons + Fine-Tune Slider */}
-          <div className={cn("rounded-xl border p-3.5 space-y-3", surfaceCls)}>
+          <div
+            className={cn(
+              "rounded-xl border p-3.5 space-y-3 transition-colors",
+              proposedLvl === null ? "border-purple-500/45 bg-purple-500/[0.04]" : surfaceCls,
+            )}
+          >
             <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="asr-set-lvl"
@@ -553,14 +572,20 @@ export function SubmitChallengeForm({
               >
                 Estimated Difficulty (Level)
               </label>
-              <span className="font-mono text-xs font-black tabular-nums">
-                LVL {proposedLvl} · {proposedTier.tierName}
-              </span>
+              {proposedLvl !== null && proposedTier ? (
+                <span className="font-mono text-xs font-black tabular-nums">
+                  LVL {proposedLvl} · {proposedTier.tierName}
+                </span>
+              ) : (
+                <span className="font-mono text-xs font-black uppercase text-purple-500">
+                  TAP A TIER
+                </span>
+              )}
             </div>
 
             <div className="grid grid-cols-5 gap-1">
               {LEVEL_TIER_PRESETS.map((tier) => {
-                const isSelected = proposedTier.tierName === tier.label;
+                const isSelected = Boolean(proposedTier && proposedTier.tierName === tier.label);
                 return (
                   <button
                     key={tier.label}
@@ -592,16 +617,25 @@ export function SubmitChallengeForm({
               min={1}
               max={100}
               step={1}
-              value={proposedLvl}
+              value={proposedLvl ?? 50}
               onChange={(e) => onProposedLvlChange(Number(e.target.value))}
-              className="w-full accent-purple-600 cursor-pointer"
+              className={cn(
+                "w-full accent-purple-600 cursor-pointer",
+                proposedLvl === null && "opacity-65",
+              )}
             />
 
             <p className={cn("text-xs leading-snug", bodyTextCls)}>
-              <strong className={isDark ? "text-zinc-200" : "text-zinc-900"}>
-                {proposedTierPreset.label}:
-              </strong>{" "}
-              {proposedTierPreset.desc}. Just your best guess — admins confirm the final Level.
+              {proposedTierPreset ? (
+                <>
+                  <strong className={isDark ? "text-zinc-200" : "text-zinc-900"}>
+                    {proposedTierPreset.label}:
+                  </strong>{" "}
+                  {proposedTierPreset.desc}. Just your best guess — admins confirm the final Level.
+                </>
+              ) : (
+                "Tap a difficulty tier above or drag the slider — admins confirm the final Level."
+              )}
             </p>
           </div>
 

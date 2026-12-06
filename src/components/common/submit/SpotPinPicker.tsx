@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertCircle,
   ClipboardPaste,
   Crosshair,
   ExternalLink,
@@ -47,6 +48,7 @@ interface SpotPinPickerProps {
   geoMessage: string | null;
   onGeoMessage: (msg: string | null) => void;
   nearbyChallenges?: NearbyPinMarker[];
+  coordsFromVideoMeta?: boolean;
   isDark: boolean;
   inputCls: string;
   labelCls: string;
@@ -71,6 +73,7 @@ export function SpotPinPicker({
   geoMessage,
   onGeoMessage,
   nearbyChallenges = [],
+  coordsFromVideoMeta = false,
   isDark,
   inputCls,
   labelCls,
@@ -543,6 +546,34 @@ export function SpotPinPicker({
         )}
 
         {geoMessage && <p className={cn("text-[13px] leading-snug", bodyTextCls)}>{geoMessage}</p>}
+
+        {coordsFromVideoMeta && parsedCoords && (
+          <div
+            role="status"
+            className={cn(
+              "rounded-xl border px-3 py-2.5 text-xs flex items-start justify-between gap-2.5",
+              isDark
+                ? "bg-amber-500/10 border-amber-500/35 text-amber-200"
+                : "bg-amber-50 border-amber-500/40 text-amber-950",
+            )}
+          >
+            <div className="flex items-start gap-2 min-w-0">
+              <AlertCircle size={14} className="text-amber-500 shrink-0 mt-0.5" />
+              <span className="leading-snug">
+                Pin estimated from video (~11m). Zoom in on satellite and drag it onto the exact takeoff.
+              </span>
+            </div>
+            {!showInteractiveMap && (
+              <button
+                type="button"
+                onClick={() => setShowInteractiveMap(true)}
+                className="shrink-0 min-h-[36px] px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-600 dark:text-amber-200 font-mono text-[11px] font-black uppercase tracking-wider cursor-pointer"
+              >
+                REFINE
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Interactive Draggable Pin Map (Satellite by default for exact walls/rails) */}
         {showInteractiveMap && (

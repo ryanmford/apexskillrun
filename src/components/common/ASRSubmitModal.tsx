@@ -41,6 +41,7 @@ import {
   loadLastSubmitter,
   loadLocalReceipts,
   loadSubmitDraft,
+  normalizeLocationFields,
   parseAndFormatCoordinates,
   prefetchSubmitCapabilities,
   removeLocalReceipt,
@@ -160,6 +161,7 @@ export function ASRSubmitModal() {
   // Mode 2: SET CHALLENGE state (Video-first: 1 = Video, 2 = Spot, 3 = Line)
   const [challengeStep, setChallengeStep] = useState<ChallengeStep>(1);
   const [coordsInput, setCoordsInput] = useState("");
+  const [coordsFromVideoMeta, setCoordsFromVideoMeta] = useState(false);
   const [isLocatingGps, setIsLocatingGps] = useState(false);
   const [geoMessage, setGeoMessage] = useState<string | null>(null);
   const [city, setCity] = useState("");
@@ -167,7 +169,7 @@ export function ASRSubmitModal() {
   const [country, setCountry] = useState("");
   const [challengeType, setChallengeType] = useState("Street");
   const [description, setDescription] = useState("");
-  const [proposedLvl, setProposedLvl] = useState<number>(45);
+  const [proposedLvl, setProposedLvl] = useState<number | null>(null);
   const [leadSetters, setLeadSetters] = useState("");
   const [assistantSetters, setAssistantSetters] = useState("");
   const [firstSender, setFirstSender] = useState("");
@@ -295,20 +297,26 @@ export function ASRSubmitModal() {
     };
   }, []);
 
-  const applyCoordsAndGeocode = useCallback(async (lat: number, lng: number) => {
-    const formatted = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
-    setCoordsInput(formatted);
-    setGeoMessage("Pin locked. Looking up city...");
-    const geo = await reverseGeocodeMapbox(lat, lng);
-    if (geo) {
-      if (geo.city) setCity(geo.city);
-      if (geo.state) setStateProv(geo.state);
-      if (geo.country) setCountry(geo.country);
-      setGeoMessage(`Locked ${geo.city || formatted}${geo.country ? `, ${geo.country}` : ""}.`);
-    } else {
-      setGeoMessage("Pin locked. Enter city & country below.");
-    }
-  }, []);
+  const applyCoordsAndGeocode = useCallback(
+    async (lat: number, lng: number, fromVideoMeta = false) => {
+      const formatted = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+      setCoordsInput(formatted);
+      setCoordsFromVideoMeta(fromVideoMeta);
+      setGeoMessage("Pin locked. Looking up city...");
+      const geo = await reverseGeocodeMapbox(lat, lng);
+      if (geo) {
+        if (geo.city) setCity(geo.city);
+        if (geo.state) setStateProv(geo.state);
+        if (geo.country) setCountry(geo.country);
+        setGeoMessage(
+          `Locked ${[geo.city, geo.state, geo.country].filter(Boolean).join(", ") || formatted}.`,
+        );
+      } else {
+        setGeoMessage("Pin locked. Enter city & country below.");
+      }
+    },
+    [],
+  );
 
   // Identity defaults: saved submitter on this device beats pinned scout target
   const resolveDefaultIdentity = useCallback(() => {
@@ -357,6 +365,7 @@ export function ASRSubmitModal() {
     setSelectedChallenge(null);
     setChallengeQuery("");
     setCoordsInput("");
+    setCoordsFromVideoMeta(false);
     setGeoMessage(null);
     setCity("");
     setStateProv("");
@@ -373,7 +382,7 @@ export function ASRSubmitModal() {
     setChallengeStartAtText("");
     setChallengeVideoMetaHint(null);
     setDescription("");
-    setProposedLvl(45);
+    setProposedLvl(null);
     setAssistantSetters("");
     setFilmer("");
     setChallengeFilmer("");
@@ -483,13 +492,18 @@ export function ASRSubmitModal() {
       setShoes(savedDraft.shoes ?? id.shoe);
       setCamera(savedDraft.camera || "");
       setCoordsInput(savedDraft.coordsInput || "");
+      setCoordsFromVideoMeta(false);
       setGeoMessage(null);
       setCity(savedDraft.city || "");
       setStateProv(savedDraft.stateProv || "");
       setCountry(savedDraft.country ?? id.country);
       setChallengeType(savedDraft.challengeType || "Street");
       setDescription(savedDraft.description || "");
-      setProposedLvl(savedDraft.proposedLvl || 45);
+      setProposedLvl(
+        typeof savedDraft.proposedLvl === "number" && savedDraft.proposedLvl >= 1
+          ? savedDraft.proposedLvl
+          : null,
+      );
       setLeadSetters(savedDraft.leadSetters ?? id.name);
       setAssistantSetters(savedDraft.assistantSetters || "");
       setFirstSender(savedDraft.firstSender ?? id.name);
@@ -529,6 +543,7 @@ export function ASRSubmitModal() {
     }
 
     setCoordsInput(context?.coordinates || "");
+    setCoordsFromVideoMeta(false);
     setGeoMessage(null);
     setCity(context?.city || "");
     setStateProv(context?.stateProv || "");
@@ -543,7 +558,7 @@ export function ASRSubmitModal() {
     setChallengeUploadedMeta(null);
     setChallengeStartAtText("");
     setDescription("");
-    setProposedLvl(45);
+    setProposedLvl(null);
     setAssistantSetters("");
     setFilmer("");
     setChallengeFilmer("");
@@ -967,8 +982,8 @@ export function ASRSubmitModal() {
         if (!userLocation) {
           setUserLocation([meta.coords.lat, meta.coords.lng]);
         }
-        void applyCoordsAndGeocode(meta.coords.lat, meta.coords.lng);
-        notes.push("Spot pin detected from your video");
+        void applyCoordsAndGeocode(meta.coords.lat, meta.coords.lng, true);
+        notes.push("Spot pin estimated from video — refine on Step 2");
       }
       if (notes.length > 0) {
         setChallengeVideoMetaHint(notes.join(" · "));
@@ -991,7 +1006,7 @@ export function ASRSubmitModal() {
           ? challengeVideoCheck.normalizedUrl
           : challengeVideoUrl || "[VIDEO LINK]",
         date: dateSet,
-        lvl: proposedLvl,
+        lvl: proposedLvl ?? undefined,
         location: [city, stateProv, country].filter(Boolean).join(", ") || undefined,
         description: description || undefined,
       });
@@ -1111,6 +1126,7 @@ export function ASRSubmitModal() {
   const handleSelectGeocodedPlace = (place: PlaceSearchResult) => {
     const formatted = `${place.lat.toFixed(6)}, ${place.lng.toFixed(6)}`;
     setCoordsInput(formatted);
+    setCoordsFromVideoMeta(false);
     if (place.city) setCity(place.city);
     if (place.state) setStateProv(place.state);
     if (place.country) setCountry(place.country);
@@ -1207,9 +1223,10 @@ export function ASRSubmitModal() {
     }
     if (!hasValidSpot) return "PIN THE SPOT ON STEP 2";
     if (description.trim().length < 6) return "DESCRIBE THE LINE TO SUBMIT";
+    if (proposedLvl === null || proposedLvl < 1) return "PICK A LEVEL TIER TO SUBMIT";
     if (!leadSetters.trim()) return "ENTER LEAD SETTER TO SUBMIT";
     return null;
-  }, [firstSenderDivision, hasValidSpot, description, leadSetters]);
+  }, [firstSenderDivision, hasValidSpot, description, proposedLvl, leadSetters]);
 
   const executeSubmitSend = useCallback(async () => {
     setSubmitError(null);
@@ -1458,6 +1475,11 @@ export function ASRSubmitModal() {
       setSubmitError("Describe the movement sequence and start/finish landmarks.");
       return;
     }
+    if (proposedLvl === null || proposedLvl < 1) {
+      setChallengeStep(3);
+      setSubmitError("Tap a difficulty tier (ENTRY–APEX) to estimate the Level.");
+      return;
+    }
     if (!leadSetters.trim()) {
       setChallengeStep(3);
       setSubmitError("Enter at least one Lead Setter.");
@@ -1483,20 +1505,29 @@ export function ASRSubmitModal() {
     const sendId = pendingSendIdRef.current || createSubmissionId("challenge");
     pendingSendIdRef.current = sendId;
 
+    const normLoc = normalizeLocationFields({
+      city: city.trim(),
+      state: stateProv.trim(),
+      country: country.trim(),
+    });
+
     setIsSubmitting(true);
     try {
       let finalSendId = sendId;
-      let finalChallengeName = provisionalChallengeName || `${city.trim().toUpperCase()} (NEW)`;
+      let finalChallengeName = `${normLoc.city.toUpperCase()} (PENDING)`;
       let finalUrl = challengeVideoCheck.normalizedUrl;
 
       if (isDirectWebhookMode()) {
         const directUrl = getDirectAppsScriptUrl();
         if (!honeypot.trim()) {
-          const cleanCity = sanitizeSheetCell(city.trim(), 60);
-          const cleanState = sanitizeSheetCell(stateProv.trim(), 60);
-          const countryInput = sanitizeSheetCell(country.trim(), 60);
+          const cleanCity = sanitizeSheetCell(normLoc.city, 60);
+          const cleanState = sanitizeSheetCell(normLoc.state, 60);
+          const countryInput = sanitizeSheetCell(normLoc.country, 60);
           const geo = fixCountryEntity(countryInput, "");
-          const resolvedCountry = geo.name !== "Unknown" ? geo.name : countryInput;
+          const resolvedCountry =
+            geo.name !== "Unknown"
+              ? normalizeLocationFields({ country: geo.name }).country
+              : countryInput;
           const resolvedFlag = geo.flag !== "🏳️" ? geo.flag : "";
 
           const resp = await fetch(directUrl, {
@@ -1514,7 +1545,7 @@ export function ASRSubmitModal() {
               googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(parsedCoords.formatted)}`,
               fallbackChallengeName: finalChallengeName,
               description: sanitizeSheetCell(description.trim(), 260),
-              proposedLvl: proposedLvl > 0 ? String(Math.round(proposedLvl)) : "",
+              proposedLvl: String(Math.round(proposedLvl)),
               type: sanitizeSheetCell(challengeType, 40) || "Street",
               textures: "",
               leadSetters: sanitizeSheetCell(leadSetters.trim(), 120),
@@ -1557,9 +1588,9 @@ export function ASRSubmitModal() {
           signal: createTimeoutSignal(25_000),
           body: JSON.stringify({
             sendId,
-            city: city.trim(),
-            state: stateProv.trim(),
-            country: country.trim(),
+            city: normLoc.city,
+            state: normLoc.state,
+            country: normLoc.country,
             coordinates: parsedCoords.formatted,
             type: challengeType,
             textures: "",
@@ -1605,10 +1636,11 @@ export function ASRSubmitModal() {
       saveLastSubmitter({
         playerName: cleanSender,
         division: firstSenderDivision,
-        country: country.trim() || undefined,
+        country: normLoc.country || undefined,
       });
       clearSubmitDraft();
       setChallengeUploadedMeta(null);
+      setCoordsFromVideoMeta(false);
       setDraftRestored(false);
 
       const nextReceipts = saveLocalReceipt({
@@ -1621,8 +1653,8 @@ export function ASRSubmitModal() {
         videoUrl: finalUrl,
         submittedAt: Date.now(),
         provisional: true,
-        city: city.trim(),
-        country: country.trim(),
+        city: normLoc.city,
+        country: normLoc.country,
       });
       setReceipts(nextReceipts);
       pendingSendIdRef.current = null;
@@ -1636,7 +1668,7 @@ export function ASRSubmitModal() {
         date: dateSet,
         videoUrl: finalUrl,
         lvl: proposedLvl,
-        location: [city.trim(), stateProv.trim(), country.trim()].filter(Boolean).join(", "),
+        location: [normLoc.city, normLoc.state, normLoc.country].filter(Boolean).join(", "),
         description: description.trim(),
       });
     } catch {
@@ -1655,7 +1687,6 @@ export function ASRSubmitModal() {
     isVideoUploading,
     challengeVideoCheck,
     firstSender,
-    provisionalChallengeName,
     honeypot,
     stateProv,
     proposedLvl,
@@ -1734,10 +1765,12 @@ export function ASRSubmitModal() {
     if (confirmation?.kind === "challenge") {
       setChallengeStep(1);
       setCoordsInput("");
+      setCoordsFromVideoMeta(false);
       setGeoMessage(null);
       setCity("");
       setStateProv("");
       setDescription("");
+      setProposedLvl(null);
       setChallengeVideoUrl("");
       setChallengeUploadedMeta(null);
       setChallengeStartAtText("");
@@ -2397,7 +2430,10 @@ export function ASRSubmitModal() {
             stepHint={challengeStepHint}
             onStepHintChange={setChallengeStepHint}
             coordsInput={coordsInput}
-            onCoordsChange={setCoordsInput}
+            onCoordsChange={(v) => {
+              setCoordsFromVideoMeta(false);
+              setCoordsInput(v);
+            }}
             onApplyCoordsAndGeocode={applyCoordsAndGeocode}
             onSelectGeocodedPlace={handleSelectGeocodedPlace}
             city={city}
@@ -2412,6 +2448,7 @@ export function ASRSubmitModal() {
             geoMessage={geoMessage}
             onGeoMessage={setGeoMessage}
             nearbyChallenges={nearbyPinMarkers}
+            coordsFromVideoMeta={coordsFromVideoMeta}
             provisionalChallengeName={provisionalChallengeName}
             challengeType={challengeType}
             onChallengeTypeChange={setChallengeType}

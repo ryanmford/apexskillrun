@@ -3,6 +3,7 @@ import { computeDistanceKm } from "../../../lib/geo-utils";
 import { getMapboxAccessToken } from "../../../lib/mapbox";
 import {
   createTimeoutSignal,
+  normalizeLocationFields,
   type SubmitCapabilities,
   type UploadedClipMeta,
 } from "../../../lib/submission-utils";
@@ -124,11 +125,16 @@ export async function reverseGeocodeMapbox(
   try {
     const token = getMapboxAccessToken();
     if (!token) return null;
-    const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${lng.toFixed(6)},${lat.toFixed(6)}.json?types=place,region,country&limit=3&access_token=${encodeURIComponent(token)}`;
+    const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${lng.toFixed(6)},${lat.toFixed(6)}.json?types=place,locality,region,country&limit=5&access_token=${encodeURIComponent(token)}`;
     const resp = await fetch(url, { signal: createTimeoutSignal(6000) });
     if (!resp.ok) return null;
     const json = (await resp.json()) as {
-      features?: Array<{ id?: string; text?: string; place_type?: string[] }>;
+      features?: Array<{
+        id?: string;
+        text?: string;
+        place_type?: string[];
+        context?: Array<{ id?: string; text?: string }>;
+      }>;
     };
     const features = json.features || [];
     let city = "";
@@ -136,12 +142,18 @@ export async function reverseGeocodeMapbox(
     let country = "";
     for (const f of features) {
       const types = f.place_type || [];
-      if (!city && types.includes("place") && f.text) city = f.text;
+      if (!city && (types.includes("place") || types.includes("locality")) && f.text) city = f.text;
       if (!state && types.includes("region") && f.text) state = f.text;
       if (!country && types.includes("country") && f.text) country = f.text;
+      for (const ctx of f.context || []) {
+        const cid = ctx.id || "";
+        if (!city && cid.startsWith("place.") && ctx.text) city = ctx.text;
+        if (!state && cid.startsWith("region.") && ctx.text) state = ctx.text;
+        if (!country && cid.startsWith("country.") && ctx.text) country = ctx.text;
+      }
     }
     if (!city && !country) return null;
-    return { city, state, country };
+    return normalizeLocationFields({ city, state, country });
   } catch {
     return null;
   }
@@ -186,15 +198,16 @@ export async function forwardGeocodeMapbox(
         if (!state && cid.startsWith("region.") && ctx.text) state = ctx.text;
         if (!country && cid.startsWith("country.") && ctx.text) country = ctx.text;
       }
+      const normalized = normalizeLocationFields({ city, state, country });
       out.push({
         id: f.id || `${lat},${lng}`,
         name: f.text || f.place_name || clean,
         placeName: f.place_name || f.text || clean,
         lat,
         lng,
-        city,
-        state,
-        country,
+        city: normalized.city,
+        state: normalized.state,
+        country: normalized.country,
       });
     }
     return out;

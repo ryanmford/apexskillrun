@@ -75,7 +75,9 @@ export function SubmitReceiptsSection({
         </div>
       ) : (
         visibleReceipts.map((r) => {
-          const upperC = r.challengeName.toUpperCase();
+          const preStatus = resolveReceiptStatus(r, submissionStatuses, false);
+          const displayChallengeName = preStatus.challengeName || r.challengeName;
+          const upperC = displayChallengeName.toUpperCase();
           const pKey = normalizeName(r.playerName);
           const history = skillRunsHistory?.[upperC] || [];
           const lbM = lbAT?.M?.[upperC];
@@ -94,7 +96,7 @@ export function SubmitReceiptsSection({
               <div className="flex items-start justify-between gap-2.5">
                 <div className="min-w-0">
                   <div className="font-display text-sm font-black uppercase truncate">
-                    {r.challengeName}
+                    {displayChallengeName}
                   </div>
                   <div className="text-xs opacity-75 truncate mt-0.5">
                     {r.playerName} · {r.date}
@@ -164,7 +166,7 @@ export function SubmitReceiptsSection({
                   ) : status.state === "approved" && onViewApprovedChallenge ? (
                     <button
                       type="button"
-                      onClick={() => onViewApprovedChallenge(r.challengeName)}
+                      onClick={() => onViewApprovedChallenge(displayChallengeName)}
                       className={cn(
                         "min-h-[44px] px-3.5 rounded-lg border font-mono text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer transition-colors",
                         isDark
@@ -179,7 +181,7 @@ export function SubmitReceiptsSection({
                   <button
                     type="button"
                     onClick={() => onRemoveReceipt(r.sendId)}
-                    aria-label={`Remove ${r.challengeName} from list`}
+                    aria-label={`Remove ${displayChallengeName} from list`}
                     className={cn(
                       "min-w-[44px] min-h-[44px] px-2 rounded-lg flex items-center justify-center gap-1 text-xs font-mono uppercase opacity-60 hover:opacity-100 cursor-pointer",
                       isDark ? "hover:bg-white/[0.06]" : "hover:bg-black/[0.05]",

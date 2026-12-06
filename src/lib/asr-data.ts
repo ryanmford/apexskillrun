@@ -383,7 +383,7 @@ export interface ProcessedLiveFeedResult {
   skillRunsHistory?: Record<string, RunHistoryEntry[]>;
   submissionStatuses?: Record<
     string,
-    { status: "approved" | "pending" | "rejected"; note?: string }
+    { status: "approved" | "pending" | "rejected"; note?: string; challenge?: string }
   >;
 }
 
@@ -446,32 +446,47 @@ export const processLiveFeedData = (
 
   const submissionStatuses: Record<
     string,
-    { status: "approved" | "pending" | "rejected"; note?: string }
+    { status: "approved" | "pending" | "rejected"; note?: string; challenge?: string }
   > = {};
+  const hasPublishedSkillCatalog = Object.keys(skillSetMap).length > 0;
 
   dataRows.forEach((vals) => {
     const pName = (vals.athlete || "").trim();
     const rawSkill = (vals.challenge || "").trim();
+    const normSkillUpper = rawSkill.toUpperCase();
     const rawResultStr = String(vals.result || "").trim();
     const rawSendId = String(vals.sendId || "").trim().toUpperCase();
     const numericValue = cleanNumeric(vals.result);
+    const isNewChallengeSubmission = rawSendId.startsWith("CHL-");
+    const isProvisionalSkillName = /\(PENDING\)$/i.test(normSkillUpper);
+    const isUnpublishedChallenge =
+      hasPublishedSkillCatalog &&
+      Boolean(normSkillUpper) &&
+      !skillSetMap[normSkillUpper] &&
+      (isNewChallengeSubmission || isProvisionalSkillName);
 
     // Track private status by generated Send ID (SND-*/CHL-*) for submitter's local receipt
     if (/^(?:SND|CHL)-[A-Z0-9]{4,12}$/.test(rawSendId)) {
       const reviewNote = String(vals.reviewNote || "").trim().slice(0, 140);
-      if (numericValue !== null) {
-        submissionStatuses[rawSendId] = { status: "approved" };
+      const challengeField =
+        isNewChallengeSubmission && normSkillUpper && !isProvisionalSkillName
+          ? { challenge: normSkillUpper }
+          : {};
+      if (numericValue !== null && !isUnpublishedChallenge) {
+        submissionStatuses[rawSendId] = { status: "approved", ...challengeField };
       } else if (rawResultStr.includes("❌") || rawResultStr.toUpperCase() === "REJECTED") {
         submissionStatuses[rawSendId] = {
           status: "rejected",
           ...(reviewNote ? { note: reviewNote } : {}),
+          ...challengeField,
         };
       } else {
-        submissionStatuses[rawSendId] = { status: "pending" };
+        submissionStatuses[rawSendId] = { status: "pending", ...challengeField };
       }
     }
 
-    if (!pName || !rawSkill || numericValue === null) return;
+    // Never spawn an UNKNOWN / LVL 0 ghost challenge for a half-approved CHL-* or (PENDING) send
+    if (!pName || !rawSkill || numericValue === null || isUnpublishedChallenge) return;
 
     const rawGenderValue = (vals.gender || "").toUpperCase().trim();
     const baseKey = normalizeName(pName);
@@ -768,6 +783,13 @@ export const processLiveFeedData = (
       const pName = String(send.athlete || "").trim();
       const cName = String(send.challenge || "").trim();
       if (!pName || !cName || isPlaceholderPlayer(pName)) return false;
+      const normSkillUpper = cName.toUpperCase();
+      const rawSendId = String(send.sendId || "").trim().toUpperCase();
+      const isUnpublishedChallenge =
+        hasPublishedSkillCatalog &&
+        !skillSetMap[normSkillUpper] &&
+        (rawSendId.startsWith("CHL-") || /\(PENDING\)$/i.test(normSkillUpper));
+      if (isUnpublishedChallenge) return false;
       return cleanNumeric(send.result as string | number) !== null;
     })
     .sort((a: Record<string, unknown>, b: Record<string, unknown>) => {

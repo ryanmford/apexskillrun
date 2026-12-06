@@ -10,6 +10,7 @@ import {
   isAllowedSocialRedirectUrl,
   isLikelyGoogleMapsLink,
   isValidSubmissionDate,
+  normalizeLocationFields,
   parseAndFormatCoordinates,
   resolveReceiptStatus,
   sanitizeSheetCell,
@@ -138,6 +139,48 @@ describe("submission-utils validation & security helpers", () => {
     expect(isValidSubmissionDate("2026-11-20")).toBe(true);
     expect(isValidSubmissionDate("2026-02-30")).toBe(false);
     expect(isValidSubmissionDate("2010-01-01")).toBe(false);
+  });
+
+  it("normalizes lowercase/abbreviated cities, US/CA states/provinces, and country casing", () => {
+    expect(
+      normalizeLocationFields({ city: "golden", state: "co", country: "united states" }),
+    ).toEqual({
+      city: "Golden",
+      state: "Colorado",
+      country: "USA",
+    });
+
+    expect(
+      normalizeLocationFields({ city: "VANCOUVER", state: "BC", country: "canada" }),
+    ).toEqual({
+      city: "Vancouver",
+      state: "British Columbia",
+      country: "Canada",
+    });
+
+    expect(
+      normalizeLocationFields({ city: "san francisco", state: "CA", country: "us" }),
+    ).toEqual({
+      city: "San Francisco",
+      state: "California",
+      country: "USA",
+    });
+
+    expect(
+      normalizeLocationFields({ city: "st. louis", state: "mo", country: "usa" }),
+    ).toEqual({
+      city: "St. Louis",
+      state: "Missouri",
+      country: "USA",
+    });
+
+    expect(
+      normalizeLocationFields({ city: "McLean", state: "VA", country: "United Kingdom" }),
+    ).toEqual({
+      city: "McLean",
+      state: "Virginia",
+      country: "UK",
+    });
   });
 
   it("extracts URLs from dirty Instagram/YouTube mobile share strings and validates configured R2 upload origins", () => {
@@ -282,6 +325,32 @@ describe("submission-utils validation & security helpers", () => {
         true,
       ),
     ).toEqual({ state: "pending" });
+
+    // Provisional challenge receipt should upgrade to the live approved challenge name once published
+    const pendingChallengeReceipt: LocalSubmissionReceipt = {
+      sendId: "CHL-DEN999",
+      kind: "challenge",
+      challengeName: "DENVER (PENDING)",
+      playerName: "Zach Wiegert",
+      division: "M",
+      date: "2026-12-05",
+      videoUrl: "https://youtube.com/shorts/LS8PR7rTSxk",
+      submittedAt: Date.now(),
+    };
+    expect(
+      resolveReceiptStatus(
+        pendingChallengeReceipt,
+        { "CHL-DEN999": { status: "pending", challenge: "DENVER (PENDING)" } },
+        false,
+      ),
+    ).toEqual({ state: "pending" });
+    expect(
+      resolveReceiptStatus(
+        pendingChallengeReceipt,
+        { "CHL-DEN999": { status: "approved", challenge: "DENVER 15" } },
+        false,
+      ),
+    ).toEqual({ state: "approved", challengeName: "DENVER 15" });
   });
 
   it("generates AWS SigV4 presigned R2 PUT URLs, rejects invalid MIME/size, and validates HMAC Drive tokens", async () => {
@@ -507,6 +576,45 @@ describe("CSV parser pending approval gates & snapshot sync", () => {
     expect(hydrated.submissionStatuses?.["SND-REJ002"]).toEqual({
       status: "rejected",
       note: "Cut off landing",
+    });
+  });
+
+  it("suppresses unpublished CHL-* / (PENDING) LIVE FEED rows to prevent UNKNOWN/LVL 0 ghost challenges until published in CHALLENGE STATS", () => {
+    const setsCsv = [
+      '"","#","Course","CHALLENGE STATS Points","City","Country","Flag","GAME MODE All-time?","2026?"',
+      '"","1","DENVER 1","80","Denver","USA","🇺🇸","YES","YES"',
+      '"","","GOLDEN 8","55","Golden","USA","🇺🇸","PENDING","PENDING"',
+    ].join("\n");
+
+    const liveCsv = [
+      '"","Date ","Challenge ","Player ","✅ / ❌ ","Division ","Event ","Video proof ","Filmer ","Camera ","Shoes ","Challenge ID ","Player ID ","Send ID ","Country ","🏴 ","Review Note"',
+      '"","2026-12-05","GOLDEN 8","Zach Wiegert","✅","M","","https://youtube.com/shorts/LS8PR7rTSxk","","","","","","CHL-GHOST1","USA","🇺🇸",""',
+      '"","2026-12-05","DENVER (PENDING)","Zach Wiegert","✅","M","","https://youtube.com/shorts/ulEYOcFRJuY","","","","","","CHL-PEND02","USA","🇺🇸",""',
+      '"","2026-12-05","DENVER 1","Zach Wiegert","✅","M","","https://youtube.com/shorts/VS84a7Bhui4","","","","","","CHL-LIVE03","USA","🇺🇸",""',
+    ].join("\n");
+
+    const sets = processSetListData(setsCsv);
+    expect(sets["GOLDEN 8"]).toBeUndefined();
+
+    const live = processLiveFeedData(liveCsv, {}, sets);
+
+    // Only the published DENVER 1 send should enter rankings & recentFeed
+    expect(live.allTimeRankings.map((p) => p.name)).toEqual(["Zach Wiegert"]);
+    expect(live.allTimeRankings[0].sends).toBe(1);
+    expect(live.recentFeed).toHaveLength(1);
+    expect(live.recentFeed[0].skillName).toBe("DENVER 1");
+
+    // Half-approved CHL-* rows must stay pending in submissionStatuses until CHALLENGE STATS publishes them
+    expect(live.submissionStatuses?.["CHL-GHOST1"]).toEqual({
+      status: "pending",
+      challenge: "GOLDEN 8",
+    });
+    expect(live.submissionStatuses?.["CHL-PEND02"]).toEqual({
+      status: "pending",
+    });
+    expect(live.submissionStatuses?.["CHL-LIVE03"]).toEqual({
+      status: "approved",
+      challenge: "DENVER 1",
     });
   });
 });

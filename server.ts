@@ -35,9 +35,9 @@ import {
   isAllowedGoogleMapsUrl,
   isAllowedSocialRedirectUrl,
   isValidSubmissionDate,
+  normalizeLocationFields,
   parseAndFormatCoordinates,
   sanitizeSheetCell,
-  suggestNextCityChallengeName,
   validateAndNormalizeVideoUrl,
 } from "./src/lib/submission-utils.ts";
 import {
@@ -1025,9 +1025,17 @@ async function startServer() {
       return res.json({ ok: true, sendId: createSubmissionId("challenge") });
     }
 
-    const city = sanitizeSheetCell(body.city, 60);
-    const state = sanitizeSheetCell(body.state, 60);
-    const countryInput = sanitizeSheetCell(body.country, 60);
+    const rawCity = sanitizeSheetCell(body.city, 60);
+    const rawState = sanitizeSheetCell(body.state, 60);
+    const rawCountryInput = sanitizeSheetCell(body.country, 60);
+    const normLoc = normalizeLocationFields({
+      city: rawCity,
+      state: rawState,
+      country: rawCountryInput,
+    });
+    const city = normLoc.city;
+    const state = normLoc.state;
+    const countryInput = normLoc.country;
     const coords = parseAndFormatCoordinates(
       typeof body.coordinates === "string" ? body.coordinates : "",
     );
@@ -1103,14 +1111,13 @@ async function startServer() {
     }
 
     const geo = fixCountryEntity(countryInput, "");
-    const resolvedCountry = geo.name !== "Unknown" ? geo.name : countryInput;
+    const resolvedCountry =
+      geo.name !== "Unknown"
+        ? normalizeLocationFields({ country: geo.name }).country
+        : countryInput;
     const resolvedFlag = geo.flag !== "🏳️" ? geo.flag : "";
 
-    const bundle = await getServerSnapshot().catch(() => null);
-    const fallbackChallengeName = suggestNextCityChallengeName(
-      city,
-      bundle?.full?.masterSkillList || [],
-    );
+    const fallbackChallengeName = `${city.toUpperCase()} (PENDING)`;
 
     const rawSendId =
       typeof body.sendId === "string" && /^CHL-[A-Z0-9]{4,12}$/.test(body.sendId.trim().toUpperCase())

@@ -334,7 +334,7 @@ export interface ASRDataContext {
   teamList_teams_2026?: TeamProfile[];
   submissionStatuses?: Record<
     string,
-    { status: "approved" | "pending" | "rejected"; note?: string }
+    { status: "approved" | "pending" | "rejected"; note?: string; challenge?: string }
   >;
   lastUpdated?: number;
 }
