@@ -520,6 +520,7 @@ export function InspectorSegmentedControl<T extends string>({
   className,
   fullWidth = false,
   roleVariant = "group",
+  tone = "primary",
 }: {
   options: ReadonlyArray<SegmentedOption<T>>;
   value: T;
@@ -529,9 +530,11 @@ export function InspectorSegmentedControl<T extends string>({
   className?: string;
   fullWidth?: boolean;
   roleVariant?: "group" | "tablist";
+  tone?: "primary" | "subtle";
 }) {
   const isDark = theme === "dark";
   const isTablist = roleVariant === "tablist";
+  const isSubtle = tone === "subtle";
   const btnRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const handleKeyDown = (e: React.KeyboardEvent, idx: number) => {
@@ -582,9 +585,13 @@ export function InspectorSegmentedControl<T extends string>({
               "px-2.5 sm:px-3 min-h-[44px] sm:min-h-[36px] rounded-[10px] text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-purple-500 truncate",
               fullWidth && "flex-1 min-w-0 flex items-center justify-center",
               isActive
-                ? isDark
-                  ? "bg-white text-black shadow-xs"
-                  : "bg-zinc-900 text-white shadow-xs"
+                ? isSubtle
+                  ? isDark
+                    ? "bg-purple-500/20 text-purple-200 ring-1 ring-inset ring-purple-500/40"
+                    : "bg-purple-500/12 text-purple-800 ring-1 ring-inset ring-purple-500/30"
+                  : isDark
+                    ? "bg-white text-black shadow-xs"
+                    : "bg-zinc-900 text-white shadow-xs"
                 : isDark
                   ? "text-zinc-400 hover:text-white"
                   : "text-zinc-600 hover:text-zinc-950",

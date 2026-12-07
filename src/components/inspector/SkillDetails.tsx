@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useSearchParams, useLocation, useNavigate } from "react-router-dom";
 import {
   MapPin,
@@ -10,12 +11,12 @@ import {
   Check,
   Clock,
   X,
-  Map as MapIcon,
   Bookmark,
   ChevronDown,
   ChevronUp,
   ImageDown,
   Loader2,
+  Globe,
 } from "lucide-react";
 import {
   cn,
@@ -70,7 +71,10 @@ import { ASREmptyState } from "../common/ASREmptyState";
 import { ListSkeleton } from "../common/Skeletons";
 import { ASRWeeklyActivityChart } from "./ASRWeeklyActivityChart";
 import { SetterDisplay } from "./SetterDisplay";
-import { ModalScrollContext } from "../common/ASRBaseModal";
+import {
+  ModalScrollContext,
+  ModalHeaderActionsContext,
+} from "../common/ASRBaseModal";
 import {
   PlayerProfile,
   SkillData,
@@ -143,11 +147,14 @@ export const SkillDetails = React.memo(
 
     const [coordsCopied, setCoordsCopied] = useState(false);
     const [notesExpanded, setNotesExpanded] = useState(false);
-    const [inlineDemoOpen, setInlineDemoOpen] = useState(false);
+    const [sessionToast, setSessionToast] = useState<
+      "queued" | "removed" | null
+    >(null);
     const [localReceipts, setLocalReceipts] = useState<LocalSubmissionReceipt[]>(() =>
       loadLocalReceipts(),
     );
     const copyTimerRef = useRef<number | null>(null);
+    const sessionTimerRef = useRef<number | null>(null);
 
     useEffect(() => {
       const syncReceipts = () => setLocalReceipts(loadLocalReceipts());
@@ -182,6 +189,9 @@ export const SkillDetails = React.memo(
         if (copyTimerRef.current !== null) {
           window.clearTimeout(copyTimerRef.current);
         }
+        if (sessionTimerRef.current !== null) {
+          window.clearTimeout(sessionTimerRef.current);
+        }
       };
     }, []);
 
@@ -196,6 +206,7 @@ export const SkillDetails = React.memo(
     }, [cName, snapshotKind, hydratedChallenges]);
 
     const scrollRef = React.useContext(ModalScrollContext);
+    const headerActionsSlot = React.useContext(ModalHeaderActionsContext);
     const scrollToTop = () => {
       if (scrollRef?.current && scrollRef.current.scrollTop > 150) {
         scrollToTopSmooth(scrollRef.current);
@@ -623,8 +634,8 @@ export const SkillDetails = React.memo(
       ratingInt,
     ]);
 
-    const handleFilterMapByTier = (e: React.MouseEvent) => {
-      e.stopPropagation();
+    const handleFilterMapByTier = (e?: React.MouseEvent) => {
+      e?.stopPropagation();
       if (ratingInt <= 0) return;
       const nextParams = new URLSearchParams();
       const eventTypeParam = searchParams.get("eventType");
@@ -636,7 +647,20 @@ export const SkillDetails = React.memo(
       });
     };
 
-    const handleCopyCoords = async () => {
+    const handleToggleSessionQueue = () => {
+      if (!cName) return;
+      const nextState = isQueuedInSession ? "removed" : "queued";
+      toggleSessionChallenge(cName);
+      setSessionToast(nextState);
+      if (sessionTimerRef.current !== null) {
+        window.clearTimeout(sessionTimerRef.current);
+      }
+      sessionTimerRef.current = window.setTimeout(() => {
+        setSessionToast(null);
+      }, 1800);
+    };
+
+    const handleCopyCoords = React.useCallback(async () => {
       if (!destinationParam) return;
       const ok = await copyTextWithFallback(destinationParam);
       if (ok) {
@@ -649,7 +673,7 @@ export const SkillDetails = React.memo(
           1800,
         );
       }
-    };
+    }, [destinationParam]);
 
     const handleViewOnMap = () => {
       navigate(`/challenges?q=${encodeURIComponent(cName)}`, {
@@ -721,31 +745,6 @@ export const SkillDetails = React.memo(
       }
     };
 
-    const inlinePreviewMedia = useMemo(() => {
-      if (!rulesUrl) return null;
-      const raw = rulesUrl.trim();
-      if (/\.(mp4|webm|mov|m4v)(\?|#|$)/i.test(raw)) {
-        return { kind: "video" as const, src: raw };
-      }
-      const ytMatch = raw.match(
-        /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/,
-      );
-      if (ytMatch) {
-        return {
-          kind: "iframe" as const,
-          src: `https://www.youtube-nocookie.com/embed/${ytMatch[1]}?playsinline=1&rel=0`,
-        };
-      }
-      const driveMatch = raw.match(/drive\.google\.com\/file\/d\/([^/]+)/);
-      if (driveMatch) {
-        return {
-          kind: "iframe" as const,
-          src: `https://drive.google.com/file/d/${driveMatch[1]}/preview`,
-        };
-      }
-      return null;
-    }, [rulesUrl]);
-
     const scoutingMetaParts = useMemo(() => {
       const parts: string[] = [];
       if (meta.type && meta.type.toUpperCase() !== "STANDARD") {
@@ -779,7 +778,10 @@ export const SkillDetails = React.memo(
       const items: InspectorSpecItem[] = [
         {
           label: "Level",
-          value: ratingInt > 0 ? `LVL ${ratingInt} · ${tierCfg.label}` : meta.difficulty || "UNRATED",
+          value:
+            ratingInt > 0
+              ? `LVL ${ratingInt} · ${tierCfg.tierName}`
+              : meta.difficulty || "UNRATED",
         },
         {
           label: "All-Time Players",
@@ -843,10 +845,40 @@ export const SkillDetails = React.memo(
           fullWidth: true,
         });
       }
+      if (destinationParam) {
+        items.push({
+          label: "Coordinates",
+          fullWidth: true,
+          value: (
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-xs tabular-nums truncate">
+                {destinationParam}
+              </span>
+              <button
+                type="button"
+                onClick={handleCopyCoords}
+                title={`Copy GPS coordinates (${destinationParam})`}
+                aria-label="Copy GPS coordinates"
+                className={cn(
+                  "min-h-[44px] -my-1.5 px-2.5 rounded-lg border inline-flex items-center gap-1.5 text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                  coordsCopied
+                    ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-500"
+                    : isDark
+                      ? "bg-zinc-900 border-white/10 text-zinc-300 hover:text-white"
+                      : "bg-white border-black/10 text-zinc-700 hover:text-black",
+                )}
+              >
+                {coordsCopied ? <Check size={12} /> : <Copy size={12} />}
+                <span>{coordsCopied ? "COPIED" : "COPY GPS"}</span>
+              </button>
+            </div>
+          ),
+        });
+      }
       return items;
     }, [
       ratingInt,
-      tierCfg.label,
+      tierCfg.tierName,
       meta.difficulty,
       meta.type,
       meta.textures,
@@ -857,12 +889,82 @@ export const SkillDetails = React.memo(
       hasElev,
       elevInt,
       telemetry,
+      destinationParam,
+      coordsCopied,
+      isDark,
+      handleCopyCoords,
     ]);
 
     const divisionExcludedMessage =
       contentMode === "2026" && !meta.is2026Skill
         ? "This challenge is not included in the 2026 Season."
         : null;
+
+    const headerUtilityActions = (
+      <div className="inline-flex items-center gap-0.5 relative shrink-0">
+        {(sessionToast || storyStatus === "done") && (
+          <div className="absolute -bottom-9 right-0 px-2.5 py-1 bg-purple-600 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-xl pointer-events-none whitespace-nowrap z-50">
+            {storyStatus === "done"
+              ? "Story Saved"
+              : sessionToast === "queued"
+                ? "Queued in Session"
+                : "Removed from Session"}
+          </div>
+        )}
+        <button
+          type="button"
+          onClick={handleToggleSessionQueue}
+          aria-pressed={isQueuedInSession}
+          aria-label={
+            isQueuedInSession
+              ? "Remove challenge from session queue"
+              : "Add challenge to session queue"
+          }
+          title={
+            isQueuedInSession
+              ? "Queued in your outdoor session (click to remove)"
+              : "Bookmark into today's session queue"
+          }
+          className={cn(
+            "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+            isQueuedInSession
+              ? "text-purple-500 bg-purple-500/12"
+              : isDark
+                ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                : "text-zinc-500 hover:text-zinc-950 hover:bg-black/[0.05]",
+          )}
+        >
+          <Bookmark
+            size={18}
+            strokeWidth={2.5}
+            className={cn(isQueuedInSession && "fill-current")}
+          />
+        </button>
+        <button
+          type="button"
+          onClick={handleExportChallengeStory}
+          disabled={storyStatus === "busy"}
+          title="Export 9:16 Challenge Story Card PNG"
+          aria-label="Export 9:16 Challenge Story Card PNG"
+          className={cn(
+            "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 disabled:opacity-60",
+            storyStatus === "done"
+              ? "text-emerald-500"
+              : isDark
+                ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                : "text-zinc-500 hover:text-zinc-950 hover:bg-black/[0.05]",
+          )}
+        >
+          {storyStatus === "busy" ? (
+            <Loader2 size={18} className="animate-spin text-purple-500" />
+          ) : storyStatus === "done" ? (
+            <Check size={18} strokeWidth={2.5} />
+          ) : (
+            <ImageDown size={18} strokeWidth={2.5} />
+          )}
+        </button>
+      </div>
+    );
 
     return (
       <div
@@ -871,10 +973,14 @@ export const SkillDetails = React.memo(
           isDark ? "bg-[#030303]" : "bg-white",
         )}
       >
+        {headerActionsSlot
+          ? createPortal(headerUtilityActions, headerActionsSlot)
+          : null}
+
         <ProfileHeader
           theme={theme}
           title={
-            <span className="flex items-center gap-2">
+            <span className="flex items-center gap-2.5">
               <span className="shrink-0 leading-none">
                 {getCombinedFlags(meta)}
               </span>
@@ -882,131 +988,42 @@ export const SkillDetails = React.memo(
             </span>
           }
           subtitle={
-            <div className="flex flex-col gap-2 mt-1 w-full min-w-0">
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-black uppercase tracking-wider w-full min-w-0">
-                <span className="inline-flex items-center gap-1 opacity-65 min-w-0 truncate">
-                  <MapPin size={12} className="shrink-0" />
-                  <span className="truncate">{formatLocation(meta)}</span>
+            <div className="flex items-center justify-between gap-2 w-full min-w-0 mt-0.5">
+              <button
+                type="button"
+                onClick={handleViewOnMap}
+                title="View spot on Challenge Map"
+                aria-label={`View ${cName} on Challenge Map`}
+                className={cn(
+                  "group inline-flex items-center gap-1.5 min-h-[44px] -my-2 text-left text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-md min-w-0",
+                  isDark
+                    ? "text-zinc-400 hover:text-white"
+                    : "text-zinc-500 hover:text-zinc-950",
+                )}
+              >
+                <MapPin
+                  size={12}
+                  className="shrink-0 opacity-80 group-hover:text-purple-500 transition-colors"
+                />
+                <span className="truncate group-hover:underline underline-offset-4">
+                  {formatLocation(meta)}
                 </span>
                 {distanceFromUserKm !== null && (
-                  <span className="shrink-0 px-1.5 py-0.5 rounded-md bg-purple-500/15 text-purple-500 border border-purple-500/25 font-mono text-[10px] tabular-nums">
-                    {distanceFromUserKm.toFixed(2)} KM
-                  </span>
-                )}
-                <div className="inline-flex items-center gap-1.5 ml-auto shrink-0">
-                  {destinationParam && (
-                    <button
-                      type="button"
-                      onClick={handleCopyCoords}
-                      title={`Copy GPS coordinates (${destinationParam})`}
-                      aria-label="Copy GPS coordinates"
-                      className={cn(
-                        "min-h-[44px] -my-1 px-3 rounded-xl border inline-flex items-center gap-1.5 text-[11px] font-mono font-black uppercase transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
-                        coordsCopied
-                          ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-500"
-                          : isDark
-                            ? "bg-zinc-900 border-white/10 text-zinc-300 hover:text-white"
-                            : "bg-zinc-100 border-black/10 text-zinc-700 hover:text-black",
-                      )}
-                    >
-                      {coordsCopied ? <Check size={12} /> : <Copy size={12} />}
-                      <span>{coordsCopied ? "COPIED" : "GPS"}</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (cName) toggleSessionChallenge(cName);
-                    }}
-                    aria-pressed={isQueuedInSession}
-                    aria-label={
-                      isQueuedInSession
-                        ? "Remove challenge from session queue"
-                        : "Add challenge to session queue"
-                    }
-                    title={
-                      isQueuedInSession
-                        ? "Queued in your outdoor session"
-                        : "Bookmark into today's session queue"
-                    }
-                    className={cn(
-                      "min-h-[44px] -my-1 px-3 rounded-xl border inline-flex items-center gap-1.5 text-[11px] font-mono font-black uppercase transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
-                      isQueuedInSession
-                        ? "bg-purple-500/15 border-purple-500/40 text-purple-400"
-                        : isDark
-                          ? "bg-zinc-900 border-white/10 text-zinc-300 hover:text-white"
-                          : "bg-zinc-100 border-black/10 text-zinc-700 hover:text-black",
-                    )}
-                  >
-                    <Bookmark
-                      size={12}
-                      className={cn(isQueuedInSession && "fill-current")}
-                    />
-                    <span>{isQueuedInSession ? "QUEUED" : "SESSION"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleViewOnMap}
-                    aria-label="View challenge on map"
-                    className={cn(
-                      "min-h-[44px] -my-1 px-3 rounded-xl border inline-flex items-center gap-1.5 text-[11px] font-mono font-black uppercase transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
-                      isDark
-                        ? "bg-zinc-900 border-white/10 text-zinc-300 hover:text-white"
-                        : "bg-zinc-100 border-black/10 text-zinc-700 hover:text-black",
-                    )}
-                  >
-                    <MapIcon size={12} />
-                    <span>MAP</span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                {ratingInt > 0 ? (
-                  <button
-                    type="button"
-                    onClick={handleFilterMapByTier}
-                    title={`Filter map to ${tierCfg.label} challenges`}
-                    className={cn(
-                      "min-h-[44px] -my-1 inline-flex items-center gap-1.5 px-3 rounded-full border text-[11px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap",
-                      isDark ? tierCfg.badgeDarkCls : tierCfg.badgeLightCls,
-                    )}
-                  >
-                    <span
-                      className={cn("w-1.5 h-1.5 rounded-full", tierCfg.dotCls)}
-                    />
-                    <span>
-                      LVL {ratingInt} · {tierCfg.label}
+                  <>
+                    <span aria-hidden="true" className="opacity-40 shrink-0">
+                      ·
                     </span>
-                  </button>
-                ) : (
-                  <span />
+                    <span className="font-mono tabular-nums text-purple-500 shrink-0">
+                      {distanceFromUserKm.toFixed(2)} KM
+                    </span>
+                  </>
                 )}
-                <button
-                  type="button"
-                  onClick={handleExportChallengeStory}
-                  disabled={storyStatus === "busy"}
-                  title="Export 9:16 Challenge Story Card PNG"
-                  aria-label="Export 9:16 Challenge Story Card PNG"
-                  className={cn(
-                    "min-h-[44px] -my-1 px-3 rounded-xl border inline-flex items-center gap-1.5 text-[11px] font-mono font-black uppercase transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap disabled:opacity-60",
-                    storyStatus === "done"
-                      ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-500"
-                      : isDark
-                        ? "bg-zinc-900 border-white/10 text-zinc-300 hover:text-white"
-                        : "bg-zinc-100 border-black/10 text-zinc-700 hover:text-black",
-                  )}
-                >
-                  {storyStatus === "busy" ? (
-                    <Loader2 size={12} className="animate-spin" />
-                  ) : storyStatus === "done" ? (
-                    <Check size={12} />
-                  ) : (
-                    <ImageDown size={12} />
-                  )}
-                  <span>{storyStatus === "done" ? "SAVED" : "STORY"}</span>
-                </button>
-              </div>
+                <ArrowUpRight
+                  size={12}
+                  className="shrink-0 opacity-50 group-hover:opacity-100 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all"
+                />
+              </button>
+              {!headerActionsSlot && headerUtilityActions}
             </div>
           }
           extra={
@@ -1015,9 +1032,9 @@ export const SkillDetails = React.memo(
                 <button
                   type="button"
                   onClick={handleOpenSubmit}
-                  className="min-h-[44px] px-3 rounded-xl bg-purple-600 hover:bg-purple-500 text-white flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+                  className="min-h-[44px] px-3 rounded-xl bg-purple-600 hover:bg-purple-500 text-white flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap"
                 >
-                  <Plus size={14} strokeWidth={2.8} />
+                  <Plus size={14} strokeWidth={2.8} className="shrink-0" />
                   <span>SUBMIT</span>
                 </button>
 
@@ -1031,13 +1048,13 @@ export const SkillDetails = React.memo(
                       openVideo(rulesUrl, `${cName} · DEMO`);
                     }}
                     className={cn(
-                      "min-h-[44px] px-3 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                      "min-h-[44px] px-3 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap",
                       isDark
                         ? "bg-zinc-900 border-white/10 text-zinc-100 hover:bg-zinc-800"
                         : "bg-zinc-100 border-black/10 text-zinc-900 hover:bg-zinc-200/80",
                     )}
                   >
-                    <Play size={13} strokeWidth={2.5} />
+                    <Play size={13} strokeWidth={2.5} className="shrink-0" />
                     <span>DEMO</span>
                   </a>
                 )}
@@ -1048,42 +1065,52 @@ export const SkillDetails = React.memo(
                     target="_blank"
                     rel="noopener noreferrer"
                     className={cn(
-                      "min-h-[44px] px-3 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                      "min-h-[44px] px-3 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap",
                       isDark
                         ? "bg-zinc-900 border-white/10 text-zinc-100 hover:bg-zinc-800"
                         : "bg-zinc-100 border-black/10 text-zinc-900 hover:bg-zinc-200/80",
                     )}
                   >
-                    <Navigation size={13} strokeWidth={2.5} />
+                    <Navigation
+                      size={13}
+                      strokeWidth={2.5}
+                      className="shrink-0"
+                    />
                     <span>DIRECTIONS</span>
                   </a>
                 )}
               </div>
-
-              <InspectorSegmentedControl
-                ariaLabel="Challenge division"
-                theme={theme}
-                fullWidth
-                value={uiMode}
-                onChange={handleModeChange}
-                options={[
-                  { value: "all-time", label: "ALL-TIME" },
-                  { value: "2026", label: "2026" },
-                ]}
-              />
 
               <CompactKpiStrip
                 theme={theme}
                 items={[
                   {
                     label: "LEVEL",
-                    value: ratingInt > 0 ? ratingInt : "-",
-                    hint: "Difficulty rating on the 1–100 scale.",
-                  },
-                  {
-                    label: "SENDS",
-                    value: divisionSendCount,
-                    hint: "Verified unique players who sent this challenge in the active division.",
+                    value:
+                      ratingInt > 0 ? (
+                        <span className="inline-flex items-baseline gap-1">
+                          <span>{ratingInt}</span>
+                          <span className="text-[10px] font-mono font-extrabold tracking-wider opacity-90">
+                            {tierCfg.tierName}
+                          </span>
+                        </span>
+                      ) : (
+                        "-"
+                      ),
+                    accentClass:
+                      ratingInt > 0
+                        ? isDark
+                          ? tierCfg.textDarkCls
+                          : tierCfg.textLightCls
+                        : undefined,
+                    onClick:
+                      ratingInt > 0
+                        ? () => handleFilterMapByTier()
+                        : undefined,
+                    hint:
+                      ratingInt > 0
+                        ? `Filter map to ${tierCfg.tierName} (LVL ${tierCfg.label}) challenges.`
+                        : "Difficulty rating on the 1–100 scale.",
                   },
                   {
                     label: "LENGTH",
@@ -1091,11 +1118,16 @@ export const SkillDetails = React.memo(
                     hint: "Approximate course length in meters.",
                   },
                   {
-                    label: "ELEVATION",
+                    label: "ELEV",
                     value: hasElev
                       ? `${elevInt > 0 ? `+${elevInt}` : elevInt}m`
                       : "-",
                     hint: "Net vertical elevation change in meters.",
+                  },
+                  {
+                    label: "SENDS",
+                    value: totalAllTimePlayers,
+                    hint: "Total verified players who have sent this challenge all-time.",
                   },
                 ]}
               />
@@ -1139,10 +1171,10 @@ export const SkillDetails = React.memo(
           </div>
         )}
 
-        {/* Single sticky tab bar (no double-sticky) */}
+        {/* Single sticky tab bar paired with inline division toggle on SENDS */}
         <div
           className={cn(
-            "sticky top-0 z-40 px-4 py-2.5 border-b transition-colors",
+            "sticky top-0 z-40 px-4 py-2 border-b flex items-center gap-2 transition-colors",
             isDark
               ? "bg-[#030303]/95 border-white/[0.08]"
               : "bg-white/95 border-black/[0.08]",
@@ -1153,6 +1185,7 @@ export const SkillDetails = React.memo(
             ariaLabel="Challenge sections"
             theme={theme}
             fullWidth
+            className="flex-1 min-w-0"
             value={uiTab}
             onChange={handleTabChange}
             options={[
@@ -1163,48 +1196,37 @@ export const SkillDetails = React.memo(
               { value: "info", label: "INFO" },
             ]}
           />
+          {uiTab === "leaderboards" && (
+            <InspectorSegmentedControl
+              ariaLabel="Challenge division"
+              theme={theme}
+              tone="subtle"
+              className="shrink-0"
+              value={uiMode}
+              onChange={handleModeChange}
+              options={[
+                { value: "all-time", label: "ALL-TIME" },
+                { value: "2026", label: "2026" },
+              ]}
+            />
+          )}
         </div>
 
         <div className="flex flex-col flex-1">
           {contentTab === "leaderboards" && (
             <InspectorTabContainer tight>
-              {(scoutingMetaParts.length > 0 || cleanNotes || inlinePreviewMedia) && (
+              {(scoutingMetaParts.length > 0 || cleanNotes) && (
                 <div
                   className={cn(
                     "pb-2.5 border-b flex flex-col gap-1.5",
                     isDark ? "border-white/[0.07]" : "border-black/[0.07]",
                   )}
                 >
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    {scoutingMetaParts.length > 0 ? (
-                      <p className="text-[11px] font-mono font-bold uppercase tracking-wider opacity-70 min-w-0">
-                        {scoutingMetaParts.join(" · ")}
-                      </p>
-                    ) : (
-                      <span className="text-[10px] font-mono font-bold uppercase tracking-widest opacity-55">
-                        SPOT RULES & DEMO
-                      </span>
-                    )}
-
-                    {inlinePreviewMedia && (
-                      <button
-                        type="button"
-                        onClick={() => setInlineDemoOpen((prev) => !prev)}
-                        aria-expanded={inlineDemoOpen}
-                        className={cn(
-                          "min-h-[32px] px-2.5 rounded-lg border inline-flex items-center gap-1 text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 shrink-0",
-                          inlineDemoOpen
-                            ? "bg-purple-600 border-purple-500 text-white"
-                            : isDark
-                              ? "bg-white/[0.04] border-white/10 text-zinc-300 hover:text-white"
-                              : "bg-black/[0.03] border-black/10 text-zinc-700 hover:text-black",
-                        )}
-                      >
-                        <Play size={10} className="fill-current" />
-                        <span>{inlineDemoOpen ? "HIDE CLIP" : "INLINE CLIP"}</span>
-                      </button>
-                    )}
-                  </div>
+                  {scoutingMetaParts.length > 0 && (
+                    <p className="text-[11px] font-mono font-bold uppercase tracking-wider opacity-70 min-w-0">
+                      {scoutingMetaParts.join(" · ")}
+                    </p>
+                  )}
 
                   {cleanNotes && (
                     <div className="flex flex-col items-start gap-1">
@@ -1221,38 +1243,15 @@ export const SkillDetails = React.memo(
                         <button
                           type="button"
                           onClick={() => setNotesExpanded((prev) => !prev)}
-                          className="inline-flex items-center gap-0.5 text-[10px] font-mono font-black uppercase tracking-wider text-purple-500 hover:opacity-80 cursor-pointer outline-none"
+                          className="min-h-[44px] -my-2 inline-flex items-center gap-0.5 text-[10px] font-mono font-black uppercase tracking-wider text-purple-500 hover:opacity-80 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-md"
                         >
                           <span>{notesExpanded ? "LESS" : "FULL RULES"}</span>
-                          {notesExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                          {notesExpanded ? (
+                            <ChevronUp size={12} />
+                          ) : (
+                            <ChevronDown size={12} />
+                          )}
                         </button>
-                      )}
-                    </div>
-                  )}
-
-                  {inlineDemoOpen && inlinePreviewMedia && (
-                    <div
-                      className={cn(
-                        "mt-1 w-full aspect-video rounded-xl overflow-hidden border bg-black",
-                        isDark ? "border-white/10" : "border-black/10",
-                      )}
-                    >
-                      {inlinePreviewMedia.kind === "video" ? (
-                        <video
-                          src={inlinePreviewMedia.src}
-                          controls
-                          playsInline
-                          preload="metadata"
-                          className="w-full h-full object-contain bg-black"
-                        />
-                      ) : (
-                        <iframe
-                          src={inlinePreviewMedia.src}
-                          title={`${cName} inline demo`}
-                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                          allowFullScreen
-                          className="w-full h-full border-0"
-                        />
                       )}
                     </div>
                   )}
@@ -1460,7 +1459,7 @@ export const SkillDetails = React.memo(
                 )}
               >
                 <span className="inline-flex items-center gap-2 truncate">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                  <Globe size={14} className="text-emerald-500 shrink-0" />
                   <span className="truncate">
                     EXPLORE SPOT ON APEX PARKOUR WORLD
                   </span>

@@ -36,6 +36,9 @@ export const ModalScrollContext = React.createContext<
   React.RefObject<HTMLDivElement | null>
 >({ current: null });
 
+export const ModalHeaderActionsContext =
+  React.createContext<HTMLDivElement | null>(null);
+
 export const ASRBaseModal = React.memo(
   ({
     isOpen,
@@ -61,6 +64,8 @@ export const ASRBaseModal = React.memo(
     const prevKeyRef = useRef<string | null>(null);
     const [copied, setCopied] = useState(false);
     const [isScrolled, setIsScrolled] = useState(false);
+    const [headerActionsNode, setHeaderActionsNode] =
+      useState<HTMLDivElement | null>(null);
 
     const activeItem = history?.[historyIndex];
     const currentEntityId =
@@ -342,6 +347,7 @@ export const ASRBaseModal = React.memo(
                     Link Copied
                   </div>
                 )}
+                <div ref={setHeaderActionsNode} className="contents" />
                 {headerActions}
                 <button
                   type="button"
@@ -386,7 +392,9 @@ export const ASRBaseModal = React.memo(
           >
             <div key={currentEntityId} className="flex-1 shrink-0 w-full flex flex-col h-fit">
               <ModalScrollContext.Provider value={scrollContainerRef}>
-                {children}
+                <ModalHeaderActionsContext.Provider value={headerActionsNode}>
+                  {children}
+                </ModalHeaderActionsContext.Provider>
               </ModalScrollContext.Provider>
             </div>
           </div>
