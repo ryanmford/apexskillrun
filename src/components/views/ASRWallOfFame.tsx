@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ChevronDown, ArrowUpDown, Flame } from "lucide-react";
+import { ChevronDown, Flame } from "lucide-react";
 import { useDataStore } from "../../store/useDataStore";
 import { useSettersDerived } from "../../hooks/useDerivedData";
 import {
@@ -11,7 +11,6 @@ import { calculateWofStats } from "../../lib/asr-data";
 import {
   cn,
   computeActivityStreaks,
-  fixCountryEntity,
   getCombinedFlags,
   scrollToTopSmooth,
 } from "../../lib/asr-utils";
@@ -48,17 +47,6 @@ interface HofEntry extends Record<string, unknown> {
   sends?: number;
   firstSends?: number;
 }
-
-interface CountryMedalRow {
-  name: string;
-  flag: string;
-  gold: number;
-  silver: number;
-  bronze: number;
-  total: number;
-}
-
-type MedalSortKey = "gold" | "silver" | "bronze" | "total";
 
 const HOF_SECTIONS = [
   { l: "TOP RATED", subtitle: "AVERAGE POINTS OF TOP 10 SENDS", k: "rating" },
@@ -97,7 +85,6 @@ export const ASRWallOfFame = React.memo(
     const isOnline = useOnlineStatus();
     const { settersWithImpact } = useSettersDerived();
     const [visibleCounts, setVisibleCounts] = useState<Record<string, number>>({});
-    const [medalSort, setMedalSort] = useState<MedalSortKey>("gold");
     const [activeWindow, setActiveWindow] = useState<"30d" | "year">("30d");
 
     useEffect(() => {
@@ -183,117 +170,6 @@ export const ASRWallOfFame = React.memo(
       activityBoards.activeYear.length > 0 ||
       activityBoards.consistent.length > 0;
 
-    const countryMedals = useMemo(() => {
-      if (!stats) return [];
-      const topStats = stats.topStats as Record<string, HofEntry[]>;
-      const tally = new Map<string, CountryMedalRow>();
-
-      for (const sec of HOF_SECTIONS) {
-        const items = topStats[sec.k] || [];
-        let currentRank = 1;
-        let prevValKey: string | null = null;
-
-        for (let i = 0; i < items.length; i++) {
-          const entry = items[i];
-          const valKey = String(formatHofVal(sec.k, entry));
-          if (i > 0 && valKey !== prevValKey) {
-            currentRank = i + 1;
-          }
-          prevValKey = valKey;
-          if (currentRank > 3) break;
-
-          const metaFallback =
-            (entry.pKey && atMet?.[entry.pKey]) ||
-            (entry.name && atMet?.[entry.name.toLowerCase()]);
-          const rawCountry = String(
-            entry.country || metaFallback?.country || "",
-          ).trim();
-          const rawFlag = String(
-            entry.flag || metaFallback?.flag || getCombinedFlags(entry) || "",
-          ).trim();
-
-          const resolved = fixCountryEntity(rawCountry, rawFlag);
-          const countryName = (resolved.name || "").trim();
-          if (!countryName || countryName === "UNKNOWN" || countryName === "UNAFFILIATED") {
-            continue;
-          }
-
-          const key = countryName.toUpperCase();
-          let row = tally.get(key);
-          if (!row) {
-            row = {
-              name: countryName,
-              flag: resolved.flag && resolved.flag !== "🏳️" ? resolved.flag : rawFlag || "🌍",
-              gold: 0,
-              silver: 0,
-              bronze: 0,
-              total: 0,
-            };
-            tally.set(key, row);
-          }
-
-          if (currentRank === 1) row.gold += 1;
-          else if (currentRank === 2) row.silver += 1;
-          else if (currentRank === 3) row.bronze += 1;
-          row.total += 1;
-        }
-      }
-
-      const sorted = Array.from(tally.values()).sort((a, b) => {
-        if (medalSort === "total") {
-          return (
-            b.total - a.total ||
-            b.gold - a.gold ||
-            b.silver - a.silver ||
-            b.bronze - a.bronze ||
-            a.name.localeCompare(b.name)
-          );
-        }
-        if (medalSort === "silver") {
-          return (
-            b.silver - a.silver ||
-            b.gold - a.gold ||
-            b.total - a.total ||
-            a.name.localeCompare(b.name)
-          );
-        }
-        if (medalSort === "bronze") {
-          return (
-            b.bronze - a.bronze ||
-            b.gold - a.gold ||
-            b.total - a.total ||
-            a.name.localeCompare(b.name)
-          );
-        }
-        return (
-          b.gold - a.gold ||
-          b.silver - a.silver ||
-          b.bronze - a.bronze ||
-          b.total - a.total ||
-          a.name.localeCompare(b.name)
-        );
-      });
-
-      let currentRank = 1;
-      return sorted.map((row, idx) => {
-        if (idx > 0) {
-          const prev = sorted[idx - 1];
-          const tied =
-            medalSort === "total"
-              ? row.total === prev.total && row.gold === prev.gold
-              : medalSort === "silver"
-                ? row.silver === prev.silver && row.gold === prev.gold
-                : medalSort === "bronze"
-                  ? row.bronze === prev.bronze && row.gold === prev.gold
-                  : row.gold === prev.gold &&
-                    row.silver === prev.silver &&
-                    row.bronze === prev.bronze;
-          if (!tied) currentRank = idx + 1;
-        }
-        return { ...row, rank: currentRank };
-      });
-    }, [atMet, medalSort, stats]);
-
     if (!stats) {
       if (hasError || !isOnline || !isLoading) {
         return (
@@ -322,9 +198,6 @@ export const ASRWallOfFame = React.memo(
             { l: "MOST ACTIVE", id: "hof-most-active" },
             { l: "MOST CONSISTENT", id: "hof-most-consistent" },
           ]
-        : []),
-      ...(countryMedals.length > 0
-        ? [{ l: "COUNTRY MEDALS", id: "hof-countries-medals" }]
         : []),
     ];
 
@@ -554,7 +427,7 @@ export const ASRWallOfFame = React.memo(
           ))}
         </div>
 
-        {/* Activity & Consistency Boards (excluded from All-Time Country Medal Table) */}
+        {/* Activity & Consistency Boards */}
         {hasActivityBoards && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 px-4 sm:px-6">
             {/* MOST ACTIVE (30D / 2026) */}
@@ -824,107 +697,6 @@ export const ASRWallOfFame = React.memo(
                     );
                   })()}
                 </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Country Podium / Medal Tally */}
-        {countryMedals.length > 0 && (
-          <div
-            id="hof-countries-medals"
-            className="scroll-mt-[calc(var(--asr-header-h,56px)+3.75rem)] sm:scroll-mt-24 px-4 sm:px-6 flex flex-col gap-2.5 sm:gap-3.5"
-          >
-            <ASRSectionHeading
-              title="COUNTRY MEDAL TABLE"
-              subtitle="HALL OF FAME TOP-3 PODIUMS ACROSS ALL 9 BOARDS"
-              theme={theme}
-              className="pt-1 pb-0.5"
-            />
-            <div className={cn("rounded-2xl overflow-hidden", cardSurface)}>
-              {/* Sortable Header Row */}
-              <div
-                role="row"
-                className={cn(
-                  "grid grid-cols-[1fr_repeat(3,44px)_52px] sm:grid-cols-[1fr_repeat(4,82px)] items-center px-3.5 sm:px-5 py-2.5 border-b text-[10px] font-black uppercase tracking-widest",
-                  theme === "dark"
-                    ? "border-white/[0.08] text-zinc-400 bg-white/[0.02]"
-                    : "border-black/[0.08] text-zinc-500 bg-black/[0.02]",
-                )}
-              >
-                <span role="columnheader">COUNTRY</span>
-                {(
-                  [
-                    { key: "gold", label: "🥇", ariaLabel: "Sort by gold medals" },
-                    { key: "silver", label: "🥈", ariaLabel: "Sort by silver medals" },
-                    { key: "bronze", label: "🥉", ariaLabel: "Sort by bronze medals" },
-                    { key: "total", label: "TOTAL", ariaLabel: "Sort by total medals" },
-                  ] as const
-                ).map((col) => {
-                  const active = medalSort === col.key;
-                  return (
-                    <div
-                      key={col.key}
-                      role="columnheader"
-                      aria-sort={active ? "descending" : "none"}
-                      className="flex justify-end"
-                    >
-                      <button
-                        type="button"
-                        aria-label={col.ariaLabel}
-                        onClick={() => setMedalSort(col.key)}
-                        className={cn(
-                          "flex items-center justify-end gap-0.5 sm:gap-1 cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded px-0.5",
-                          active ? "text-purple-500" : "hover:text-current",
-                        )}
-                      >
-                        <span>{col.label}</span>
-                        <ArrowUpDown size={10} className={active ? "opacity-100" : "opacity-35"} />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className={rowDivide}>
-                {countryMedals.map((c) => (
-                  <button
-                    key={c.name}
-                    type="button"
-                    onClick={() =>
-                      onEntityClick("region", {
-                        name: c.name,
-                        flag: c.flag,
-                        country: c.name,
-                        type: "country",
-                      })
-                    }
-                    className={cn(
-                      "w-full grid grid-cols-[1fr_repeat(3,44px)_52px] sm:grid-cols-[1fr_repeat(4,82px)] items-center px-3.5 sm:px-5 py-2.5 sm:py-3 text-left transition-colors group outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-inset",
-                      theme === "dark" ? "hover:bg-purple-500/10" : "hover:bg-purple-500/5",
-                    )}
-                  >
-                    <div className="flex items-center gap-2 sm:gap-3 min-w-0 pr-2">
-                      <ASRRankBadge rank={c.rank} />
-                      <span className="text-base leading-none shrink-0">{c.flag}</span>
-                      <span className="font-display font-black text-xs sm:text-base uppercase truncate group-hover:text-purple-500 transition-colors">
-                        {c.name}
-                      </span>
-                    </div>
-                    <span className="font-mono tabular-nums text-xs sm:text-base font-black text-right">
-                      {c.gold}
-                    </span>
-                    <span className="font-mono tabular-nums text-xs sm:text-base font-black text-right opacity-80">
-                      {c.silver}
-                    </span>
-                    <span className="font-mono tabular-nums text-xs sm:text-base font-black text-right opacity-70">
-                      {c.bronze}
-                    </span>
-                    <span className="font-mono tabular-nums text-xs sm:text-base font-black text-right text-purple-500">
-                      {c.total}
-                    </span>
-                  </button>
-                ))}
               </div>
             </div>
           </div>

@@ -14,12 +14,14 @@ import {
   useURLState,
 } from "../../hooks/useDerivedData";
 import {
-  CONFIG,
   cn,
+  getCombinedFlags,
   getSetterLevel,
   matchesPlayerIdentity,
+  normalizeCountryKey,
   normalizeForSearch,
   normalizeName,
+  resolvePlayerCountries,
   scrollToTopSmooth,
 } from "../../lib/asr-utils";
 
@@ -33,20 +35,6 @@ const PLAYER_SORT_OPTIONS: { key: PlayerSortKey; label: string }[] = [
   { key: "sends", label: "SENDS" },
   { key: "firstSends", label: "1ST SENDS" },
 ];
-
-function resolvePlayerCountry(p: PlayerProfile): { name: string; flag: string } | null {
-  const rawCountry = String(p.countryName || p.country || "").trim();
-  if (
-    !rawCountry ||
-    rawCountry === CONFIG.FALLBACKS.UNKNOWN_LOCATION ||
-    rawCountry === CONFIG.FALLBACKS.UNAFFILIATED ||
-    rawCountry.toUpperCase() === "UNKNOWN"
-  ) {
-    return null;
-  }
-  const flag = String(p.townFlag || p.flag || "").trim();
-  return { name: rawCountry, flag: flag && flag !== "🏳️" ? flag : "" };
-}
 
 export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) => {
   const isLoading = useDataStore((s) => s.isLoading);
@@ -144,20 +132,20 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
   const rawPlayerList = usePlayerList();
   const teamList = useTeamList();
 
-  // Country options derived from active division + gender player pool
+  // Country options derived from active division + gender player pool (1 country per entry; dual-nationality players counted in each)
   const availableCountries = useMemo(() => {
-    const counts = new Map<string, { name: string; flag: string; count: number }>();
+    const counts = new Map<string, { key: string; name: string; flag: string; count: number }>();
     for (const p of rawPlayerList) {
       if (!p || p.isDivider) continue;
-      const c = resolvePlayerCountry(p);
-      if (!c) continue;
-      const key = c.name.toUpperCase();
-      const existing = counts.get(key);
-      if (existing) {
-        existing.count += 1;
-        if (!existing.flag && c.flag) existing.flag = c.flag;
-      } else {
-        counts.set(key, { name: c.name, flag: c.flag, count: 1 });
+      const countries = resolvePlayerCountries(p);
+      for (const c of countries) {
+        const existing = counts.get(c.key);
+        if (existing) {
+          existing.count += 1;
+          if (!existing.flag && c.flag) existing.flag = c.flag;
+        } else {
+          counts.set(c.key, { key: c.key, name: c.name, flag: c.flag, count: 1 });
+        }
       }
     }
     return Array.from(counts.values()).sort(
@@ -165,35 +153,53 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
     );
   }, [rawPlayerList]);
 
-  // Reset country filter if switching gender/division makes it empty
+  const activeCountryKey = useMemo(
+    () => normalizeCountryKey(countryFilter),
+    [countryFilter],
+  );
+
+  const selectedCountryValue = useMemo(() => {
+    if (!activeCountryKey) return "";
+    return availableCountries.find((c) => c.key === activeCountryKey)?.name || "";
+  }, [activeCountryKey, availableCountries]);
+
+  // Reset country filter if switching gender/division makes it empty (skip before data loads)
   useEffect(() => {
-    if (!countryFilter) return;
-    const upper = countryFilter.toUpperCase();
-    const stillExists = availableCountries.some((c) => c.name.toUpperCase() === upper);
+    if (!countryFilter || availableCountries.length === 0) return;
+    const stillExists = Boolean(
+      activeCountryKey && availableCountries.some((c) => c.key === activeCountryKey),
+    );
     if (!stillExists) {
       setCountryFilter("");
+      setSearchParams(
+        (prev) => {
+          if (!prev.has("country")) return prev;
+          const next = new URLSearchParams(prev);
+          next.delete("country");
+          return next;
+        },
+        { replace: true, preventScrollReset: true },
+      );
     }
-  }, [availableCountries, countryFilter]);
+  }, [activeCountryKey, availableCountries, countryFilter, setSearchParams]);
 
   const filteredAndSortedPlayers = useMemo<PlayerProfile[]>(() => {
     let base = rawPlayerList;
 
-    if (countryFilter) {
-      const targetUpper = countryFilter.toUpperCase();
+    if (activeCountryKey) {
       base = base.filter((p) => {
         if (!p) return false;
         if (p.isDivider) return true;
-        const c = resolvePlayerCountry(p);
-        return c ? c.name.toUpperCase() === targetUpper : false;
+        return resolvePlayerCountries(p).some((c) => c.key === activeCountryKey);
       });
     }
 
     // Preserve canonical worker-computed Rating order + 3+ Challenge qualification divider
-    if (playerSort === "rating" && !countryFilter) {
+    if (playerSort === "rating" && !activeCountryKey) {
       return base;
     }
 
-    if (playerSort === "rating" && countryFilter) {
+    if (playerSort === "rating" && activeCountryKey) {
       // Keep canonical relative order & qualification gate; preserve global currentRank
       return base;
     }
@@ -225,7 +231,7 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
         currentRank,
       };
     });
-  }, [rawPlayerList, countryFilter, playerSort]);
+      }, [rawPlayerList, activeCountryKey, playerSort]);
 
   const enrichedSettersList = useMemo<SetterProfile[]>(() => {
     const source =
@@ -245,17 +251,18 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
           leads > 0 ? `${leads} ${leads === 1 ? "LEAD" : "LEADS"}` : null,
           assists > 0 ? `${assists} ${assists === 1 ? "ASSIST" : "ASSISTS"}` : null,
         ].filter(Boolean);
+        const countryTerms = resolvePlayerCountries(athlete || s)
+          .map((c) => `${c.key} ${c.name}`)
+          .join(" ");
 
         return {
           ...s,
           currentRank: s.currentRank ?? s.rank ?? idx + 1,
-          flag: s.flag || athlete?.townFlag || athlete?.flag || "",
+          flag: getCombinedFlags(s, athlete) || "",
           subtitle: roleParts.join(" · ") || `${sets} SETS`,
-          searchKey:
-            s.searchKey ||
-            normalizeForSearch(
-              `${s.name || ""} ${s.location || athlete?.location || ""} ${athlete?.countryName || ""}`,
-            ),
+          searchKey: normalizeForSearch(
+            `${s.searchKey || ""} ${s.name || ""} ${s.location || athlete?.location || ""} ${athlete?.countryName || ""} ${countryTerms}`,
+          ),
         };
       });
   }, [settersList, settersWithImpact, atMet]);
@@ -478,10 +485,12 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
     if (!pinnedEntry) return;
 
     // Clear country filter if it hides the pinned player
-    if (countryFilter) {
-      const c = resolvePlayerCountry(pinnedEntry.player);
-      if (!c || c.name.toUpperCase() !== countryFilter.toUpperCase()) {
-        setCountryFilter("");
+    if (activeCountryKey) {
+      const matches = resolvePlayerCountries(pinnedEntry.player).some(
+        (c) => c.key === activeCountryKey,
+      );
+      if (!matches) {
+        handleCountryChange("");
       }
     }
 
@@ -504,7 +513,16 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
       // Fallback if filtered out by active text query: open profile directly
       navigateToEntity("player", pinnedEntry.player);
     }
-  }, [pinnedEntry, countryFilter, gen, setGen, pinnedPlayerKey, pulsePinnedHighlight, navigateToEntity]);
+  }, [
+    pinnedEntry,
+    activeCountryKey,
+    handleCountryChange,
+    gen,
+    setGen,
+    pinnedPlayerKey,
+    pulsePinnedHighlight,
+    navigateToEntity,
+  ]);
 
   const handleOpenPinnedProfile = React.useCallback(() => {
     if (!pinnedEntry) return;
@@ -613,11 +631,11 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
               />
               <select
                 aria-label="Filter players by country"
-                value={countryFilter}
+                value={selectedCountryValue}
                 onChange={(e) => handleCountryChange(e.target.value)}
                 className={cn(
                   "min-h-[36px] pl-7 pr-6 py-1 rounded-lg border text-[16px] sm:text-xs font-medium appearance-none cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 max-w-[190px] truncate",
-                  countryFilter
+                  selectedCountryValue
                     ? isDark
                       ? "bg-purple-500/15 border-purple-500/35 text-purple-200"
                       : "bg-purple-50 border-purple-500/30 text-purple-900"
@@ -628,7 +646,7 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
               >
                 <option value="">All Countries ({availableCountries.length})</option>
                 {availableCountries.map((c) => (
-                  <option key={c.name} value={c.name}>
+                  <option key={c.key} value={c.name}>
                     {c.flag ? `${c.flag} ` : ""}
                     {c.name} ({c.count})
                   </option>

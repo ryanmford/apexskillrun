@@ -23,6 +23,10 @@ import {
   normalizeSocialUrl,
   pruneOrphanedDividers,
   matchesPlayerIdentity,
+  matchesRegionTarget,
+  normalizeCountryKey,
+  resolveCountryEntities,
+  resolvePlayerCountries,
   extractUtmParams,
   appendStoredUtms,
 } from "../asr-utils";
@@ -689,5 +693,76 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
         { date: "2026-03-15", athlete: "Pioneer" },
       ]),
     ).toBe("Pioneer");
+  });
+
+  it("splits multi-country strings cleanly, preserves compound country names, and isolates country flags from townFlag", () => {
+    // Dual-nationality players split into 1 country per entry with exact country flags
+    expect(resolveCountryEntities("Tunisia, France", "🇹🇳 🇫🇷")).toEqual([
+      { key: "TUNISIA", name: "Tunisia", flag: "🇹🇳" },
+      { key: "FRANCE", name: "France", flag: "🇫🇷" },
+    ]);
+    expect(resolveCountryEntities("Hong Kong, USA", "🇭🇰 🇺🇸")).toEqual([
+      { key: "HONG KONG", name: "Hong Kong", flag: "🇭🇰" },
+      { key: "USA", name: "USA", flag: "🇺🇸" },
+    ]);
+    expect(resolveCountryEntities("USA, Canada", "🇺🇸 🇨🇦")).toEqual([
+      { key: "USA", name: "USA", flag: "🇺🇸" },
+      { key: "CANADA", name: "Canada", flag: "🇨🇦" },
+    ]);
+
+    // Compound sovereign names containing "and" must NEVER be split in half
+    expect(resolveCountryEntities("São Tomé and Príncipe, Portugal", "🇸🇹 🇵🇹")).toEqual([
+      { key: "SAO TOME AND PRINCIPE", name: "São Tomé and Príncipe", flag: "🇸🇹" },
+      { key: "PORTUGAL", name: "Portugal", flag: "🇵🇹" },
+    ]);
+
+    // Diacritics & UK/Netherlands aliases collapse to canonical keys
+    expect(normalizeCountryKey("México")).toBe("MEXICO");
+    expect(normalizeCountryKey("Mexico")).toBe("MEXICO");
+    expect(normalizeCountryKey("United Kingdom")).toBe("UK");
+    expect(normalizeCountryKey("Northern Ireland")).toBe("UK");
+    expect(normalizeCountryKey("England")).toBe("UK");
+    expect(resolveCountryEntities("México", "🇲🇽")).toEqual([
+      { key: "MEXICO", name: "Mexico", flag: "🇲🇽" },
+    ]);
+
+    // townFlag (e.g. athlete living in USA or México) must NEVER override represented country flag
+    expect(
+      resolvePlayerCountries({
+        countryName: "Jamaica",
+        region: "🇯🇲",
+        townFlag: "🇺🇸",
+      } as never),
+    ).toEqual([{ key: "JAMAICA", name: "Jamaica", flag: "🇯🇲" }]);
+    expect(
+      resolvePlayerCountries({
+        countryName: "Netherlands",
+        region: "🇳🇱",
+        townFlag: "🇲🇽",
+      } as never),
+    ).toEqual([{ key: "NETHERLANDS", name: "Netherlands", flag: "🇳🇱" }]);
+    expect(
+      resolvePlayerCountries({
+        countryName: "France",
+        region: "🇫🇷",
+        townFlag: "🏳️",
+      } as never),
+    ).toEqual([{ key: "FRANCE", name: "France", flag: "🇫🇷" }]);
+
+    // Region matching matches both countries of a dual-country player even when hometown is UNKNOWN
+    const dualAthlete = {
+      countryName: "Tunisia, France",
+      region: "🇹🇳 🇫🇷",
+      location: "UNKNOWN",
+    };
+    expect(
+      matchesRegionTarget({ name: "Tunisia", type: "country" }, dualAthlete),
+    ).toBe(true);
+    expect(
+      matchesRegionTarget({ name: "France", type: "country" }, dualAthlete),
+    ).toBe(true);
+    expect(
+      matchesRegionTarget({ name: "Canada", type: "country" }, dualAthlete),
+    ).toBe(false);
   });
 });

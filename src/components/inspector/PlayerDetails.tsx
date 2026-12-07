@@ -24,6 +24,7 @@ import {
   getCombinedFlags,
   getSetterLevel,
   formatYYYYMMDD,
+  normalizeCountryKey,
   normalizeName,
   normalizeSocialUrl,
   parseCalendarDate,
@@ -271,11 +272,15 @@ export const PlayerDetails = React.memo(
           item ||
           {}) as Record<string, unknown>;
         if (locationFilter.country) {
-          const itemCountry = fixCountryEntity(
-            String(item?.country || metaItem?.country || ""),
-            String(item?.flag || metaItem?.flag || ""),
-          ).name.toUpperCase();
-          if (itemCountry !== locationFilter.country) return false;
+          const itemCountry =
+            normalizeCountryKey(String(item?.country || metaItem?.country || "")) ||
+            fixCountryEntity(
+              String(item?.country || metaItem?.country || ""),
+              String(item?.flag || metaItem?.flag || ""),
+            ).name.toUpperCase();
+          if (itemCountry !== normalizeCountryKey(locationFilter.country)) {
+            return false;
+          }
         }
         if (locationFilter.city) {
           const itemCity = String(item?.city || metaItem?.city || "")

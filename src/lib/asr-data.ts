@@ -18,7 +18,9 @@ import {
   CONFIG,
   getNormalizedNameList,
   parseSkillDifficulty,
+  normalizeCountryKey,
   normalizeForSearch,
+  resolveCountryEntities,
 } from "./asr-utils.ts";
 
 export const parseSafeDate = (dStr: string | null | undefined): Date | null => {
@@ -208,8 +210,11 @@ export const processRankingData = (csv: string, gender: string) => {
       const gymEntity = fixCountryEntity("", gymFlagRaw);
 
       const teamNamesStr = pTeams.map((t) => t.name).join(" ");
+      const countryTerms = resolveCountryEntities(vals.country, vals.flag)
+        .map((c) => `${c.key} ${c.name}`)
+        .join(" ");
       const searchKey = normalizeForSearch(
-        `${pName} ${fixed.name} ${rawIg} ${pLocation} ${pHomeGym} ${teamNamesStr}`
+        `${pName} ${fixed.name} ${countryTerms} ${rawIg} ${pLocation} ${pHomeGym} ${teamNamesStr}`
       );
       return {
         id: `${gender}-${normalizeName(pName)}-${i}`,
@@ -336,6 +341,9 @@ export const processSettersData = (csv: string) => {
       const pTeams: TeamProfile[] = extractTeamsFromRow(vals);
 
       const teamNamesStr = pTeams.map((t) => t.name).join(" ");
+      const countryTerms = resolveCountryEntities(vals.country, vals.flag)
+        .map((c) => `${c.key} ${c.name}`)
+        .join(" ");
       return {
         id: `setter-${normalizeName(name)}-${i}`,
         name,
@@ -354,7 +362,7 @@ export const processSettersData = (csv: string) => {
         contributionScore: cleanNumeric(vals.contribution) || 0,
         certLevel: (vals.cert || "").trim().toUpperCase() || "NONE",
         searchKey: normalizeForSearch(
-          `${name} ${fixed.name} ${pLocation} ${pHomeGym} ${teamNamesStr}`
+          `${name} ${fixed.name} ${countryTerms} ${pLocation} ${pHomeGym} ${teamNamesStr}`
         ),
       };
     })
@@ -1033,11 +1041,13 @@ export const calculateWofStats = (
           const skillKey = String(run.label || run.name || run.challenge || "").toUpperCase();
           const skillMeta = ((cMet && skillKey && cMet[skillKey]) || {}) as Record<string, unknown>;
           const city = String(run.city || skillMeta.city || "").trim().toUpperCase();
-          const country = String(run.country || skillMeta.country || "").trim().toUpperCase();
+          const country = normalizeCountryKey(
+            String(run.country || skillMeta.country || ""),
+          );
           if (city && city !== "UNKNOWN" && city !== "N/A" && city !== "NONE") {
             uniqueCities.add(city);
           }
-          if (country && country !== "UNKNOWN" && country !== "N/A" && country !== "NONE") {
+          if (country) {
             uniqueCountries.add(country);
           }
         });

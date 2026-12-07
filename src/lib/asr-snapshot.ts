@@ -11,10 +11,10 @@ import type {
   TeamsAggregatedMap,
 } from "../types.ts";
 import {
-  fixCountryEntity,
   getSkillRating,
   isPlaceholderPlayer,
   isQualifiedAthlete,
+  normalizeCountryKey,
   normalizeForSearch,
   normalizeName,
   slugify,
@@ -1214,22 +1214,14 @@ export function filterChallengesByLocationAndSetter<T extends SkillData>(
     }
 
     if (normCountry) {
-      const targetCanonical = normalizeForSearch(
-        fixCountryEntity(normCountry, "").name,
-      ).toUpperCase();
+      const targetCanonical = normalizeCountryKey(filters.country || normCountry);
+      const itemCanonical = normalizeCountryKey(String(item.country || ""));
       const rawItemCountry = normalizeForSearch(
         String(item.country || "").trim(),
       ).toUpperCase();
-      const canonicalItemCountry = normalizeForSearch(
-        fixCountryEntity(
-          String(item.country || ""),
-          String(item.flag || ""),
-        ).name,
-      ).toUpperCase();
       if (
         rawItemCountry !== normCountry &&
-        canonicalItemCountry !== targetCanonical &&
-        canonicalItemCountry !== normCountry
+        (!targetCanonical || itemCanonical !== targetCanonical)
       ) {
         return false;
       }

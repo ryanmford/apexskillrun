@@ -1,5 +1,5 @@
 import type { PlayerProfile, SkillData, SetterProfile, TeamProfile, SkillSendRecord } from "../types.ts";
-import { CONFIG, fixCountryEntity, getContinentData, isPlaceholderPlayer, normalizeName, isQualifiedAthlete, normalizeForSearch } from "./asr-utils.ts";
+import { CONFIG, fixCountryEntity, getContinentData, isPlaceholderPlayer, normalizeName, isQualifiedAthlete, normalizeCountryKey, normalizeForSearch } from "./asr-utils.ts";
 import {
   processRankingData,
   processLiveFeedData,
@@ -233,8 +233,8 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
       ).size,
       countries: new Set(
         masterSkillList
-          .map((c: SkillData) => c.country)
-          .filter((v: string | undefined) => v && v !== "UNKNOWN"),
+          .map((c: SkillData) => normalizeCountryKey(c.country))
+          .filter(Boolean),
       ).size,
       sends: masterSkillList.reduce(
         (acc: number, c: SkillData) => acc + (c.totalAllTimeRuns || 0),
@@ -268,10 +268,12 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
   const uniquePlayersAtStart = new Set(undatedRuns.map(r => r.pKey).filter(Boolean));
   const uniqueSkillsAtStart = new Set(undatedRuns.map(r => String(r.challenge).toUpperCase()).filter(Boolean));
   const uniqueCountriesAtStart = new Set(
-    undatedRuns.map(r => {
-      const c = cMet?.[String(r.challenge).toUpperCase()];
-      return c?.country;
-    }).filter(v => v && v !== "UNKNOWN")
+    undatedRuns
+      .map((r) => {
+        const c = cMet?.[String(r.challenge).toUpperCase()];
+        return normalizeCountryKey(c?.country);
+      })
+      .filter(Boolean),
   );
 
   let currentRunsCount = undatedRuns.length;
@@ -311,8 +313,8 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
         const skillKey = String(r.challenge).toUpperCase();
         if (skillKey) {
           currentUniqueSkills.add(skillKey);
-          const countryStr = cMet?.[skillKey]?.country;
-          if (countryStr && countryStr !== "UNKNOWN") {
+          const countryStr = normalizeCountryKey(cMet?.[skillKey]?.country);
+          if (countryStr) {
              currentUniqueCountries.add(countryStr);
           }
         }
@@ -333,8 +335,8 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
         const skillKey = String(r.challenge).toUpperCase();
         if (skillKey) {
           currentUniqueSkills.add(skillKey);
-          const countryStr = cMet?.[skillKey]?.country;
-          if (countryStr && countryStr !== "UNKNOWN") {
+          const countryStr = normalizeCountryKey(cMet?.[skillKey]?.country);
+          if (countryStr) {
              currentUniqueCountries.add(countryStr);
           }
         }
@@ -420,11 +422,13 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
       const skillKey = String(run.label || run.name || run.challenge || "").toUpperCase();
       const skillMeta = ((cMet && skillKey && cMet[skillKey]) || {}) as Record<string, unknown>;
       const city = String(run.city || skillMeta.city || "").trim().toUpperCase();
-      const country = String(run.country || skillMeta.country || "").trim().toUpperCase();
+      const country = normalizeCountryKey(
+        String(run.country || skillMeta.country || ""),
+      );
       if (city && city !== "UNKNOWN" && city !== "N/A" && city !== "NONE") {
         uniqueCities.add(city);
       }
-      if (country && country !== "UNKNOWN" && country !== "N/A" && country !== "NONE") {
+      if (country) {
         uniqueCountries.add(country);
       }
     });

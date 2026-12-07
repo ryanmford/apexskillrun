@@ -171,9 +171,228 @@ export const matchesPlayerIdentity = (
   );
 };
 
-const normalizeCountryName = (name: string) => {
+const COUNTRY_ALIAS_MAP: Record<string, string> = {
+  "UNITED STATES OF AMERICA": "USA",
+  "UNITED STATES": "USA",
+  "U.S.A.": "USA",
+  "U.S.": "USA",
+  US: "USA",
+  USA: "USA",
+  "UNITED KINGDOM": "UK",
+  "GREAT BRITAIN": "UK",
+  ENGLAND: "UK",
+  UK: "UK",
+  "U.K.": "UK",
+  SCOTLAND: "UK",
+  WALES: "UK",
+  "NORTHERN IRELAND": "UK",
+  "UNITED ARAB EMIRATES": "UAE",
+  UAE: "UAE",
+  "SOUTH KOREA": "KOREA",
+  "REPUBLIC OF KOREA": "KOREA",
+  "RUSSIAN FEDERATION": "RUSSIA",
+  "THE NETHERLANDS": "NETHERLANDS",
+  HOLLAND: "NETHERLANDS",
+  "CZECH REPUBLIC": "CZECHIA",
+  "UNITED MEXICAN STATES": "MEXICO",
+  MACAO: "MACAU",
+  "MACAU SAR": "MACAU",
+  "HONG KONG SAR": "HONG KONG",
+  "COTE D'IVOIRE": "IVORY COAST",
+  "COTE DIVOIRE": "IVORY COAST",
+  TURKIYE: "TURKEY",
+  ISRAEL: "ISRAEL",
+  TAIWAN: "TAIWAN",
+  SWITZERLAND: "SWITZERLAND",
+};
+
+export const COUNTRY_FLAG_MAP: Record<string, string> = {
+  // North America & Caribbean
+  USA: "🇺🇸",
+  CANADA: "🇨🇦",
+  MEXICO: "🇲🇽",
+  "PUERTO RICO": "🇵🇷",
+  JAMAICA: "🇯🇲",
+  "EL SALVADOR": "🇸🇻",
+  GUATEMALA: "🇬🇹",
+  HONDURAS: "🇭🇳",
+  "COSTA RICA": "🇨🇷",
+  PANAMA: "🇵🇦",
+  NICARAGUA: "🇳🇮",
+  BELIZE: "🇧🇿",
+  CUBA: "🇨🇺",
+  "DOMINICAN REPUBLIC": "🇩🇴",
+  HAITI: "🇭🇹",
+  BAHAMAS: "🇧🇸",
+  BARBADOS: "🇧🇧",
+  "TRINIDAD AND TOBAGO": "🇹🇹",
+  "ANTIGUA AND BARBUDA": "🇦🇬",
+  DOMINICA: "🇩🇲",
+  GRENADA: "🇬🇩",
+  "SAINT KITTS AND NEVIS": "🇰🇳",
+  "SAINT LUCIA": "🇱🇨",
+  "SAINT VINCENT AND THE GRENADINES": "🇻🇨",
+  // South America
+  BRAZIL: "🇧🇷",
+  ARGENTINA: "🇦🇷",
+  CHILE: "🇨🇱",
+  COLOMBIA: "🇨🇴",
+  PERU: "🇵🇪",
+  VENEZUELA: "🇻🇪",
+  BOLIVIA: "🇧🇴",
+  ECUADOR: "🇪🇨",
+  PARAGUAY: "🇵🇾",
+  URUGUAY: "🇺🇾",
+  GUYANA: "🇬🇾",
+  SURINAME: "🇸🇷",
+  // Europe
+  UK: "🇬🇧",
+  FRANCE: "🇫🇷",
+  GERMANY: "🇩🇪",
+  SPAIN: "🇪🇸",
+  ITALY: "🇮🇹",
+  PORTUGAL: "🇵🇹",
+  NETHERLANDS: "🇳🇱",
+  BELGIUM: "🇧🇪",
+  LUXEMBOURG: "🇱🇺",
+  SWITZERLAND: "🇨🇭",
+  AUSTRIA: "🇦🇹",
+  IRELAND: "🇮🇪",
+  ICELAND: "🇮🇸",
+  DENMARK: "🇩🇰",
+  NORWAY: "🇳🇴",
+  SWEDEN: "🇸🇪",
+  FINLAND: "🇫🇮",
+  ESTONIA: "🇪🇪",
+  LATVIA: "🇱🇻",
+  LITHUANIA: "🇱🇹",
+  POLAND: "🇵🇱",
+  CZECHIA: "🇨🇿",
+  SLOVAKIA: "🇸🇰",
+  HUNGARY: "🇭🇺",
+  SLOVENIA: "🇸🇮",
+  CROATIA: "🇭🇷",
+  "BOSNIA AND HERZEGOVINA": "🇧🇦",
+  SERBIA: "🇷🇸",
+  MONTENEGRO: "🇲🇪",
+  KOSOVO: "🇽🇰",
+  ALBANIA: "🇦🇱",
+  "NORTH MACEDONIA": "🇲🇰",
+  GREECE: "🇬🇷",
+  BULGARIA: "🇧🇬",
+  ROMANIA: "🇷🇴",
+  MOLDOVA: "🇲🇩",
+  UKRAINE: "🇺🇦",
+  BELARUS: "🇧🇾",
+  RUSSIA: "🇷🇺",
+  TURKEY: "🇹🇷",
+  CYPRUS: "🇨🇾",
+  MALTA: "🇲🇹",
+  MONACO: "🇲🇨",
+  ANDORRA: "🇦🇩",
+  LIECHTENSTEIN: "🇱🇮",
+  "SAN MARINO": "🇸🇲",
+  GEORGIA: "🇬🇪",
+  ARMENIA: "🇦🇲",
+  AZERBAIJAN: "🇦🇿",
+  // Africa
+  TUNISIA: "🇹🇳",
+  MOROCCO: "🇲🇦",
+  ALGERIA: "🇩🇿",
+  EGYPT: "🇪🇬",
+  LIBYA: "🇱🇾",
+  "SOUTH AFRICA": "🇿🇦",
+  NIGERIA: "🇳🇬",
+  KENYA: "🇰🇪",
+  GHANA: "🇬🇭",
+  SENEGAL: "🇸🇳",
+  ETHIOPIA: "🇪🇹",
+  TANZANIA: "🇹🇿",
+  UGANDA: "🇺🇬",
+  RWANDA: "🇷🇼",
+  CAMEROON: "🇨🇲",
+  "IVORY COAST": "🇨🇮",
+  "SAO TOME AND PRINCIPE": "🇸🇹",
+  "CABO VERDE": "🇨🇻",
+  ANGOLA: "🇦🇴",
+  MOZAMBIQUE: "🇲🇿",
+  NAMIBIA: "🇳🇦",
+  ZIMBABWE: "🇿🇼",
+  ZAMBIA: "🇿🇲",
+  BOTSWANA: "🇧🇼",
+  MADAGASCAR: "🇲🇬",
+  MAURITIUS: "🇲🇺",
+  SUDAN: "🇸🇩",
+  CONGO: "🇨🇬",
+  // Asia & Middle East
+  JAPAN: "🇯🇵",
+  KOREA: "🇰🇷",
+  CHINA: "🇨🇳",
+  "HONG KONG": "🇭🇰",
+  MACAU: "🇲🇴",
+  TAIWAN: "🇹🇼",
+  SINGAPORE: "🇸🇬",
+  THAILAND: "🇹🇭",
+  VIETNAM: "🇻🇳",
+  MALAYSIA: "🇲🇾",
+  INDONESIA: "🇮🇩",
+  PHILIPPINES: "🇵🇭",
+  INDIA: "🇮🇳",
+  PAKISTAN: "🇵🇰",
+  BANGLADESH: "🇧🇩",
+  NEPAL: "🇳🇵",
+  "SRI LANKA": "🇱🇰",
+  CAMBODIA: "🇰🇭",
+  LAOS: "🇱🇦",
+  MYANMAR: "🇲🇲",
+  MONGOLIA: "🇲🇳",
+  KAZAKHSTAN: "🇰🇿",
+  UZBEKISTAN: "🇺🇿",
+  KYRGYZSTAN: "🇰🇬",
+  ISRAEL: "🇮🇱",
+  PALESTINE: "🇵🇸",
+  LEBANON: "🇱🇧",
+  JORDAN: "🇯🇴",
+  IRAN: "🇮🇷",
+  IRAQ: "🇮🇶",
+  "SAUDI ARABIA": "🇸🇦",
+  UAE: "🇦🇪",
+  QATAR: "🇶🇦",
+  KUWAIT: "🇰🇼",
+  BAHRAIN: "🇧🇭",
+  OMAN: "🇴🇲",
+  SYRIA: "🇸🇾",
+  YEMEN: "🇾🇪",
+  AFGHANISTAN: "🇦🇫",
+  // Oceania
+  AUSTRALIA: "🇦🇺",
+  "NEW ZEALAND": "🇳🇿",
+  FIJI: "🇫🇯",
+  SAMOA: "🇼🇸",
+  TONGA: "🇹🇴",
+  "PAPUA NEW GUINEA": "🇵🇬",
+};
+
+const FLAG_TO_COUNTRY_KEY: Record<string, string> = Object.entries(
+  COUNTRY_FLAG_MAP,
+).reduce<Record<string, string>>((acc, [k, fl]) => {
+  if (!acc[fl]) acc[fl] = k;
+  return acc;
+}, {});
+
+const COUNTRY_DISPLAY_OVERRIDES: Record<string, string> = {
+  USA: "USA",
+  UK: "UK",
+  UAE: "UAE",
+  KOREA: "South Korea",
+  "SAO TOME AND PRINCIPE": "São Tomé and Príncipe",
+};
+
+const LOWERCASE_COUNTRY_WORDS = new Set(["and", "of", "the", "da", "de", "do"]);
+
+export const normalizeCountryKey = (name?: string | null): string => {
   if (!name) return "";
-  let n = String(name)
+  let n = foldSpecialLatin(String(name))
     .toUpperCase()
     .trim()
     .normalize("NFD")
@@ -184,34 +403,128 @@ const normalizeCountryName = (name: string) => {
   n = n.replace(/\p{Extended_Pictographic}+/gu, "");
   n = n.replace(/,\s*[\uD83C][\uDDE6-\uDDFF][\uD83C][\uDDE6-\uDDFF]/g, "");
   n = n.replace(/[\uD83C][\uDDE6-\uDDFF][\uD83C][\uDDE6-\uDDFF]/g, "");
-  n = n.trim().replace(/,$/, "").trim();
+  n = n.replace(/\s+/g, " ").trim().replace(/,$/, "").trim();
 
-  if (n === "UNKNOWN" || n === "UNDEFINED" || n === "NULL") return "";
-  const map: Record<string, string> = {
-    "UNITED STATES OF AMERICA": "USA",
-    "UNITED STATES": "USA",
-    US: "USA",
-    USA: "USA",
-    "UNITED KINGDOM": "UK",
-    "GREAT BRITAIN": "UK",
-    ENGLAND: "UK",
-    UK: "UK",
-    SCOTLAND: "UK",
-    WALES: "UK",
-    "NORTHERN IRELAND": "UK",
-    "SOUTH KOREA": "KOREA",
-    "REPUBLIC OF KOREA": "KOREA",
-    "RUSSIAN FEDERATION": "RUSSIA",
-    "THE NETHERLANDS": "NETHERLANDS",
-    "CZECH REPUBLIC": "CZECHIA",
-    "UNITED MEXICAN STATES": "MEXICO",
-    MACAO: "MACAU",
-    "MACAU SAR": "MACAU",
-    ISRAEL: "ISRAEL",
-    TAIWAN: "TAIWAN",
-    SWITZERLAND: "SWITZERLAND",
-  };
-  return map[n] || n;
+  if (
+    !n ||
+    n === "UNKNOWN" ||
+    n === "UNDEFINED" ||
+    n === "NULL" ||
+    n === "UNAFFILIATED" ||
+    n === "N/A" ||
+    n === "NONE"
+  ) {
+    return "";
+  }
+  return COUNTRY_ALIAS_MAP[n] || n;
+};
+
+const normalizeCountryName = normalizeCountryKey;
+
+export const formatCountryDisplayName = (canonicalKey: string): string => {
+  const key = normalizeCountryKey(canonicalKey);
+  if (!key) return "";
+  if (COUNTRY_DISPLAY_OVERRIDES[key]) return COUNTRY_DISPLAY_OVERRIDES[key];
+  return key
+    .split(" ")
+    .filter(Boolean)
+    .map((word, idx) => {
+      const lower = word.toLowerCase();
+      if (idx > 0 && LOWERCASE_COUNTRY_WORDS.has(lower)) return lower;
+      return lower.charAt(0).toUpperCase() + lower.slice(1);
+    })
+    .join(" ");
+};
+
+export interface ResolvedCountryEntity {
+  key: string;
+  name: string;
+  flag: string;
+}
+
+/**
+ * Splits a single or multi-country string (e.g. "Tunisia, France", "Hong Kong, USA",
+ * "São Tomé and Príncipe, Portugal") into deduplicated single-country records with
+ * canonical keys, clean display names, and per-country emoji flags.
+ */
+export const resolveCountryEntities = (
+  rawCountry?: string | null,
+  rawFlag?: string | null,
+): ResolvedCountryEntity[] => {
+  const flagPairRegex = /[\uD83C][\uDDE6-\uDDFF]{2}/g;
+  const explicitFlags = (String(rawFlag || "").match(flagPairRegex) || []).filter(
+    (f) => f !== "🏳️",
+  );
+  const inlineFlags = (String(rawCountry || "").match(flagPairRegex) || []).filter(
+    (f) => f !== "🏳️",
+  );
+  const flagTokens = explicitFlags.length > 0 ? explicitFlags : inlineFlags;
+
+  const rawTokens = String(rawCountry || "")
+    .split(/[,/&|;]+/)
+    .map((part) => normalizeCountryKey(part))
+    .filter(Boolean);
+
+  const out: ResolvedCountryEntity[] = [];
+  const seen = new Set<string>();
+
+  if (rawTokens.length > 0) {
+    rawTokens.forEach((key, idx) => {
+      if (seen.has(key)) return;
+      seen.add(key);
+
+      // Prefer canonical ISO flag map so hometown/misaligned flags never corrupt country flags
+      const canonicalFlag = COUNTRY_FLAG_MAP[key];
+      const positionalFlag =
+        rawTokens.length === flagTokens.length
+          ? flagTokens[idx]
+          : rawTokens.length === 1 && flagTokens.length === 1
+            ? flagTokens[0]
+            : "";
+
+      out.push({
+        key,
+        name: formatCountryDisplayName(key),
+        flag: canonicalFlag || positionalFlag || "",
+      });
+    });
+    return out;
+  }
+
+  // Fallback when only country flag emoji(s) were supplied without text
+  for (const fl of flagTokens) {
+    const key = FLAG_TO_COUNTRY_KEY[fl];
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      key,
+      name: formatCountryDisplayName(key),
+      flag: fl,
+    });
+  }
+
+  return out;
+};
+
+/**
+ * Resolves all countries represented by a player or setter using their represented
+ * country fields (`countryName` / `country` and `region` / `flag`) — never `townFlag` or `gymFlag`.
+ */
+export const resolvePlayerCountries = (
+  entity:
+    | {
+        countryName?: string | null;
+        country?: string | null;
+        region?: string | null;
+        flag?: string | null;
+      }
+    | null
+    | undefined,
+): ResolvedCountryEntity[] => {
+  if (!entity) return [];
+  const rawCountry = String(entity.countryName || entity.country || "").trim();
+  const rawFlag = String(entity.region || entity.flag || "").trim();
+  return resolveCountryEntities(rawCountry, rawFlag);
 };
 
 export const fixCountryEntity = (name: string, flag: string) => {
@@ -225,53 +538,9 @@ export const fixCountryEntity = (name: string, flag: string) => {
     return { name: n || CONFIG.FALLBACKS.UNKNOWN_LOCATION, flag: f };
 
   const normalized = normalizeCountryName(n);
-  const flagMandatoryMap: Record<string, string> = {
-    USA: "🇺🇸",
-    UK: "🇬🇧",
-    CANADA: "🇨🇦",
-    MEXICO: "🇲🇽",
-    FRANCE: "🇫🇷",
-    GERMANY: "🇩🇪",
-    SPAIN: "🇪🇸",
-    ITALY: "🇮🇹",
-    JAPAN: "🇯🇵",
-    AUSTRALIA: "🇦🇺",
-    BRAZIL: "🇧🇷",
-    "PUERTO RICO": "🇵🇷",
-    CZECHIA: "🇨🇿",
-    NETHERLANDS: "🇳🇱",
-    SWITZERLAND: "🇨🇭",
-    AUSTRIA: "🇦🇹",
-    BELGIUM: "🇧🇪",
-    SWEDEN: "🇸🇪",
-    NORWAY: "🇳🇴",
-    FINLAND: "🇫🇮",
-    DENMARK: "🇩🇰",
-    KOREA: "🇰🇷",
-    CHINA: "🇨🇳",
-    MACAU: "🇲🇴",
-    "HONG KONG": "🇭🇰",
-    "NEW ZEALAND": "🇳🇿",
-    SINGAPORE: "🇸🇬",
-    IRELAND: "🇮🇪",
-    PORTUGAL: "🇵🇹",
-    POLAND: "🇵🇱",
-    "SOUTH AFRICA": "🇿🇦",
-    ARGENTINA: "🇦🇷",
-    CHILE: "🇨🇱",
-    ISRAEL: "🇮🇱",
-    TAIWAN: "🇹🇼",
-    RUSSIA: "🇷🇺",
-    UKRAINE: "🇺🇦",
-    VIETNAM: "🇻🇳",
-    THAILAND: "🇹🇭",
-    MALAYSIA: "🇲🇾",
-    PHILIPPINES: "🇵🇭",
-  };
-
   const finalName = normalized || CONFIG.FALLBACKS.UNKNOWN_LOCATION;
   const finalFlag =
-    flagMandatoryMap[finalName] ||
+    COUNTRY_FLAG_MAP[finalName] ||
     (f && f !== "🏳️" ? f : CONFIG.FALLBACKS.UNKNOWN_FLAG);
   return { name: finalName, flag: finalFlag };
 };
@@ -899,9 +1168,6 @@ export const matchesRegionTarget = (
   region: { name: string; flag?: string; type?: string; city?: string; country?: string },
   obj: RegionMatchable,
 ): boolean => {
-  const locStr = formatLocation(obj);
-  if (!locStr || locStr === CONFIG.FALLBACKS.UNKNOWN_LOCATION) return false;
-
   const targetTokens = normalizeLocationTokens(region.name);
   const potentialCountry = targetTokens[targetTokens.length - 1] || "";
   const computedFlagInfo = fixCountryEntity(potentialCountry, region.flag || "");
@@ -910,23 +1176,30 @@ export const matchesRegionTarget = (
       ? computedFlagInfo.flag
       : getCombinedFlags(region.name);
 
-  // Only allow flag-only matching for country-level targets; city/state targets must match tokens.
+  // Only allow country/flag-only matching for country-level targets; city/state targets must match tokens.
   const isCountryOnlyTarget =
     region.type === "country" ||
     targetTokens.length === 0 ||
     (targetTokens.length === 1 && fixCountryEntity(targetTokens[0], "").flag !== "🏳️");
 
   if (isCountryOnlyTarget) {
+    const targetCountryKey = normalizeCountryKey(
+      region.country || potentialCountry || region.name,
+    );
+    const representedCountries = resolvePlayerCountries(obj);
+    if (representedCountries.length > 0 && targetCountryKey) {
+      if (representedCountries.some((c) => c.key === targetCountryKey)) {
+        return true;
+      }
+    }
+
     const regionFlags = getCombinedFlags(region.flag, finalFlag).split(" ").filter(Boolean);
-    if (regionFlags.length > 0) {
+    if (regionFlags.length > 0 && representedCountries.length === 0) {
       const objFlags = getCombinedFlags(
         obj.flag,
+        obj.region,
         obj.country,
         obj.countryName,
-        obj.location,
-        obj.region,
-        obj.state,
-        locStr,
       )
         .split(" ")
         .filter(Boolean);
@@ -938,6 +1211,9 @@ export const matchesRegionTarget = (
       }
     }
   }
+
+  const locStr = formatLocation(obj);
+  if (!locStr || locStr === CONFIG.FALLBACKS.UNKNOWN_LOCATION) return false;
 
   const isTokenMatch = (objTokens: string[]): boolean => {
     if (!objTokens || objTokens.length === 0 || targetTokens.length === 0) return false;

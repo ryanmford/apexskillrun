@@ -7,7 +7,7 @@ import {
   ChevronDown,
   ChevronUp,
 } from "lucide-react";
-import { cn, fixCountryEntity, parseCalendarDate } from "../../lib/asr-utils";
+import { cn, parseCalendarDate, resolveCountryEntities } from "../../lib/asr-utils";
 
 interface LocationItem {
   challenge?: string;
@@ -57,14 +57,11 @@ function resolveItemLocation(
   const rawCountry = String(item?.country || meta?.country || "").trim();
   const rawCity = String(item?.city || meta?.city || "").trim();
   const rawFlag = String(item?.flag || meta?.flag || "").trim();
-  const fixed = fixCountryEntity(rawCountry, rawFlag);
-  const country =
-    fixed.name && fixed.name.toUpperCase() !== "UNKNOWN"
-      ? fixed.name.toUpperCase()
-      : "";
+  const resolved = resolveCountryEntities(rawCountry, rawFlag)[0];
+  const country = resolved?.key || "";
   const city =
     rawCity && rawCity.toUpperCase() !== "UNKNOWN" ? rawCity.toUpperCase() : "";
-  const flag = fixed.flag && fixed.flag !== "🏳️" ? fixed.flag : "";
+  const flag = resolved?.flag || "";
   const rawDate = item?.date || item?.dateSet || meta?.dateSet || "";
   const parsedDate = rawDate ? parseCalendarDate(String(rawDate)) : null;
   const year = parsedDate ? parsedDate.getFullYear() : null;
