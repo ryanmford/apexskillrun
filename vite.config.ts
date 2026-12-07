@@ -67,9 +67,10 @@ export default defineConfig(({ mode }) => {
                 url.pathname === '/api/snapshot' ||
                 url.pathname.endsWith('/snapshot.json') ||
                 url.pathname.endsWith('/snapshot-directory.json'),
-              handler: 'StaleWhileRevalidate',
+              handler: 'NetworkFirst',
               options: {
                 cacheName: 'asr-snapshot-cache',
+                networkTimeoutSeconds: 4,
                 expiration: { maxEntries: 4, maxAgeSeconds: 60 * 60 * 24 },
                 cacheableResponse: { statuses: [0, 200] },
               },

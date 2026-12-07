@@ -29,10 +29,11 @@ function getDataWorker(): Worker | null {
 }
 
 let latestComputeReqId = 0;
-const STATIC_SNAPSHOT_FRESH_MS = 95 * 60 * 1000;
+const STATIC_SNAPSHOT_FRESH_MS = CONFIG.REFRESH_INTERVAL || 5 * 60 * 1000;
 const VISIBILITY_THROTTLE_MS = 90 * 1000;
 const SNAPSHOT_ETAG_KEY = `${CONFIG.SNAPSHOT_KEY}_etag`;
 const ETAG_HINT_STORAGE_KEY = "asr_etag_hint_v1";
+const LIVE_SYNC_STAMP_KEY = `${CONFIG.SNAPSHOT_KEY}_live_sync_ts`;
 const DETAIL_CACHE_KEY = "asr_entity_detail_cache_v2";
 const MAX_DETAIL_CACHE_ITEMS = 40;
 const PREFETCH_DEBOUNCE_MS = 130;
@@ -162,6 +163,26 @@ function writeSyncEtagHint(etag: string | null | undefined): void {
   try {
     if (typeof localStorage !== "undefined") {
       localStorage.setItem(ETAG_HINT_STORAGE_KEY, etag);
+    }
+  } catch {
+    // ignore quota or privacy mode errors
+  }
+}
+
+function readLiveSyncStamp(): number {
+  try {
+    if (typeof localStorage === "undefined") return 0;
+    const raw = Number(localStorage.getItem(LIVE_SYNC_STAMP_KEY) || 0);
+    return Number.isFinite(raw) && raw > 0 ? raw : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeLiveSyncStamp(ts: number): void {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(LIVE_SYNC_STAMP_KEY, String(ts));
     }
   } catch {
     // ignore quota or privacy mode errors
@@ -693,6 +714,7 @@ export const useFetchASRData = () => {
 
       try {
         let restored = useDataStore.getState().data.length > 0;
+        let restoredFromLocalCache = restored;
 
         if (isInitialFetch) {
           // Stage 1: Legacy SSR Data injected into HTML (if present)
@@ -710,6 +732,7 @@ export const useFetchASRData = () => {
               setData({ ...ssrData, isLoading: false });
               initialDataConsumed.current = true;
               restored = true;
+              restoredFromLocalCache = true;
               if (
                 ssrData.lastUpdated &&
                 Date.now() - Number(ssrData.lastUpdated) < 60000
@@ -734,6 +757,7 @@ export const useFetchASRData = () => {
               ) {
                 setData({ ...hydrateSnapshot(cachedSnap), isLoading: false });
                 restored = true;
+                restoredFromLocalCache = true;
               }
             } catch (e) {
               console.warn("Failed to retrieve snapshot from localforage:", e);
@@ -952,11 +976,17 @@ export const useFetchASRData = () => {
                   continue;
                 }
 
-                // Full static snapshot applied; return early if within 95m hourly build window
+                // Full static snapshot applied; return early only if data was verified within 5m
+                // (otherwise keep instant static paint and sync live 20 KB Google Sheets CSVs in background)
+                const freshestTs = Math.max(
+                  prebuiltTs,
+                  Number(useDataStore.getState().lastUpdated || 0),
+                  restoredFromLocalCache ? readLiveSyncStamp() : 0,
+                );
                 if (
                   !forceRefresh &&
-                  prebuiltTs > 0 &&
-                  Date.now() - prebuiltTs < STATIC_SNAPSHOT_FRESH_MS
+                  freshestTs > 0 &&
+                  Date.now() - freshestTs < STATIC_SNAPSHOT_FRESH_MS
                 ) {
                   setFetchStatus({
                     isLoading: false,
@@ -1011,6 +1041,11 @@ export const useFetchASRData = () => {
           }
         }
 
+        // Yield an idle slot when UI is already painted on initial boot so hero video & Mapbox have priority
+        if (isInitialFetch && restored && !forceRefresh) {
+          await waitForIdleSlot(1200);
+        }
+
         // Stage 5: Direct Google Sheets CSV + Web Worker fallback
         const safeFetch = async (gid: string, retries: number = 1) => {
           try {
@@ -1063,6 +1098,7 @@ export const useFetchASRData = () => {
               oldCsvs.rLive === rLive &&
               oldCsvs.rSet === rSet
             ) {
+              writeLiveSyncStamp(Date.now());
               setFetchStatus({ isSyncing: false });
               return;
             }
@@ -1117,6 +1153,7 @@ export const useFetchASRData = () => {
         };
 
         setData(enrichedData);
+        writeLiveSyncStamp(Date.now());
         setFetchStatus({
           isSyncing: false,
           hasError: false,
