@@ -1026,9 +1026,14 @@ export function buildChallengeDetailPayload(
  * Rejects degraded upstream refreshes where core entity counts suddenly drop by >50%
  * relative to a healthy previous snapshot (protects against truncated Google Sheets CSV exports).
  */
+export type SnapshotHealthShape = Pick<
+  ASRDataContext,
+  "data" | "masterSkillList" | "settersWithImpact" | "kpiStats"
+>;
+
 export function isDegradedSnapshotUpdate(
-  prev: ASRDataContext | null | undefined,
-  next: ASRDataContext | null | undefined,
+  prev: SnapshotHealthShape | null | undefined,
+  next: SnapshotHealthShape | null | undefined,
 ): { degraded: boolean; reason?: string } {
   if (!next) return { degraded: true, reason: "Next snapshot is empty" };
 
@@ -1090,8 +1095,93 @@ export function isDegradedSnapshotUpdate(
 }
 
 /**
+ * Extracts a map of uppercase challenge names to integer LVL scores (0 for unrated)
+ * sent by a player, working seamlessly across `PerfRecord[]` arrays, legacy object maps,
+ * and lean directory `lbAT` / `lbSeason26` maps.
+ */
+export function extractPlayerChallengeScores(
+  pKey: string,
+  perfsMap: Record<string, unknown> | undefined,
+  lbMap:
+    | {
+        M?: Record<string, Record<string, unknown>>;
+        F?: Record<string, Record<string, unknown>>;
+      }
+    | undefined,
+  cMet: Record<string, SkillData> | undefined,
+): Map<string, number> {
+  const scoreBySkill = new Map<string, number>();
+  if (!pKey) return scoreBySkill;
+
+  const normKey = normalizeName(pKey);
+  const perfs = perfsMap?.[pKey] ?? (normKey ? perfsMap?.[normKey] : undefined);
+
+  if (Array.isArray(perfs) && perfs.length > 0) {
+    for (const rawRun of perfs) {
+      const run = rawRun as Record<string, unknown> | null | undefined;
+      const label = String(run?.label || run?.challenge || "").trim().toUpperCase();
+      if (!label) continue;
+      const lvl = Math.round(
+        getSkillRating(
+          cMet?.[label] ||
+            ({
+              points: Number(run?.skillPoints ?? run?.points ?? run?.pts ?? 0),
+            } as SkillData),
+        ),
+      );
+      const prev = scoreBySkill.get(label) ?? -1;
+      if (lvl > prev) scoreBySkill.set(label, Math.max(0, lvl));
+    }
+  } else if (perfs && typeof perfs === "object") {
+    for (const [skillName, rawVal] of Object.entries(
+      perfs as Record<string, unknown>,
+    )) {
+      const val = rawVal as Record<string, unknown> | null | undefined;
+      const upper = skillName.trim().toUpperCase();
+      if (!upper) continue;
+      const lvl = Math.round(
+        getSkillRating(
+          cMet?.[upper] ||
+            ({
+              points: Number(val?.skillPoints ?? val?.pts ?? val?.points ?? 0),
+            } as SkillData),
+        ),
+      );
+      const prev = scoreBySkill.get(upper) ?? -1;
+      if (lvl > prev) scoreBySkill.set(upper, Math.max(0, lvl));
+    }
+  }
+
+  // Fallback / supplement from lbMap (always present in lean directory snapshots)
+  if (scoreBySkill.size === 0 && lbMap) {
+    for (const genderMap of [lbMap.M, lbMap.F]) {
+      if (!genderMap) continue;
+      for (const [skillName, athleteMap] of Object.entries(genderMap)) {
+        if (!athleteMap) continue;
+        const hasAthlete =
+          Object.prototype.hasOwnProperty.call(athleteMap, pKey) ||
+          (normKey
+            ? Object.prototype.hasOwnProperty.call(athleteMap, normKey)
+            : false);
+        if (hasAthlete) {
+          const upper = skillName.trim().toUpperCase();
+          if (!upper) continue;
+          const lvl = Math.round(
+            getSkillRating(cMet?.[upper] || ({} as SkillData)),
+          );
+          const prev = scoreBySkill.get(upper) ?? -1;
+          if (lvl > prev) scoreBySkill.set(upper, Math.max(0, lvl));
+        }
+      }
+    }
+  }
+
+  return scoreBySkill;
+}
+
+/**
  * Extracts the set of uppercase challenge names sent by a player and their corresponding
- * LVL scores, working seamlessly with both full `atPerfs` arrays and lean directory `lbAT` maps.
+ * positive LVL scores, working seamlessly with both full `atPerfs` arrays and lean directory `lbAT` maps.
  */
 export function extractPlayerClearedSkills(
   pKey: string,
@@ -1104,69 +1194,13 @@ export function extractPlayerClearedSkills(
     | undefined,
   cMet: Record<string, SkillData> | undefined,
 ): { cleared: Set<string>; scores: number[] } {
-  const cleared = new Set<string>();
-  const scoreBySkill = new Map<string, number>();
-
-  const perfs = atPerfs?.[pKey];
-  if (Array.isArray(perfs) && perfs.length > 0) {
-    for (const rawRun of perfs) {
-      const run = rawRun as Record<string, unknown> | null | undefined;
-      const label = String(run?.label || run?.challenge || "").toUpperCase();
-      if (!label) continue;
-      cleared.add(label);
-      const lvl = Math.round(
-        getSkillRating(
-          cMet?.[label] ||
-            ({
-              points: Number(run?.skillPoints ?? run?.points ?? 0),
-            } as SkillData),
-        ),
-      );
-      if (lvl > 0) scoreBySkill.set(label, lvl);
-    }
-  } else if (perfs && typeof perfs === "object") {
-    for (const [skillName, rawVal] of Object.entries(
-      perfs as Record<string, unknown>,
-    )) {
-      const val = rawVal as Record<string, unknown> | null | undefined;
-      const upper = skillName.toUpperCase();
-      cleared.add(upper);
-      const lvl = Math.round(
-        getSkillRating(
-          cMet?.[upper] ||
-            ({
-              points: Number(val?.pts ?? val?.points ?? 0),
-            } as SkillData),
-        ),
-      );
-      if (lvl > 0) scoreBySkill.set(upper, lvl);
-    }
-  }
-
-  // Fallback / supplement from lbAT (always present in lean directory snapshots)
-  if (cleared.size === 0 && lbAT) {
-    for (const genderMap of [lbAT.M, lbAT.F]) {
-      if (!genderMap) continue;
-      for (const [skillName, athleteMap] of Object.entries(genderMap)) {
-        if (
-          athleteMap &&
-          Object.prototype.hasOwnProperty.call(athleteMap, pKey)
-        ) {
-          const upper = skillName.toUpperCase();
-          cleared.add(upper);
-          const lvl = Math.round(
-            getSkillRating(cMet?.[upper] || ({} as SkillData)),
-          );
-          if (lvl > 0) scoreBySkill.set(upper, lvl);
-        }
-      }
-    }
-  }
-
-  return {
-    cleared,
-    scores: Array.from(scoreBySkill.values()),
-  };
+  const scoreMap = extractPlayerChallengeScores(pKey, atPerfs, lbAT, cMet);
+  const cleared = new Set<string>(scoreMap.keys());
+  const scores: number[] = [];
+  scoreMap.forEach((lvl) => {
+    if (lvl > 0) scores.push(lvl);
+  });
+  return { cleared, scores };
 }
 
 /**

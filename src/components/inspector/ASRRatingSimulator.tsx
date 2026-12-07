@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  Bookmark,
   ChevronDown,
   ChevronRight,
   MapPin,
@@ -12,12 +13,15 @@ import {
 } from "lucide-react";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
+import { useSessionQueueStore } from "../../store/useSessionQueueStore";
+import { extractPlayerClearedSkills } from "../../lib/asr-snapshot";
 import {
   cn,
   computeRatingUpgradeMetrics,
   formatLocation,
   getSkillRating,
   getSkillTierConfig,
+  matchesPlayerIdentity,
   prefersReducedMotion,
 } from "../../lib/asr-utils";
 import { PlayerProfile, SkillData } from "../../types";
@@ -222,6 +226,7 @@ function RollingNumber({
 interface ASRRatingSimulatorProps {
   player: PlayerProfile & Record<string, unknown>;
   playerNormKey: string;
+  division?: "all-time" | "2026";
   onEntityClick: (type: string, data: Record<string, unknown>) => void;
   theme: "light" | "dark";
 }
@@ -232,41 +237,92 @@ interface HypotheticalSend {
 }
 
 export const ASRRatingSimulator = React.memo(
-  ({ player, playerNormKey, onEntityClick, theme }: ASRRatingSimulatorProps) => {
+  ({
+    player,
+    playerNormKey,
+    division = "all-time",
+    onEntityClick,
+    theme,
+  }: ASRRatingSimulatorProps) => {
     const navigate = useNavigate();
     const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
     const setMapFilterMode = useAppStore((s) => s.setMapFilterMode);
     const openSubmitModal = useAppStore((s) => s.openSubmitModal);
+    const queuedNames = useSessionQueueStore((s) => s.queuedNames);
+    const toggleChallenge = useSessionQueueStore((s) => s.toggleChallenge);
+
     const atPerfs = useDataStore((s) => s.atPerfs);
+    const season26Perfs = useDataStore((s) => s.season26Perfs);
+    const lbAT = useDataStore((s) => s.lbAT);
+    const lbSeason26 = useDataStore((s) => s.lbSeason26);
     const cMet = useDataStore((s) => s.cMet);
     const masterSkillList = useDataStore((s) => s.masterSkillList);
+    const skillList_2026 = useDataStore((s) => s.skillList_2026);
     const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
     const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
+    const playerList_M_2026 = useDataStore((s) => s.playerList_M_2026);
+    const playerList_F_2026 = useDataStore((s) => s.playerList_F_2026);
 
     const [isOpen, setIsOpen] = useState(false);
     const [tab, setTab] = useState<"sandbox" | "goal">("sandbox");
 
-    // Extract player's unique sent challenge LVLs & cleared set
+    const is2026 = division === "2026";
+    const activePlayerPool = useMemo(() => {
+      const mPool = is2026 ? playerList_M_2026 : playerList_M_AT;
+      const fPool = is2026 ? playerList_F_2026 : playerList_F_AT;
+      return player.gender === "F" ? fPool : mPool;
+    }, [is2026, player.gender, playerList_F_2026, playerList_F_AT, playerList_M_2026, playerList_M_AT]);
+
+    const divisionPlayerRecord = useMemo(() => {
+      const targetKey = player.pKey || playerNormKey || player.name;
+      return (
+        (activePlayerPool || []).find(
+          (p) => p && !p.isDivider && matchesPlayerIdentity(p, targetKey),
+        ) || null
+      );
+    }, [activePlayerPool, player.name, player.pKey, playerNormKey]);
+
+    // Extract player's unique sent challenge LVLs & cleared set for the active division
     const { existingScores, clearedUpperSet, existingPts, existingSends } = useMemo(() => {
-      const perfs = (atPerfs?.[player.pKey || playerNormKey] ||
-        atPerfs?.[playerNormKey] ||
-        {}) as Record<string, { pts?: number }>;
-      const scores: number[] = [];
-      const cleared = new Set<string>();
-      Object.keys(perfs).forEach((skillName) => {
-        const upper = skillName.toUpperCase();
-        cleared.add(upper);
-        const meta = cMet?.[upper];
-        const lvl = getSkillRating(meta || { points: perfs[skillName]?.pts });
-        if (lvl > 0) scores.push(lvl);
-      });
+      const key = String(divisionPlayerRecord?.pKey || player.pKey || playerNormKey || "");
+      const perfsSource = is2026 ? season26Perfs : atPerfs;
+      const lbSource = is2026 ? lbSeason26 : lbAT;
+      const { cleared, scores } = extractPlayerClearedSkills(
+        key,
+        perfsSource,
+        lbSource,
+        cMet,
+      );
+      const fallbackPts = scores.reduce((sum, v) => sum + v, 0);
       return {
         existingScores: scores,
         clearedUpperSet: cleared,
-        existingPts: Number(player.pts || 0),
-        existingSends: Number(player.sends || 0),
+        existingPts:
+          divisionPlayerRecord !== null
+            ? Number(divisionPlayerRecord.pts || 0)
+            : is2026
+              ? fallbackPts
+              : Number(player.pts || fallbackPts),
+        existingSends:
+          divisionPlayerRecord !== null
+            ? Number(divisionPlayerRecord.sends || 0)
+            : is2026
+              ? cleared.size
+              : Number(player.sends || cleared.size),
       };
-    }, [atPerfs, cMet, player.pKey, player.pts, player.sends, playerNormKey]);
+    }, [
+      atPerfs,
+      cMet,
+      divisionPlayerRecord,
+      is2026,
+      lbAT,
+      lbSeason26,
+      player.pKey,
+      player.pts,
+      player.sends,
+      playerNormKey,
+      season26Perfs,
+    ]);
 
     const upgradeMetrics = useMemo(
       () => computeRatingUpgradeMetrics(existingScores),
@@ -278,10 +334,10 @@ export const ASRRatingSimulator = React.memo(
       { id: "h-1", lvl: defaultSandboxLvl },
     ]);
 
-    // Keep default sandbox level synced when switching player
+    // Keep default sandbox level synced when switching player or division
     useEffect(() => {
       setHypotheticals([{ id: "h-1", lvl: Math.min(100, Math.max(10, upgradeMetrics.minLvlToRaiseRating)) }]);
-    }, [playerNormKey, upgradeMetrics.minLvlToRaiseRating]);
+    }, [playerNormKey, division, upgradeMetrics.minLvlToRaiseRating]);
 
     const defaultGoalRating = Math.min(
       100,
@@ -290,22 +346,20 @@ export const ASRRatingSimulator = React.memo(
     const [targetRating, setTargetRating] = useState<number>(defaultGoalRating);
     useEffect(() => {
       setTargetRating(Math.min(100, Number((upgradeMetrics.currentRating + 2).toFixed(2))));
-    }, [playerNormKey, upgradeMetrics.currentRating]);
+    }, [playerNormKey, division, upgradeMetrics.currentRating]);
 
     const divisionRoster = useMemo(() => {
-      const pool = player.gender === "F" ? playerList_F_AT : playerList_M_AT;
-      return (pool || []).filter(
+      return (activePlayerPool || []).filter(
         (p) => p && !p.isDivider && p.currentRank !== "UR" && (p.challenges || 0) >= 3,
       );
-    }, [player.gender, playerList_F_AT, playerList_M_AT]);
+    }, [activePlayerPool]);
 
     const currentNumericRank = useMemo(() => {
-      const match = divisionRoster.find(
-        (p) => (p.pKey || "").toLowerCase() === (player.pKey || playerNormKey).toLowerCase(),
-      );
+      const targetKey = player.pKey || playerNormKey || player.name;
+      const match = divisionRoster.find((p) => matchesPlayerIdentity(p, targetKey));
       if (match && typeof match.currentRank === "number") return match.currentRank;
       return null;
-    }, [divisionRoster, player.pKey, playerNormKey]);
+    }, [divisionRoster, player.name, player.pKey, playerNormKey]);
 
     const simulation = useMemo(
       () =>
@@ -378,7 +432,11 @@ export const ASRRatingSimulator = React.memo(
         tab === "goal"
           ? goalPlan.minSingleSendLvl ?? 80
           : upgradeMetrics.minLvlToRaiseRating;
-      return (masterSkillList || [])
+      const challengePool =
+        is2026 && skillList_2026 && skillList_2026.length > 0
+          ? skillList_2026
+          : (masterSkillList || []).filter((c) => !is2026 || c.is2026Skill);
+      return challengePool
         .filter((c) => {
           if (!c || c.isDivider) return false;
           const upper = (c.name || "").toUpperCase();
@@ -390,11 +448,21 @@ export const ASRRatingSimulator = React.memo(
           const diffA = Math.round(getSkillRating(a)) - minLvl;
           const diffB = Math.round(getSkillRating(b)) - minLvl;
           if (diffA !== diffB) return diffA - diffB;
-          return Number(b.totalAllTimeRuns || 0) - Number(a.totalAllTimeRuns || 0);
+          const runsKey = is2026 ? "season26Runs" : "totalAllTimeRuns";
+          return Number(b[runsKey] || b.totalAllTimeRuns || 0) - Number(a[runsKey] || a.totalAllTimeRuns || 0);
         })
         .slice(0, 5);
-    }, [clearedUpperSet, goalPlan.minSingleSendLvl, masterSkillList, tab, upgradeMetrics.minLvlToRaiseRating]);
+    }, [
+      clearedUpperSet,
+      goalPlan.minSingleSendLvl,
+      is2026,
+      masterSkillList,
+      skillList_2026,
+      tab,
+      upgradeMetrics.minLvlToRaiseRating,
+    ]);
 
+    const queuedSet = useMemo(() => new Set(queuedNames), [queuedNames]);
     const isDark = theme === "dark";
 
     return (
@@ -412,7 +480,7 @@ export const ASRRatingSimulator = React.memo(
             type="button"
             onClick={() => setIsOpen((v) => !v)}
             aria-expanded={isOpen}
-            className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors hover:bg-current/[0.03] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500"
+            className="w-full min-h-[48px] px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors hover:bg-current/[0.03] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500"
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-8 h-8 rounded-xl bg-purple-500/15 text-purple-500 flex items-center justify-center shrink-0">
@@ -420,7 +488,7 @@ export const ASRRatingSimulator = React.memo(
               </div>
               <div className="min-w-0">
                 <div className="font-display font-black text-xs uppercase tracking-widest truncate">
-                  RATING & RANK SIMULATOR
+                  {is2026 ? "2026 RATING & RANK SIMULATOR" : "RATING & RANK SIMULATOR"}
                 </div>
                 <div className="text-[10px] font-mono opacity-60 truncate">
                   {upgradeMetrics.slotsRemainingInTop10 > 0
@@ -451,7 +519,7 @@ export const ASRRatingSimulator = React.memo(
                   type="button"
                   onClick={() => setTab("sandbox")}
                   className={cn(
-                    "min-h-[34px] py-1 px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5 cursor-pointer",
+                    "min-h-[44px] sm:min-h-[38px] py-1 px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                     tab === "sandbox"
                       ? isDark
                         ? "bg-white text-black"
@@ -466,7 +534,7 @@ export const ASRRatingSimulator = React.memo(
                   type="button"
                   onClick={() => setTab("goal")}
                   className={cn(
-                    "min-h-[34px] py-1 px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5 cursor-pointer",
+                    "min-h-[44px] sm:min-h-[38px] py-1 px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                     tab === "goal"
                       ? isDark
                         ? "bg-white text-black"
@@ -785,6 +853,8 @@ export const ASRRatingSimulator = React.memo(
                   </div>
                   <div className="space-y-1">
                     {suggestedChallenges.map((c) => {
+                      const upper = (c.name || "").toUpperCase();
+                      const isQueued = queuedSet.has(upper);
                       const lvl = Math.round(getSkillRating(c));
                       const tier = getSkillTierConfig(lvl);
                       const delta = upgradeMetrics.simulateNewSendDelta(lvl);
@@ -801,7 +871,7 @@ export const ASRRatingSimulator = React.memo(
                             onClick={() =>
                               onEntityClick("challenge", c as unknown as Record<string, unknown>)
                             }
-                            className="flex-1 min-w-0 min-h-[44px] px-3 py-1.5 flex items-center justify-between gap-2 text-left rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+                            className="flex-1 min-w-0 min-h-[44px] px-3 py-1.5 flex items-center justify-between gap-2 text-left rounded-xl cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
                           >
                             <div className="flex items-center gap-2 min-w-0">
                               <span
@@ -826,6 +896,35 @@ export const ASRRatingSimulator = React.memo(
                           </button>
                           <button
                             type="button"
+                            onClick={() => toggleChallenge(c.name)}
+                            aria-pressed={isQueued}
+                            title={
+                              isQueued
+                                ? `Remove ${c.name} from session queue`
+                                : `Add ${c.name} to session queue`
+                            }
+                            aria-label={
+                              isQueued
+                                ? `Remove ${c.name} from session queue`
+                                : `Add ${c.name} to session queue`
+                            }
+                            className={cn(
+                              "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                              isQueued
+                                ? "text-purple-500 bg-purple-500/12"
+                                : isDark
+                                  ? "text-zinc-400 hover:text-white hover:bg-white/10"
+                                  : "text-zinc-500 hover:text-zinc-950 hover:bg-black/5",
+                            )}
+                          >
+                            <Bookmark
+                              size={15}
+                              strokeWidth={2.4}
+                              className={cn(isQueued && "fill-current")}
+                            />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() =>
                               openSubmitModal({
                                 challengeName: c.name,
@@ -836,7 +935,7 @@ export const ASRRatingSimulator = React.memo(
                             title={`Submit send for ${c.name}`}
                             aria-label={`Submit send for ${c.name}`}
                             className={cn(
-                              "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                              "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                               isDark
                                 ? "text-purple-400 hover:text-white hover:bg-purple-600/30"
                                 : "text-purple-600 hover:text-purple-800 hover:bg-purple-500/15",

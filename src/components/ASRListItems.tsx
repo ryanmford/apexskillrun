@@ -1,5 +1,5 @@
 import React, { useContext } from "react";
-import { Play, MapPin } from "lucide-react";
+import { Bookmark, Play, MapPin } from "lucide-react";
 import { THEME, cn, trackEvent, formatFlagsWithSpace } from "../lib/asr-utils";
 import { ThemeContext } from "../theme-context";
 import { useAppStore } from "../store/useAppStore";
@@ -87,6 +87,8 @@ export interface ASRListItemProps {
   isCompact?: boolean;
   onHover?: (isHovering: boolean) => void;
   isHighlighted?: boolean;
+  isQueued?: boolean;
+  onToggleQueue?: () => void;
 }
 
 export const ASRListItem = React.memo(
@@ -110,6 +112,8 @@ export const ASRListItem = React.memo(
     isCompact = false,
     onHover,
     isHighlighted,
+    isQueued = false,
+    onToggleQueue,
   }: ASRListItemProps) => {
     const openVideo = useAppStore((s) => s.openVideo);
     const theme = useContext(ThemeContext);
@@ -298,7 +302,7 @@ export const ASRListItem = React.memo(
           </div>
 
           {showVideoIcon && (
-            <div className="w-10 h-10 flex items-center justify-center shrink-0 ml-1.5">
+            <div className="w-11 h-11 flex items-center justify-center shrink-0 ml-1">
               {videoUrl ? (
                 <button
                   type="button"
@@ -314,7 +318,7 @@ export const ASRListItem = React.memo(
                   aria-label={`Watch video for ${accessibleTitle}`}
                   title="Watch Video"
                   className={cn(
-                    "pointer-events-auto w-10 h-10 rounded-xl transition-colors active:scale-95 flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    "pointer-events-auto w-11 h-11 rounded-xl transition-colors active:scale-95 flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                     isDark
                       ? "text-zinc-400 hover:text-purple-400 hover:bg-white/[0.08]"
                       : "text-zinc-500 hover:text-purple-600 hover:bg-black/[0.05]",
@@ -323,6 +327,43 @@ export const ASRListItem = React.memo(
                   <Play className="w-4 h-4 fill-current" strokeWidth={2.25} />
                 </button>
               ) : null}
+            </div>
+          )}
+
+          {onToggleQueue && (
+            <div className="w-11 h-11 flex items-center justify-center shrink-0 ml-0.5 -mr-1.5">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onToggleQueue();
+                }}
+                aria-pressed={isQueued}
+                aria-label={
+                  isQueued
+                    ? `Remove ${accessibleTitle} from Session Queue`
+                    : `Add ${accessibleTitle} to Session Queue`
+                }
+                title={
+                  isQueued
+                    ? "Remove from Session Queue"
+                    : "Add to Session Queue"
+                }
+                className={cn(
+                  "pointer-events-auto w-11 h-11 rounded-xl transition-colors active:scale-95 flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                  isQueued
+                    ? "text-purple-500 bg-purple-500/15"
+                    : isDark
+                      ? "text-zinc-400 hover:text-purple-400 hover:bg-white/[0.08]"
+                      : "text-zinc-500 hover:text-purple-600 hover:bg-black/[0.05]",
+                )}
+              >
+                <Bookmark
+                  className={cn("w-4 h-4", isQueued && "fill-current")}
+                  strokeWidth={2.25}
+                />
+              </button>
             </div>
           )}
         </div>

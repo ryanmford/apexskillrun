@@ -14,13 +14,13 @@ import {
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
 import { fetchPlayerDetail } from "../../hooks/useASRData";
+import { extractPlayerChallengeScores } from "../../lib/asr-snapshot";
 import {
   cn,
   computeRatingUpgradeMetrics,
   copyTextWithFallback,
   formatLocation,
   getCombinedFlags,
-  getSkillRating,
   getSkillTierConfig,
   normalizeForSearch,
   normalizeName,
@@ -60,6 +60,7 @@ export const ASRCompareDrawer = React.memo(
     const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
     const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
     const atPerfs = useDataStore((s) => s.atPerfs);
+    const lbAT = useDataStore((s) => s.lbAT);
     const setterMet = useDataStore((s) => s.setterMet);
     const cMet = useDataStore((s) => s.cMet);
     const snapshotKind = useDataStore((s) => s.snapshotKind);
@@ -136,25 +137,26 @@ export const ASRCompareDrawer = React.memo(
       }
     }, [snapshotKind, baseRecord, opponent, hydratedPlayers]);
 
+    const effectiveCMet = useMemo(
+      () => (cMet && Object.keys(cMet).length > 0 ? cMet : dataContext?.cMet),
+      [cMet, dataContext?.cMet],
+    );
+
     const getPlayerChallengeMap = useCallback(
-      (p: PlayerProfile): Map<string, number> => {
-        const map = new Map<string, number>();
-        const perfs = (atPerfs?.[p.pKey] || {}) as Record<string, { pts?: number }>;
-        Object.keys(perfs).forEach((skillName) => {
-          const upper = skillName.toUpperCase();
-          const meta = cMet?.[upper] || dataContext?.cMet?.[upper];
-          const lvl = getSkillRating(meta || { points: perfs[skillName]?.pts });
-          map.set(upper, lvl);
-        });
-        return map;
-      },
-      [atPerfs, cMet, dataContext?.cMet],
+      (p: PlayerProfile): Map<string, number> =>
+        extractPlayerChallengeScores(
+          String(p.pKey || p.name || ""),
+          atPerfs,
+          lbAT,
+          effectiveCMet,
+        ),
+      [atPerfs, lbAT, effectiveCMet],
     );
 
     const baseChallengeKeys = useMemo(() => {
-      const perfs = (atPerfs?.[baseRecord.pKey] || {}) as Record<string, unknown>;
-      return new Set(Object.keys(perfs).map((k) => k.toUpperCase()));
-    }, [atPerfs, baseRecord.pKey]);
+      const scoreMap = getPlayerChallengeMap(baseRecord);
+      return new Set(scoreMap.keys());
+    }, [getPlayerChallengeMap, baseRecord]);
 
     const candidates = useMemo<SuggestedCandidate[]>(() => {
       const pool = allPlayers.filter(
@@ -163,11 +165,11 @@ export const ASRCompareDrawer = React.memo(
 
       const countShared = (p: PlayerProfile): number => {
         if (baseChallengeKeys.size === 0) return 0;
-        const perfs = (atPerfs?.[p.pKey] || {}) as Record<string, unknown>;
+        const oppMap = getPlayerChallengeMap(p);
         let count = 0;
-        for (const k of Object.keys(perfs)) {
-          if (baseChallengeKeys.has(k.toUpperCase())) count++;
-        }
+        oppMap.forEach((_lvl, key) => {
+          if (baseChallengeKeys.has(key)) count++;
+        });
         return count;
       };
 
@@ -197,7 +199,7 @@ export const ASRCompareDrawer = React.memo(
         .sort((a, b) => a.score - b.score)
         .slice(0, 6)
         .map(({ player, sharedCount }) => ({ player, sharedCount }));
-    }, [allPlayers, atPerfs, baseChallengeKeys, baseRecord, searchQuery]);
+    }, [allPlayers, baseChallengeKeys, baseRecord, getPlayerChallengeMap, searchQuery]);
 
     const comparison = useMemo(() => {
       if (!opponent) return null;
@@ -205,9 +207,13 @@ export const ASRCompareDrawer = React.memo(
       const oppMap = getPlayerChallengeMap(opponent);
 
       const baseScores: number[] = [];
-      baseMap.forEach((v) => baseScores.push(v));
+      baseMap.forEach((v) => {
+        if (v > 0) baseScores.push(v);
+      });
       const oppScores: number[] = [];
-      oppMap.forEach((v) => oppScores.push(v));
+      oppMap.forEach((v) => {
+        if (v > 0) oppScores.push(v);
+      });
 
       const baseMaxLvl = baseScores.length > 0 ? Math.max(...baseScores) : 0;
       const oppMaxLvl = oppScores.length > 0 ? Math.max(...oppScores) : 0;

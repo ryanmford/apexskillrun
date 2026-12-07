@@ -393,7 +393,7 @@ function MainAppContent({
   return (
     <div
       className={cn(
-        "flex flex-col transition-colors duration-500",
+        "flex flex-col transition-colors duration-150",
         view === "challenges" ? "fixed inset-0 overflow-hidden" : "min-h-[100dvh]",
         theme === "dark"
           ? "dark theme-bg-base text-zinc-100 selection:bg-purple-500/30"
@@ -403,7 +403,7 @@ function MainAppContent({
       {/* Background Texture/Gradient */}
       <div
         className={cn(
-          "fixed inset-0 pointer-events-none transition-opacity duration-1000",
+          "fixed inset-0 pointer-events-none transition-opacity duration-150",
           theme === "dark"
             ? "bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(168,85,247,0.08),rgba(255,255,255,0))] opacity-100"
             : "bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(168,85,247,0.09),rgba(0,0,0,0))] opacity-100",
@@ -489,6 +489,7 @@ function MainAppContent({
               >
                 <div
                   aria-hidden={view !== "challenges"}
+                  inert={view !== "challenges" ? true : undefined}
                   className={cn(
                     "flex-1 flex flex-col",
                     view === "challenges" ? "asr-fade-in" : "hidden",

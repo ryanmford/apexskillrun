@@ -78,7 +78,7 @@ export default defineConfig(({ mode }) => {
             {
               urlPattern: ({ url }) =>
                 /^\/api\/(?:players|challenges)\/[^/]+$/i.test(url.pathname) ||
-                /^\/data\/(?:players|challenges)\/[^/]+\.json$/i.test(url.pathname),
+                /\/data\/(?:players|challenges)\/[^/]+\.json$/i.test(url.pathname),
               handler: 'StaleWhileRevalidate',
               options: {
                 cacheName: 'asr-entity-detail-cache',

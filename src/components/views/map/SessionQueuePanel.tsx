@@ -4,14 +4,22 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Navigation,
   Plus,
+  Route,
   Trash2,
   X,
 } from "lucide-react";
 import { useSessionQueueStore } from "../../../store/useSessionQueueStore";
 import { useAppStore } from "../../../store/useAppStore";
 import { simulateMultiSendRating } from "../../inspector/ASRRatingSimulator";
-import { computeDistanceKm } from "../../../lib/geo-utils";
+import {
+  buildMultiStopWalkingUrl,
+  computeCircuitDistanceKm,
+  computeDistanceKm,
+  isValidCoordPair,
+  optimizeNearestNeighborCircuit,
+} from "../../../lib/geo-utils";
 import {
   cn,
   formatLocation,
@@ -45,6 +53,7 @@ export const SessionQueuePanel = React.memo(
   }: SessionQueuePanelProps) => {
     const queuedNames = useSessionQueueStore((s) => s.queuedNames);
     const removeChallenge = useSessionQueueStore((s) => s.removeChallenge);
+    const reorderQueue = useSessionQueueStore((s) => s.reorderQueue);
     const clearQueue = useSessionQueueStore((s) => s.clearQueue);
     const userLocation = useAppStore((s) => s.userLocation);
     const openSubmitModal = useAppStore((s) => s.openSubmitModal);
@@ -137,6 +146,29 @@ export const SessionQueuePanel = React.memo(
       };
     }, [queuedItems, pinnedPlayer, pinnedScores, divisionLeaderboard]);
 
+    const routeMeta = useMemo(() => {
+      const coordsList = queuedItems.map((it) => it.challenge.parsedCoords);
+      const coordinatedCount = coordsList.filter(isValidCoordPair).length;
+      const circuitKm = computeCircuitDistanceKm(userLocation, coordsList);
+      const walkingUrl = buildMultiStopWalkingUrl(userLocation, coordsList);
+      return {
+        coordinatedCount,
+        circuitKm,
+        walkingUrl,
+      };
+    }, [queuedItems, userLocation]);
+
+    const handleOptimizeRoute = () => {
+      const result = optimizeNearestNeighborCircuit(
+        userLocation,
+        queuedItems.map((it) => ({
+          key: it.upperName,
+          coords: it.challenge.parsedCoords,
+        })),
+      );
+      reorderQueue(result.orderedKeys);
+    };
+
     if (queuedItems.length === 0) return null;
 
     const sim = summary.simulation;
@@ -177,6 +209,11 @@ export const SessionQueuePanel = React.memo(
                     · {summary.totalMeters}m
                   </span>
                 )}
+                {routeMeta.circuitKm > 0 && (
+                  <span className="font-mono text-[10px] opacity-75">
+                    · {routeMeta.circuitKm.toFixed(2)} KM
+                  </span>
+                )}
               </div>
               {sim && (hasPositiveDelta || rankImproved) && (
                 <div className="text-[10px] font-mono font-bold tabular-nums text-purple-500 truncate mt-0.5">
@@ -199,101 +236,142 @@ export const SessionQueuePanel = React.memo(
         {expanded && (
           <div
             className={cn(
-              "border-t divide-y max-h-[240px] overflow-y-auto overscroll-contain",
+              "border-t divide-y",
               isDark ? "border-white/10 divide-white/[0.06]" : "border-black/10 divide-black/[0.06]",
             )}
           >
-            {queuedItems.map(({ upperName, challenge, lvl, isCleared, distKm }) => {
-              const tier = getSkillTierConfig(lvl);
-              return (
-                <div
-                  key={upperName}
-                  className="flex items-center justify-between gap-1.5 px-2.5 py-1.5"
-                >
+            {(routeMeta.coordinatedCount >= 2 || routeMeta.walkingUrl) && (
+              <div className="px-2.5 py-2 flex flex-wrap items-center gap-1.5">
+                {routeMeta.coordinatedCount >= 2 && (
                   <button
                     type="button"
-                    onClick={() => onSelectChallenge(challenge)}
-                    className="flex-1 min-w-0 min-h-[38px] flex items-center gap-2 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-lg"
-                  >
-                    <span
-                      className={cn(
-                        "font-mono text-[11px] font-black tabular-nums w-9 shrink-0",
-                        lvl > 0
-                          ? isDark
-                            ? tier.textDarkCls
-                            : tier.textLightCls
-                          : "opacity-40",
-                      )}
-                    >
-                      {lvl > 0 ? `L${lvl}` : "--"}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div
-                        className={cn(
-                          "text-xs font-display font-black uppercase truncate",
-                          isCleared && "line-through opacity-60",
-                        )}
-                      >
-                        {upperName}
-                      </div>
-                      <div className="text-[10px] font-mono tabular-nums opacity-60 truncate">
-                        {isCleared
-                          ? "SENT"
-                          : typeof distKm === "number"
-                            ? `${distKm.toFixed(2)} KM`
-                            : formatLocation(challenge)}
-                      </div>
-                    </div>
-                  </button>
-
-                  <div className="flex items-center gap-0.5 shrink-0">
-                    {!isCleared ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openSubmitModal({
-                            challengeName: upperName,
-                            challengeLvl: lvl > 0 ? lvl : undefined,
-                            location: formatLocation(challenge),
-                          })
-                        }
-                        aria-label={`Submit send for ${upperName}`}
-                        title="Submit a send"
-                        className={cn(
-                          "min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
-                          isDark
-                            ? "text-purple-300 hover:bg-purple-500/20"
-                            : "text-purple-700 hover:bg-purple-500/15",
-                        )}
-                      >
-                        <Plus size={14} strokeWidth={2.6} />
-                      </button>
-                    ) : (
-                      <span
-                        className="min-w-[36px] min-h-[36px] flex items-center justify-center text-emerald-500"
-                        title="Cleared"
-                      >
-                        <Check size={14} strokeWidth={2.8} />
-                      </span>
+                    onClick={handleOptimizeRoute}
+                    className={cn(
+                      "flex-1 min-h-[44px] px-3 rounded-xl border text-[10px] font-display font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                      isDark
+                        ? "bg-white/[0.04] border-white/12 text-zinc-100 hover:bg-white/[0.08]"
+                        : "bg-white border-black/12 text-zinc-900 hover:bg-black/[0.04]",
                     )}
+                  >
+                    <Route size={13} className="text-purple-500 shrink-0" />
+                    <span>OPTIMIZE ROUTE</span>
+                  </button>
+                )}
+                {routeMeta.walkingUrl && (
+                  <a
+                    href={routeMeta.walkingUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 min-h-[44px] px-3 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-[10px] font-display font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+                  >
+                    <Navigation size={12} className="fill-current shrink-0" />
+                    <span>WALKING ROUTE</span>
+                  </a>
+                )}
+              </div>
+            )}
+
+            <div
+              className={cn(
+                "divide-y max-h-[240px] overflow-y-auto overscroll-contain",
+                isDark ? "divide-white/[0.06]" : "divide-black/[0.06]",
+              )}
+            >
+              {queuedItems.map(({ upperName, challenge, lvl, isCleared, distKm }, idx) => {
+                const tier = getSkillTierConfig(lvl);
+                return (
+                  <div
+                    key={upperName}
+                    className="flex items-center justify-between gap-1 px-2.5 py-1"
+                  >
                     <button
                       type="button"
-                      onClick={() => removeChallenge(upperName)}
-                      aria-label={`Remove ${upperName} from session`}
-                      title="Remove from session"
-                      className={cn(
-                        "min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center opacity-65 hover:opacity-100 transition-opacity cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
-                        isDark ? "hover:bg-white/10" : "hover:bg-black/5",
-                      )}
+                      onClick={() => onSelectChallenge(challenge)}
+                      className="flex-1 min-w-0 min-h-[44px] flex items-center gap-2 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-lg"
                     >
-                      <X size={14} />
+                      <span className="font-mono text-[10px] font-bold opacity-45 w-4 shrink-0 tabular-nums">
+                        {idx + 1}.
+                      </span>
+                      <span
+                        className={cn(
+                          "font-mono text-[11px] font-black tabular-nums w-9 shrink-0",
+                          lvl > 0
+                            ? isDark
+                              ? tier.textDarkCls
+                              : tier.textLightCls
+                            : "opacity-40",
+                        )}
+                      >
+                        {lvl > 0 ? `L${lvl}` : "--"}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div
+                          className={cn(
+                            "text-xs font-display font-black uppercase truncate",
+                            isCleared && "line-through opacity-60",
+                          )}
+                        >
+                          {upperName}
+                        </div>
+                        <div className="text-[10px] font-mono tabular-nums opacity-60 truncate">
+                          {isCleared
+                            ? "SENT"
+                            : typeof distKm === "number"
+                              ? `${distKm.toFixed(2)} KM`
+                              : formatLocation(challenge)}
+                        </div>
+                      </div>
                     </button>
-                  </div>
-                </div>
-              );
-            })}
 
-            <div className="px-3 py-1.5 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      {!isCleared ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openSubmitModal({
+                              challengeName: upperName,
+                              challengeLvl: lvl > 0 ? lvl : undefined,
+                              location: formatLocation(challenge),
+                            })
+                          }
+                          aria-label={`Submit send for ${upperName}`}
+                          title="Submit a send"
+                          className={cn(
+                            "min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                            isDark
+                              ? "text-purple-300 hover:bg-purple-500/20"
+                              : "text-purple-700 hover:bg-purple-500/15",
+                          )}
+                        >
+                          <Plus size={15} strokeWidth={2.6} />
+                        </button>
+                      ) : (
+                        <span
+                          className="min-w-[44px] min-h-[44px] flex items-center justify-center text-emerald-500"
+                          title="Cleared"
+                        >
+                          <Check size={15} strokeWidth={2.8} />
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => removeChallenge(upperName)}
+                        aria-label={`Remove ${upperName} from session`}
+                        title="Remove from session"
+                        className={cn(
+                          "min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center opacity-65 hover:opacity-100 transition-opacity cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                          isDark ? "hover:bg-white/10" : "hover:bg-black/5",
+                        )}
+                      >
+                        <X size={15} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="px-3 py-1 flex items-center justify-between gap-2">
               <span className="text-[10px] font-mono uppercase tracking-wider opacity-55">
                 Stored locally on this device
               </span>
@@ -303,9 +381,9 @@ export const SessionQueuePanel = React.memo(
                   clearQueue();
                   setExpanded(false);
                 }}
-                className="min-h-[34px] px-2 inline-flex items-center gap-1 text-[10px] font-mono font-black uppercase tracking-wider text-rose-500 hover:opacity-80 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-rose-500 rounded"
+                className="min-h-[44px] px-2.5 inline-flex items-center gap-1 text-[10px] font-mono font-black uppercase tracking-wider text-rose-500 hover:opacity-80 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-rose-500 rounded-lg"
               >
-                <Trash2 size={11} />
+                <Trash2 size={12} />
                 <span>CLEAR</span>
               </button>
             </div>

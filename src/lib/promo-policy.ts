@@ -34,7 +34,7 @@ export type PromoIconName =
   | "shopping-bag"
   | "compass";
 
-export type PromoAccent = "purple" | "blue" | "emerald" | "amber" | "zinc";
+export type PromoAccent = "purple" | "blue" | "orange" | "emerald" | "amber" | "zinc";
 
 export type PromoId =
   | "submit-send"
@@ -270,7 +270,7 @@ export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
       subtitle: "Race the clock on official global courses",
       href: speedRunHref,
       icon: "zap",
-      accent: "blue",
+      accent: "orange",
       weight: 1,
       analyticsType: "promo_speed_run",
     },

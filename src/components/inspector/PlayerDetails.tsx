@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { useSearchParams, useLocation, useNavigate } from "react-router-dom";
 import {
   Calendar,
@@ -56,7 +57,10 @@ import {
 import { ASRRankList } from "../list/ASRRankList";
 import { ASREmptyState } from "../common/ASREmptyState";
 import { ListSkeleton } from "../common/Skeletons";
-import { ModalScrollContext } from "../common/ASRBaseModal";
+import {
+  ModalScrollContext,
+  ModalHeaderActionsContext,
+} from "../common/ASRBaseModal";
 import { ASRWeeklyActivityChart } from "./ASRWeeklyActivityChart";
 import { ASRCompareDrawer } from "./ASRCompareDrawer";
 import { ASRRatingSimulator } from "./ASRRatingSimulator";
@@ -208,6 +212,7 @@ export const PlayerDetails = React.memo(
     };
 
     const scrollRef = React.useContext(ModalScrollContext);
+    const headerActionsSlot = React.useContext(ModalHeaderActionsContext);
     const scrollToTop = () => {
       if (scrollRef?.current && scrollRef.current.scrollTop > 150) {
         scrollToTopSmooth(scrollRef.current);
@@ -235,12 +240,23 @@ export const PlayerDetails = React.memo(
       (pinnedPlayerKey === canonicalPinKey ||
         normalizeName(pinnedPlayerKey || "") === playerNormKey);
 
+    const [pinToast, setPinToast] = useState<"pinned" | "unpinned" | null>(null);
+    const pinToastTimerRef = React.useRef<number | null>(null);
+
     const handleTogglePin = () => {
+      const nextState = isPinned ? "unpinned" : "pinned";
       if (isPinned) {
         setPinnedPlayerKey(null);
       } else {
         setPinnedPlayerKey(canonicalPinKey);
       }
+      setPinToast(nextState);
+      if (pinToastTimerRef.current !== null) {
+        window.clearTimeout(pinToastTimerRef.current);
+      }
+      pinToastTimerRef.current = window.setTimeout(() => {
+        setPinToast(null);
+      }, 1800);
     };
 
     const [storyStatus, setStoryStatus] = useState<"idle" | "busy" | "done">("idle");
@@ -250,6 +266,9 @@ export const PlayerDetails = React.memo(
       return () => {
         if (storyTimerRef.current !== null) {
           window.clearTimeout(storyTimerRef.current);
+        }
+        if (pinToastTimerRef.current !== null) {
+          window.clearTimeout(pinToastTimerRef.current);
         }
       };
     }, []);
@@ -533,6 +552,146 @@ export const PlayerDetails = React.memo(
       }
     };
 
+    const headerUtilityActions = (
+      <div className="inline-flex items-center gap-0.5 relative shrink-0">
+        {(pinToast || storyStatus === "done") && (
+          <div className="absolute -bottom-9 right-0 px-2.5 py-1 bg-purple-600 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-xl pointer-events-none whitespace-nowrap z-50">
+            {storyStatus === "done"
+              ? "Story Saved"
+              : pinToast === "pinned"
+                ? "Pinned Record"
+                : "Unpinned"}
+          </div>
+        )}
+        <button
+          type="button"
+          onClick={handleTogglePin}
+          aria-pressed={isPinned}
+          aria-label={
+            isPinned
+              ? `Unpin ${displayName}`
+              : `Pin ${displayName} as your player record`
+          }
+          title={isPinned ? "Pinned player record (tap to unpin)" : "Pin player record"}
+          className={cn(
+            "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+            isPinned
+              ? "text-purple-500 bg-purple-500/12"
+              : isDark
+                ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                : "text-zinc-500 hover:text-zinc-950 hover:bg-black/[0.05]",
+          )}
+        >
+          <Pin
+            size={17}
+            strokeWidth={2.5}
+            className={cn(isPinned && "fill-current")}
+          />
+        </button>
+        <button
+          type="button"
+          onClick={() => setCompareOpponent(compareParam ? null : "open")}
+          aria-pressed={Boolean(compareParam)}
+          aria-label={compareParam ? "Close head-to-head comparison" : `Compare ${displayName} head-to-head`}
+          title={compareParam ? "Close comparison" : "Compare head-to-head"}
+          className={cn(
+            "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+            compareParam
+              ? "text-purple-500 bg-purple-500/12"
+              : isDark
+                ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                : "text-zinc-500 hover:text-zinc-950 hover:bg-black/[0.05]",
+          )}
+        >
+          <Scale size={17} strokeWidth={2.5} />
+        </button>
+        <button
+          type="button"
+          onClick={handleExportStoryCard}
+          disabled={storyStatus === "busy"}
+          title="Export 9:16 Story Card PNG"
+          aria-label="Export 9:16 Story Card PNG"
+          className={cn(
+            "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 disabled:opacity-60",
+            storyStatus === "done"
+              ? "text-emerald-500"
+              : isDark
+                ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                : "text-zinc-500 hover:text-zinc-950 hover:bg-black/[0.05]",
+          )}
+        >
+          {storyStatus === "busy" ? (
+            <Loader2 size={17} className="animate-spin text-purple-500" />
+          ) : storyStatus === "done" ? (
+            <Check size={17} strokeWidth={2.5} />
+          ) : (
+            <ImageDown size={17} strokeWidth={2.5} />
+          )}
+        </button>
+      </div>
+    );
+
+    const headerExtra =
+      !compareParam && uiTab === "sends" ? (
+        <CompactKpiStrip
+          theme={theme}
+          items={[
+            {
+              label: "RANK",
+              value: stats.rank === "UR" ? "UR" : `#${stats.rank}`,
+              hint: "Requires 3+ unique challenges sent in this division to qualify.",
+            },
+            {
+              label: "RATING",
+              value: stats.rating.toFixed(2),
+              hint: "Mean level of the player's Top 10 highest-rated unique challenges.",
+            },
+            {
+              label: "POINTS",
+              value: stats.pts.toFixed(2),
+              hint: "Total points across all unique challenges sent.",
+            },
+            {
+              label: "SENDS",
+              value: stats.sends,
+              hint: `${stats.firstSends} first send${stats.firstSends === 1 ? "" : "s"} in this division.`,
+            },
+          ]}
+        />
+      ) : !compareParam && uiTab === "sets" ? (
+        <CompactKpiStrip
+          theme={theme}
+          items={[
+            {
+              label: "LEVEL",
+              value: setterLevel ? (
+                <span className="inline-flex items-center justify-center bg-red-600 text-white rounded px-1.5 py-0.5 text-xs leading-none">
+                  L{setterLevel}
+                </span>
+              ) : (
+                "-"
+              ),
+              hint: "Setter certification tier (L1: 10+ impact & 3+ sets).",
+            },
+            {
+              label: "IMPACT",
+              value: setterInfo?.impact || 0,
+              hint: "Total verified community sends across challenges set.",
+            },
+            {
+              label: "SETS",
+              value: skillsSet.length,
+              hint: `${setterLeads} leads · ${setterAssists} assists`,
+            },
+            {
+              label: "🪙",
+              value: (meta.contributionScore || 0).toFixed(2),
+              hint: "Contribution score: sends × 0.1 + leads × 0.2 + assists × 0.1.",
+            },
+          ]}
+        />
+      ) : undefined;
+
     return (
       <div
         className={cn(
@@ -540,6 +699,10 @@ export const PlayerDetails = React.memo(
           isDark ? "bg-[#030303]" : "bg-white",
         )}
       >
+        {headerActionsSlot
+          ? createPortal(headerUtilityActions, headerActionsSlot)
+          : null}
+
         <ProfileHeader
           theme={theme}
           avatar={<FallbackAvatar name={displayName} sizeCls="text-xl" />}
@@ -552,152 +715,15 @@ export const PlayerDetails = React.memo(
             </span>
           }
           subtitle={
-            <div className="flex items-center gap-1.5 opacity-60 font-black text-[11px] uppercase tracking-widest mt-0.5 w-full min-w-0">
-              <MapPin size={12} className="shrink-0" />
-              <span className="truncate">{formatLocation(meta || player)}</span>
-            </div>
-          }
-          extra={
-            <div className="flex flex-col gap-3">
-              {/* Clean 3-button Pin + Compare + Story row */}
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={handleTogglePin}
-                  aria-pressed={isPinned}
-                  className={cn(
-                    "min-h-[44px] px-2.5 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap",
-                    isPinned
-                      ? "bg-purple-600 border-purple-500 text-white"
-                      : isDark
-                        ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
-                        : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200/80",
-                  )}
-                >
-                  <Pin size={13} strokeWidth={2.5} className="shrink-0" />
-                  <span>{isPinned ? "PINNED" : "PIN"}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setCompareOpponent(compareParam ? null : "open")
-                  }
-                  aria-pressed={Boolean(compareParam)}
-                  className={cn(
-                    "min-h-[44px] px-2.5 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap",
-                    compareParam
-                      ? "bg-purple-600 border-purple-500 text-white"
-                      : isDark
-                        ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
-                        : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200/80",
-                  )}
-                >
-                  <Scale size={13} strokeWidth={2.5} className="shrink-0" />
-                  <span>{compareParam ? "CLOSE" : "COMPARE"}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleExportStoryCard}
-                  disabled={storyStatus === "busy"}
-                  title="Export 9:16 Story Card PNG"
-                  aria-label="Export 9:16 Story Card PNG"
-                  className={cn(
-                    "min-h-[44px] px-2.5 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap disabled:opacity-60",
-                    storyStatus === "done"
-                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-500"
-                      : isDark
-                        ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
-                        : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200/80",
-                  )}
-                >
-                  {storyStatus === "busy" ? (
-                    <Loader2 size={13} className="animate-spin shrink-0" />
-                  ) : storyStatus === "done" ? (
-                    <Check size={13} strokeWidth={2.6} className="shrink-0" />
-                  ) : (
-                    <ImageDown size={13} strokeWidth={2.4} className="shrink-0" />
-                  )}
-                  <span>{storyStatus === "done" ? "SAVED" : "STORY"}</span>
-                </button>
+            <div className="flex items-center justify-between gap-2 w-full min-w-0 mt-0.5">
+              <div className="flex items-center gap-1.5 opacity-60 font-black text-[11px] uppercase tracking-widest min-w-0">
+                <MapPin size={12} className="shrink-0" />
+                <span className="truncate">{formatLocation(meta || player)}</span>
               </div>
-
-              {!compareParam && uiTab === "sends" && (
-                <>
-                  <InspectorSegmentedControl
-                    ariaLabel="Player division"
-                    theme={theme}
-                    fullWidth
-                    value={uiMode}
-                    onChange={handleModeChange}
-                    options={[
-                      { value: "all-time", label: "ALL-TIME" },
-                      { value: "2026", label: "2026" },
-                    ]}
-                  />
-                  <CompactKpiStrip
-                    theme={theme}
-                    items={[
-                      {
-                        label: "RANK",
-                        value:
-                          stats.rank === "UR" ? "UR" : `#${stats.rank}`,
-                        hint: "Requires 3+ unique challenges sent in this division to qualify.",
-                      },
-                      {
-                        label: "RATING",
-                        value: stats.rating.toFixed(2),
-                        hint: "Mean level of the player's Top 10 highest-rated unique challenges.",
-                      },
-                      {
-                        label: "POINTS",
-                        value: stats.pts.toFixed(2),
-                        hint: "Total points across all unique challenges sent.",
-                      },
-                      {
-                        label: "SENDS",
-                        value: stats.sends,
-                        hint: `${stats.firstSends} first send${stats.firstSends === 1 ? "" : "s"} in this division.`,
-                      },
-                    ]}
-                  />
-                </>
-              )}
-
-              {!compareParam && uiTab === "sets" && (
-                <CompactKpiStrip
-                  theme={theme}
-                  items={[
-                    {
-                      label: "LEVEL",
-                      value: setterLevel ? (
-                        <span className="inline-flex items-center justify-center bg-red-600 text-white rounded px-1.5 py-0.5 text-xs leading-none">
-                          L{setterLevel}
-                        </span>
-                      ) : (
-                        "-"
-                      ),
-                      hint: "Setter certification tier (L1: 10+ impact & 3+ sets).",
-                    },
-                    {
-                      label: "IMPACT",
-                      value: setterInfo?.impact || 0,
-                      hint: "Total verified community sends across challenges set.",
-                    },
-                    {
-                      label: "SETS",
-                      value: skillsSet.length,
-                      hint: `${setterLeads} leads · ${setterAssists} assists`,
-                    },
-                    {
-                      label: "🪙",
-                      value: (meta.contributionScore || 0).toFixed(2),
-                      hint: "Contribution score: sends × 0.1 + leads × 0.2 + assists × 0.1.",
-                    },
-                  ]}
-                />
-              )}
+              {!headerActionsSlot && headerUtilityActions}
             </div>
           }
+          extra={headerExtra}
         />
 
         {/* Full-body Head-to-Head takeover when compare param is active */}
@@ -712,10 +738,10 @@ export const PlayerDetails = React.memo(
           />
         ) : (
           <>
-            {/* Single sticky tab bar */}
+            {/* Single sticky tab bar paired with inline division toggle on SENDS */}
             <div
               className={cn(
-                "sticky top-0 z-40 px-4 py-2.5 border-b transition-colors",
+                "sticky top-0 z-40 px-4 py-2 border-b flex items-center gap-2 transition-colors",
                 isDark
                   ? "bg-[#030303]/95 border-white/[0.08]"
                   : "bg-white/95 border-black/[0.08]",
@@ -726,6 +752,7 @@ export const PlayerDetails = React.memo(
                 ariaLabel="Player sections"
                 theme={theme}
                 fullWidth
+                className="flex-1 min-w-0"
                 value={uiTab}
                 onChange={(t) => handleTabChange(t as PlayerTab)}
                 options={[
@@ -734,19 +761,32 @@ export const PlayerDetails = React.memo(
                   { value: "bio", label: "BIO" },
                 ]}
               />
+              {uiTab === "sends" && (
+                <InspectorSegmentedControl
+                  ariaLabel="Player division"
+                  theme={theme}
+                  tone="subtle"
+                  className="shrink-0"
+                  value={uiMode}
+                  onChange={handleModeChange}
+                  options={[
+                    { value: "all-time", label: "ALL-TIME" },
+                    { value: "2026", label: "2026" },
+                  ]}
+                />
+              )}
             </div>
 
             <div className="flex flex-col flex-1">
               {contentTab === "sends" && (
                 <InspectorTabContainer tight>
-                  {contentMode === "all-time" && (
-                    <ASRRatingSimulator
-                      player={player}
-                      playerNormKey={playerNormKey}
-                      onEntityClick={onEntityClick}
-                      theme={theme}
-                    />
-                  )}
+                  <ASRRatingSimulator
+                    player={player}
+                    playerNormKey={playerNormKey}
+                    division={contentMode}
+                    onEntityClick={onEntityClick}
+                    theme={theme}
+                  />
 
                   {rankListRuns.length > 0 && (
                     <ASRLocationsCard
@@ -893,13 +933,13 @@ export const PlayerDetails = React.memo(
                               )
                             }
                             className={cn(
-                              "inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                              "inline-flex items-center gap-1 px-3 min-h-[44px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                               isDark
                                 ? "bg-purple-500/12 border-purple-500/30 text-purple-300 hover:bg-purple-500/20"
                                 : "bg-purple-50 border-purple-500/30 text-purple-700 hover:bg-purple-100",
                             )}
                           >
-                            <MapPin size={10} strokeWidth={2.5} />
+                            <MapPin size={11} strokeWidth={2.5} />
                             <span>MAP ({sortedRankListSets.length})</span>
                           </button>
                         )}
@@ -1103,12 +1143,12 @@ export const PlayerDetails = React.memo(
                             className={cn(
                               "min-h-[44px] px-3.5 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-display font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                               isDark
-                                ? "bg-zinc-950/70 border-white/[0.08] text-zinc-200 hover:border-blue-500/40 hover:text-white"
-                                : "bg-zinc-50/80 border-black/[0.08] text-zinc-800 hover:border-blue-500/40 hover:text-zinc-950",
+                                ? "bg-zinc-950/70 border-white/[0.08] text-zinc-200 hover:border-[#fe732c]/45 hover:text-white"
+                                : "bg-zinc-50/80 border-black/[0.08] text-zinc-800 hover:border-[#fe732c]/45 hover:text-zinc-950",
                             )}
                           >
                             <span className="inline-flex items-center gap-2 truncate">
-                              <span className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />
+                              <span className="w-2 h-2 rounded-full bg-[#fe732c] shrink-0" />
                               <span className="truncate">APEX SPEED RUN</span>
                             </span>
                             <ArrowUpRight size={13} className="opacity-60 shrink-0" />

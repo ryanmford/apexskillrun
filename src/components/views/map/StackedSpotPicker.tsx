@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { X, CheckCircle2, ChevronRight, MapPin, Navigation } from "lucide-react";
+import { Bookmark, X, CheckCircle2, ChevronRight, MapPin, Navigation } from "lucide-react";
 import type { SkillData } from "../../../types";
 import { cn, getSkillRating, getSkillTierConfig, formatLocation } from "../../../lib/asr-utils";
 import { useModalBehavior } from "../../../hooks/useModalBehavior";
 import { useSwipeSheet } from "../../../hooks/useSwipeSheet";
+import { useSessionQueueStore } from "../../../store/useSessionQueueStore";
 
 type StackSortMode = "lvl_desc" | "lvl_asc" | "unsent";
 
@@ -27,6 +28,9 @@ export const StackedSpotPicker = React.memo(
   }: StackedSpotPickerProps) => {
     const isOpen = challenges.length > 0;
     const [sortMode, setSortMode] = useState<StackSortMode>("lvl_desc");
+    const queuedNames = useSessionQueueStore((s) => s.queuedNames);
+    const toggleQueueChallenge = useSessionQueueStore((s) => s.toggleChallenge);
+    const queuedSet = useMemo(() => new Set(queuedNames), [queuedNames]);
     const containerRef = useRef<HTMLDivElement>(null);
     const backdropRef = useRef<HTMLDivElement>(null);
     const scrollRef = useRef<HTMLDivElement>(null);
@@ -159,7 +163,7 @@ export const StackedSpotPicker = React.memo(
                     type="button"
                     onClick={() => setSortMode(opt.id)}
                     className={cn(
-                      "min-h-[40px] px-3 rounded-lg font-mono text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer",
+                      "min-h-[44px] px-3 rounded-lg font-mono text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer",
                       active
                         ? "bg-purple-600 text-white"
                         : theme === "dark"
@@ -258,6 +262,35 @@ export const StackedSpotPicker = React.memo(
                     </div>
                     <ChevronRight size={16} className="opacity-40 shrink-0" />
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => toggleQueueChallenge(upper)}
+                    aria-pressed={queuedSet.has(upper)}
+                    aria-label={
+                      queuedSet.has(upper)
+                        ? `Remove ${c.name} from Session Queue`
+                        : `Add ${c.name} to Session Queue`
+                    }
+                    title={
+                      queuedSet.has(upper)
+                        ? "Remove from Session Queue"
+                        : "Add to Session Queue"
+                    }
+                    className={cn(
+                      "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer",
+                      queuedSet.has(upper)
+                        ? "text-purple-500 bg-purple-500/15"
+                        : theme === "dark"
+                          ? "text-zinc-400 hover:text-purple-400 hover:bg-purple-500/15"
+                          : "text-zinc-500 hover:text-purple-700 hover:bg-purple-500/10",
+                    )}
+                  >
+                    <Bookmark
+                      size={15}
+                      strokeWidth={2.3}
+                      className={queuedSet.has(upper) ? "fill-current" : undefined}
+                    />
+                  </button>
                   {directionsUrl && (
                     <a
                       href={directionsUrl}
@@ -266,7 +299,7 @@ export const StackedSpotPicker = React.memo(
                       aria-label={`Walking directions to ${c.name}`}
                       title="Walking directions in Google Maps"
                       className={cn(
-                        "min-w-[44px] min-h-[44px] mr-2 rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                        "min-w-[44px] min-h-[44px] mr-1.5 rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                         theme === "dark"
                           ? "text-zinc-400 hover:text-purple-400 hover:bg-purple-500/15"
                           : "text-zinc-500 hover:text-purple-700 hover:bg-purple-500/10",

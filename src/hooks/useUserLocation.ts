@@ -5,6 +5,7 @@ import { normalizeHeading } from "../components/views/map/map-utils";
 export type TrackingMode = "idle" | "follow" | "compass";
 
 interface UseUserLocationOptions {
+  isActive?: boolean;
   onFirstFix?: (coords: [number, number]) => void;
   onFollowUpdate?: (coords: [number, number]) => void;
 }
@@ -48,11 +49,30 @@ export function useUserLocation(options: UseUserLocationOptions = {}) {
   const [trackingMode, setTrackingMode] = useState<TrackingMode>("idle");
   const [heading, setHeading] = useState<number | null>(null);
   const [geoError, setGeoError] = useState<string | null>(null);
+  const [isPageVisible, setIsPageVisible] = useState<boolean>(() =>
+    typeof document === "undefined" ? true : document.visibilityState === "visible",
+  );
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onVisibility = () => {
+      setIsPageVisible(document.visibilityState === "visible");
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
+
+  const isActive = options.isActive !== false;
+  const shouldRunSensors = isActive && isPageVisible;
+  const shouldRunSensorsRef = useRef(shouldRunSensors);
+  shouldRunSensorsRef.current = shouldRunSensors;
 
   const trackingModeRef = useRef<TrackingMode>(trackingMode);
   trackingModeRef.current = trackingMode;
 
   const watchIdRef = useRef<number | null>(null);
+  const wasWatchingRef = useRef(false);
+  const lastHighAccuracyRef = useRef(true);
   const smoothedHeadingRef = useRef<number | null>(null);
   const lastHeadingEmitRef = useRef(0);
   const hasAbsoluteOrientationRef = useRef(false);
@@ -99,10 +119,16 @@ export function useUserLocation(options: UseUserLocationOptions = {}) {
   const startWatch = useCallback(
     (highAccuracy: boolean) => {
       if (typeof navigator === "undefined" || !navigator.geolocation) return;
+      lastHighAccuracyRef.current = highAccuracy;
+      if (!shouldRunSensorsRef.current) {
+        wasWatchingRef.current = true;
+        return;
+      }
       if (watchIdRef.current !== null) {
         navigator.geolocation.clearWatch(watchIdRef.current);
         watchIdRef.current = null;
       }
+      wasWatchingRef.current = false;
 
       watchIdRef.current = navigator.geolocation.watchPosition(
         (pos) => {
@@ -225,9 +251,27 @@ export function useUserLocation(options: UseUserLocationOptions = {}) {
     setTrackingMode("idle");
   }, []);
 
-  // Listen to device compass orientation once user location is active
+  // Pause GPS watch when map route is inactive or tab is hidden; resume when active again
   useEffect(() => {
-    if (!userLocation) return;
+    if (!shouldRunSensors) {
+      if (watchIdRef.current !== null) {
+        if (typeof navigator !== "undefined" && navigator.geolocation) {
+          navigator.geolocation.clearWatch(watchIdRef.current);
+        }
+        watchIdRef.current = null;
+        wasWatchingRef.current = true;
+      }
+      return;
+    }
+
+    if (wasWatchingRef.current && userLocation && watchIdRef.current === null) {
+      startWatch(lastHighAccuracyRef.current);
+    }
+  }, [shouldRunSensors, startWatch, userLocation]);
+
+  // Listen to device compass orientation only while map is active & visible
+  useEffect(() => {
+    if (!userLocation || !shouldRunSensors) return;
 
     const handleAbsolute = (e: DeviceOrientationEvent) => {
       if (typeof e.alpha === "number" && Number.isFinite(e.alpha)) {
@@ -262,7 +306,7 @@ export function useUserLocation(options: UseUserLocationOptions = {}) {
       );
       window.removeEventListener("deviceorientation", handleStandard, true);
     };
-  }, [userLocation, emitSmoothedHeading]);
+  }, [userLocation, shouldRunSensors, emitSmoothedHeading]);
 
   // Clean up geolocation watch on unmount
   useEffect(() => {

@@ -7,7 +7,14 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import { createSlug, normalizeName } from "../lib/asr-utils";
-import { SkillData, SetterProfile, TeamProfile, PlayerProfile } from "../types";
+import { buildSearchLocations } from "../lib/asr-snapshot";
+import {
+  SkillData,
+  SetterProfile,
+  TeamProfile,
+  PlayerProfile,
+  SearchLocationItem,
+} from "../types";
 
 let hasPrefetchedInspector = false;
 
@@ -191,7 +198,25 @@ export const useAppNavigation = () => {
 
           if (type === "location") {
             const searchParams = new URLSearchParams(location.search);
-            searchParams.set("q", entityName);
+            searchParams.delete("q");
+            searchParams.delete("city");
+            searchParams.delete("country");
+            const obj =
+              typeof entityData === "object" && entityData !== null
+                ? (entityData as { city?: string; country?: string })
+                : null;
+            const cityVal =
+              obj?.city ||
+              (entityName.includes(",") ? entityName.split(",")[0].trim() : "");
+            const countryVal =
+              obj?.country ||
+              (entityName.includes(",")
+                ? entityName.split(",").slice(1).join(",").trim()
+                : entityName.trim());
+            if (cityVal) searchParams.set("city", String(cityVal).toUpperCase());
+            if (countryVal) {
+              searchParams.set("country", String(countryVal).toUpperCase());
+            }
             navigate(`/challenges?${searchParams.toString()}`, {
               state: {
                 customIdx: (location.state?.customIdx || 0) + 1,
@@ -309,6 +334,7 @@ export const getInspectorDataForPath = (
   setterMet: Record<string, SetterProfile>,
   cMet: Record<string, unknown>,
   teamsAggregated?: Record<string, Record<string, TeamProfile[]>>,
+  searchLocations?: SearchLocationItem[],
 ) => {
   const pathSegments = pathname.split("/").filter(Boolean);
   const viewPrefix = pathSegments[0];
@@ -443,7 +469,27 @@ export const getInspectorDataForPath = (
   }
 
   if (viewPrefix === "regions") {
-    return { type: "region", data: { name: searchKey } };
+    const locationsSource =
+      searchLocations && searchLocations.length > 0
+        ? searchLocations
+        : useDataStore.getState().searchLocations?.length
+          ? useDataStore.getState().searchLocations
+          : buildSearchLocations(masterSkillList);
+    const foundRegion = (locationsSource || []).find(
+      (l) =>
+        createSlug(l.name) === slugKey ||
+        normalizeName(l.name) === normalizedKey ||
+        (!l.city &&
+          l.country &&
+          (createSlug(l.country) === slugKey ||
+            normalizeName(l.country) === normalizedKey)),
+    );
+    return {
+      type: "region",
+      data: foundRegion
+        ? { ...foundRegion }
+        : { name: searchKey.toUpperCase() },
+    };
   }
 
   return null;
@@ -460,6 +506,7 @@ export const useInspectorData = () => {
   const teamsAggregated = useDataStore(
     (s) => s.teamsAggregated as unknown as Record<string, Record<string, TeamProfile[]>>,
   );
+  const searchLocations = useDataStore((s) => s.searchLocations);
 
   const locationPathname = location.pathname;
   const locationState = location.state;
@@ -480,6 +527,7 @@ export const useInspectorData = () => {
         setterMet,
         cMet,
         teamsAggregated,
+        searchLocations,
       );
       if (data) {
         history.unshift(data);
@@ -508,6 +556,7 @@ export const useInspectorData = () => {
     setterMet,
     cMet,
     teamsAggregated,
+    searchLocations,
   ]);
 };
 

@@ -45,6 +45,8 @@ interface ASRDataTableProps<T = Record<string, unknown>> {
   showVideoColumn?: boolean;
   enableHoverSync?: boolean;
   highlightItemKey?: string | null;
+  queuedItemKeys?: Set<string> | null;
+  onToggleQueueItem?: (item: T) => void;
 }
 
 interface VirtualTableRowItem extends Record<string, unknown> {
@@ -80,6 +82,8 @@ interface MemoizedVirtualRowProps<T> {
   onItemHover?: (item: T, isHovering: boolean) => void;
   activeSkillId?: string | null;
   highlightItemKey?: string | null;
+  isQueued?: boolean;
+  onToggleQueueItem?: (item: T) => void;
   measureElement: (node: Element | null) => void;
 }
 
@@ -98,6 +102,8 @@ const MemoizedVirtualRow = React.memo(
     onItemHover,
     activeSkillId,
     highlightItemKey,
+    isQueued,
+    onToggleQueueItem,
     measureElement,
   }: MemoizedVirtualRowProps<Record<string, unknown>>) => {
     const absoluteTransform = `translateY(${virtualRow.start}px)`;
@@ -109,6 +115,8 @@ const MemoizedVirtualRow = React.memo(
     onItemClickRef.current = onItemClick;
     const onItemHoverRef = React.useRef(onItemHover);
     onItemHoverRef.current = onItemHover;
+    const onToggleQueueRef = React.useRef(onToggleQueueItem);
+    onToggleQueueRef.current = onToggleQueueItem;
 
     const stats = React.useMemo(() => {
       if (!item) return [];
@@ -136,6 +144,12 @@ const MemoizedVirtualRow = React.memo(
     const handleHover = React.useCallback((isHovering: boolean) => {
       if (onItemHoverRef.current && itemRef.current) {
         onItemHoverRef.current(itemRef.current, isHovering);
+      }
+    }, []);
+
+    const handleToggleQueue = React.useCallback(() => {
+      if (onToggleQueueRef.current && itemRef.current) {
+        onToggleQueueRef.current(itemRef.current);
       }
     }, []);
 
@@ -227,6 +241,8 @@ const MemoizedVirtualRow = React.memo(
                   item.name === highlightItemKey)),
           )}
           showVideoIcon={showVideoColumn}
+          isQueued={Boolean(isQueued)}
+          onToggleQueue={onToggleQueueItem ? handleToggleQueue : undefined}
         />
       </div>
     );
@@ -255,6 +271,8 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
         scrollElementRef,
         enableHoverSync = false,
         highlightItemKey = null,
+        queuedItemKeys = null,
+        onToggleQueueItem,
       },
       ref,
     ) => {
@@ -544,7 +562,8 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
                       </div>
                     );
                   })}
-                  {showVideoColumn && <div className="w-10 shrink-0 ml-1.5" />}
+                  {showVideoColumn && <div className="w-11 shrink-0 ml-1" />}
+                  {onToggleQueueItem && <div className="w-11 shrink-0 ml-0.5 -mr-1.5" />}
                 </div>
               </div>
             )}
@@ -559,6 +578,7 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
               {virtualizer.getVirtualItems().map((virtualRow) => {
                 const item = data[virtualRow.index] as Record<string, unknown> &
                   VirtualTableRowItem;
+                const upperKey = item?.name ? String(item.name).toUpperCase() : "";
                 return (
                   <MemoizedVirtualRow
                     key={virtualRow.key}
@@ -575,6 +595,8 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
                     onItemHover={handleItemHover}
                     activeSkillId={activeSkillId}
                     highlightItemKey={highlightItemKey}
+                    isQueued={Boolean(upperKey && queuedItemKeys?.has(upperKey))}
+                    onToggleQueueItem={onToggleQueueItem}
                     measureElement={virtualizer.measureElement}
                   />
                 );

@@ -123,7 +123,7 @@ describe("promo-policy (Apex Skill Run)", () => {
 
     const speedRun = eligible.find((p) => p.id === "speed-run");
     expect(speedRun?.title).toBe("Apex Speed Run");
-    expect(speedRun?.accent).toBe("blue");
+    expect(speedRun?.accent).toBe("orange");
     expect(speedRun?.href).toContain("https://apexspeedrun.com/");
     expect(speedRun?.href).toContain("utm_source=apexskillrun");
 

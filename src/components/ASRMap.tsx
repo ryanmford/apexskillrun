@@ -107,8 +107,8 @@ function buildUserLocationDom(theme: "light" | "dark"): {
       <svg class="asr-location-heading-cone" viewBox="0 0 80 80" fill="none" xmlns="http://www.w3.org/2000/svg">
         <defs>
           <radialGradient id="asr-pov-grad" cx="40" cy="40" r="36" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="#a855f7" stop-opacity="0.55" />
-            <stop offset="100%" stop-color="#a855f7" stop-opacity="0" />
+            <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.58" />
+            <stop offset="100%" stop-color="#3b82f6" stop-opacity="0" />
           </radialGradient>
         </defs>
         <path d="M40 40 L22 8 A36 36 0 0 1 58 8 Z" fill="url(#asr-pov-grad)" />
@@ -204,6 +204,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       cycleTrackingMode,
       stopTracking,
     } = useUserLocation({
+      isActive,
       onFirstFix: ([lat, lng]) => {
         const map = mapRef.current;
         if (!map) return;
@@ -319,7 +320,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             type: "fill",
             source: SOURCE_USER_ACCURACY,
             paint: {
-              "fill-color": "#a855f7",
+              "fill-color": "#3b82f6",
               "fill-opacity": 0.14,
             },
           });
@@ -330,7 +331,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             type: "line",
             source: SOURCE_USER_ACCURACY,
             paint: {
-              "line-color": "#a855f7",
+              "line-color": "#3b82f6",
               "line-width": 1.5,
               "line-opacity": 0.45,
             },

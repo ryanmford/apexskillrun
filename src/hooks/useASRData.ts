@@ -7,14 +7,42 @@ import {
   dehydrateSnapshot,
   extractWeeklySendActivity,
   hydrateSnapshot,
+  isDegradedSnapshotUpdate,
   type PlayerDetailPayload,
   type ChallengeDetailPayload,
 } from "../lib/asr-snapshot";
 import type { ASRDataContext } from "../types";
 
 export let dataWorker: Worker | null = null;
+const WORKER_IDLE_TERMINATE_MS = 30_000;
+let activeWorkerTasks = 0;
+let workerIdleTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearWorkerIdleTimer(): void {
+  if (workerIdleTimer !== null) {
+    clearTimeout(workerIdleTimer);
+    workerIdleTimer = null;
+  }
+}
+
+function scheduleWorkerIdleTerminate(): void {
+  clearWorkerIdleTimer();
+  if (activeWorkerTasks > 0 || !dataWorker) return;
+  workerIdleTimer = setTimeout(() => {
+    workerIdleTimer = null;
+    if (activeWorkerTasks === 0 && dataWorker) {
+      try {
+        dataWorker.terminate();
+      } catch {
+        // Ignore worker termination errors
+      }
+      dataWorker = null;
+    }
+  }, WORKER_IDLE_TERMINATE_MS);
+}
 
 function getDataWorker(): Worker | null {
+  clearWorkerIdleTimer();
   if (dataWorker) return dataWorker;
   if (typeof Worker !== "undefined") {
     try {
@@ -63,6 +91,7 @@ async function runComputeInWorker(
 ): Promise<ASRDataContext> {
   const worker = getDataWorker();
   if (worker) {
+    activeWorkerTasks += 1;
     try {
       const workerResult = await new Promise<ASRDataContext>((resolve, reject) => {
         let settled = false;
@@ -112,6 +141,9 @@ async function runComputeInWorker(
         "Web Worker compute unavailable; falling back to main thread:",
         workerErr,
       );
+    } finally {
+      activeWorkerTasks = Math.max(0, activeWorkerTasks - 1);
+      scheduleWorkerIdleTerminate();
     }
   }
 
@@ -282,6 +314,81 @@ function rememberChallengeDetail(routeSlug: string, payload: ChallengeDetailPayl
   }
 }
 
+function applyPromotedFullSnapshot(
+  rawSnap: ASRDataContext,
+  hydratedSnap: ASRDataContext,
+): boolean {
+  const current = useDataStore.getState();
+  if (current.snapshotKind === "full") return true;
+
+  const hasCurrentData = current.data.length > 0 || current.masterSkillList.length > 0;
+  if (hasCurrentData) {
+    const check = isDegradedSnapshotUpdate(current, hydratedSnap);
+    if (check.degraded) {
+      console.warn("Skipped degraded full snapshot promotion:", check.reason);
+      return false;
+    }
+  }
+
+  const currentTs = Number(current.lastUpdated || 0);
+  const incomingTs = Number(hydratedSnap.lastUpdated || 0);
+
+  if (!hasCurrentData || incomingTs >= currentTs) {
+    useDataStore.getState().setData({
+      ...hydratedSnap,
+      snapshotKind: "full",
+      isLoading: false,
+    });
+    localforage.setItem(CONFIG.SNAPSHOT_KEY, rawSnap).catch(() => {});
+    return true;
+  }
+
+  // Current directory state is newer than the static full snapshot: backfill only missing
+  // detail maps (perfs + send histories) without regressing fresher rankings/KPIs/timestamps.
+  useDataStore.setState((prev) => ({
+    snapshotKind: "full",
+    atPerfs: { ...(hydratedSnap.atPerfs || {}), ...(prev.atPerfs || {}) },
+    opPerfs: { ...(hydratedSnap.opPerfs || {}), ...(prev.opPerfs || {}) },
+    season26Perfs: {
+      ...(hydratedSnap.season26Perfs || {}),
+      ...(prev.season26Perfs || {}),
+    },
+    skillRunsHistory: {
+      ...(hydratedSnap.skillRunsHistory || {}),
+      ...(prev.skillRunsHistory || {}),
+    },
+    skillRecords_M_AT: {
+      ...(hydratedSnap.skillRecords_M_AT || {}),
+      ...(prev.skillRecords_M_AT || {}),
+    },
+    skillRecords_F_AT: {
+      ...(hydratedSnap.skillRecords_F_AT || {}),
+      ...(prev.skillRecords_F_AT || {}),
+    },
+    skillRecords_M_OP: {
+      ...(hydratedSnap.skillRecords_M_OP || {}),
+      ...(prev.skillRecords_M_OP || {}),
+    },
+    skillRecords_F_OP: {
+      ...(hydratedSnap.skillRecords_F_OP || {}),
+      ...(prev.skillRecords_F_OP || {}),
+    },
+    skillRecords_M_2026: {
+      ...(hydratedSnap.skillRecords_M_2026 || {}),
+      ...(prev.skillRecords_M_2026 || {}),
+    },
+    skillRecords_F_2026: {
+      ...(hydratedSnap.skillRecords_F_2026 || {}),
+      ...(prev.skillRecords_F_2026 || {}),
+    },
+    weeklySendActivity:
+      prev.weeklySendActivity && prev.weeklySendActivity.length > 0
+        ? prev.weeklySendActivity
+        : hydratedSnap.weeklySendActivity,
+  }));
+  return true;
+}
+
 export async function promoteToFullSnapshot(): Promise<boolean> {
   const store = useDataStore.getState();
   if (store.snapshotKind === "full") return true;
@@ -298,14 +405,13 @@ export async function promoteToFullSnapshot(): Promise<boolean> {
           const rawSnap = (await res.json()) as ASRDataContext;
           if (rawSnap && Array.isArray(rawSnap.data) && rawSnap.data.length > 0) {
             const snap = hydrateSnapshot(rawSnap);
-            useDataStore.getState().setData({ ...snap, snapshotKind: "full", isLoading: false });
-            localforage.setItem(CONFIG.SNAPSHOT_KEY, rawSnap).catch(() => {});
+            const applied = applyPromotedFullSnapshot(rawSnap, snap);
             const newEtag = res.headers.get("etag");
-            if (newEtag) {
+            if (applied && newEtag) {
               writeSyncEtagHint(newEtag);
               localforage.setItem(SNAPSHOT_ETAG_KEY, newEtag).catch(() => {});
             }
-            return true;
+            if (applied) return true;
           }
         }
       }
@@ -319,9 +425,7 @@ export async function promoteToFullSnapshot(): Promise<boolean> {
         const rawPrebuilt = (await staticRes.json()) as ASRDataContext;
         if (rawPrebuilt && Array.isArray(rawPrebuilt.data) && rawPrebuilt.data.length > 0) {
           const prebuilt = hydrateSnapshot(rawPrebuilt);
-          useDataStore.getState().setData({ ...prebuilt, snapshotKind: "full", isLoading: false });
-          localforage.setItem(CONFIG.SNAPSHOT_KEY, rawPrebuilt).catch(() => {});
-          return true;
+          return applyPromotedFullSnapshot(rawPrebuilt, prebuilt);
         }
       }
       return false;
@@ -948,12 +1052,24 @@ export const useFetchASRData = () => {
                     ? "directory"
                     : "full";
                 const currentStore = useDataStore.getState();
+                const hasExistingData =
+                  currentStore.data.length > 0 ||
+                  currentStore.masterSkillList.length > 0;
                 const currentTs = Number(currentStore.lastUpdated || 0);
                 const prebuiltTs = Number(prebuilt.lastUpdated || 0);
+                const isDegraded = hasExistingData
+                  ? isDegradedSnapshotUpdate(currentStore, prebuilt).degraded
+                  : false;
+
+                // Never overwrite newer in-memory/IndexedDB data with an older static build snapshot
                 const shouldApply =
-                  !restored ||
-                  (resolvedKind === "full" && currentStore.snapshotKind !== "full") ||
-                  prebuiltTs > currentTs;
+                  !isDegraded &&
+                  (!restored ||
+                    !hasExistingData ||
+                    prebuiltTs > currentTs ||
+                    (resolvedKind === "full" &&
+                      currentStore.snapshotKind !== "full" &&
+                      prebuiltTs >= currentTs));
 
                 if (shouldApply) {
                   setData({
@@ -967,27 +1083,36 @@ export const useFetchASRData = () => {
                       .setItem(CONFIG.SNAPSHOT_KEY, rawPrebuilt)
                       .catch(() => {});
                   }
+                } else if (
+                  !isDegraded &&
+                  resolvedKind === "full" &&
+                  currentStore.snapshotKind !== "full"
+                ) {
+                  applyPromotedFullSnapshot(rawPrebuilt, prebuilt);
                 }
 
-                // Directory painted fast; yield to main thread for first-paint input before upgrading to full snapshot.json
-                if (resolvedKind === "directory") {
-                  setFetchStatus({ isLoading: false, isSyncing: true, hasError: false });
-                  await waitForIdleSlot(1200);
-                  continue;
-                }
-
-                // Full static snapshot applied; return early only if data was verified within 5m
-                // (otherwise keep instant static paint and sync live 20 KB Google Sheets CSVs in background)
                 const freshestTs = Math.max(
                   prebuiltTs,
                   Number(useDataStore.getState().lastUpdated || 0),
                   restoredFromLocalCache ? readLiveSyncStamp() : 0,
                 );
-                if (
+                const isStaticFresh =
                   !forceRefresh &&
                   freshestTs > 0 &&
-                  Date.now() - freshestTs < STATIC_SNAPSHOT_FRESH_MS
-                ) {
+                  Date.now() - freshestTs < STATIC_SNAPSHOT_FRESH_MS;
+
+                if (resolvedKind === "directory") {
+                  setFetchStatus({ isLoading: false, isSyncing: true, hasError: false });
+                  // Only fetch full snapshot.json if it is fresh enough to skip Stage 5 live CSV sync;
+                  // otherwise proceed directly to Stage 5 (~60 KB CSVs) instead of downloading both!
+                  if (isStaticFresh) {
+                    await waitForIdleSlot(1200);
+                    continue;
+                  }
+                  break;
+                }
+
+                if (isStaticFresh) {
                   setFetchStatus({
                     isLoading: false,
                     isSyncing: false,
@@ -1076,6 +1201,9 @@ export const useFetchASRData = () => {
           prevStore.data.length > 0 || prevStore.masterSkillList.length > 0;
 
         if (hasTotalError || (hasPartialError && hasHealthyCache)) {
+          if (prevStore.snapshotKind === "directory") {
+            void promoteToFullSnapshot();
+          }
           setFetchStatus({
             isLoading: false,
             isSyncing: false,

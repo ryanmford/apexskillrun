@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef, useDeferredValue, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   Search,
   MapPin,
@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Clock,
   Pin,
+  Scale,
   X,
   Home,
   Trophy,
@@ -27,6 +28,7 @@ import {
 } from "../../hooks/useASRData";
 import {
   cn,
+  createSlug,
   normalizeForSearch,
   getSkillRating,
   getSkillTierConfig,
@@ -46,6 +48,14 @@ function rankSearchMatch(rawLabel: string, normQuery: string): number {
   return 3;
 }
 
+interface SecondaryAction {
+  id: string;
+  label: string;
+  active?: boolean;
+  icon: React.ReactNode;
+  onClick: () => void;
+}
+
 interface CommandItem {
   id: string;
   section: string;
@@ -58,12 +68,14 @@ interface CommandItem {
   onCancelPrefetch?: () => void;
   onMapJump?: () => void;
   mapJumpLabel?: string;
+  secondaryActions?: SecondaryAction[];
 }
 
 export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" }) => {
   const isOpen = useAppStore((s) => s.isSearchOpen);
   const setIsOpen = useAppStore((s) => s.setIsSearchOpen);
   const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
+  const setPinnedPlayerKey = useAppStore((s) => s.setPinnedPlayerKey);
   const recentSearchItems = useAppStore((s) => s.recentSearchItems);
   const addRecentSearchItem = useAppStore((s) => s.addRecentSearchItem);
   const clearRecentSearches = useAppStore((s) => s.clearRecentSearches);
@@ -79,6 +91,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
 
   const { navigateToEntity } = useAppNavigation();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
@@ -168,7 +181,14 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
 
   const selectEntity = useCallback(
     (
-      type: "player" | "challenge" | "setter" | "gym" | "team" | "location",
+      type:
+        | "player"
+        | "challenge"
+        | "setter"
+        | "gym"
+        | "team"
+        | "region"
+        | "location",
       data: Record<string, unknown>,
       recentMeta?: RecentSearchItem,
     ) => {
@@ -263,7 +283,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
             } else if (recent.type === "region") {
               const found = locationsList.find((l) => l.name === recent.name);
               selectEntity(
-                "location",
+                "region",
                 (found as unknown as Record<string, unknown>) || {
                   name: recent.name,
                   flag: recent.flag || "📍",
@@ -424,16 +444,75 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
 
     allMatchedPlayers.slice(0, 8).forEach((p) => {
       const pKey = String(p.pKey || p.name || "");
+      const isRowPinned = Boolean(
+        pinnedPlayerKey && matchesPlayerIdentity(p, pinnedPlayerKey),
+      );
       out.push({
         id: `player-${pKey}`,
         section: "Players",
         label: p.name,
         meta: `${Number(p.rating || 0).toFixed(2)} Rating · ${p.sends || 0} sends`,
-        icon: <User size={15} className="opacity-65" />,
+        icon: isRowPinned ? (
+          <Pin size={15} className="text-purple-500 fill-current" />
+        ) : (
+          <User size={15} className="opacity-65" />
+        ),
         onPrefetch: () => {
           if (pKey) prefetchPlayerDetail(pKey);
         },
         onCancelPrefetch: cancelPrefetchPlayerDetail,
+        secondaryActions: [
+          {
+            id: `pin-${pKey}`,
+            label: isRowPinned ? `Unpin ${p.name}` : `Pin ${p.name}`,
+            active: isRowPinned,
+            icon: (
+              <Pin
+                size={15}
+                className={isRowPinned ? "fill-current" : undefined}
+              />
+            ),
+            onClick: () => {
+              setPinnedPlayerKey(isRowPinned ? null : pKey);
+            },
+          },
+          {
+            id: `compare-${pKey}`,
+            label:
+              pinnedPlayer && !isRowPinned
+                ? `Compare ${pinnedPlayer.name} vs ${p.name}`
+                : `Compare ${p.name}`,
+            icon: <Scale size={15} />,
+            onClick: () => {
+              addRecentSearchItem({
+                type: "player",
+                name: p.name,
+                pKey: p.pKey,
+                flag: p.flag,
+              });
+              handleClose();
+              const targetSlug = encodeURIComponent(createSlug(p.name));
+              if (pinnedPlayer && !isRowPinned) {
+                const baseSlug = encodeURIComponent(
+                  createSlug(pinnedPlayer.name),
+                );
+                navigate(`/players/${baseSlug}?compare=${targetSlug}`, {
+                  state: {
+                    backgroundLocation: location,
+                    customIdx: (location.state?.customIdx || 0) + 1,
+                  },
+                });
+              } else {
+                navigate(`/players/${targetSlug}?compare=open`, {
+                  state: {
+                    backgroundLocation: location,
+                    customIdx: (location.state?.customIdx || 0) + 1,
+                  },
+                });
+              }
+            },
+          },
+        ],
         onSelect: () =>
           selectEntity("player", p as unknown as Record<string, unknown>, {
             type: "player",
@@ -555,10 +634,16 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
       })
       .slice(0, 5)
       .forEach((l) => {
-        const isCity = l.name.includes(",");
-        const mapParam = isCity
-          ? `city=${encodeURIComponent(l.name.split(",")[0].trim())}`
-          : `country=${encodeURIComponent(l.name)}`;
+        const mapParams = new URLSearchParams();
+        const cityVal =
+          l.city || (l.name.includes(",") ? l.name.split(",")[0].trim() : "");
+        const countryVal =
+          l.country ||
+          (l.name.includes(",")
+            ? l.name.split(",").slice(1).join(",").trim()
+            : l.name.trim());
+        if (cityVal) mapParams.set("city", cityVal.toUpperCase());
+        if (countryVal) mapParams.set("country", countryVal.toUpperCase());
         out.push({
           id: `loc-${l.name}`,
           section: "Regions",
@@ -568,10 +653,10 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
           mapJumpLabel: `View ${l.name} on map`,
           onMapJump: () => {
             handleClose();
-            navigate(`/challenges?${mapParam}`);
+            navigate(`/challenges?${mapParams.toString()}`);
           },
           onSelect: () =>
-            selectEntity("location", l as unknown as Record<string, unknown>, {
+            selectEntity("region", l as unknown as Record<string, unknown>, {
               type: "region",
               name: l.name,
               flag: l.flag,
@@ -583,6 +668,9 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
   }, [
     deferredQuery,
     pinnedPlayer,
+    pinnedPlayerKey,
+    setPinnedPlayerKey,
+    addRecentSearchItem,
     recentSearchItems,
     allPlayers,
     masterSkillList,
@@ -593,6 +681,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
     selectEntity,
     handleClose,
     navigate,
+    location,
     openSubmitModal,
   ]);
 
@@ -808,6 +897,26 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
                           </div>
                           <ChevronRight size={15} className="opacity-35 shrink-0" />
                         </button>
+                        {item.secondaryActions?.map((act) => (
+                          <button
+                            key={act.id}
+                            type="button"
+                            onClick={act.onClick}
+                            aria-label={act.label}
+                            title={act.label}
+                            aria-pressed={act.active}
+                            className={cn(
+                              "relative z-10 min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                              act.active
+                                ? "text-purple-500 bg-purple-500/15"
+                                : theme === "dark"
+                                  ? "text-zinc-400 hover:text-purple-400 hover:bg-purple-500/15"
+                                  : "text-zinc-500 hover:text-purple-600 hover:bg-purple-500/10",
+                            )}
+                          >
+                            {act.icon}
+                          </button>
+                        ))}
                         {item.onMapJump && (
                           <button
                             type="button"

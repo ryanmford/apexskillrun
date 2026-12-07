@@ -44,6 +44,7 @@ interface SessionQueueState {
   queuedNames: string[];
   toggleChallenge: (challengeName: string) => boolean;
   removeChallenge: (challengeName: string) => void;
+  reorderQueue: (orderedNames: string[]) => void;
   clearQueue: () => void;
   syncFromStorage: () => void;
 }
@@ -73,6 +74,31 @@ export const useSessionQueueStore = create<SessionQueueState>((set, get) => ({
     const next = get().queuedNames.filter((n) => n !== norm);
     writeStoredQueue(next);
     set({ queuedNames: next });
+  },
+
+  reorderQueue: (orderedNames: string[]) => {
+    const current = get().queuedNames;
+    const currentSet = new Set(current);
+    const seen = new Set<string>();
+    const next: string[] = [];
+
+    for (const raw of orderedNames) {
+      const norm = normalizeChallengeKey(raw);
+      if (norm && currentSet.has(norm) && !seen.has(norm)) {
+        seen.add(norm);
+        next.push(norm);
+      }
+    }
+    for (const existing of current) {
+      if (!seen.has(existing)) {
+        seen.add(existing);
+        next.push(existing);
+      }
+    }
+
+    const capped = next.slice(0, MAX_SESSION_QUEUE_ITEMS);
+    writeStoredQueue(capped);
+    set({ queuedNames: capped });
   },
 
   clearQueue: () => {

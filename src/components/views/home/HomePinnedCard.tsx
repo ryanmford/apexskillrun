@@ -20,6 +20,7 @@ import {
 } from "../../../lib/asr-utils";
 import { extractPlayerClearedSkills } from "../../../lib/asr-snapshot";
 import { CompactKpiStrip } from "../../common/ASRPrimitives";
+import { HomePinPromptCard } from "./HomePinPromptCard";
 
 export const HomePinnedCard = React.memo(
   ({ theme }: { theme: "light" | "dark" }) => {
@@ -96,6 +97,7 @@ export const HomePinnedCard = React.memo(
       hydratedPlayers,
     ]);
 
+    if (!pinnedPlayerKey) return <HomePinPromptCard theme={theme} />;
     if (!pinnedData) return null;
 
     const {

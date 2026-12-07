@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "tsx server.ts",
     "start": "node server.ts",
-    "build": "npm run clean && vite build && cp dist/index.html dist/404.html",
+    "build": "npm run clean && tsc --noEmit && vite build && cp dist/index.html dist/404.html",
     "prerender": "tsx scripts/prerender.ts",
     "build:pages": "npm run build && npm run prerender",
     "test": "vitest run",

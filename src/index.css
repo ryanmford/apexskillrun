@@ -303,11 +303,11 @@ video::-webkit-media-controls-start-playback-button {
   border-radius: 9999px;
   background: radial-gradient(
     circle,
-    rgba(168, 85, 247, 0.3) 0%,
-    rgba(168, 85, 247, 0.14) 65%,
-    rgba(168, 85, 247, 0.04) 100%
+    rgba(59, 130, 246, 0.32) 0%,
+    rgba(59, 130, 246, 0.15) 65%,
+    rgba(59, 130, 246, 0.04) 100%
   );
-  border: 1px solid rgba(168, 85, 247, 0.25);
+  border: 1px solid rgba(59, 130, 246, 0.28);
   transform-origin: center center;
   animation: asr-gmaps-halo-breathe 2.4s ease-in-out infinite;
 }
@@ -319,7 +319,7 @@ video::-webkit-media-controls-start-playback-button {
   width: 20px;
   height: 20px;
   border-radius: 9999px;
-  background-color: rgba(168, 85, 247, 0.45);
+  background-color: rgba(59, 130, 246, 0.45);
   transform-origin: center center;
   animation: asr-gmaps-radar-pulse 2.4s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
 }
@@ -341,7 +341,7 @@ video::-webkit-media-controls-start-playback-button {
 .asr-location-base--dark {
   box-shadow:
     0 2px 8px rgba(0, 0, 0, 0.65),
-    0 0 12px rgba(168, 85, 247, 0.45);
+    0 0 12px rgba(59, 130, 246, 0.5);
 }
 
 .asr-location-core {
@@ -351,7 +351,7 @@ video::-webkit-media-controls-start-playback-button {
   width: 14px;
   height: 14px;
   border-radius: 9999px;
-  background-color: #a855f7;
+  background-color: #2563eb;
   transform-origin: center center;
   animation: asr-gmaps-core-breathe 2.4s ease-in-out infinite;
 }

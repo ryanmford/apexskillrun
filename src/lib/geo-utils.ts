@@ -30,3 +30,139 @@ export function isSignificantGpsMove(
   if (!prev) return true;
   return computeDistanceKm(prev, next) >= thresholdKm;
 }
+
+export function isValidCoordPair(
+  coords: [number, number] | null | undefined,
+): coords is [number, number] {
+  return Boolean(
+    Array.isArray(coords) &&
+      coords.length === 2 &&
+      Number.isFinite(coords[0]) &&
+      Number.isFinite(coords[1]),
+  );
+}
+
+/**
+ * Computes total sequential Haversine leg distance (in km) across an ordered
+ * list of stops, optionally starting from `origin`.
+ */
+export function computeCircuitDistanceKm(
+  origin: [number, number] | null | undefined,
+  coordsList: Array<[number, number] | null | undefined>,
+): number {
+  const valid = coordsList.filter(isValidCoordPair);
+  if (valid.length === 0) return 0;
+
+  let total = 0;
+  let prev: [number, number] | null = isValidCoordPair(origin) ? origin : null;
+
+  for (const curr of valid) {
+    if (prev) {
+      total += computeDistanceKm(prev, curr);
+    }
+    prev = curr;
+  }
+  return total;
+}
+
+export interface RouteStopInput {
+  key: string;
+  coords: [number, number] | null | undefined;
+}
+
+/**
+ * Orders stops using a greedy Nearest-Neighbor walk starting from `origin`
+ * (or from the first coordinated stop when `origin` is unavailable), appending
+ * any uncoordinated stops at the tail in their existing order.
+ */
+export function optimizeNearestNeighborCircuit(
+  origin: [number, number] | null | undefined,
+  stops: RouteStopInput[],
+): {
+  orderedKeys: string[];
+  totalCircuitKm: number;
+  coordinatedCount: number;
+} {
+  const withCoords: Array<{ key: string; coords: [number, number] }> = [];
+  const withoutCoords: string[] = [];
+
+  for (const stop of stops) {
+    if (isValidCoordPair(stop.coords)) {
+      withCoords.push({ key: stop.key, coords: stop.coords });
+    } else {
+      withoutCoords.push(stop.key);
+    }
+  }
+
+  if (withCoords.length === 0) {
+    return {
+      orderedKeys: withoutCoords,
+      totalCircuitKm: 0,
+      coordinatedCount: 0,
+    };
+  }
+
+  const remaining = [...withCoords];
+  const ordered: Array<{ key: string; coords: [number, number] }> = [];
+  let totalCircuitKm = 0;
+  let anchor: [number, number];
+
+  if (isValidCoordPair(origin)) {
+    anchor = origin;
+  } else {
+    const first = remaining.shift()!;
+    ordered.push(first);
+    anchor = first.coords;
+  }
+
+  while (remaining.length > 0) {
+    let bestIdx = 0;
+    let bestDist = computeDistanceKm(anchor, remaining[0].coords);
+    for (let i = 1; i < remaining.length; i++) {
+      const d = computeDistanceKm(anchor, remaining[i].coords);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    const chosen = remaining.splice(bestIdx, 1)[0];
+    totalCircuitKm += bestDist;
+    ordered.push(chosen);
+    anchor = chosen.coords;
+  }
+
+  return {
+    orderedKeys: [...ordered.map((s) => s.key), ...withoutCoords],
+    totalCircuitKm,
+    coordinatedCount: withCoords.length,
+  };
+}
+
+/**
+ * Builds a Google Maps multi-stop Walking Directions URL (`travelmode=walking`),
+ * supporting up to 10 ordered challenge stops plus optional GPS `origin`.
+ */
+export function buildMultiStopWalkingUrl(
+  origin: [number, number] | null | undefined,
+  coordsList: Array<[number, number] | null | undefined>,
+): string | null {
+  const valid = coordsList.filter(isValidCoordPair).slice(0, 10);
+  if (valid.length === 0) return null;
+
+  const fmt = (c: [number, number]) => `${c[0].toFixed(6)},${c[1].toFixed(6)}`;
+  const destination = valid[valid.length - 1];
+  const waypoints = valid.slice(0, -1);
+
+  const params = new URLSearchParams();
+  params.set("api", "1");
+  params.set("travelmode", "walking");
+  if (isValidCoordPair(origin)) {
+    params.set("origin", fmt(origin));
+  }
+  params.set("destination", fmt(destination));
+  if (waypoints.length > 0) {
+    params.set("waypoints", waypoints.map(fmt).join("|"));
+  }
+
+  return `https://www.google.com/maps/dir/?${params.toString()}`;
+}

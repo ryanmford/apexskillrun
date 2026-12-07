@@ -4,6 +4,7 @@ import {
   buildPlayerDetailPayload,
   buildChallengeDetailPayload,
   isDegradedSnapshotUpdate,
+  extractPlayerChallengeScores,
   extractPlayerClearedSkills,
   filterChallengesByLocationAndSetter,
   buildSearchLocations,
@@ -11,6 +12,12 @@ import {
   hydrateSnapshot,
 } from "../asr-snapshot";
 import { computeAllState } from "../asr-data-compute";
+import {
+  computeCircuitDistanceKm,
+  optimizeNearestNeighborCircuit,
+  buildMultiStopWalkingUrl,
+} from "../geo-utils";
+import { sortPlayersWithQualificationGate } from "../../components/views/RankingsView";
 import type { ASRDataContext, PlayerProfile, SkillData } from "../../types";
 
 function makeFullState(): ASRDataContext {
@@ -395,4 +402,174 @@ describe("extractPlayerClearedSkills & Location/Setter Filtering", () => {
     expect((hydrated.recentFeed[0].challenge as { name?: string } | undefined)?.name).toBe("BOULDER WALL");
     expect(hydrated.searchLocations?.length).toBe(3);
   });
+
+  it("extracts uppercase challenge -> LVL score maps from PerfRecord[] arrays, display names, and directory lbMaps", () => {
+    const full = makeFullState();
+
+    // PerfRecord[] array must map challenge labels ("BOULDER WALL", "LONDON GAP"), never array indices ("0", "1")
+    const scores = extractPlayerChallengeScores(
+      "Ryan Ford",
+      full.atPerfs,
+      full.lbAT,
+      full.cMet,
+    );
+    expect(Array.from(scores.keys())).toEqual(["BOULDER WALL", "LONDON GAP"]);
+    expect(scores.get("BOULDER WALL")).toBe(72);
+    expect(scores.get("LONDON GAP")).toBe(88);
+    expect(scores.has("0")).toBe(false);
+
+    // Lean directory fallback when perfsMap is empty
+    const dirScores = extractPlayerChallengeScores(
+      "jasonbergeron",
+      {},
+      full.lbAT,
+      full.cMet,
+    );
+    expect(Array.from(dirScores.entries())).toEqual([["DENVER RAIL", 45]]);
+  });
 });
+
+describe("Rankings Qualification Gate & Session Queue Route Optimizer", () => {
+  it("preserves the 3+ unique Challenge qualification gate across pts, sends, and firstSends sorts", () => {
+    const roster: PlayerProfile[] = [
+      {
+        pKey: "qualA",
+        name: "Qual Alpha",
+        gender: "M",
+        challenges: 3,
+        sends: 3,
+        pts: 150,
+        rating: 50,
+        firstSends: 1,
+        currentRank: 2,
+      },
+      {
+        pKey: "qualB",
+        name: "Qual Beta",
+        gender: "M",
+        challenges: 4,
+        sends: 4,
+        pts: 150,
+        rating: 60,
+        firstSends: 0,
+        currentRank: 1,
+      },
+      {
+        pKey: "qualC",
+        name: "Qual Gamma",
+        gender: "M",
+        challenges: 3,
+        sends: 3,
+        pts: 120,
+        rating: 40,
+        firstSends: 2,
+        currentRank: 3,
+      },
+      {
+        id: "divider-unranked",
+        pKey: "__divider__",
+        name: "SEND 3+ CHALLENGES TO GET RANKED",
+        gender: "M",
+        isDivider: true,
+        pts: 0,
+        rating: 0,
+        sends: 0,
+      },
+      {
+        pKey: "unrankedHighPts",
+        name: "UnrankedTwoApex",
+        gender: "M",
+        challenges: 2,
+        sends: 2,
+        pts: 190, // Higher raw pts than all qualified players, yet < 3 challenges!
+        rating: 95,
+        firstSends: 2,
+        currentRank: "UR",
+      },
+      {
+        pKey: "unrankedOne",
+        name: "UnrankedOne",
+        gender: "M",
+        challenges: 1,
+        sends: 1,
+        pts: 80,
+        rating: 80,
+        firstSends: 0,
+        currentRank: "UR",
+      },
+    ];
+
+    const byPts = sortPlayersWithQualificationGate(roster, "pts");
+    const divIdx = byPts.findIndex((p) => p.isDivider);
+    expect(divIdx).toBe(3);
+
+    // Qualified players stay above the divider with tie-aware ranks (#1, #1, #3)
+    expect(byPts.slice(0, divIdx).map((p) => [p.pKey, p.currentRank])).toEqual([
+      ["qualB", 1],
+      ["qualA", 1],
+      ["qualC", 3],
+    ]);
+
+    // Unranked (< 3 challenges) players stay below the divider sorted by pts with currentRank: "UR"
+    expect(byPts.slice(divIdx + 1).map((p) => [p.pKey, p.currentRank])).toEqual([
+      ["unrankedHighPts", "UR"],
+      ["unrankedOne", "UR"],
+    ]);
+
+    const byFirstSends = sortPlayersWithQualificationGate(roster, "firstSends");
+    const fsDivIdx = byFirstSends.findIndex((p) => p.isDivider);
+    expect(byFirstSends[0].pKey).toBe("qualC");
+    expect(byFirstSends[0].currentRank).toBe(1);
+    expect(byFirstSends[fsDivIdx + 1].pKey).toBe("unrankedHighPts");
+    expect(byFirstSends[fsDivIdx + 1].currentRank).toBe("UR");
+  });
+
+  it("optimizes nearest-neighbor walking circuits and builds multi-stop Google Maps walking URLs", () => {
+    const userBoulder: [number, number] = [40.015, -105.2705];
+    const stops = [
+      { key: "DENVER 1", coords: [39.7392, -104.9903] as [number, number] }, // ~39 km away
+      { key: "NO GPS SPOT", coords: null },
+      { key: "PEARL ST", coords: [40.0176, -105.2797] as [number, number] }, // ~0.8 km away
+      { key: "CU CAMPUS", coords: [40.0076, -105.2659] as [number, number] }, // ~1.4 km from Pearl
+    ];
+
+    const unoptimizedKm = computeCircuitDistanceKm(
+      userBoulder,
+      stops.map((s) => s.coords),
+    );
+    const optimized = optimizeNearestNeighborCircuit(userBoulder, stops);
+
+    expect(optimized.coordinatedCount).toBe(3);
+    expect(optimized.orderedKeys).toEqual([
+      "PEARL ST",
+      "CU CAMPUS",
+      "DENVER 1",
+      "NO GPS SPOT",
+    ]);
+    expect(optimized.totalCircuitKm).toBeLessThan(unoptimizedKm);
+
+    const urlWithOrigin = buildMultiStopWalkingUrl(userBoulder, [
+      [40.0176, -105.2797],
+      [40.0076, -105.2659],
+      [39.7392, -104.9903],
+    ]);
+    expect(urlWithOrigin).not.toBeNull();
+    expect(urlWithOrigin!).toContain("travelmode=walking");
+    expect(urlWithOrigin!).toContain("origin=40.015000%2C-105.270500");
+    expect(urlWithOrigin!).toContain("destination=39.739200%2C-104.990300");
+    expect(urlWithOrigin!).toContain(
+      "waypoints=40.017600%2C-105.279700%7C40.007600%2C-105.265900",
+    );
+
+    // Without GPS origin: omits origin, keeps destination + waypoints
+    const urlNoOrigin = buildMultiStopWalkingUrl(null, [
+      [40.0176, -105.2797],
+      [40.0076, -105.2659],
+    ]);
+    expect(urlNoOrigin!).not.toContain("origin=");
+    expect(urlNoOrigin!).toContain("waypoints=40.017600%2C-105.279700");
+    expect(urlNoOrigin!).toContain("destination=40.007600%2C-105.265900");
+    expect(buildMultiStopWalkingUrl(null, [null, undefined])).toBeNull();
+  });
+});
+

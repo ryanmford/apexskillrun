@@ -23,6 +23,7 @@ import { ASRRankList } from "../list/ASRRankList";
 import { ModalScrollContext } from "../common/ASRBaseModal";
 import { ASREmptyState } from "../common/ASREmptyState";
 import { useDataStore } from "../../store/useDataStore";
+import { promoteToFullSnapshot } from "../../hooks/useASRData";
 import { ASRDataContext, PlayerProfile, SkillData } from "../../types";
 
 type RegionTab = "players" | "challenges";
@@ -74,6 +75,9 @@ export const RegionDetails = React.memo(
     const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
     const playerList_M_2026 = useDataStore((s) => s.playerList_M_2026);
     const playerList_F_2026 = useDataStore((s) => s.playerList_F_2026);
+    const snapshotKind = useDataStore((s) => s.snapshotKind);
+    const lbSeason26 = useDataStore((s) => s.lbSeason26);
+    const lbAT = useDataStore((s) => s.lbAT);
 
     const urlTab = searchParams.get("tab");
     const resolvedUrlTab: RegionTab =
@@ -107,6 +111,12 @@ export const RegionDetails = React.memo(
       setUiMode(resolvedUrlMode);
       setContentMode(resolvedUrlMode);
     }, [resolvedUrlMode]);
+
+    useEffect(() => {
+      if (contentMode === "2026" && snapshotKind === "directory") {
+        void promoteToFullSnapshot();
+      }
+    }, [contentMode, snapshotKind]);
 
     const urlSort = searchParams.get("sort");
     const urlDir = searchParams.get("dir");
@@ -205,11 +215,23 @@ export const RegionDetails = React.memo(
         })
         .map((c) => {
           const upper = String(c.name || "").toUpperCase();
-          const divSends =
-            contentMode === "all-time"
-              ? Number(c.totalAllTimeRuns || c.totalRuns || 0)
-              : (recordsMMap?.[upper]?.filter((r) => !r.isInterim).length || 0) +
-                (recordsFMap?.[upper]?.filter((r) => !r.isInterim).length || 0);
+          let divSends: number;
+          if (contentMode === "all-time") {
+            divSends = Number(c.totalAllTimeRuns || c.totalRuns || 0);
+          } else {
+            const recCount =
+              (recordsMMap?.[upper]?.filter((r) => !r.isInterim).length || 0) +
+              (recordsFMap?.[upper]?.filter((r) => !r.isInterim).length || 0);
+            if (recCount > 0) {
+              divSends = recCount;
+            } else if (typeof c.season26Runs === "number") {
+              divSends = c.season26Runs;
+            } else {
+              divSends =
+                Object.keys(lbSeason26?.M?.[upper] || {}).length +
+                Object.keys(lbSeason26?.F?.[upper] || {}).length;
+            }
+          }
           return {
             ...c,
             sends: divSends,
@@ -243,6 +265,7 @@ export const RegionDetails = React.memo(
       dataContext.skillRecords_F_AT,
       dataContext.skillRecords_M_2026,
       dataContext.skillRecords_F_2026,
+      lbSeason26,
       contentMode,
       matchRegion,
       skillSort,
@@ -278,13 +301,39 @@ export const RegionDetails = React.memo(
         } else if (contentMode === "all-time") {
           const mAll = c.allTimeAthletesM || c.athletesMAll || [];
           const fAll = c.allTimeAthletesF || c.athletesFAll || [];
-          [...mAll, ...fAll].forEach((a) => {
-            if (a && a[0]) {
-              const pKey = normalizeName(a[0]);
+          if (mAll.length > 0 || fAll.length > 0) {
+            [...mAll, ...fAll].forEach((a) => {
+              if (a && a[0]) {
+                const pKey = normalizeName(a[0]);
+                if (!regionStats[pKey]) regionStats[pKey] = { sends: 0, pts: 0 };
+                regionStats[pKey].sends += 1;
+                regionStats[pKey].pts += pts;
+              }
+            });
+          } else {
+            const lbKeys = [
+              ...Object.keys(lbAT?.M?.[upper] || {}),
+              ...Object.keys(lbAT?.F?.[upper] || {}),
+            ];
+            lbKeys.forEach((rawKey) => {
+              const pKey = normalizeName(rawKey);
+              if (!pKey) return;
               if (!regionStats[pKey]) regionStats[pKey] = { sends: 0, pts: 0 };
               regionStats[pKey].sends += 1;
               regionStats[pKey].pts += pts;
-            }
+            });
+          }
+        } else {
+          const lbKeys = [
+            ...Object.keys(lbSeason26?.M?.[upper] || {}),
+            ...Object.keys(lbSeason26?.F?.[upper] || {}),
+          ];
+          lbKeys.forEach((rawKey) => {
+            const pKey = normalizeName(rawKey);
+            if (!pKey) return;
+            if (!regionStats[pKey]) regionStats[pKey] = { sends: 0, pts: 0 };
+            regionStats[pKey].sends += 1;
+            regionStats[pKey].pts += pts;
           });
         }
       });
@@ -362,6 +411,8 @@ export const RegionDetails = React.memo(
       dataContext.skillRecords_F_AT,
       dataContext.skillRecords_M_2026,
       dataContext.skillRecords_F_2026,
+      lbAT,
+      lbSeason26,
       matchRegion,
       regionalSkills,
       divisionRankedPKeys,
@@ -469,7 +520,7 @@ export const RegionDetails = React.memo(
                   type="button"
                   onClick={handleViewOnMap}
                   className={cn(
-                    "inline-flex items-center gap-1.5 px-2.5 min-h-[32px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    "inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                     isDark
                       ? "bg-purple-500/12 border-purple-500/35 text-purple-300 hover:bg-purple-500/20"
                       : "bg-purple-50 border-purple-500/35 text-purple-700 hover:bg-purple-100",

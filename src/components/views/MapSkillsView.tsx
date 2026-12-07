@@ -9,6 +9,7 @@ import { useAppNavigation, useSkillList, useURLState } from "../../hooks/useDeri
 import { useDebounce } from "../../hooks/useDataHooks";
 import { fetchPlayerDetail } from "../../hooks/useASRData";
 import { useAppStore } from "../../store/useAppStore";
+import { useSessionQueueStore } from "../../store/useSessionQueueStore";
 import {
   cn,
   SKILL_RATING_TIERS,
@@ -80,6 +81,16 @@ export const MapSkillsView = React.memo(
   const { isAllTimeContext, eventType } = useURLState();
   const skillList = useSkillList();
   const isMobile = useIsMobileViewport();
+  const setIsSearchOpen = useAppStore((s) => s.setIsSearchOpen);
+  const queuedNames = useSessionQueueStore((s) => s.queuedNames);
+  const toggleQueueChallenge = useSessionQueueStore((s) => s.toggleChallenge);
+  const queuedSet = useMemo(() => new Set(queuedNames), [queuedNames]);
+  const handleToggleQueueItem = React.useCallback(
+    (c: SkillData) => {
+      if (c?.name) toggleQueueChallenge(c.name);
+    },
+    [toggleQueueChallenge],
+  );
 
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
@@ -957,7 +968,7 @@ export const MapSkillsView = React.memo(
             type="button"
             onClick={clearAllFilters}
             className={cn(
-              "inline-flex items-center gap-1 min-h-[36px] -my-2 px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider border transition-all active:scale-95 shrink-0 cursor-pointer",
+              "inline-flex items-center gap-1 min-h-[44px] -my-2.5 px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider border transition-all active:scale-95 shrink-0 cursor-pointer",
               isDark
                 ? "bg-white/10 border-white/20 text-white hover:bg-white/20"
                 : "bg-black/10 border-black/20 text-zinc-950 hover:bg-black/20"
@@ -1087,6 +1098,31 @@ export const MapSkillsView = React.memo(
             );
           })}
         </div>
+
+        {/* Unpinned Player Upgrade Radar Activation CTA */}
+        {!pinnedPlayerName && (
+          <button
+            type="button"
+            onClick={() => setIsSearchOpen(true)}
+            className={cn(
+              "w-full min-h-[44px] px-3 py-1.5 rounded-xl border flex items-center justify-between gap-2 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+              isDark
+                ? "bg-zinc-900/70 border-purple-500/25 text-zinc-200 hover:bg-purple-500/12 hover:border-purple-500/45"
+                : "bg-purple-50/70 border-purple-500/25 text-zinc-800 hover:bg-purple-100/70",
+            )}
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <Radar size={13} className="text-purple-500 shrink-0" />
+              <span className="text-[11px] font-display font-black uppercase tracking-wider truncate">
+                PIN YOUR PLAYER · UNLOCK UPGRADE RADAR
+              </span>
+            </span>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-600 text-white text-[10px] font-display font-black uppercase tracking-wider shrink-0">
+              <Pin size={10} className="fill-current" />
+              <span>FIND</span>
+            </span>
+          </button>
+        )}
 
         {/* Pinned Player Identity Strip + Quick Unpin */}
         {pinnedPlayerName && pinnedPlayerObj && (
@@ -1449,6 +1485,8 @@ export const MapSkillsView = React.memo(
               columns={columns}
               showVideoColumn={hasVideosInView}
               enableHoverSync={true}
+              queuedItemKeys={queuedSet}
+              onToggleQueueItem={handleToggleQueueItem}
             />
           </ErrorBoundary>
         )}
