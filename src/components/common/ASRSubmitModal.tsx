@@ -36,6 +36,7 @@ import {
   getCachedSubmitCapabilities,
   getDirectAppsScriptUrl,
   getSubmitApiUrl,
+  getSubmitRequestTimeoutMs,
   isDirectWebhookMode,
   isStaticDeployWithoutApi,
   isValidSubmissionDate,
@@ -638,7 +639,7 @@ export function ASRSubmitModal() {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ url: context.mapsLink }),
-            signal: createTimeoutSignal(6000),
+            signal: createTimeoutSignal(getSubmitRequestTimeoutMs(6_000, 35_000)),
           });
           const json = (await resp.json().catch(() => ({}))) as {
             ok?: boolean;
@@ -1442,26 +1443,35 @@ export function ASRSubmitModal() {
           sendUploadedMeta?.url === sendVideoCheck.normalizedUrl
             ? sendUploadedMeta.uploadToken
             : undefined;
-        const resp = await fetch(getSubmitApiUrl("/api/submit/send"), {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          signal: createTimeoutSignal(25_000),
-          body: JSON.stringify({
-            sendId,
-            challenge: challengeName,
-            player: cleanPlayer,
-            division: resolvedDiv,
-            date: sendDate,
-            videoUrl: sendVideoCheck.normalizedUrl,
-            startSeconds: sendVideoCheck.startSeconds,
-            uploadToken: sendUploadToken,
-            filmer: filmer.trim(),
-            camera: camera.trim(),
-            shoes: shoes.trim(),
-            country: exactMatchedPlayer?.countryName || playerCountry.trim(),
-            website: honeypot,
-          }),
+        const sendPayload = JSON.stringify({
+          sendId,
+          challenge: challengeName,
+          player: cleanPlayer,
+          division: resolvedDiv,
+          date: sendDate,
+          videoUrl: sendVideoCheck.normalizedUrl,
+          startSeconds: sendVideoCheck.startSeconds,
+          uploadToken: sendUploadToken,
+          filmer: filmer.trim(),
+          camera: camera.trim(),
+          shoes: shoes.trim(),
+          country: exactMatchedPlayer?.countryName || playerCountry.trim(),
+          website: honeypot,
         });
+        const postSendOnce = () =>
+          fetch(getSubmitApiUrl("/api/submit/send"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: createTimeoutSignal(getSubmitRequestTimeoutMs(25_000, 55_000)),
+            body: sendPayload,
+          });
+        let resp: Response;
+        try {
+          resp = await postSendOnce();
+        } catch {
+          await new Promise((r) => window.setTimeout(r, 1200));
+          resp = await postSendOnce();
+        }
         const json = (await resp.json().catch(() => ({}))) as {
           ok?: boolean;
           code?: string;
@@ -1699,33 +1709,42 @@ export function ASRSubmitModal() {
           challengeUploadedMeta?.url === challengeVideoCheck.normalizedUrl
             ? challengeUploadedMeta.uploadToken
             : undefined;
-        const resp = await fetch(getSubmitApiUrl("/api/submit/challenge"), {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          signal: createTimeoutSignal(25_000),
-          body: JSON.stringify({
-            sendId,
-            city: normLoc.city,
-            state: normLoc.state,
-            country: normLoc.country,
-            coordinates: parsedCoords.formatted,
-            type: challengeType,
-            textures: "",
-            description: description.trim(),
-            proposedLvl,
-            leadSetters: leadSetters.trim(),
-            assistantSetters: assistantSetters.trim(),
-            firstSender: cleanSender,
-            division: firstSenderDivision,
-            date: dateSet,
-            videoUrl: challengeVideoCheck.normalizedUrl,
-            startSeconds: challengeVideoCheck.startSeconds,
-            uploadToken: challengeUploadToken,
-            filmer: challengeFilmer.trim(),
-            shoes: senderShoe,
-            website: honeypot,
-          }),
+        const challengePayload = JSON.stringify({
+          sendId,
+          city: normLoc.city,
+          state: normLoc.state,
+          country: normLoc.country,
+          coordinates: parsedCoords.formatted,
+          type: challengeType,
+          textures: "",
+          description: description.trim(),
+          proposedLvl,
+          leadSetters: leadSetters.trim(),
+          assistantSetters: assistantSetters.trim(),
+          firstSender: cleanSender,
+          division: firstSenderDivision,
+          date: dateSet,
+          videoUrl: challengeVideoCheck.normalizedUrl,
+          startSeconds: challengeVideoCheck.startSeconds,
+          uploadToken: challengeUploadToken,
+          filmer: challengeFilmer.trim(),
+          shoes: senderShoe,
+          website: honeypot,
         });
+        const postChallengeOnce = () =>
+          fetch(getSubmitApiUrl("/api/submit/challenge"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: createTimeoutSignal(getSubmitRequestTimeoutMs(25_000, 55_000)),
+            body: challengePayload,
+          });
+        let resp: Response;
+        try {
+          resp = await postChallengeOnce();
+        } catch {
+          await new Promise((r) => window.setTimeout(r, 1200));
+          resp = await postChallengeOnce();
+        }
         const json = (await resp.json().catch(() => ({}))) as {
           ok?: boolean;
           code?: string;

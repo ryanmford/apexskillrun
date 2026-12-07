@@ -45,6 +45,18 @@ export function getSubmitApiUrl(apiPath: string): string {
 }
 
 /**
+ * External submission relays (e.g. Render free-tier instances) can take 25–45s to wake
+ * from idle sleep, whereas same-origin Express routes respond immediately.
+ */
+export function getSubmitRequestTimeoutMs(
+  sameOriginMs = 25_000,
+  externalOriginMs = 55_000,
+): number {
+  return getSubmitApiOrigin() ? externalOriginMs : sameOriginMs;
+}
+
+
+/**
  * Returns true on static GitHub Pages builds where no external Express API origin
  * (`VITE_API_ORIGIN`) has been configured, so the UI avoids doomed `/api/*` requests.
  */

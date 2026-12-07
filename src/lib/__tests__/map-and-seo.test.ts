@@ -422,5 +422,34 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     expect(withMeta).toContain(hashes[0].slice(1, -1));
     expect(withMeta).not.toContain("frame-ancestors");
   });
+
+  it("allowlists configured VITE_API_ORIGIN and Apps Script webhook redirect origins in static CSP connect-src", () => {
+    const html = `<!doctype html><html><head><title>ASR</title></head><body></body></html>`;
+    const withStaticSubmitCsp = injectStaticCspMetaTag(
+      html,
+      "https://media.apexskillrun.com/clips/",
+      {
+        apiOrigin: "https://apexskillrun.onrender.com/api/submit",
+        appsScriptWebhookUrl:
+          "https://script.google.com/macros/s/AKfycbxExample/exec",
+      },
+    );
+
+    expect(withStaticSubmitCsp).toContain("https://apexskillrun.onrender.com");
+    expect(withStaticSubmitCsp).not.toContain("https://apexskillrun.onrender.com/api");
+    expect(withStaticSubmitCsp).toContain("https://script.google.com");
+    expect(withStaticSubmitCsp).toContain("https://script.googleusercontent.com");
+    expect(withStaticSubmitCsp).toContain("https://media.apexskillrun.com");
+
+    // Reject insecure non-localhost HTTP API origins
+    const insecurePolicy = buildCspPolicy({
+      scriptHashes: [],
+      apiOrigin: "http://evil.example.com",
+      appsScriptWebhookUrl: "https://evil.example.com/exec",
+    });
+    expect(insecurePolicy).not.toContain("evil.example.com");
+    expect(insecurePolicy).not.toContain("script.google.com");
+  });
 });
+
 

@@ -18,6 +18,7 @@ import {
   createTimeoutSignal,
   extractFirstUrlFromText,
   getSubmitApiUrl,
+  getSubmitRequestTimeoutMs,
   isStaticDeployWithoutApi,
   type UploadedClipMeta,
   type VideoProofValidationResult,
@@ -311,7 +312,7 @@ export function VideoProofField({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: validation.normalizedUrl }),
-        signal: createTimeoutSignal(8000),
+        signal: createTimeoutSignal(getSubmitRequestTimeoutMs(8_000, 35_000)),
       });
       const json = (await resp.json().catch(() => ({}))) as {
         ok?: boolean;
@@ -593,7 +594,7 @@ export function VideoProofField({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ fileId, uploadToken }),
-          signal: createTimeoutSignal(25_000),
+          signal: createTimeoutSignal(getSubmitRequestTimeoutMs(25_000, 45_000)),
         });
         const doneJson = (await doneResp.json().catch(() => ({}))) as {
           ok?: boolean;

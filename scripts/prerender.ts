@@ -538,6 +538,10 @@ async function main() {
   }
 
   const uploadPublicOrigin = getConfiguredUploadPublicOrigin();
+  const staticCspOptions = {
+    apiOrigin: process.env.VITE_API_ORIGIN || null,
+    appsScriptWebhookUrl: process.env.VITE_APPS_SCRIPT_WEBHOOK_URL || null,
+  };
   const homeHeroPosterPreload =
     '<link rel="preload" as="image" href="/posters/hero-clip-0060.webp" type="image/webp" fetchpriority="high">';
 
@@ -554,6 +558,7 @@ async function main() {
       extraHeadTags: [homeHeroPosterPreload],
     }),
     uploadPublicOrigin,
+    staticCspOptions,
   );
   await fs.writeFile(baseHtmlPath, rootHtml, "utf-8");
 
@@ -568,6 +573,7 @@ async function main() {
       noIndex: true,
     }),
     uploadPublicOrigin,
+    staticCspOptions,
   );
   await fs.writeFile(path.join(DIST_DIR, "404.html"), notFoundHtml, "utf-8");
 
@@ -628,6 +634,7 @@ async function main() {
         extraHeadTags: job.routePath === "/home" ? [homeHeroPosterPreload] : undefined,
       }),
       uploadPublicOrigin,
+      staticCspOptions,
     );
 
     // Write canonical directory index (/players/franco-noviello/index.html)

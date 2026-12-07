@@ -42,9 +42,42 @@ export function extractInlineScriptHashes(html: string): string[] {
   return hashes;
 }
 
+export function normalizeCspConnectOrigin(raw?: string | null): string | null {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:") return parsed.origin;
+    if (
+      parsed.protocol === "http:" &&
+      (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
+    ) {
+      return parsed.origin;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function isConfiguredAppsScriptWebhook(raw?: string | null): boolean {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    return host === "script.google.com" || host === "script.googleusercontent.com";
+  } catch {
+    return false;
+  }
+}
+
 export interface BuildCspPolicyOptions {
   scriptHashes: string[];
   uploadPublicOrigin?: string | null;
+  apiOrigin?: string | null;
+  appsScriptWebhookUrl?: string | null;
   /** Only valid in HTTP Content-Security-Policy headers; omit from <meta http-equiv>. */
   includeFrameAncestors?: boolean;
 }
@@ -52,6 +85,8 @@ export interface BuildCspPolicyOptions {
 export function buildCspPolicy({
   scriptHashes,
   uploadPublicOrigin,
+  apiOrigin,
+  appsScriptWebhookUrl,
   includeFrameAncestors = false,
 }: BuildCspPolicyOptions): string {
   const scriptSrc = [
@@ -61,20 +96,36 @@ export function buildCspPolicy({
     "https://www.googletagmanager.com",
   ].join(" ");
 
-  const connectSources = [
-    "'self'",
-    "https://api.mapbox.com",
-    "https://events.mapbox.com",
-    "https://*.tiles.mapbox.com",
-    "https://docs.google.com",
-    "https://raw.githubusercontent.com",
-    "https://cdnjs.cloudflare.com",
-    "https://www.google-analytics.com",
-    "https://*.google-analytics.com",
-    "https://*.r2.cloudflarestorage.com",
-    "https://www.googleapis.com",
-    ...(uploadPublicOrigin ? [uploadPublicOrigin] : []),
-  ].join(" ");
+  const resolvedUploadOrigin = normalizeCspConnectOrigin(uploadPublicOrigin);
+  const resolvedApiOrigin = normalizeCspConnectOrigin(
+    apiOrigin !== undefined ? apiOrigin : process.env.VITE_API_ORIGIN,
+  );
+  const hasDirectAppsScript = isConfiguredAppsScriptWebhook(
+    appsScriptWebhookUrl !== undefined
+      ? appsScriptWebhookUrl
+      : process.env.VITE_APPS_SCRIPT_WEBHOOK_URL,
+  );
+
+  const connectSources = Array.from(
+    new Set([
+      "'self'",
+      "https://api.mapbox.com",
+      "https://events.mapbox.com",
+      "https://*.tiles.mapbox.com",
+      "https://docs.google.com",
+      "https://raw.githubusercontent.com",
+      "https://cdnjs.cloudflare.com",
+      "https://www.google-analytics.com",
+      "https://*.google-analytics.com",
+      "https://*.r2.cloudflarestorage.com",
+      "https://www.googleapis.com",
+      ...(resolvedApiOrigin ? [resolvedApiOrigin] : []),
+      ...(hasDirectAppsScript
+        ? ["https://script.google.com", "https://script.googleusercontent.com"]
+        : []),
+      ...(resolvedUploadOrigin ? [resolvedUploadOrigin] : []),
+    ]),
+  ).join(" ");
 
   const directives = [
     "default-src 'self'",
@@ -96,9 +147,15 @@ export function buildCspPolicy({
   return directives.join("; ");
 }
 
+export interface StaticCspExtraOptions {
+  apiOrigin?: string | null;
+  appsScriptWebhookUrl?: string | null;
+}
+
 export function injectStaticCspMetaTag(
   html: string,
   uploadPublicOrigin?: string | null,
+  extraOptions?: StaticCspExtraOptions,
 ): string {
   const stripped = html.replace(
     /<meta\s+http-equiv=["']Content-Security-Policy["'][^>]*>\s*/gi,
@@ -108,9 +165,12 @@ export function injectStaticCspMetaTag(
   const policy = buildCspPolicy({
     scriptHashes: hashes,
     uploadPublicOrigin,
+    apiOrigin: extraOptions?.apiOrigin,
+    appsScriptWebhookUrl: extraOptions?.appsScriptWebhookUrl,
     includeFrameAncestors: false,
   });
   const metaTag = `<meta http-equiv="Content-Security-Policy" content="${escapeHtml(policy)}">`;
   return stripped.replace(/<\/head>/i, () => `    ${metaTag}\n  </head>`);
 }
+
 

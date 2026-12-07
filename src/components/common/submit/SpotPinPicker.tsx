@@ -23,6 +23,7 @@ import {
   extractCoordsFromMapsUrl,
   extractFirstUrlFromText,
   getSubmitApiUrl,
+  getSubmitRequestTimeoutMs,
   isStaticDeployWithoutApi,
   normalizeLocationFields,
   parseAndFormatCoordinates,
@@ -382,7 +383,7 @@ export function SpotPinPicker({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: cleaned }),
-        signal: createTimeoutSignal(8000),
+        signal: createTimeoutSignal(getSubmitRequestTimeoutMs(8_000, 35_000)),
       });
       const json = (await resp.json().catch(() => ({}))) as {
         ok?: boolean;
