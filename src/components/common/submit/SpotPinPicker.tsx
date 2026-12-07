@@ -14,6 +14,7 @@ import {
 import { cn } from "../../../lib/asr-utils";
 import {
   DEFAULT_MAPBOX_SATELLITE_STYLE,
+  ensureMapboxPreconnect,
   getMapboxAccessToken,
   getMapboxGlStyleUrl,
 } from "../../../lib/mapbox";
@@ -118,6 +119,10 @@ export function SpotPinPicker({
   onApplyRef.current = onApplyCoordsAndGeocode;
 
   const parsedCoords = useMemo(() => parseAndFormatCoordinates(coordsInput), [coordsInput]);
+
+  useEffect(() => {
+    ensureMapboxPreconnect();
+  }, []);
 
   // Auto-collapse manual City/State/Country boxes ONLY when a fresh pin/GPS/search cleanly auto-fills them
   useEffect(() => {

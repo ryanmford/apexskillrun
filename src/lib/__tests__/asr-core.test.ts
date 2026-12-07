@@ -23,10 +23,19 @@ import {
   normalizeSocialUrl,
   pruneOrphanedDividers,
   matchesPlayerIdentity,
+  extractUtmParams,
+  appendStoredUtms,
 } from "../asr-utils";
 import { parseSafeDate, validateMinimumFeedIntegrity, calculateWofStats } from "../asr-data";
 import { computeAllState } from "../asr-data-compute";
 import { getInspectorDataForPath } from "../../hooks/useDerivedData";
+import { resolveInitialRouteKeys } from "../route-preload";
+import {
+  buildPlayerStoryCardSummary,
+  buildChallengeStoryCardSummary,
+  computeTierBreakdownFromScores,
+  resolveProtectedFirstSender,
+} from "../asr-story-card";
 
 describe("ASR Scoring, Rating & Upgrade Threshold Math", () => {
   it("computes Top-10 rating mean and upgrade threshold when player has < 10 challenges", () => {
@@ -280,6 +289,35 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
     expect(buildSisterAppUrl(CONFIG.LINKS.HQ, { theme: "dark" })).toBe(
       "https://apexmovement.co?theme=dark",
     );
+    expect(
+      buildSisterAppUrl("https://apexmovement.co/coach#apply", { theme: "dark" }),
+    ).toBe("https://apexmovement.co/coach?theme=dark#apply");
+    expect(
+      buildSisterAppUrl(CONFIG.LINKS.HQ, { path: "/coach#curriculum", theme: "light" }),
+    ).toBe("https://apexmovement.co/coach?theme=light#curriculum");
+
+    const extracted = extractUtmParams(
+      "?utm_source=instagram&utm_medium=story&utm_campaign=spring26&ignored=1",
+    );
+    expect(extracted).toEqual({
+      utm_source: "instagram",
+      utm_medium: "story",
+      utm_campaign: "spring26",
+    });
+    expect(
+      appendStoredUtms("https://apexmovement.co/coach?theme=dark#apply", extracted),
+    ).toBe(
+      "https://apexmovement.co/coach?theme=dark&utm_source=instagram&utm_medium=story&utm_campaign=spring26#apply",
+    );
+    // Explicit UTM on link is never overwritten by stored session UTM
+    expect(
+      appendStoredUtms(
+        "https://apexmovement.co/coach?utm_source=apexskillrun#apply",
+        extracted,
+      ),
+    ).toBe(
+      "https://apexmovement.co/coach?utm_source=apexskillrun&utm_medium=story&utm_campaign=spring26#apply",
+    );
   });
 
   it("enforces repository hygiene against leaked AI Studio scratch screenshots", () => {
@@ -323,6 +361,29 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
       "pwa-maskable-512x512.png",
     ]) {
       expect(fs.existsSync(path.join(repoRoot, "public", iconFile))).toBe(true);
+    }
+
+    for (const mp4Base of [
+      "hero-clip-0060",
+      "hero-clip-2066",
+      "hero-clip-7801",
+      "jason-bergeron-UMC-1",
+      "olof-wood-tac-stride-plyo-stick",
+    ]) {
+      const mp4Path = path.join(repoRoot, "public", `${mp4Base}.mp4`);
+      expect(fs.existsSync(mp4Path)).toBe(true);
+      expect(fs.statSync(mp4Path).size).toBeLessThan(1_200_000);
+    }
+
+    for (const fontFile of [
+      "inter-latin-wght-normal.woff2",
+      "inter-latin-ext-wght-normal.woff2",
+      "space-grotesk-latin-wght-normal.woff2",
+      "space-grotesk-latin-ext-wght-normal.woff2",
+      "jetbrains-mono-latin-wght-normal.woff2",
+      "jetbrains-mono-latin-ext-wght-normal.woff2",
+    ]) {
+      expect(fs.existsSync(path.join(repoRoot, "public", "fonts", fontFile))).toBe(true);
     }
   });
 
@@ -562,5 +623,71 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
       { name: "Carl" },
     ]);
     expect(kept).toHaveLength(3);
+  });
+
+  it("preloads paired background + inspector chunks and formats 9:16 story cards cleanly", () => {
+    expect(resolveInitialRouteKeys("/")).toEqual(["home"]);
+    expect(resolveInitialRouteKeys("/challenges/evry-1")).toEqual([
+      "challenges",
+      "inspector",
+    ]);
+    expect(resolveInitialRouteKeys("/players/olof-wood")).toEqual([
+      "rankings",
+      "inspector",
+    ]);
+
+    const tiers = computeTierBreakdownFromScores([92, 80, 74, 55, 32, 12]);
+    expect(tiers).toEqual({ apex: 2, hard: 1, solid: 1, core: 1, entry: 1 });
+
+    const playerCard = buildPlayerStoryCardSummary({
+      name: "Olof Wood",
+      slug: "olof-wood",
+      division: "all-time",
+      rank: 1,
+      rating: 84.5,
+      pts: 620,
+      sends: 14,
+      challenges: 14,
+      firstSends: 5,
+      tierCounts: tiers,
+    });
+    expect(playerCard.heroPrimaryValue).toBe("84.50");
+    expect(playerCard.heroSecondaryValue).toBe("#1");
+    expect(playerCard.kpis.find((k) => k.label === "POINTS")?.value).toBe("620.00");
+    expect(playerCard.kpis.find((k) => k.label === "CHALLENGES")?.value).toBe("14");
+    expect(playerCard.isCommercialFree).toBe(true);
+    expect(playerCard.canonicalUrl).toBe("apexskillrun.com/players/olof-wood");
+
+    const challengeCard = buildChallengeStoryCardSummary({
+      name: "UMC 1",
+      slug: "umc-1",
+      division: "all-time",
+      lvl: 82,
+      lengthM: 18.4,
+      elevationM: 3,
+      sends: 9,
+      menSends: 7,
+      womenSends: 2,
+      medianSenderRating: 78.25,
+    });
+    expect(challengeCard.lvlLabel).toBe("LVL 82");
+    expect(challengeCard.tierPalette.id).toBe("apex");
+    expect(challengeCard.kpis.find((k) => k.label === "LENGTH")?.value).toBe("18m");
+    expect(challengeCard.kpis.find((k) => k.label === "ELEVATION")?.value).toBe("+3m");
+    expect(challengeCard.kpis.find((k) => k.label === "MEDIAN RATING")?.value).toBe("78.25");
+
+    // First Send Protection: undated legacy send blocks later dated sends from claiming 1st Send
+    expect(
+      resolveProtectedFirstSender([
+        { date: null, athlete: "Legacy" },
+        { date: "2026-04-01", athlete: "Later Player" },
+      ]),
+    ).toBeNull();
+    expect(
+      resolveProtectedFirstSender([
+        { date: "2026-05-10", athlete: "Second" },
+        { date: "2026-03-15", athlete: "Pioneer" },
+      ]),
+    ).toBe("Pioneer");
   });
 });

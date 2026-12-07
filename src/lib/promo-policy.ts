@@ -3,6 +3,7 @@ import {
   buildApwEntityPath,
   buildSisterAppUrl,
   buildSpeedRunEntityPath,
+  getStoredSessionUtms,
 } from "./asr-utils";
 import { computeDistanceKm } from "./geo-utils";
 
@@ -41,7 +42,7 @@ export type PromoId =
   | "setter-cert"
   | "speed-run"
   | "apw"
-  | "scaling-skool"
+  | "coach-mentorship"
   | "apex-denver"
   | "apex-merch"
   | "apex-co";
@@ -167,10 +168,14 @@ export function appendPromoUtm(
   if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) return rawUrl;
   try {
     const parsed = new URL(rawUrl);
+    const stored = getStoredSessionUtms();
     parsed.searchParams.set("utm_source", "apexskillrun");
     parsed.searchParams.set("utm_medium", "promo_footer");
     parsed.searchParams.set("utm_campaign", promoId);
     parsed.searchParams.set("utm_content", scope);
+    if (stored.utm_term && !parsed.searchParams.has("utm_term")) {
+      parsed.searchParams.set("utm_term", stored.utm_term);
+    }
     return parsed.toString();
   } catch {
     return rawUrl;
@@ -285,19 +290,22 @@ export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
     },
     // --- PAID / COMMERCIAL POOL (Strictly blocked on personal player profiles) ---
     {
-      id: "scaling-skool",
+      id: "coach-mentorship",
       tier: "paid",
-      title: "Apex Parkour Scaling Skool",
-      subtitle: "Scale your parkour coaching, training & business",
+      title: "Apex Method Mentorship",
+      subtitle: "Turn parkour craft into coaching systems & income",
       href: appendPromoUtm(
-        buildSisterAppUrl(CONFIG.LINKS.SCALING_SKOOL, { theme }),
-        "scaling-skool",
+        buildSisterAppUrl(CONFIG.LINKS.COACH_MENTORSHIP, {
+          theme,
+          forwardUtms: false,
+        }),
+        "coach-mentorship",
         scope,
       ),
       icon: "trending-up",
       accent: "amber",
       weight: isGymProfile ? 3 : 2,
-      analyticsType: "promo_scaling_skool",
+      analyticsType: "promo_coach_mentorship",
     },
     {
       id: "apex-denver",

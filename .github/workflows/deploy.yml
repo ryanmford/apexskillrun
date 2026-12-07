@@ -34,14 +34,9 @@ jobs:
         run: npm run typecheck && npm run lint && npm test
       - name: Ensure self-hosted hero videos
         run: |
-          for file in jason-bergeron-UMC-1.mp4 olof-wood-tac-stride-plyo-stick.mp4; do
+          for file in hero-clip-0060.mp4 hero-clip-2066.mp4 hero-clip-7801.mp4 jason-bergeron-UMC-1.mp4 olof-wood-tac-stride-plyo-stick.mp4; do
             if [ ! -s "public/$file" ]; then
-              curl -fsSL --retry 3 --retry-delay 2 "https://raw.githubusercontent.com/ryanmford/apexskillrun-old/main/public/$file" -o "public/$file" || echo "Warning: failed to fetch $file; client fallback will be used"
-            fi
-          done
-          for file in hero-clip-0060.mp4 hero-clip-2066.mp4 hero-clip-7801.mp4; do
-            if [ ! -s "public/$file" ]; then
-              echo "Warning: local hero clip public/$file is missing or empty; poster fallback will be used"
+              echo "Warning: local hero clip public/$file is missing or empty; poster/remote fallback will be used"
             fi
           done
       - name: Restore Mapbox OG backdrop cache

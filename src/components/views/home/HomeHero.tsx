@@ -11,8 +11,6 @@ interface HeroVideoAsset {
   poster: string;
 }
 
-const LOCAL_HERO_COUNT = 3;
-
 const ALL_HERO_VIDEOS: HeroVideoAsset[] = [
   {
     src: "/hero-clip-0060.mp4",
@@ -27,11 +25,15 @@ const ALL_HERO_VIDEOS: HeroVideoAsset[] = [
     poster: "/posters/hero-clip-7801.webp",
   },
   {
-    src: "https://raw.githubusercontent.com/ryanmford/apexskillrun-old/main/public/jason-bergeron-UMC-1.mp4",
+    src: "/jason-bergeron-UMC-1.mp4",
+    fallbackSrc:
+      "https://raw.githubusercontent.com/ryanmford/apexskillrun-old/main/public/jason-bergeron-UMC-1.mp4",
     poster: "/posters/jason-bergeron-UMC-1.webp",
   },
   {
-    src: "https://raw.githubusercontent.com/ryanmford/apexskillrun-old/main/public/olof-wood-tac-stride-plyo-stick.mp4",
+    src: "/olof-wood-tac-stride-plyo-stick.mp4",
+    fallbackSrc:
+      "https://raw.githubusercontent.com/ryanmford/apexskillrun-old/main/public/olof-wood-tac-stride-plyo-stick.mp4",
     poster: "/posters/olof-wood-tac-stride-plyo-stick.webp",
   },
 ];
@@ -82,10 +84,18 @@ function getNextWorkingIndex(
   return workingEntries[(pos + 1) % workingEntries.length].index;
 }
 
+function isSaveDataEnabled(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const conn = (
+    navigator as Navigator & { connection?: { saveData?: boolean } }
+  ).connection;
+  return Boolean(conn?.saveData);
+}
+
 function pickInitialHeroIndex(): number {
   const key = "asr_skill_hero_video_index";
-  // Cold session defaults to same-origin local MP4s for zero-latency range streaming
-  let nextIndex = Math.floor(Math.random() * LOCAL_HERO_COUNT);
+  // Cold session deterministically starts on clip 0 to match preloaded LCP poster
+  let nextIndex = 0;
   try {
     const saved = sessionStorage.getItem(key);
     if (saved !== null) {
@@ -125,6 +135,7 @@ export const HomeHero = React.memo(
         ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
         : false,
     );
+    const [saveData] = React.useState(isSaveDataEnabled);
 
     const [slotIndices, setSlotIndices] = React.useState<[number, number]>(
       () => {
@@ -498,7 +509,7 @@ export const HomeHero = React.memo(
       (kpiStats?.cities || 0) > 0 &&
       (kpiStats?.challenges || 0) > 0;
 
-    const showVideos = workingEntries.length > 0 && !reducedMotion;
+    const showVideos = workingEntries.length > 0 && !reducedMotion && !saveData;
 
     return (
       <div

@@ -94,7 +94,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
     setActiveIndex(0);
   }, [setIsOpen]);
 
-  useModalBehavior(isOpen, handleClose, dialogRef);
+  useModalBehavior(isOpen, handleClose, dialogRef, { enableBackClose: true });
 
   // Global keyboard shortcuts: Cmd/Ctrl+K and `/`
   useEffect(() => {

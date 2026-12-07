@@ -7,6 +7,7 @@ export interface SeoInjectionOptions {
   ogType?: string;
   noIndex?: boolean;
   jsonLd?: Record<string, unknown> | Record<string, unknown>[] | null;
+  extraHeadTags?: string[];
 }
 
 export function escapeHtml(value: string): string {
@@ -145,6 +146,11 @@ export function injectMetaTags(
       /<script\s+type="application\/ld\+json"[^>]*data-asr-jsonld="true"[^>]*>[\s\S]*?<\/script>/i,
       jsonLdTag,
     );
+  }
+
+  if (opts.extraHeadTags && opts.extraHeadTags.length > 0) {
+    const block = opts.extraHeadTags.map((tag) => `    ${tag}`).join("\n");
+    out = out.replace(/<\/head>/i, () => `${block}\n  </head>`);
   }
 
   return out;

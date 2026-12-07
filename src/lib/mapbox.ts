@@ -118,3 +118,23 @@ export function getMapboxStaticImageUrl(
   const suffix = retina ? "@2x" : "";
   return `https://api.mapbox.com/styles/v1/${og}/static/${lon.toFixed(5)},${lat.toFixed(5)},${zoom},0/${width}x${height}${suffix}?logo=false&attribution=false&access_token=${encodeURIComponent(token)}`;
 }
+
+let mapboxPreconnected = false;
+
+export function ensureMapboxPreconnect(): void {
+  if (mapboxPreconnected || typeof document === "undefined" || !document.head) {
+    return;
+  }
+  mapboxPreconnected = true;
+  for (const href of ["https://api.mapbox.com", "https://events.mapbox.com"]) {
+    if (document.head.querySelector(`link[rel="preconnect"][href="${href}"]`)) {
+      continue;
+    }
+    const link = document.createElement("link");
+    link.rel = "preconnect";
+    link.href = href;
+    link.crossOrigin = "anonymous";
+    document.head.appendChild(link);
+  }
+}
+

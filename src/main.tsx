@@ -2,6 +2,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App.tsx";
+import { primeInitialSnapshotFetch } from "./hooks/useASRData.ts";
+import { preloadRouteChunk, resolveInitialRouteKeys } from "./lib/route-preload.ts";
 import "./index.css";
 import { registerSW } from 'virtual:pwa-register';
 
@@ -47,6 +49,12 @@ if (typeof window !== "undefined") {
       // ignore storage errors
     }
   });
+
+  // Un-waterfall initial lazy route chunks + snapshot network RTT before React mounts
+  for (const key of resolveInitialRouteKeys(window.location.pathname, import.meta.env.BASE_URL)) {
+    preloadRouteChunk(key);
+  }
+  primeInitialSnapshotFetch();
 }
 
 
@@ -57,3 +65,4 @@ createRoot(document.getElementById("root")!).render(
     </BrowserRouter>
   </StrictMode>,
 );
+

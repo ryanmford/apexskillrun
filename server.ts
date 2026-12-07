@@ -1,5 +1,4 @@
 import express from "express";
-import { createServer as createViteServer } from "vite";
 import path from "path";
 import fs from "fs/promises";
 import zlib from "zlib";
@@ -25,6 +24,8 @@ import {
   buildChallengeDetailPayload,
 } from "./src/lib/asr-snapshot.ts";
 import {
+  buildCspPolicy,
+  extractInlineScriptHashes,
   getSafeHostFromHeaders,
   isValidSheetGid,
 } from "./src/lib/server-utils.ts";
@@ -200,61 +201,12 @@ function sendCompressedPayload(
   res.status(200).send(rawBuf);
 }
 
-function extractInlineScriptHashes(html: string): string[] {
-  const hashes: string[] = [];
-  const scriptRegex = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
-  let match: RegExpExecArray | null;
-  while ((match = scriptRegex.exec(html)) !== null) {
-    const attrs = match[1] || "";
-    const body = match[2] || "";
-    if (/\bsrc\s*=/i.test(attrs)) continue;
-    if (/type\s*=\s*["']application\/ld\+json["']/i.test(attrs)) continue;
-    if (!body.trim()) continue;
-    const digest = crypto.createHash("sha256").update(body, "utf8").digest("base64");
-    hashes.push(`'sha256-${digest}'`);
-  }
-  return hashes;
-}
-
 function buildProductionCsp(scriptHashes: string[]): string {
-  const scriptSrc = [
-    "'self'",
-    "'wasm-unsafe-eval'",
-    ...scriptHashes,
-    "https://www.googletagmanager.com",
-  ].join(" ");
-
-  const uploadPublicOrigin = getConfiguredUploadPublicOrigin();
-  const connectSources = [
-    "'self'",
-    "https://api.mapbox.com",
-    "https://events.mapbox.com",
-    "https://*.tiles.mapbox.com",
-    "https://docs.google.com",
-    "https://raw.githubusercontent.com",
-    "https://cdnjs.cloudflare.com",
-    "https://www.google-analytics.com",
-    "https://*.google-analytics.com",
-    "https://*.r2.cloudflarestorage.com",
-    "https://www.googleapis.com",
-    ...(uploadPublicOrigin ? [uploadPublicOrigin] : []),
-  ].join(" ");
-
-  return [
-    "default-src 'self'",
-    `script-src ${scriptSrc}`,
-    "worker-src 'self' blob:",
-    "child-src 'self' blob:",
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://api.mapbox.com",
-    "font-src 'self' data: https://fonts.gstatic.com",
-    "img-src 'self' data: blob: https:",
-    "media-src 'self' blob: https:",
-    `connect-src ${connectSources}`,
-    "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://www.instagram.com https://drive.google.com https://player.vimeo.com",
-    "object-src 'none'",
-    "base-uri 'self'",
-    "form-action 'self'",
-  ].join("; ");
+  return buildCspPolicy({
+    scriptHashes,
+    uploadPublicOrigin: getConfiguredUploadPublicOrigin(),
+    includeFrameAncestors: true,
+  });
 }
 
 
@@ -1374,6 +1326,10 @@ async function startServer() {
         ? "profile"
         : "website";
 
+    const isHomeRoute = req.path === "/" || req.path === "/home";
+    const homeHeroPosterPreload =
+      '<link rel="preload" as="image" href="/posters/hero-clip-0060.webp" type="image/webp" fetchpriority="high">';
+
     return injectMetaTags(html, {
       title: meta.title,
       description: meta.description,
@@ -1382,6 +1338,7 @@ async function startServer() {
       ogType,
       noIndex: Boolean(meta.notFound),
       jsonLd: meta.notFound ? null : buildRouteJsonLd(req.path, baseUrl, meta),
+      extraHeadTags: isHomeRoute ? [homeHeroPosterPreload] : undefined,
     });
   };
 
@@ -1454,6 +1411,7 @@ async function startServer() {
   });
 
   if (!isProd) {
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "custom",
@@ -1562,33 +1520,108 @@ async function startServer() {
         index: false,
         maxAge: "1d",
         setHeaders(res, filePath) {
-          if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+          if (
+            filePath.includes(`${path.sep}assets${path.sep}`) ||
+            filePath.includes(`${path.sep}fonts${path.sep}`)
+          ) {
             res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
           }
         },
       }),
     );
 
+    const MAX_SSR_HTML_CACHE = 256;
+    interface CachedSsrHtmlEntry {
+      statusCode: number;
+      etag: string;
+      raw: Buffer;
+      gzip: Buffer;
+      brotli: Buffer;
+    }
+    const ssrHtmlCache = new Map<string, CachedSsrHtmlEntry>();
+    let ssrHtmlSnapshotTag = "";
+
     app.get("*", async (req, res, next) => {
       if (STATIC_ASSET_REGEX.test(req.path)) {
         return res.status(404).end();
       }
       try {
-        const templateBase =
-          prodIndexHtml ||
-          (await fs.readFile(path.join(distPath, "index.html"), "utf-8"));
         const searchParams = requestQueryToSearchParams(req.query);
-        const meta = await getPageMeta(req.path, searchParams, false);
-        const html = applySsrMeta(templateBase, req, searchParams, meta);
+        const cacheQueryParts: string[] = [];
+        for (const key of ["mode", "eventType", "setter", "country", "city"]) {
+          const val = searchParams.get(key);
+          if (val) cacheQueryParts.push(`${key}=${val}`);
+        }
+        const baseUrl = resolveBaseUrl(req);
+        const cacheKey = `${baseUrl}|${req.path}|${cacheQueryParts.join("&")}`;
 
-        const statusCode = meta.notFound ? 404 : 200;
-        res
-          .status(statusCode)
-          .set({
-            "Content-Type": "text/html; charset=utf-8",
-            "Cache-Control": "public, max-age=60, stale-while-revalidate=300",
-          })
-          .end(html);
+        const currentHealth = getSnapshotHealth();
+        const activeSnapTag = currentHealth.etag || "";
+        if (activeSnapTag && activeSnapTag !== ssrHtmlSnapshotTag) {
+          ssrHtmlCache.clear();
+          ssrHtmlSnapshotTag = activeSnapTag;
+        }
+
+        let cached = activeSnapTag ? ssrHtmlCache.get(cacheKey) : undefined;
+        if (cached) {
+          ssrHtmlCache.delete(cacheKey);
+          ssrHtmlCache.set(cacheKey, cached);
+        } else {
+          const templateBase =
+            prodIndexHtml ||
+            (await fs.readFile(path.join(distPath, "index.html"), "utf-8"));
+          const meta = await getPageMeta(req.path, searchParams, false);
+          const html = applySsrMeta(templateBase, req, searchParams, meta);
+          const statusCode = meta.notFound ? 404 : 200;
+          const raw = Buffer.from(html, "utf-8");
+          const digest = crypto
+            .createHash("sha1")
+            .update(raw)
+            .digest("hex")
+            .slice(0, 16);
+          const etag = `"ssr-${digest}"`;
+          const gzip = zlib.gzipSync(raw, { level: 6 });
+          const brotli = zlib.brotliCompressSync(raw, {
+            params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 },
+          });
+
+          const postHealth = getSnapshotHealth();
+          const postTag = postHealth.etag || "";
+          if (postTag && postTag !== ssrHtmlSnapshotTag) {
+            ssrHtmlCache.clear();
+            ssrHtmlSnapshotTag = postTag;
+          }
+
+          cached = { statusCode, etag, raw, gzip, brotli };
+          if (statusCode === 200 && postTag) {
+            if (ssrHtmlCache.size >= MAX_SSR_HTML_CACHE) {
+              const oldest = ssrHtmlCache.keys().next().value;
+              if (oldest !== undefined) ssrHtmlCache.delete(oldest);
+            }
+            ssrHtmlCache.set(cacheKey, cached);
+          }
+        }
+
+        if (cached.statusCode === 404) {
+          res
+            .status(404)
+            .set({
+              "Content-Type": "text/html; charset=utf-8",
+              "Cache-Control": "no-store",
+            })
+            .end(cached.raw);
+          return;
+        }
+
+        sendCompressedPayload(
+          req,
+          res,
+          cached.raw,
+          "text/html; charset=utf-8",
+          cached.etag,
+          "public, max-age=60, stale-while-revalidate=300",
+          { gzip: cached.gzip, brotli: cached.brotli },
+        );
       } catch (e) {
         next(e);
       }

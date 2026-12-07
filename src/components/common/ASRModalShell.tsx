@@ -61,7 +61,11 @@ export const ASRModalShell = ({
     onClose();
   };
 
-  useModalBehavior(isOpen, handleRequestClose, containerRef, { allowGlobalSearch });
+  useModalBehavior(isOpen, handleRequestClose, containerRef, {
+    allowGlobalSearch,
+    enableBackClose: true,
+    preventDismiss,
+  });
 
   if (!isOpen) return null;
 

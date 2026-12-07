@@ -13,16 +13,26 @@ import {
 import type { ASRDataContext } from "../types";
 
 export let dataWorker: Worker | null = null;
-if (typeof Worker !== "undefined") {
-  dataWorker = new Worker(new URL("../workers/dataWorker", import.meta.url), {
-    type: "module",
-  });
+
+function getDataWorker(): Worker | null {
+  if (dataWorker) return dataWorker;
+  if (typeof Worker !== "undefined") {
+    try {
+      dataWorker = new Worker(new URL("../workers/dataWorker", import.meta.url), {
+        type: "module",
+      });
+    } catch {
+      dataWorker = null;
+    }
+  }
+  return dataWorker;
 }
 
 let latestComputeReqId = 0;
-const STATIC_SNAPSHOT_FRESH_MS = 10 * 60 * 1000;
+const STATIC_SNAPSHOT_FRESH_MS = 95 * 60 * 1000;
 const VISIBILITY_THROTTLE_MS = 90 * 1000;
 const SNAPSHOT_ETAG_KEY = `${CONFIG.SNAPSHOT_KEY}_etag`;
+const ETAG_HINT_STORAGE_KEY = "asr_etag_hint_v1";
 const DETAIL_CACHE_KEY = "asr_entity_detail_cache_v2";
 const MAX_DETAIL_CACHE_ITEMS = 40;
 const PREFETCH_DEBOUNCE_MS = 130;
@@ -50,14 +60,15 @@ async function runComputeInWorker(
   requestId: number,
   timeoutMs = 15000,
 ): Promise<ASRDataContext> {
-  if (dataWorker) {
+  const worker = getDataWorker();
+  if (worker) {
     try {
       const workerResult = await new Promise<ASRDataContext>((resolve, reject) => {
         let settled = false;
         const cleanup = () => {
           clearTimeout(timer);
-          dataWorker?.removeEventListener("message", onMessage);
-          dataWorker?.removeEventListener("error", onError);
+          worker.removeEventListener("message", onMessage);
+          worker.removeEventListener("error", onError);
         };
         const onMessage = (e: MessageEvent) => {
           if (e.data?.requestId !== requestId) return;
@@ -86,9 +97,9 @@ async function runComputeInWorker(
           reject(new Error(`Worker compute timed out after ${timeoutMs}ms`));
         }, timeoutMs);
 
-        dataWorker?.addEventListener("message", onMessage);
-        dataWorker?.addEventListener("error", onError);
-        dataWorker?.postMessage({
+        worker.addEventListener("message", onMessage);
+        worker.addEventListener("error", onError);
+        worker.postMessage({
           type: "PROCESS_AND_COMPUTE",
           requestId,
           payload,
@@ -129,6 +140,109 @@ const prefetchTimers = new Map<string, ReturnType<typeof setTimeout>>();
 let activePrefetchCount = 0;
 let inFlightFullPromote: Promise<boolean> | null = null;
 
+interface PrimedInitialSnapshot {
+  kind: "api-dir" | "api-full" | "static-dir";
+  etagHint: string | null;
+  promise: Promise<Response>;
+}
+
+let primedInitialSnapshot: PrimedInitialSnapshot | null = null;
+
+function readSyncEtagHint(): string | null {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    return localStorage.getItem(ETAG_HINT_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeSyncEtagHint(etag: string | null | undefined): void {
+  if (!etag) return;
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(ETAG_HINT_STORAGE_KEY, etag);
+    }
+  } catch {
+    // ignore quota or privacy mode errors
+  }
+}
+
+function waitForIdleSlot(timeoutMs = 1200): Promise<void> {
+  if (typeof window === "undefined") return Promise.resolve();
+  return new Promise((resolve) => {
+    const win = window as Window & {
+      requestIdleCallback?: (
+        cb: () => void,
+        opts?: { timeout: number },
+      ) => number;
+    };
+    if (typeof win.requestIdleCallback === "function") {
+      win.requestIdleCallback(() => resolve(), { timeout: timeoutMs });
+    } else {
+      window.setTimeout(resolve, 120);
+    }
+  });
+}
+
+/**
+ * Starts the initial snapshot network request in `main.tsx` before React mounts
+ * so network RTT overlaps JS bundle evaluation and IndexedDB cache lookup.
+ */
+export function primeInitialSnapshotFetch(): void {
+  if (
+    typeof window === "undefined" ||
+    typeof fetch !== "function" ||
+    primedInitialSnapshot
+  ) {
+    return;
+  }
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return;
+  }
+  try {
+    if (IS_STATIC_DEPLOY) {
+      const base = getBaseUrl();
+      const promise = fetch(`${base}snapshot-directory.json`, {
+        headers: { Accept: "application/json" },
+        cache: "no-cache",
+      });
+      promise.catch(() => {});
+      primedInitialSnapshot = { kind: "static-dir", etagHint: null, promise };
+    } else {
+      const etagHint = readSyncEtagHint();
+      if (etagHint) {
+        const promise = fetch("/api/snapshot?full=1", {
+          headers: { Accept: "application/json", "If-None-Match": etagHint },
+          cache: "no-cache",
+        });
+        promise.catch(() => {});
+        primedInitialSnapshot = { kind: "api-full", etagHint, promise };
+      } else {
+        const promise = fetch("/api/snapshot", {
+          headers: { Accept: "application/json" },
+          cache: "no-cache",
+        });
+        promise.catch(() => {});
+        primedInitialSnapshot = { kind: "api-dir", etagHint: null, promise };
+      }
+    }
+  } catch {
+    primedInitialSnapshot = null;
+  }
+}
+
+function consumePrimedSnapshot(
+  expectedKind: PrimedInitialSnapshot["kind"],
+): PrimedInitialSnapshot | null {
+  if (!primedInitialSnapshot || primedInitialSnapshot.kind !== expectedKind) {
+    return null;
+  }
+  const entry = primedInitialSnapshot;
+  primedInitialSnapshot = null;
+  return entry;
+}
+
 function rememberPlayerDetail(normKey: string, payload: PlayerDetailPayload) {
   inMemoryPlayerDetails.delete(normKey);
   inMemoryPlayerDetails.set(normKey, payload);
@@ -167,6 +281,7 @@ export async function promoteToFullSnapshot(): Promise<boolean> {
             localforage.setItem(CONFIG.SNAPSHOT_KEY, rawSnap).catch(() => {});
             const newEtag = res.headers.get("etag");
             if (newEtag) {
+              writeSyncEtagHint(newEtag);
               localforage.setItem(SNAPSHOT_ETAG_KEY, newEtag).catch(() => {});
             }
             return true;
@@ -647,10 +762,33 @@ export const useFetchASRData = () => {
         if (!snapshotEndpointUnavailable) {
           try {
             let apiUnavailable = false;
-            if (!restored && isInitialFetch) {
+            let paintedDirThisTurn = false;
+            if (!restored && isInitialFetch && !forceRefresh) {
+              const primedDir = consumePrimedSnapshot("api-dir");
+              const dirRes = primedDir
+                ? await primedDir.promise
+                : await fetch("/api/snapshot", {
+                    headers: { Accept: "application/json" },
+                    cache: "no-cache",
+                  });
+              const dirCt = (dirRes.headers.get("content-type") || "").toLowerCase();
+              if (dirRes.ok && dirCt.includes("application/json")) {
+                const rawDir = (await dirRes.json()) as ASRDataContext;
+                if (rawDir && Array.isArray(rawDir.data) && rawDir.data.length > 0) {
+                  const dirSnap = hydrateSnapshot(rawDir);
+                  setData({ ...dirSnap, snapshotKind: "directory", isLoading: false });
+                  setFetchStatus({ isLoading: false, isSyncing: true, hasError: false });
+                  restored = true;
+                  paintedDirThisTurn = true;
+                }
+              } else if (dirRes.status === 404 || !dirCt.includes("application/json")) {
+                apiUnavailable = true;
+                snapshotEndpointUnavailable = true;
+              }
+            } else if (!restored && isInitialFetch && forceRefresh) {
               const dirRes = await fetch("/api/snapshot", {
                 headers: { Accept: "application/json" },
-                cache: forceRefresh ? "no-store" : "no-cache",
+                cache: "no-store",
               });
               const dirCt = (dirRes.headers.get("content-type") || "").toLowerCase();
               if (dirRes.ok && dirCt.includes("application/json")) {
@@ -660,6 +798,7 @@ export const useFetchASRData = () => {
                   setData({ ...dirSnap, snapshotKind: "directory", isLoading: false });
                   setFetchStatus({ isLoading: false, isSyncing: true, hasError: false });
                   restored = true;
+                  paintedDirThisTurn = true;
                 }
               } else if (dirRes.status === 404 || !dirCt.includes("application/json")) {
                 apiUnavailable = true;
@@ -668,21 +807,35 @@ export const useFetchASRData = () => {
             }
 
             if (!apiUnavailable) {
-              const hasFullInStore = useDataStore.getState().snapshotKind === "full";
-              const savedEtag =
-                !forceRefresh && restored && hasFullInStore
-                  ? ((await localforage.getItem(SNAPSHOT_ETAG_KEY)) as string | null)
-                  : null;
-              const headers: Record<string, string> = {
-                Accept: "application/json",
-              };
-              if (savedEtag) {
-                headers["If-None-Match"] = savedEtag;
+              if (paintedDirThisTurn) {
+                await waitForIdleSlot(1200);
               }
-              const res = await fetch("/api/snapshot?full=1", {
-                headers,
-                cache: forceRefresh ? "no-store" : "no-cache",
-              });
+              const hasFullInStore = useDataStore.getState().snapshotKind === "full";
+              const primedFull =
+                !forceRefresh && isInitialFetch
+                  ? consumePrimedSnapshot("api-full")
+                  : null;
+
+              let res: Response;
+              if (primedFull && restored && hasFullInStore) {
+                res = await primedFull.promise;
+              } else {
+                const savedEtag =
+                  !forceRefresh && restored && hasFullInStore
+                    ? readSyncEtagHint() ||
+                      ((await localforage.getItem(SNAPSHOT_ETAG_KEY)) as string | null)
+                    : null;
+                const headers: Record<string, string> = {
+                  Accept: "application/json",
+                };
+                if (savedEtag) {
+                  headers["If-None-Match"] = savedEtag;
+                }
+                res = await fetch("/api/snapshot?full=1", {
+                  headers,
+                  cache: forceRefresh ? "no-store" : "no-cache",
+                });
+              }
 
               if (res.status === 304 && restored && hasFullInStore) {
                 setFetchStatus({
@@ -691,6 +844,13 @@ export const useFetchASRData = () => {
                   hasError: false,
                 });
                 return;
+              }
+
+              if (res.status === 304 && (!restored || !hasFullInStore)) {
+                res = await fetch("/api/snapshot?full=1", {
+                  headers: { Accept: "application/json" },
+                  cache: "no-cache",
+                });
               }
 
               const ct = (res.headers.get("content-type") || "").toLowerCase();
@@ -708,6 +868,7 @@ export const useFetchASRData = () => {
                   });
                   localforage.setItem(CONFIG.SNAPSHOT_KEY, rawSnap).catch(() => {});
                   if (newEtag) {
+                    writeSyncEtagHint(newEtag);
                     localforage
                       .setItem(SNAPSHOT_ETAG_KEY, newEtag)
                       .catch(() => {});
@@ -732,13 +893,21 @@ export const useFetchASRData = () => {
               isDirFile &&
               (restored || useDataStore.getState().snapshotKind === "full")
             ) {
+              // Discard unused static-dir prime if IndexedDB already restored full state
+              consumePrimedSnapshot("static-dir");
               continue;
             }
             try {
-              const snapRes = await fetch(`${baseUrl}${filename}`, {
-                headers: { Accept: "application/json" },
-                cache: forceRefresh ? "no-store" : "no-cache",
-              });
+              const primedStaticDir =
+                isDirFile && isInitialFetch && !forceRefresh
+                  ? consumePrimedSnapshot("static-dir")
+                  : null;
+              const snapRes = primedStaticDir
+                ? await primedStaticDir.promise
+                : await fetch(`${baseUrl}${filename}`, {
+                    headers: { Accept: "application/json" },
+                    cache: forceRefresh ? "no-store" : "no-cache",
+                  });
               if (!snapRes.ok) continue;
               const ct = (snapRes.headers.get("content-type") || "").toLowerCase();
               if (!ct.includes("application/json")) continue;
@@ -776,13 +945,14 @@ export const useFetchASRData = () => {
                   }
                 }
 
-                // Directory painted fast; continue loop immediately to upgrade to full snapshot.json
+                // Directory painted fast; yield to main thread for first-paint input before upgrading to full snapshot.json
                 if (resolvedKind === "directory") {
                   setFetchStatus({ isLoading: false, isSyncing: true, hasError: false });
+                  await waitForIdleSlot(1200);
                   continue;
                 }
 
-                // Full static snapshot applied; return early if fresh enough, otherwise refresh live sheets in background
+                // Full static snapshot applied; return early if within 95m hourly build window
                 if (
                   !forceRefresh &&
                   prebuiltTs > 0 &&

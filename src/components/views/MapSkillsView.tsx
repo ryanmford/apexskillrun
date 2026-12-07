@@ -67,7 +67,14 @@ function useIsMobileViewport(): boolean {
   return isMobile;
 }
 
-export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" }) => {
+export const MapSkillsView = React.memo(
+  ({
+    theme,
+    isActive = true,
+  }: {
+    theme: "light" | "dark";
+    isActive?: boolean;
+  }) => {
   const isLoading = useDataStore(s => s.isLoading);
   const { navigateToEntity } = useAppNavigation();
   const { isAllTimeContext, eventType } = useURLState();
@@ -76,19 +83,32 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
 
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
+  const lastActiveSearchRef = useRef(location.search);
+  if (isActive) {
+    lastActiveSearchRef.current = location.search;
+  }
+  const activeSearchParams = useMemo(
+    () =>
+      isActive
+        ? searchParams
+        : new URLSearchParams(lastActiveSearchRef.current),
+    [isActive, searchParams],
+  );
   const searchKey = `q_SKILLS`;
-  const search = searchParams.get("q") || searchParams.get(searchKey) || "";
-  const ratingParam = searchParams.get("rating") || searchParams.get("tier") || "all";
-  const rawMinLvl = searchParams.get("minLvl");
+  const search =
+    activeSearchParams.get("q") || activeSearchParams.get(searchKey) || "";
+  const ratingParam =
+    activeSearchParams.get("rating") || activeSearchParams.get("tier") || "all";
+  const rawMinLvl = activeSearchParams.get("minLvl");
   const minLvlParam = useMemo(() => {
     if (!rawMinLvl) return null;
     const parsed = parseInt(rawMinLvl, 10);
     return Number.isFinite(parsed) && parsed >= 1 && parsed <= 100 ? parsed : null;
   }, [rawMinLvl]);
-  const rawSort = searchParams.get("sort");
-  const setterParam = searchParams.get("setter") || "";
-  const countryParam = searchParams.get("country") || "";
-  const cityParam = searchParams.get("city") || "";
+  const rawSort = activeSearchParams.get("sort");
+  const setterParam = activeSearchParams.get("setter") || "";
+  const countryParam = activeSearchParams.get("country") || "";
+  const cityParam = activeSearchParams.get("city") || "";
 
   const [isSidebarOpen, setIsSidebarOpen] = React.useState(true);
   const listRefDesktop = useRef<ASRDataTableRef | null>(null);
@@ -114,9 +134,10 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
   const openSubmitModal = useAppStore(s => s.openSubmitModal);
   const mapViewport = useAppStore(s => s.mapViewport);
 
-  const rawFilterParam = searchParams.get("filter");
-  const rawUnsentShorthand = searchParams.get("unsent");
+  const rawFilterParam = activeSearchParams.get("filter");
+  const rawUnsentShorthand = activeSearchParams.get("unsent");
   React.useEffect(() => {
+    if (!isActive) return;
     if (rawFilterParam === "unsent" || rawFilterParam === "upgrades" || rawFilterParam === "sent") {
       if (mapFilterMode !== rawFilterParam) {
         setMapFilterMode(rawFilterParam);
@@ -128,7 +149,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
     } else if (rawFilterParam === "all" && mapFilterMode !== "all") {
       setMapFilterMode("all");
     }
-  }, [rawFilterParam, rawUnsentShorthand, mapFilterMode, setMapFilterMode]);
+  }, [isActive, rawFilterParam, rawUnsentShorthand, mapFilterMode, setMapFilterMode]);
 
   const handleSetMapFilterMode = React.useCallback(
     (nextMode: "all" | "unsent" | "upgrades" | "sent") => {
@@ -168,9 +189,15 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
   const [stackedChallenges, setStackedChallenges] = React.useState<SkillData[]>([]);
 
   React.useEffect(() => {
+    if (!isActive) {
+      setStackedChallenges((prev) => (prev.length > 0 ? [] : prev));
+      setIsNavCompact(false);
+      setIsMapInspectorOpen(false);
+      return;
+    }
     setIsMapInspectorOpen(stackedChallenges.length > 0);
     return () => setIsMapInspectorOpen(false);
-  }, [stackedChallenges.length, setIsMapInspectorOpen]);
+  }, [isActive, stackedChallenges.length, setIsMapInspectorOpen, setIsNavCompact]);
 
   const setterDisplayName = useMemo(() => {
     if (!setterParam) return "";
@@ -323,6 +350,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
 
   const prevSkillSortModeRef = useRef(skillSortMode);
   React.useEffect(() => {
+    if (!isActive) return;
     if (skillSortMode !== prevSkillSortModeRef.current) {
       prevSkillSortModeRef.current = skillSortMode;
       if (skillSortMode === "nearest" && rawSort !== "nearest") {
@@ -343,7 +371,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
         });
       }
     }
-  }, [skillSortMode, rawSort, setSearchParams, location.state]);
+  }, [isActive, skillSortMode, rawSort, setSearchParams, location.state]);
 
   const handleBoundsChange = React.useCallback((next: MapBounds) => {
     setVisibleBounds(prev => {
@@ -770,6 +798,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
   const lastAutoOpenedQueryRef = useRef("");
 
   React.useEffect(() => {
+    if (!isActive) return;
     if (textQuery && textQuery !== lastAutoOpenedQueryRef.current) {
       const activeSkills = searchedData.filter((c: SkillData) => c && !c.isDivider);
       if (activeSkills.length === 1) {
@@ -784,17 +813,21 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
       lastAutoOpenedQueryRef.current = "";
       setActiveSkillId(null);
     }
-  }, [textQuery, searchedData, setActiveSkillId, setSnap]);
+  }, [isActive, textQuery, searchedData, setActiveSkillId, setSnap]);
 
   React.useEffect(() => {
+    if (!isActive) {
+      setActiveSkillId(null);
+    }
     return () => {
       setActiveSkillId(null);
     };
-  }, [setActiveSkillId]);
+  }, [isActive, setActiveSkillId]);
 
   // Auto-fit map bounds when deep-linked with ?setter=, ?country=, or ?city=
   const lastFittedUrlScopeRef = useRef("");
   React.useEffect(() => {
+    if (!isActive) return;
     const scopeKey = `${setterParam}|${countryParam}|${cityParam}`;
     if (!setterParam && !countryParam && !cityParam) {
       lastFittedUrlScopeRef.current = "";
@@ -807,7 +840,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
       mapRef.current?.fitToChallenges?.();
     }, 120);
     return () => window.clearTimeout(timer);
-  }, [setterParam, countryParam, cityParam, isMapReady, searchedData.length]);
+  }, [isActive, setterParam, countryParam, cityParam, isMapReady, searchedData.length]);
 
   // Step 3: Filter to visible map bounds, apply active sort mode, and re-index currentRank (1, 2, 3...)
   const visibleData = useMemo(() => {
@@ -1441,6 +1474,7 @@ export const MapSkillsView = React.memo(({ theme }: { theme: "light" | "dark" })
             totalSkills={validSkillList.length}
             searchQuery={String(effectiveSearch || "").trim()}
             theme={theme}
+            isActive={isActive}
             onSkillClick={handleItemClick}
             onPinClick={handlePinClick}
             onOpenStackedPicker={setStackedChallenges}

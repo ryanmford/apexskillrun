@@ -14,6 +14,8 @@ import {
   Bookmark,
   ChevronDown,
   ChevronUp,
+  ImageDown,
+  Loader2,
 } from "lucide-react";
 import {
   cn,
@@ -33,6 +35,10 @@ import {
   normalizeName,
   matchesPlayerIdentity,
 } from "../../lib/asr-utils";
+import {
+  resolveProtectedFirstSender,
+  shareOrDownloadChallengeStoryCard,
+} from "../../lib/asr-story-card";
 import { extractPlayerClearedSkills } from "../../lib/asr-snapshot";
 import {
   loadLocalReceipts,
@@ -660,6 +666,61 @@ export const SkillDetails = React.memo(
       });
     };
 
+    const [storyStatus, setStoryStatus] = useState<"idle" | "busy" | "done">("idle");
+    const storyTimerRef = useRef<number | null>(null);
+
+    useEffect(() => {
+      return () => {
+        if (storyTimerRef.current !== null) {
+          window.clearTimeout(storyTimerRef.current);
+        }
+      };
+    }, []);
+
+    const protectedFirstSender = useMemo(
+      () => resolveProtectedFirstSender(allSkillRuns),
+      [allSkillRuns],
+    );
+
+    const handleExportChallengeStory = async () => {
+      if (storyStatus === "busy") return;
+      setStoryStatus("busy");
+      try {
+        const outcome = await shareOrDownloadChallengeStoryCard({
+          name: cName,
+          slug: slugify(cName) || "challenge",
+          flags: getCombinedFlags(meta),
+          location: formatLocation(meta),
+          division: contentMode,
+          lvl: ratingInt,
+          lengthM: hasLength ? lengthInt : null,
+          elevationM: hasElev ? elevInt : null,
+          type: meta.type || null,
+          textures: meta.textures || null,
+          dateSet: meta.dateSet || null,
+          sends: divisionSendCount,
+          menSends: sortedRecordsM.length,
+          womenSends: sortedRecordsF.length,
+          firstSender: protectedFirstSender,
+          leadSetters: String(meta.leadSetters || meta.setter || "").trim() || null,
+          medianSenderRating: telemetry.medianSenderRating,
+        });
+        if (outcome === "shared" || outcome === "downloaded") {
+          setStoryStatus("done");
+          if (storyTimerRef.current !== null) {
+            window.clearTimeout(storyTimerRef.current);
+          }
+          storyTimerRef.current = window.setTimeout(() => {
+            setStoryStatus("idle");
+          }, 2000);
+        } else {
+          setStoryStatus("idle");
+        }
+      } catch {
+        setStoryStatus("idle");
+      }
+    };
+
     const inlinePreviewMedia = useMemo(() => {
       if (!rulesUrl) return null;
       const raw = rulesUrl.trim();
@@ -900,14 +961,14 @@ export const SkillDetails = React.memo(
                 </div>
               </div>
 
-              {ratingInt > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {ratingInt > 0 ? (
                   <button
                     type="button"
                     onClick={handleFilterMapByTier}
                     title={`Filter map to ${tierCfg.label} challenges`}
                     className={cn(
-                      "min-h-[44px] -my-1 inline-flex items-center gap-1.5 px-3 rounded-full border text-[11px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                      "min-h-[44px] -my-1 inline-flex items-center gap-1.5 px-3 rounded-full border text-[11px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap",
                       isDark ? tierCfg.badgeDarkCls : tierCfg.badgeLightCls,
                     )}
                   >
@@ -918,8 +979,34 @@ export const SkillDetails = React.memo(
                       LVL {ratingInt} · {tierCfg.label}
                     </span>
                   </button>
-                </div>
-              )}
+                ) : (
+                  <span />
+                )}
+                <button
+                  type="button"
+                  onClick={handleExportChallengeStory}
+                  disabled={storyStatus === "busy"}
+                  title="Export 9:16 Challenge Story Card PNG"
+                  aria-label="Export 9:16 Challenge Story Card PNG"
+                  className={cn(
+                    "min-h-[44px] -my-1 px-3 rounded-xl border inline-flex items-center gap-1.5 text-[11px] font-mono font-black uppercase transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap disabled:opacity-60",
+                    storyStatus === "done"
+                      ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-500"
+                      : isDark
+                        ? "bg-zinc-900 border-white/10 text-zinc-300 hover:text-white"
+                        : "bg-zinc-100 border-black/10 text-zinc-700 hover:text-black",
+                  )}
+                >
+                  {storyStatus === "busy" ? (
+                    <Loader2 size={12} className="animate-spin" />
+                  ) : storyStatus === "done" ? (
+                    <Check size={12} />
+                  ) : (
+                    <ImageDown size={12} />
+                  )}
+                  <span>{storyStatus === "done" ? "SAVED" : "STORY"}</span>
+                </button>
+              </div>
             </div>
           }
           extra={

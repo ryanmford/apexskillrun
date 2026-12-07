@@ -37,6 +37,8 @@ import {
   buildSitemapXml,
   normalizeOrigin,
 } from "../src/lib/asr-seo.ts";
+import { injectStaticCspMetaTag } from "../src/lib/server-utils.ts";
+import { getConfiguredUploadPublicOrigin } from "../src/lib/direct-upload.ts";
 import type {
   ASRDataContext,
   PlayerProfile,
@@ -535,27 +537,38 @@ async function main() {
     });
   }
 
-  // Update root index.html with home metadata + WebApp JSON-LD
+  const uploadPublicOrigin = getConfiguredUploadPublicOrigin();
+  const homeHeroPosterPreload =
+    '<link rel="preload" as="image" href="/posters/hero-clip-0060.webp" type="image/webp" fetchpriority="high">';
+
+  // Update root index.html with home metadata + WebApp JSON-LD + static CSP meta
   const homeOgUrl = `${SITE_ORIGIN}/og/home.png`;
   const homeDescription = `Global skill parkour leaderboards, ${totalChallenges} verified challenges, and ${totalPlayers} players across ${totalCountries} countries.`;
-  const rootHtml = injectMetaTags(baseHtml, {
-    title: "Apex Skill Run",
-    description: homeDescription,
-    canonicalUrl: `${SITE_ORIGIN}/`,
-    ogImageUrl: homeOgUrl,
-    jsonLd: webAppJsonLd,
-  });
+  const rootHtml = injectStaticCspMetaTag(
+    injectMetaTags(baseHtml, {
+      title: "Apex Skill Run",
+      description: homeDescription,
+      canonicalUrl: `${SITE_ORIGIN}/`,
+      ogImageUrl: homeOgUrl,
+      jsonLd: webAppJsonLd,
+      extraHeadTags: [homeHeroPosterPreload],
+    }),
+    uploadPublicOrigin,
+  );
   await fs.writeFile(baseHtmlPath, rootHtml, "utf-8");
 
   // GitHub Pages SPA 404 fallback: keep noindex for crawlers, but use neutral OG tags so
   // brand-new players/challenges shared before the next hourly rebuild never cache "Page Not Found".
-  const notFoundHtml = injectMetaTags(baseHtml, {
-    title: "APEX SKILL RUN",
-    description: homeDescription,
-    canonicalUrl: `${SITE_ORIGIN}/`,
-    ogImageUrl: homeOgUrl,
-    noIndex: true,
-  });
+  const notFoundHtml = injectStaticCspMetaTag(
+    injectMetaTags(baseHtml, {
+      title: "APEX SKILL RUN",
+      description: homeDescription,
+      canonicalUrl: `${SITE_ORIGIN}/`,
+      ogImageUrl: homeOgUrl,
+      noIndex: true,
+    }),
+    uploadPublicOrigin,
+  );
   await fs.writeFile(path.join(DIST_DIR, "404.html"), notFoundHtml, "utf-8");
 
   // Render static OG cards & HTML files in a controlled pool
@@ -604,14 +617,18 @@ async function main() {
       console.warn(`[prerender] OG render fallback for ${job.routePath}:`, err);
     }
 
-    const html = injectMetaTags(baseHtml, {
-      title: job.title,
-      description: job.description,
-      canonicalUrl: job.canonicalUrl || `${SITE_ORIGIN}${job.routePath}`,
-      ogImageUrl: ogUrl,
-      ogType: job.ogType || "website",
-      jsonLd: job.jsonLd || webAppJsonLd,
-    });
+    const html = injectStaticCspMetaTag(
+      injectMetaTags(baseHtml, {
+        title: job.title,
+        description: job.description,
+        canonicalUrl: job.canonicalUrl || `${SITE_ORIGIN}${job.routePath}`,
+        ogImageUrl: ogUrl,
+        ogType: job.ogType || "website",
+        jsonLd: job.jsonLd || webAppJsonLd,
+        extraHeadTags: job.routePath === "/home" ? [homeHeroPosterPreload] : undefined,
+      }),
+      uploadPublicOrigin,
+    );
 
     // Write canonical directory index (/players/franco-noviello/index.html)
     // plus any legacy alias paths (/players/franconoviello/index.html) sharing the same canonical URL & OG card

@@ -35,7 +35,7 @@ export const StackedSpotPicker = React.memo(
       if (!isOpen) setSortMode("lvl_desc");
     }, [isOpen]);
 
-    useModalBehavior(isOpen, onClose, containerRef);
+    useModalBehavior(isOpen, onClose, containerRef, { enableBackClose: true });
 
     const { handleProps } = useSwipeSheet({
       sheetRef: containerRef,

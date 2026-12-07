@@ -25,6 +25,262 @@ const RegionDetails = React.lazy(() =>
   import("./RegionDetails").then((m) => ({ default: m.RegionDetails })),
 );
 
+const EMPTY_PLAYER_LIST: PlayerProfile[] = [];
+const EMPTY_SKILL_LIST: SkillData[] = [];
+const EMPTY_OBJ = {};
+
+interface PlayerInspectorContainerProps {
+  player: PlayerProfile & Record<string, unknown>;
+  onEntityClick: (type: string, data: Record<string, unknown>) => void;
+  theme: "light" | "dark";
+  initialTab: "sends" | "sets";
+}
+
+const PlayerInspectorContainer = React.memo(
+  ({
+    player,
+    onEntityClick,
+    theme,
+    initialTab,
+  }: PlayerInspectorContainerProps) => {
+    const snapshotKind = useDataStore((s) => s.snapshotKind);
+    const atMet = useDataStore((s) => s.atMet);
+    const cMet = useDataStore((s) => s.cMet);
+    const lbAT = useDataStore((s) => s.lbAT);
+    const skillRunsHistory = useDataStore((s) => s.skillRunsHistory);
+    const masterSkillList = useDataStore((s) => s.masterSkillList);
+    const { setterMet } = useSettersDerived();
+    const { pRaw, playerLB_AT, playerLB_2026 } = useLeaderboards();
+
+    const dataContext = React.useMemo<ASRDataContext>(
+      () =>
+        ({
+          data: EMPTY_PLAYER_LIST,
+          atMet,
+          cMet,
+          lbAT,
+          lbAT_Skills: lbAT,
+          playerLB_AT,
+          playerLB_2026,
+          setterMet,
+          pRaw,
+          skillRunsHistory,
+          masterSkillList,
+          isDirectoryOnly: snapshotKind === "directory",
+        }) as ASRDataContext,
+      [
+        atMet,
+        cMet,
+        lbAT,
+        playerLB_AT,
+        playerLB_2026,
+        setterMet,
+        pRaw,
+        skillRunsHistory,
+        masterSkillList,
+        snapshotKind,
+      ],
+    );
+
+    return (
+      <PlayerDetails
+        player={player}
+        dataContext={dataContext}
+        onEntityClick={onEntityClick}
+        theme={theme}
+        initialTab={initialTab}
+      />
+    );
+  },
+);
+
+interface ChallengeInspectorContainerProps {
+  challenge: SkillData & Record<string, unknown>;
+  onEntityClick: (type: string, data: Record<string, unknown>) => void;
+  theme: "light" | "dark";
+}
+
+const ChallengeInspectorContainer = React.memo(
+  ({ challenge, onEntityClick, theme }: ChallengeInspectorContainerProps) => {
+    const snapshotKind = useDataStore((s) => s.snapshotKind);
+    const cMet = useDataStore((s) => s.cMet);
+    const atMet = useDataStore((s) => s.atMet);
+    const atPerfs = useDataStore((s) => s.atPerfs);
+    const season26Perfs = useDataStore((s) => s.season26Perfs);
+    const pRaw = React.useMemo(
+      () => ({ "all-time": atPerfs, "2026": season26Perfs }),
+      [atPerfs, season26Perfs],
+    );
+    const skillRunsHistory = useDataStore((s) => s.skillRunsHistory);
+    const skillRecords_M_AT = useDataStore((s) => s.skillRecords_M_AT);
+    const skillRecords_F_AT = useDataStore((s) => s.skillRecords_F_AT);
+    const skillRecords_M_2026 = useDataStore((s) => s.skillRecords_M_2026);
+    const skillRecords_F_2026 = useDataStore((s) => s.skillRecords_F_2026);
+    const { setterMet } = useSettersDerived();
+
+    const dataContext = React.useMemo<ASRDataContext>(
+      () =>
+        ({
+          data: EMPTY_PLAYER_LIST,
+          masterSkillList: EMPTY_SKILL_LIST,
+          cMet,
+          atMet,
+          pRaw,
+          setterMet,
+          skillRunsHistory,
+          skillRecords_M_AT,
+          skillRecords_F_AT,
+          skillRecords_M_2026,
+          skillRecords_F_2026,
+          isDirectoryOnly: snapshotKind === "directory",
+        }) as ASRDataContext,
+      [
+        cMet,
+        atMet,
+        pRaw,
+        setterMet,
+        skillRunsHistory,
+        skillRecords_M_AT,
+        skillRecords_F_AT,
+        skillRecords_M_2026,
+        skillRecords_F_2026,
+        snapshotKind,
+      ],
+    );
+
+    return (
+      <SkillDetails
+        challenge={challenge}
+        dataContext={dataContext}
+        onEntityClick={onEntityClick}
+        theme={theme}
+      />
+    );
+  },
+);
+
+interface TeamInspectorContainerProps {
+  team: TeamProfile & Record<string, unknown>;
+  onEntityClick: (type: string, data: Record<string, unknown>) => void;
+  theme: "light" | "dark";
+  initialMode?: "all-time" | "2026";
+}
+
+const TeamInspectorContainer = React.memo(
+  ({ team, onEntityClick, theme, initialMode }: TeamInspectorContainerProps) => {
+    const isLoading = useDataStore((s) => s.isLoading);
+    const snapshotKind = useDataStore((s) => s.snapshotKind);
+    const dataCore = useDataStore((s) => s.data);
+    const season26Data = useDataStore((s) => s.season26Data);
+    const atMet = useDataStore((s) => s.atMet);
+    const atPerfs = useDataStore((s) => s.atPerfs);
+    const season26Perfs = useDataStore((s) => s.season26Perfs);
+    const pRaw = React.useMemo(
+      () => ({ "all-time": atPerfs, "2026": season26Perfs }),
+      [atPerfs, season26Perfs],
+    );
+    const teamsAggregated = useDataStore((s) => s.teamsAggregated);
+    const { settersWithImpact, setterMet } = useSettersDerived();
+
+    const dataContext = React.useMemo<ASRDataContext>(
+      () =>
+        ({
+          data: dataCore,
+          season26Data,
+          atMet,
+          pRaw,
+          teamsAggregated,
+          settersWithImpact,
+          setterMet,
+          masterSkillList: EMPTY_SKILL_LIST,
+          cMet: EMPTY_OBJ,
+          isLoading,
+          isDirectoryOnly: snapshotKind === "directory",
+        }) as ASRDataContext,
+      [
+        dataCore,
+        season26Data,
+        atMet,
+        pRaw,
+        teamsAggregated,
+        settersWithImpact,
+        setterMet,
+        isLoading,
+        snapshotKind,
+      ],
+    );
+
+    return (
+      <TeamDetails
+        team={team}
+        dataContext={dataContext}
+        onEntityClick={onEntityClick}
+        theme={theme}
+        initialMode={initialMode}
+      />
+    );
+  },
+);
+
+interface RegionInspectorContainerProps {
+  region: { name?: string; flag?: string; [key: string]: unknown };
+  onEntityClick: (type: string, data: Record<string, unknown>) => void;
+  theme: "light" | "dark";
+}
+
+const RegionInspectorContainer = React.memo(
+  ({ region, onEntityClick, theme }: RegionInspectorContainerProps) => {
+    const snapshotKind = useDataStore((s) => s.snapshotKind);
+    const dataCore = useDataStore((s) => s.data);
+    const season26Data = useDataStore((s) => s.season26Data);
+    const atMet = useDataStore((s) => s.atMet);
+    const masterSkillList = useDataStore((s) => s.masterSkillList);
+    const skillRecords_M_AT = useDataStore((s) => s.skillRecords_M_AT);
+    const skillRecords_F_AT = useDataStore((s) => s.skillRecords_F_AT);
+    const skillRecords_M_2026 = useDataStore((s) => s.skillRecords_M_2026);
+    const skillRecords_F_2026 = useDataStore((s) => s.skillRecords_F_2026);
+    const { setterMet } = useSettersDerived();
+
+    const dataContext = React.useMemo<ASRDataContext>(
+      () =>
+        ({
+          data: dataCore,
+          season26Data,
+          atMet,
+          setterMet,
+          masterSkillList,
+          skillRecords_M_AT,
+          skillRecords_F_AT,
+          skillRecords_M_2026,
+          skillRecords_F_2026,
+          cMet: EMPTY_OBJ,
+          isDirectoryOnly: snapshotKind === "directory",
+        }) as ASRDataContext,
+      [
+        dataCore,
+        season26Data,
+        atMet,
+        setterMet,
+        masterSkillList,
+        skillRecords_M_AT,
+        skillRecords_F_AT,
+        skillRecords_M_2026,
+        skillRecords_F_2026,
+        snapshotKind,
+      ],
+    );
+
+    return (
+      <RegionDetails
+        region={region}
+        dataContext={dataContext}
+        onEntityClick={onEntityClick}
+        theme={theme}
+      />
+    );
+  },
+);
+
 interface InspectorBodyProps {
   type: string;
   data?: Record<string, unknown>;
@@ -49,113 +305,17 @@ export const InspectorBody = React.memo(
     isNotFound,
     requestedId,
   }: InspectorBodyProps) => {
-    const isLoading = useDataStore((s) => s.isLoading);
-    const snapshotKind = useDataStore((s) => s.snapshotKind);
-    const dataCore = useDataStore((s) => s.data);
-    const atPerfs = useDataStore((s) => s.atPerfs);
-    const opPerfs = useDataStore((s) => s.opPerfs);
-    const season26Perfs = useDataStore((s) => s.season26Perfs);
-    const atMet = useDataStore((s) => s.atMet);
-    const openData = useDataStore((s) => s.openData);
-    const cMet = useDataStore((s) => s.cMet);
-    const atRawBest = useDataStore((s) => s.atRawBest);
-    const opRawBest = useDataStore((s) => s.opRawBest);
-    const lbAT = useDataStore((s) => s.lbAT);
-    const lbOpen = useDataStore((s) => s.lbOpen);
-    const lbSeason26 = useDataStore((s) => s.lbSeason26);
-    const teamsAggregated = useDataStore((s) => s.teamsAggregated);
-    const skillRunsHistory = useDataStore((s) => s.skillRunsHistory);
-    const masterSkillList = useDataStore((s) => s.masterSkillList);
-
-    const skillRecords_M_AT = useDataStore((s) => s.skillRecords_M_AT);
-    const skillRecords_F_AT = useDataStore((s) => s.skillRecords_F_AT);
-    const skillRecords_M_OP = useDataStore((s) => s.skillRecords_M_OP);
-    const skillRecords_F_OP = useDataStore((s) => s.skillRecords_F_OP);
-    const skillRecords_M_2026 = useDataStore((s) => s.skillRecords_M_2026);
-    const skillRecords_F_2026 = useDataStore((s) => s.skillRecords_F_2026);
-
-    const { settersWithImpact, setterMet } = useSettersDerived();
-    const { pRaw, playerLB_AT, playerLB_OP, playerLB_2026 } = useLeaderboards();
-    const season26Data = useDataStore((s) => s.season26Data);
-
-    const dataContext = React.useMemo<ASRDataContext>(
-      () => ({
-        data: dataCore,
-        atPerfs,
-        opPerfs,
-        season26Perfs,
-        atMet,
-        openData,
-        cMet,
-        lbAT,
-        lbOpen,
-        lbSeason26,
-        playerLB_AT,
-        playerLB_OP,
-        playerLB_2026,
-        season26Data,
-        setterMet,
-        pRaw,
-        settersWithImpact,
-        atRawBest,
-        opRawBest,
-        lbAT_Skills: lbAT,
-        lbOP_Skills: lbOpen,
-        teamsAggregated,
-        skillRunsHistory,
-        masterSkillList,
-        skillRecords_M_AT,
-        skillRecords_F_AT,
-        skillRecords_M_OP,
-        skillRecords_F_OP,
-        skillRecords_M_2026,
-        skillRecords_F_2026,
-        isDirectoryOnly: snapshotKind === "directory",
-      }),
-      [
-        dataCore,
-        atPerfs,
-        opPerfs,
-        season26Perfs,
-        atMet,
-        openData,
-        cMet,
-        playerLB_AT,
-        playerLB_OP,
-        playerLB_2026,
-        season26Data,
-        setterMet,
-        pRaw,
-        settersWithImpact,
-        atRawBest,
-        opRawBest,
-        lbAT,
-        lbOpen,
-        lbSeason26,
-        teamsAggregated,
-        skillRunsHistory,
-        masterSkillList,
-        skillRecords_M_AT,
-        skillRecords_F_AT,
-        skillRecords_M_OP,
-        skillRecords_F_OP,
-        skillRecords_M_2026,
-        skillRecords_F_2026,
-        snapshotKind,
-      ],
+    const isHydrating = useDataStore(
+      (s) =>
+        s.isLoading &&
+        (!s.data || s.data.length === 0) &&
+        (!s.masterSkillList || s.masterSkillList.length === 0),
     );
 
     const finalData = (data || item || {}) as Record<string, unknown>;
     const rawMode = initialMode || options?.initialMode;
     const finalMode: "all-time" | "2026" | undefined =
-      rawMode === "all-time" || rawMode === "2026"
-        ? rawMode
-        : undefined;
-
-    const isHydrating =
-      isLoading &&
-      (!dataCore || dataCore.length === 0) &&
-      (!masterSkillList || masterSkillList.length === 0);
+      rawMode === "all-time" || rawMode === "2026" ? rawMode : undefined;
 
     if (isHydrating) {
       return <DetailsSkeleton />;
@@ -201,9 +361,8 @@ export const InspectorBody = React.memo(
     switch (type) {
       case "player":
         content = (
-          <PlayerDetails
+          <PlayerInspectorContainer
             player={finalData as unknown as PlayerProfile & Record<string, unknown>}
-            dataContext={dataContext}
             onEntityClick={onEntityClick}
             theme={theme}
             initialTab="sends"
@@ -212,9 +371,8 @@ export const InspectorBody = React.memo(
         break;
       case "setter":
         content = (
-          <PlayerDetails
+          <PlayerInspectorContainer
             player={finalData as unknown as PlayerProfile & Record<string, unknown>}
-            dataContext={dataContext}
             onEntityClick={onEntityClick}
             theme={theme}
             initialTab="sets"
@@ -223,9 +381,8 @@ export const InspectorBody = React.memo(
         break;
       case "challenge":
         content = (
-          <SkillDetails
+          <ChallengeInspectorContainer
             challenge={finalData as unknown as SkillData & Record<string, unknown>}
-            dataContext={dataContext}
             onEntityClick={onEntityClick}
             theme={theme}
           />
@@ -234,9 +391,8 @@ export const InspectorBody = React.memo(
       case "team":
       case "gym":
         content = (
-          <TeamDetails
+          <TeamInspectorContainer
             team={finalData as unknown as TeamProfile & Record<string, unknown>}
-            dataContext={dataContext}
             onEntityClick={onEntityClick}
             theme={theme}
             initialMode={finalMode}
@@ -245,9 +401,8 @@ export const InspectorBody = React.memo(
         break;
       case "region":
         content = (
-          <RegionDetails
+          <RegionInspectorContainer
             region={finalData as { name?: string; flag?: string; [key: string]: unknown }}
-            dataContext={dataContext}
             onEntityClick={onEntityClick}
             theme={theme}
           />

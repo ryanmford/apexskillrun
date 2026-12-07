@@ -74,15 +74,25 @@ export function RouteScrollRestoration() {
 
     const key = activeLoc.key;
     let isThrottled = false;
+    let pendingTrailing = false;
+    let lastScrollY = window.scrollY;
     let throttleTimer = 0;
 
     const handleScroll = () => {
+      lastScrollY = window.scrollY;
       if (!isThrottled) {
-        safeSetScroll(`scroll-${key}`, window.scrollY.toString());
+        safeSetScroll(`scroll-${key}`, lastScrollY.toString());
         isThrottled = true;
+        pendingTrailing = false;
         throttleTimer = window.setTimeout(() => {
           isThrottled = false;
+          if (pendingTrailing) {
+            pendingTrailing = false;
+            safeSetScroll(`scroll-${key}`, lastScrollY.toString());
+          }
         }, 200);
+      } else {
+        pendingTrailing = true;
       }
     };
 
@@ -90,6 +100,9 @@ export function RouteScrollRestoration() {
     return () => {
       window.removeEventListener("scroll", handleScroll);
       if (throttleTimer) window.clearTimeout(throttleTimer);
+      if (pendingTrailing) {
+        safeSetScroll(`scroll-${key}`, lastScrollY.toString());
+      }
     };
   }, [location]);
 

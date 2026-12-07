@@ -1,5 +1,6 @@
 import React, {
   useEffect,
+  useLayoutEffect,
   useRef,
   useImperativeHandle,
   forwardRef,
@@ -27,7 +28,11 @@ import {
 } from "../hooks/useASRData";
 import { cn, getSkillRating, getSkillTierConfig } from "../lib/asr-utils";
 import { computeDistanceKm } from "../lib/geo-utils";
-import { getMapboxAccessToken, getMapboxGlStyleUrl } from "../lib/mapbox";
+import {
+  ensureMapboxPreconnect,
+  getMapboxAccessToken,
+  getMapboxGlStyleUrl,
+} from "../lib/mapbox";
 import {
   DEFAULT_WORLD_CENTER,
   DEFAULT_WORLD_ZOOM,
@@ -61,6 +66,7 @@ interface ASRMapProps {
   clearedSet?: Set<string>;
   upgradeDeltaMap?: Map<string, number>;
   isSidebarOpen?: boolean;
+  isActive?: boolean;
   className?: string;
 }
 
@@ -130,6 +136,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       clearedSet,
       upgradeDeltaMap,
       isSidebarOpen,
+      isActive = true,
       className,
     },
     ref,
@@ -930,6 +937,22 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         mapRef.current = null;
       };
     }, []);
+
+    // Ensure Mapbox preconnect on mount and sync WebGL canvas dimensions when re-shown from keep-alive
+    useEffect(() => {
+      ensureMapboxPreconnect();
+    }, []);
+
+    useLayoutEffect(() => {
+      if (!isActive) return;
+      setHoverTooltip(null);
+      setClusterTooltip(null);
+      mapRef.current?.resize();
+      const raf = window.requestAnimationFrame(() => {
+        mapRef.current?.resize();
+      });
+      return () => window.cancelAnimationFrame(raf);
+    }, [isActive]);
 
     // Switch style when theme or satellite toggle changes
     useEffect(() => {

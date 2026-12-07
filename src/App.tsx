@@ -79,6 +79,7 @@ import { useAppStore } from "./store/useAppStore";
 import { useDataStore } from "./store/useDataStore";
 import {
   CONFIG,
+  captureSessionUtms,
   cn,
   normalizeName,
   scrollToTopSmooth,
@@ -115,6 +116,7 @@ function getInitialTheme(): "light" | "dark" {
   // 1. Honor cross-app `?theme=light|dark` handoff from Apex Parkour World / Apex Speed Run
   if (typeof window !== "undefined") {
     try {
+      captureSessionUtms(window.location.search);
       const params = new URLSearchParams(window.location.search);
       const urlTheme = params.get("theme");
       if (urlTheme === "light" || urlTheme === "dark") {
@@ -243,6 +245,12 @@ function MainAppContent({
     trackPageview(activeLocation.pathname);
   }, [activeLocation.pathname]);
 
+  useEffect(() => {
+    if (activeLocation.search) {
+      captureSessionUtms(activeLocation.search);
+    }
+  }, [activeLocation.search]);
+
   // Consume PWA Web Share Target params (?share_url= / ?share_text= / ?share_title=)
   useEffect(() => {
     if (!activeLocation.search) return;
@@ -312,6 +320,15 @@ function MainAppContent({
   }, [isChallengeInspectorOpen, setActiveSkillId]);
 
   const view = backgroundLocation.pathname.split("/")[1] || "home";
+
+  const [hasVisitedChallenges, setHasVisitedChallenges] = useState(
+    view === "challenges",
+  );
+  useEffect(() => {
+    if (view === "challenges" && !hasVisitedChallenges) {
+      setHasVisitedChallenges(true);
+    }
+  }, [view, hasVisitedChallenges]);
 
   const [isHeroScrolled, setIsHeroScrolled] = useState(false);
   useEffect(() => {
@@ -459,12 +476,40 @@ function MainAppContent({
         )}
       >
         <div className="flex-1 flex flex-col">
+          {hasVisitedChallenges && (
+            <RouteErrorBoundary resetKey="challenges-keep-alive">
+              <React.Suspense
+                fallback={
+                  view === "challenges" ? (
+                    <div className="flex-1 flex flex-col items-center justify-center min-h-[50vh]">
+                      <div className="w-10 h-10 border-4 border-purple-500 border-t-transparent rounded-full animate-spin opacity-70" />
+                    </div>
+                  ) : null
+                }
+              >
+                <div
+                  aria-hidden={view !== "challenges"}
+                  className={cn(
+                    "flex-1 flex flex-col",
+                    view === "challenges" ? "asr-fade-in" : "hidden",
+                  )}
+                >
+                  <MapSkillsView
+                    theme={theme}
+                    isActive={view === "challenges"}
+                  />
+                </div>
+              </React.Suspense>
+            </RouteErrorBoundary>
+          )}
           <RouteErrorBoundary resetKey={backgroundLocation.pathname}>
             <React.Suspense
               fallback={
-                <div className="flex-1 flex flex-col items-center justify-center min-h-[50vh]">
-                  <div className="w-10 h-10 border-4 border-purple-500 border-t-transparent rounded-full animate-spin opacity-70" />
-                </div>
+                view !== "challenges" ? (
+                  <div className="flex-1 flex flex-col items-center justify-center min-h-[50vh]">
+                    <div className="w-10 h-10 border-4 border-purple-500 border-t-transparent rounded-full animate-spin opacity-70" />
+                  </div>
+                ) : null
               }
             >
               <Routes location={backgroundLocation}>
@@ -526,14 +571,7 @@ function MainAppContent({
                 />
                 <Route path="/home" element={<Navigate to="/" replace />} />
                 <Route path="/map/:id?" element={<LegacyMapRedirect />} />
-                <Route
-                  path="/challenges/:id?"
-                  element={
-                    <div className="flex-1 flex flex-col asr-fade-in">
-                      <MapSkillsView theme={theme} />
-                    </div>
-                  }
-                />
+                <Route path="/challenges/:id?" element={null} />
                 <Route path="/wof" element={<Navigate to="/hof" replace />} />
                 <Route
                   path="/hof"

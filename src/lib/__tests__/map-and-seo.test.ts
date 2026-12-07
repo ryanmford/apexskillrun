@@ -34,6 +34,11 @@ import { isKnownAppRoute, getPageMeta } from "../../meta-injector";
 import { hasMapboxAccessToken, getMapboxStaticImageUrl } from "../mapbox";
 import { matchesRegionTarget } from "../asr-utils";
 import { filterChallengesByLocationAndSetter } from "../asr-snapshot";
+import {
+  extractInlineScriptHashes,
+  buildCspPolicy,
+  injectStaticCspMetaTag,
+} from "../server-utils";
 import type { SkillData } from "../../types";
 
 const makeSkill = (overrides: Partial<SkillData>): SkillData =>
@@ -395,6 +400,27 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     expect(serverSrc).toContain("createSlug(skill?.name");
     expect(serverSrc).toContain("createSlug(setter.name)");
     expect(serverSrc).toContain("createSlug(entity?.name");
+  });
+
+  it("computes SHA-256 inline script hashes for both SSR CSP headers and static meta CSP without frame-ancestors", () => {
+    const html = `<!doctype html><html><head><title>ASR</title><script>window.__BOOT = 1;</script><script type="application/ld+json">{"@type":"WebApplication"}</script></head><body></body></html>`;
+    const hashes = extractInlineScriptHashes(html);
+    expect(hashes).toHaveLength(1);
+    expect(hashes[0]).toMatch(/^'sha256-[A-Za-z0-9+/=]+'$/);
+
+    const headerPolicy = buildCspPolicy({
+      scriptHashes: hashes,
+      includeFrameAncestors: true,
+    });
+    expect(headerPolicy).toContain("frame-ancestors 'self'");
+    expect(headerPolicy).toContain("font-src 'self' data:");
+    expect(headerPolicy).not.toContain("fonts.googleapis.com");
+    expect(headerPolicy).not.toContain("fonts.gstatic.com");
+
+    const withMeta = injectStaticCspMetaTag(html);
+    expect(withMeta).toContain('http-equiv="Content-Security-Policy"');
+    expect(withMeta).toContain(hashes[0].slice(1, -1));
+    expect(withMeta).not.toContain("frame-ancestors");
   });
 });
 

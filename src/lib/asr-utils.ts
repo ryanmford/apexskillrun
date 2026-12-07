@@ -26,6 +26,7 @@ export const CONFIG = {
     APW: "https://ryanmford.github.io/apexparkourworld",
     SPEED_RUN: "https://apexspeedrun.com",
     SKILL_RUN: "https://apexskillrun.com",
+    COACH_MENTORSHIP: "https://apexmovement.co/coach",
     SCALING_SKOOL: "https://apexmovement.co/coach",
     DENVER: "https://apexdenver.com",
     SHOP: "https://shop.apexmovement.com/",
@@ -1504,18 +1505,138 @@ export const resolveVideoEmbed = (url?: string | null): VideoEmbedSpec | null =>
   return null;
 };
 
+export const UTM_STORAGE_KEY = "asr_session_utms_v1";
+
+export const UTM_PARAM_KEYS = [
+  "utm_source",
+  "utm_medium",
+  "utm_campaign",
+  "utm_content",
+  "utm_term",
+] as const;
+
+export type UtmParamKey = (typeof UTM_PARAM_KEYS)[number];
+export type UtmParams = Partial<Record<UtmParamKey, string>>;
+
+export const extractUtmParams = (search: string): UtmParams => {
+  const out: UtmParams = {};
+  if (!search) return out;
+  try {
+    const params = new URLSearchParams(search.startsWith("?") ? search : `?${search}`);
+    for (const key of UTM_PARAM_KEYS) {
+      const val = params.get(key)?.trim();
+      if (val && val.length <= 128) {
+        out[key] = val;
+      }
+    }
+  } catch {
+    // ignore malformed query strings
+  }
+  return out;
+};
+
+export const getStoredSessionUtms = (): UtmParams => {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.sessionStorage?.getItem(UTM_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const out: UtmParams = {};
+    for (const key of UTM_PARAM_KEYS) {
+      const val = parsed?.[key];
+      if (typeof val === "string" && val.trim().length > 0 && val.length <= 128) {
+        out[key] = val.trim();
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+};
+
+export const captureSessionUtms = (explicitSearch?: string): UtmParams => {
+  const stored = getStoredSessionUtms();
+  const search =
+    explicitSearch !== undefined
+      ? explicitSearch
+      : typeof window !== "undefined"
+        ? window.location.search
+        : "";
+  const incoming = extractUtmParams(search);
+  if (Object.keys(incoming).length > 0) {
+    const merged: UtmParams = incoming.utm_source
+      ? { ...incoming }
+      : { ...stored, ...incoming };
+    if (typeof window !== "undefined") {
+      try {
+        window.sessionStorage?.setItem(UTM_STORAGE_KEY, JSON.stringify(merged));
+      } catch {
+        // ignore storage quota / iframe restrictions
+      }
+    }
+    return merged;
+  }
+  return stored;
+};
+
+export const appendStoredUtms = (rawUrl: string, storedOverride?: UtmParams): string => {
+  if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) return rawUrl;
+  const stored = storedOverride ?? getStoredSessionUtms();
+  const entries = UTM_PARAM_KEYS.filter((k) => Boolean(stored[k]));
+  if (entries.length === 0) return rawUrl;
+
+  const hashIdx = rawUrl.indexOf("#");
+  const withoutHash = hashIdx >= 0 ? rawUrl.slice(0, hashIdx) : rawUrl;
+  const hashPart = hashIdx >= 0 ? rawUrl.slice(hashIdx) : "";
+
+  const qIdx = withoutHash.indexOf("?");
+  const basePart = qIdx >= 0 ? withoutHash.slice(0, qIdx) : withoutHash;
+  const queryPart = qIdx >= 0 ? withoutHash.slice(qIdx + 1) : "";
+
+  try {
+    const params = new URLSearchParams(queryPart);
+    for (const key of entries) {
+      const val = stored[key];
+      if (val && !params.has(key)) {
+        params.set(key, val);
+      }
+    }
+    const nextQuery = params.toString();
+    return `${basePart}${nextQuery ? `?${nextQuery}` : ""}${hashPart}`;
+  } catch {
+    return rawUrl;
+  }
+};
+
 export const buildSisterAppUrl = (
   baseUrl: string,
-  options?: { path?: string; theme?: "light" | "dark" },
+  options?: { path?: string; theme?: "light" | "dark"; forwardUtms?: boolean },
 ): string => {
-  const trimmedBase = baseUrl.replace(/\/+$/, "");
-  const cleanPath = options?.path ? `/${options.path.replace(/^\/+/, "")}` : "";
-  const url = `${trimmedBase}${cleanPath}`;
+  const baseHashIdx = baseUrl.indexOf("#");
+  const rawBase = baseHashIdx >= 0 ? baseUrl.slice(0, baseHashIdx) : baseUrl;
+  let hashFragment = baseHashIdx >= 0 ? baseUrl.slice(baseHashIdx) : "";
+
+  const trimmedBase = rawBase.replace(/\/+$/, "");
+  let cleanPath = "";
+
+  if (options?.path) {
+    const pathHashIdx = options.path.indexOf("#");
+    const rawPath = pathHashIdx >= 0 ? options.path.slice(0, pathHashIdx) : options.path;
+    if (pathHashIdx >= 0) {
+      hashFragment = options.path.slice(pathHashIdx);
+    }
+    const stripped = rawPath.replace(/^\/+/, "");
+    cleanPath = stripped ? `/${stripped}` : "";
+  }
+
+  let url = `${trimmedBase}${cleanPath}`;
   if (options?.theme) {
     const sep = url.includes("?") ? "&" : "?";
-    return `${url}${sep}theme=${options.theme}`;
+    url = `${url}${sep}theme=${options.theme}`;
   }
-  return url;
+
+  const combined = `${url}${hashFragment}`;
+  return options?.forwardUtms === false ? combined : appendStoredUtms(combined);
 };
 
 export const getSearchShortcutLabel = (): string => {

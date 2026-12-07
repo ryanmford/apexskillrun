@@ -1,8 +1,10 @@
+import { ensureMapboxPreconnect } from "./mapbox";
 import { prefetchSubmitCapabilities } from "./submission-utils";
 
 /**
  * Speculative route-chunk preloader triggered on pointerenter/touchstart/focus
- * in desktop and mobile navigation surfaces. Deduplicated per session.
+ * in desktop and mobile navigation surfaces, plus pre-hydration boot in main.tsx.
+ * Deduplicated per session.
  */
 const preloaded = new Set<string>();
 
@@ -20,6 +22,52 @@ const ROUTE_LOADERS: Record<string, () => Promise<unknown>> = {
   inspector: () => import("../components/inspector/InspectorBody"),
 };
 
+/**
+ * Maps an initial browser pathname to its primary lazy route chunk key
+ * (plus optional `inspector` chunk when deep-linking directly to an entity).
+ */
+export function resolveInitialRouteKeys(
+  pathname: string,
+  baseUrl: string = "/",
+): string[] {
+  const cleanBase = (baseUrl || "/").replace(/\/+$/, "");
+  let rel = String(pathname || "/");
+  if (cleanBase && cleanBase !== "/" && rel.startsWith(cleanBase)) {
+    rel = rel.slice(cleanBase.length) || "/";
+  }
+  const parts = rel.replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
+  const first = (parts[0] || "").toLowerCase();
+
+  if (!first || first === "home") {
+    return ["home"];
+  }
+  if (first === "challenges" || first === "map") {
+    return parts.length >= 2 ? ["challenges", "inspector"] : ["challenges"];
+  }
+  if (first === "hof" || first === "wof") {
+    return ["hof"];
+  }
+  if (
+    first === "rankings" ||
+    first === "players" ||
+    first === "setters" ||
+    first === "gyms" ||
+    first === "teams" ||
+    first === "regions"
+  ) {
+    const isEntityDeepLink = first !== "rankings" && parts.length >= 2;
+    return isEntityDeepLink ? ["rankings", "inspector"] : ["rankings"];
+  }
+  return [];
+}
+
+export function resolveInitialRouteKey(
+  pathname: string,
+  baseUrl: string = "/",
+): string | null {
+  return resolveInitialRouteKeys(pathname, baseUrl)[0] ?? null;
+}
+
 export function preloadRouteChunk(routeId: string): void {
   const key = String(routeId || "").toLowerCase();
   const normalizedKey =
@@ -29,9 +77,16 @@ export function preloadRouteChunk(routeId: string): void {
     key === "regions" ||
     key === "setters"
       ? "rankings"
-      : key;
+      : key === "map"
+        ? "challenges"
+        : key === "wof"
+          ? "hof"
+          : key;
 
-  if (normalizedKey === "submit") {
+  if (normalizedKey === "challenges") {
+    ensureMapboxPreconnect();
+  } else if (normalizedKey === "submit") {
+    ensureMapboxPreconnect();
     void prefetchSubmitCapabilities();
   }
 
@@ -45,3 +100,4 @@ export function preloadRouteChunk(routeId: string): void {
     preloaded.delete(normalizedKey);
   });
 }
+

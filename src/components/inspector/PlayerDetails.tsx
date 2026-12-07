@@ -11,6 +11,9 @@ import {
   Pin,
   Scale,
   Footprints,
+  ImageDown,
+  Loader2,
+  Check,
 } from "lucide-react";
 import {
   cn,
@@ -28,6 +31,10 @@ import {
   fixCountryEntity,
   scrollToTopSmooth,
 } from "../../lib/asr-utils";
+import {
+  computeTierBreakdownFromScores,
+  shareOrDownloadPlayerStoryCard,
+} from "../../lib/asr-story-card";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
 import { fetchPlayerDetail } from "../../hooks/useASRData";
@@ -235,6 +242,17 @@ export const PlayerDetails = React.memo(
       }
     };
 
+    const [storyStatus, setStoryStatus] = useState<"idle" | "busy" | "done">("idle");
+    const storyTimerRef = React.useRef<number | null>(null);
+
+    useEffect(() => {
+      return () => {
+        if (storyTimerRef.current !== null) {
+          window.clearTimeout(storyTimerRef.current);
+        }
+      };
+    }, []);
+
     const assignedShoe = useMemo(() => {
       const rawShoe = vitals.shoe;
       const hasShoe = Boolean(rawShoe && rawShoe !== "-");
@@ -437,6 +455,79 @@ export const PlayerDetails = React.memo(
       ? normalizeSocialUrl("instagram", String(meta.igHandle))
       : null;
 
+    const handleExportStoryCard = async () => {
+      if (storyStatus === "busy") return;
+      setStoryStatus("busy");
+      try {
+        const isSetterFocus = uiTab === "sets" && skillsSet.length > 0;
+        const seenNames = new Set<string>();
+        const uniqueSentItems: Array<{ name: string; lvl: number }> = [];
+        for (const r of rankListRuns as Array<Record<string, unknown>>) {
+          const rawName = String(r.challenge || r.label || r.name || "").trim();
+          if (!rawName) continue;
+          const upper = rawName.toUpperCase();
+          if (seenNames.has(upper)) continue;
+          seenNames.add(upper);
+          uniqueSentItems.push({
+            name: rawName,
+            lvl: Math.round(Number(r.pts ?? r.skillPoints ?? r.points ?? 0)),
+          });
+        }
+        uniqueSentItems.sort((a, b) => b.lvl - a.lvl);
+
+        const setItems = skillsSet.map((s) => ({
+          name: String(s.name || ""),
+          lvl: Math.round(Number(s.pts ?? s.points ?? 0)),
+        }));
+
+        const tierCounts = computeTierBreakdownFromScores(
+          (isSetterFocus ? setItems : uniqueSentItems).map((i) => i.lvl),
+        );
+
+        const genderRaw = String(meta?.gender || player.gender || "").toUpperCase();
+        const genderLabel =
+          genderRaw === "F" ? "WOMEN" : genderRaw === "M" ? "MEN" : undefined;
+
+        const outcome = await shareOrDownloadPlayerStoryCard({
+          name: displayName,
+          slug: pSlug || "player",
+          flags: getCombinedFlags(meta || player),
+          location: formatLocation(meta || player),
+          genderLabel,
+          division: contentMode,
+          focus: isSetterFocus ? "setter" : "player",
+          rank: stats.rank,
+          rating: stats.rating,
+          pts: stats.pts,
+          sends: stats.sends,
+          challenges: stats.challenges,
+          firstSends: stats.firstSends,
+          tierCounts,
+          topItems: (isSetterFocus ? setItems : uniqueSentItems).slice(0, 3),
+          setterLevel,
+          sets: skillsSet.length,
+          leads: setterLeads,
+          assists: setterAssists,
+          impact: setterInfo?.impact || 0,
+          contributionScore: Number(meta?.contributionScore || 0),
+        });
+
+        if (outcome === "shared" || outcome === "downloaded") {
+          setStoryStatus("done");
+          if (storyTimerRef.current !== null) {
+            window.clearTimeout(storyTimerRef.current);
+          }
+          storyTimerRef.current = window.setTimeout(() => {
+            setStoryStatus("idle");
+          }, 2000);
+        } else {
+          setStoryStatus("idle");
+        }
+      } catch {
+        setStoryStatus("idle");
+      }
+    };
+
     return (
       <div
         className={cn(
@@ -463,14 +554,14 @@ export const PlayerDetails = React.memo(
           }
           extra={
             <div className="flex flex-col gap-3">
-              {/* Clean 2-button Pin + Compare row */}
-              <div className="grid grid-cols-2 gap-2">
+              {/* Clean 3-button Pin + Compare + Story row */}
+              <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={handleTogglePin}
                   aria-pressed={isPinned}
                   className={cn(
-                    "min-h-[44px] px-3 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    "min-h-[44px] px-2.5 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap",
                     isPinned
                       ? "bg-purple-600 border-purple-500 text-white"
                       : isDark
@@ -478,7 +569,7 @@ export const PlayerDetails = React.memo(
                         : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200/80",
                   )}
                 >
-                  <Pin size={13} strokeWidth={2.5} />
+                  <Pin size={13} strokeWidth={2.5} className="shrink-0" />
                   <span>{isPinned ? "PINNED" : "PIN"}</span>
                 </button>
                 <button
@@ -488,7 +579,7 @@ export const PlayerDetails = React.memo(
                   }
                   aria-pressed={Boolean(compareParam)}
                   className={cn(
-                    "min-h-[44px] px-3 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    "min-h-[44px] px-2.5 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap",
                     compareParam
                       ? "bg-purple-600 border-purple-500 text-white"
                       : isDark
@@ -496,8 +587,32 @@ export const PlayerDetails = React.memo(
                         : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200/80",
                   )}
                 >
-                  <Scale size={13} strokeWidth={2.5} />
-                  <span>{compareParam ? "CLOSE H2H" : "COMPARE"}</span>
+                  <Scale size={13} strokeWidth={2.5} className="shrink-0" />
+                  <span>{compareParam ? "CLOSE" : "COMPARE"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportStoryCard}
+                  disabled={storyStatus === "busy"}
+                  title="Export 9:16 Story Card PNG"
+                  aria-label="Export 9:16 Story Card PNG"
+                  className={cn(
+                    "min-h-[44px] px-2.5 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap disabled:opacity-60",
+                    storyStatus === "done"
+                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-500"
+                      : isDark
+                        ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
+                        : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200/80",
+                  )}
+                >
+                  {storyStatus === "busy" ? (
+                    <Loader2 size={13} className="animate-spin shrink-0" />
+                  ) : storyStatus === "done" ? (
+                    <Check size={13} strokeWidth={2.6} className="shrink-0" />
+                  ) : (
+                    <ImageDown size={13} strokeWidth={2.4} className="shrink-0" />
+                  )}
+                  <span>{storyStatus === "done" ? "SAVED" : "STORY"}</span>
                 </button>
               </div>
 
