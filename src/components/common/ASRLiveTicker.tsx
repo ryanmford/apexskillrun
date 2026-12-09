@@ -94,6 +94,7 @@ export const ASRLiveTicker = React.memo(
     const cMet = useDataStore((s) => s.cMet) as Record<string, SkillData>;
     const firstSetRef = useRef<HTMLDivElement>(null);
     const [durationSec, setDurationSec] = useState(45);
+    const [isTouchPaused, setIsTouchPaused] = useState(false);
     const [isReducedMotion, setIsReducedMotion] = useState(() =>
       prefersReducedMotion(),
     );
@@ -315,6 +316,9 @@ export const ASRLiveTicker = React.memo(
         role="region"
         aria-label="Recent verified sends"
         className={shellClass}
+        onTouchStart={() => setIsTouchPaused(true)}
+        onTouchEnd={() => setIsTouchPaused(false)}
+        onTouchCancel={() => setIsTouchPaused(false)}
       >
         {/* Viewport-sized edge fade mask (never applied to the wide scrolling track) */}
         <div className="relative z-10 flex-1 min-w-0 h-full overflow-hidden ticker-edge-mask flex items-center">
@@ -323,6 +327,7 @@ export const ASRLiveTicker = React.memo(
             style={
               {
                 "--asr-marquee-duration": `${durationSec}s`,
+                animationPlayState: isTouchPaused ? "paused" : undefined,
               } as React.CSSProperties
             }
           >

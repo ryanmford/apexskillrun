@@ -88,24 +88,45 @@
       })();
     </script>
 
-    <!-- Google tag (gtag.js) -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-B4W7YVST8N"></script>
+    <!-- Google tag (gtag.js) — deferred until post-load idle so critical LCP bandwidth is uncontested -->
     <script>
       window.dataLayer = window.dataLayer || [];
       function gtag(){dataLayer.push(arguments);}
       gtag('js', new Date());
-
       gtag('config', 'G-B4W7YVST8N', { send_page_view: false });
+      (function () {
+        var loaded = false;
+        function loadGtag() {
+          if (loaded) return;
+          loaded = true;
+          var s = document.createElement('script');
+          s.async = true;
+          s.src = 'https://www.googletagmanager.com/gtag/js?id=G-B4W7YVST8N';
+          document.head.appendChild(s);
+        }
+        if (document.readyState === 'complete') {
+          if ('requestIdleCallback' in window) {
+            window.requestIdleCallback(loadGtag, { timeout: 3500 });
+          } else {
+            setTimeout(loadGtag, 1500);
+          }
+        } else {
+          window.addEventListener(
+            'load',
+            function () {
+              if ('requestIdleCallback' in window) {
+                window.requestIdleCallback(loadGtag, { timeout: 3500 });
+              } else {
+                setTimeout(loadGtag, 1500);
+              }
+            },
+            { once: true }
+          );
+        }
+      })();
     </script>
 
-    <!-- Self-hosted subsetted variable fonts (zero external font waterfalls) -->
-    <link
-      rel="preload"
-      href="%BASE_URL%fonts/space-grotesk-latin-wght-normal.woff2"
-      as="font"
-      type="font/woff2"
-      crossorigin
-    />
+    <!-- Self-hosted subsetted variable fonts (critical UI & tabular metric subsets only) -->
     <link
       rel="preload"
       href="%BASE_URL%fonts/inter-latin-wght-normal.woff2"
@@ -120,6 +141,49 @@
       type="font/woff2"
       crossorigin
     />
+
+    <!-- Route-scoped LCP hero poster preload matched to HomeHero session rotation -->
+    <script>
+      (function () {
+        try {
+          var p = (window.location.pathname || "/").replace(/\/+$/, "") || "/";
+          if (p !== "/" && p !== "/home" && p !== "/index.html") return;
+          var slugs = [
+            "hero-clip-0060",
+            "hero-clip-2066",
+            "hero-clip-7801",
+            "jason-bergeron-UMC-1",
+            "olof-wood-tac-stride-plyo-stick"
+          ];
+          var idx = 0;
+          try {
+            var saved = sessionStorage.getItem("asr_skill_hero_video_index");
+            if (saved !== null) {
+              var parsed = parseInt(saved, 10);
+              if (!isNaN(parsed) && parsed >= 0 && parsed < slugs.length) {
+                idx = (parsed + 1) % slugs.length;
+              }
+            }
+          } catch (e) {}
+          var href = "/posters/" + slugs[idx] + ".webp";
+          var existing = document.querySelector("link[data-asr-hero-preload]");
+          if (existing) {
+            if (existing.getAttribute("href") !== href) {
+              existing.setAttribute("href", href);
+            }
+            return;
+          }
+          var link = document.createElement("link");
+          link.rel = "preload";
+          link.as = "image";
+          link.type = "image/webp";
+          link.href = href;
+          link.setAttribute("fetchpriority", "high");
+          link.setAttribute("data-asr-hero-preload", "1");
+          document.head.appendChild(link);
+        } catch (e) {}
+      })();
+    </script>
 
     <!-- Base Structured Data -->
     <script type="application/ld+json" id="asr-jsonld" data-asr-jsonld="true">
@@ -141,7 +205,7 @@
         }
         
         #root:empty::before {
-            content: "SCANNING LIVE STATS";
+            content: "APEX SKILL RUN";
             color: #a855f7;
             font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
             font-weight: 900;

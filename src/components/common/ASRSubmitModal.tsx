@@ -782,13 +782,6 @@ export function ASRSubmitModal() {
     return list.sort((a, b) => a.distKm - b.distKm).slice(0, 3);
   }, [userLocation, masterSkillList]);
 
-  const popularChallenges = useMemo<SkillData[]>(() => {
-    return (masterSkillList || [])
-      .filter((c) => c && !c.isDivider && c.name)
-      .sort((a, b) => (b.totalAllTimeRuns || 0) - (a.totalAllTimeRuns || 0))
-      .slice(0, 3);
-  }, [masterSkillList]);
-
   const matchedChallenges = useMemo<SkillData[]>(() => {
     const q = normalizeForSearch(challengeQuery.trim());
     if (!q) return [];
@@ -2503,7 +2496,6 @@ export function ASRSubmitModal() {
               onAutoMatchChallengeQuery={handleAutoMatchChallengeQuery}
               matchedChallenges={matchedChallenges}
               nearestChallenges={nearestChallenges}
-              popularChallenges={popularChallenges}
               userLocation={userLocation}
               isLocatingNearby={isLocatingNearby}
               nearbyError={nearbyError}

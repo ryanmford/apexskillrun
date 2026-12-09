@@ -1,4 +1,4 @@
-import type { Feature, FeatureCollection, Point, Polygon } from "geojson";
+import type { Feature, FeatureCollection, LineString, Point, Polygon } from "geojson";
 import type { SkillData } from "../../../types";
 import { getSkillRating, getSkillTierConfig } from "../../../lib/asr-utils";
 import { computeDistanceKm } from "../../../lib/geo-utils";
@@ -359,3 +359,94 @@ export function resolveClusterClickCamera(
     zoom: Math.min(16.5, baseTarget),
   };
 }
+
+export interface SessionQueueStopProperties {
+  name: string;
+  stopNumber: number;
+  label: string;
+}
+
+/**
+ * Builds ordered dashed route LineString + numbered stop Point features (1..N)
+ * for the active Session Queue on the map.
+ */
+export function buildSessionQueueGeoJson(
+  queuedNames: string[],
+  challenges: SkillData[],
+): {
+  lineGeoJson: FeatureCollection<LineString>;
+  stopsGeoJson: FeatureCollection<Point, SessionQueueStopProperties>;
+} {
+  if (!Array.isArray(queuedNames) || queuedNames.length === 0) {
+    return {
+      lineGeoJson: { type: "FeatureCollection", features: [] },
+      stopsGeoJson: { type: "FeatureCollection", features: [] },
+    };
+  }
+
+  const byUpper = new Map<string, SkillData>();
+  for (const c of challenges) {
+    if (!c || (c as unknown as { isDivider?: boolean }).isDivider) continue;
+    const key = (c.name || "").toUpperCase();
+    if (key && !byUpper.has(key)) byUpper.set(key, c);
+  }
+
+  const validStops: Array<{ name: string; coords: [number, number] }> = [];
+  for (const rawName of queuedNames) {
+    const upper = String(rawName || "").toUpperCase();
+    const item = byUpper.get(upper);
+    const coords = item?.parsedCoords;
+    if (
+      item &&
+      Array.isArray(coords) &&
+      coords.length === 2 &&
+      Number.isFinite(coords[0]) &&
+      Number.isFinite(coords[1])
+    ) {
+      validStops.push({ name: item.name, coords });
+    }
+  }
+
+  const stopFeatures: Array<Feature<Point, SessionQueueStopProperties>> =
+    validStops.map((stop, idx) => {
+      const stopNumber = idx + 1;
+      return {
+        type: "Feature",
+        geometry: {
+          type: "Point",
+          coordinates: [stop.coords[1], stop.coords[0]],
+        },
+        properties: {
+          name: stop.name,
+          stopNumber,
+          label: String(stopNumber),
+        },
+      };
+    });
+
+  const lineFeatures: Array<Feature<LineString>> =
+    validStops.length >= 2
+      ? [
+          {
+            type: "Feature",
+            geometry: {
+              type: "LineString",
+              coordinates: validStops.map((s) => [s.coords[1], s.coords[0]]),
+            },
+            properties: {},
+          },
+        ]
+      : [];
+
+  return {
+    lineGeoJson: {
+      type: "FeatureCollection",
+      features: lineFeatures,
+    },
+    stopsGeoJson: {
+      type: "FeatureCollection",
+      features: stopFeatures,
+    },
+  };
+}
+

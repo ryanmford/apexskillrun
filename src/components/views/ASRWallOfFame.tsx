@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { ChevronDown, Flame } from "lucide-react";
 import { useDataStore } from "../../store/useDataStore";
 import { useSettersDerived } from "../../hooks/useDerivedData";
@@ -12,12 +13,16 @@ import {
   cn,
   computeActivityStreaks,
   getCombinedFlags,
+  normalizeName,
   scrollToTopSmooth,
 } from "../../lib/asr-utils";
 import { useOnlineStatus } from "../../hooks/useOnlineStatus";
 import { ASRSectionHeading } from "../common/ASRSectionHeading";
 import { ASRRankBadge } from "../ASRListItems";
-import { CompactPromoFooter } from "../common/ASRPrimitives";
+import {
+  CompactPromoFooter,
+  InspectorSegmentedControl,
+} from "../common/ASRPrimitives";
 import { ASREmptyState } from "../common/ASREmptyState";
 import { WallOfFameSkeleton } from "../common/Skeletons";
 
@@ -28,7 +33,11 @@ interface ASRWallOfFameProps {
     options?: Record<string, unknown>,
   ) => void;
   theme: "light" | "dark";
+  embedded?: boolean;
 }
+
+type HofCategory = "top" | "level" | "travel" | "volume" | "all";
+type HofDivision = "ALL" | "M" | "F";
 
 interface HofEntry extends Record<string, unknown> {
   id?: string;
@@ -60,6 +69,57 @@ const HOF_SECTIONS = [
   { l: "MOST SETS", subtitle: "TOTAL SETS", k: "sets" },
 ] as const;
 
+const HOF_CATEGORY_OPTIONS: ReadonlyArray<{ value: HofCategory; label: string }> = [
+  { value: "top", label: "TOP" },
+  { value: "level", label: "LEVEL" },
+  { value: "travel", label: "TRAVEL" },
+  { value: "volume", label: "VOLUME" },
+  { value: "all", label: "ALL" },
+];
+
+const HOF_DIVISION_OPTIONS: ReadonlyArray<{ value: HofDivision; label: string }> = [
+  { value: "ALL", label: "ALL" },
+  { value: "M", label: "MEN" },
+  { value: "F", label: "WOMEN" },
+];
+
+const CATEGORY_SECTION_KEYS: Record<HofCategory, ReadonlyArray<string>> = {
+  top: ["rating", "pts", "firstSends", "countries"],
+  level: ["rating", "pts", "firstSends"],
+  travel: ["countries", "cities"],
+  volume: ["sends", "contributionScore", "impact", "sets"],
+  all: HOF_SECTIONS.map((s) => s.k),
+};
+
+const CATEGORY_ACTIVITY_FLAGS: Record<
+  HofCategory,
+  { showActive: boolean; showConsistent: boolean }
+> = {
+  top: { showActive: false, showConsistent: true },
+  level: { showActive: false, showConsistent: false },
+  travel: { showActive: true, showConsistent: true },
+  volume: { showActive: true, showConsistent: false },
+  all: { showActive: true, showConsistent: true },
+};
+
+function parseHofCategory(raw: string | null): HofCategory {
+  if (
+    raw === "top" ||
+    raw === "level" ||
+    raw === "travel" ||
+    raw === "volume" ||
+    raw === "all"
+  ) {
+    return raw;
+  }
+  return "top";
+}
+
+function parseHofDivision(raw: string | null): HofDivision {
+  if (raw === "M" || raw === "F") return raw;
+  return "ALL";
+}
+
 function formatHofVal(secKey: string, a: HofEntry): string | number {
   if (secKey === "rating") return Number(a.rating || 0).toFixed(2);
   if (secKey === "pts") return Number(a.pts || 0).toFixed(2);
@@ -73,7 +133,7 @@ function formatHofVal(secKey: string, a: HofEntry): string | number {
 }
 
 export const ASRWallOfFame = React.memo(
-  ({ onEntityClick, theme }: ASRWallOfFameProps) => {
+  ({ onEntityClick, theme, embedded = false }: ASRWallOfFameProps) => {
     const data = useDataStore((s) => s.data);
     const atPerfs = useDataStore((s) => s.atPerfs);
     const lbAT = useDataStore((s) => s.lbAT);
@@ -84,8 +144,14 @@ export const ASRWallOfFame = React.memo(
     const isLoading = useDataStore((s) => s.isLoading);
     const isOnline = useOnlineStatus();
     const { settersWithImpact } = useSettersDerived();
+    const [searchParams, setSearchParams] = useSearchParams();
+    const location = useLocation();
+
     const [visibleCounts, setVisibleCounts] = useState<Record<string, number>>({});
     const [activeWindow, setActiveWindow] = useState<"30d" | "year">("30d");
+
+    const hofCat = parseHofCategory(searchParams.get("cat"));
+    const hofDiv = parseHofDivision(searchParams.get("div"));
 
     useEffect(() => {
       if (snapshotKind === "directory" && isOnline) {
@@ -95,30 +161,53 @@ export const ASRWallOfFame = React.memo(
 
     const isFullSnapshot = snapshotKind !== "directory";
 
+    const filteredData = useMemo(() => {
+      if (!data || data.length === 0) return [];
+      if (hofDiv === "ALL") return data;
+      return data.filter((p) => p && !p.isDivider && p.gender === hofDiv);
+    }, [data, hofDiv]);
+
+    const filteredSetters = useMemo(() => {
+      if (!settersWithImpact || settersWithImpact.length === 0) return [];
+      if (hofDiv === "ALL") return settersWithImpact;
+      return settersWithImpact.filter((s) => {
+        if (!s || s.isDivider) return false;
+        const norm = normalizeName(s.name || "");
+        const resolvedGender = atMet?.[norm]?.gender || s.gender;
+        return resolvedGender === hofDiv;
+      });
+    }, [settersWithImpact, atMet, hofDiv]);
+
     const stats = useMemo(() => {
       if (!data || data.length === 0) return null;
       return calculateWofStats(
-        data,
+        filteredData,
         isFullSnapshot ? atPerfs : {},
         lbAT,
         atMet,
-        settersWithImpact,
+        filteredSetters,
         cMet,
       );
-    }, [data, lbAT, atMet, atPerfs, isFullSnapshot, settersWithImpact, cMet]);
+    }, [data, filteredData, lbAT, atMet, atPerfs, isFullSnapshot, filteredSetters, cMet]);
 
     const activityBoards = useMemo(() => {
-      if (!isFullSnapshot || !data || data.length === 0 || !atPerfs) {
-        return { active30d: [] as Array<HofEntry & { value: number }>, activeYear: [] as Array<HofEntry & { value: number }>, consistent: [] as Array<HofEntry & { bestMonthStreak: number; currentMonthStreak: number }> };
+      if (!isFullSnapshot || !filteredData || filteredData.length === 0 || !atPerfs) {
+        return {
+          active30d: [] as Array<HofEntry & { value: number }>,
+          activeYear: [] as Array<HofEntry & { value: number }>,
+          consistent: [] as Array<HofEntry & { bestMonthStreak: number; currentMonthStreak: number }>,
+        };
       }
 
       const seen = new Set<string>();
       const active30d: Array<HofEntry & { value: number }> = [];
       const activeYear: Array<HofEntry & { value: number }> = [];
-      const consistent: Array<HofEntry & { bestMonthStreak: number; currentMonthStreak: number }> = [];
+      const consistent: Array<
+        HofEntry & { bestMonthStreak: number; currentMonthStreak: number }
+      > = [];
       const now = new Date();
 
-      for (const raw of data) {
+      for (const raw of filteredData) {
         const entry = raw as unknown as HofEntry;
         if (!entry || (entry as { isDivider?: boolean }).isDivider) continue;
         const pKey = String(entry.pKey || entry.name || "");
@@ -146,7 +235,10 @@ export const ASRWallOfFame = React.memo(
         }
       }
 
-      const sortByCount = (a: HofEntry & { value: number }, b: HofEntry & { value: number }) =>
+      const sortByCount = (
+        a: HofEntry & { value: number },
+        b: HofEntry & { value: number },
+      ) =>
         b.value - a.value ||
         Number(b.sends || 0) - Number(a.sends || 0) ||
         Number(b.rating || 0) - Number(a.rating || 0) ||
@@ -163,12 +255,84 @@ export const ASRWallOfFame = React.memo(
       );
 
       return { active30d, activeYear, consistent };
-    }, [data, atPerfs, isFullSnapshot]);
+    }, [filteredData, atPerfs, isFullSnapshot]);
 
-    const hasActivityBoards =
-      activityBoards.active30d.length > 0 ||
-      activityBoards.activeYear.length > 0 ||
-      activityBoards.consistent.length > 0;
+    const scrollToSection = React.useCallback((id: string) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+
+      const header = document.querySelector("header");
+      const headerHeight = header ? header.getBoundingClientRect().height : 56;
+      const extraPadding = 16;
+
+      const elementTop =
+        el.getBoundingClientRect().top +
+        (window.pageYOffset ||
+          window.scrollY ||
+          document.documentElement.scrollTop ||
+          0);
+      const targetScrollY = Math.max(0, elementTop - headerHeight - extraPadding);
+
+      scrollToTopSmooth(window, targetScrollY);
+    }, []);
+
+    // Auto-expand category to "all" when deep-linking to a #hof-* board outside the active category
+    useEffect(() => {
+      const rawHash = location.hash?.replace(/^#/, "") || "";
+      if (!rawHash.startsWith("hof-") || rawHash === "hof-top") return;
+
+      const allowedKeys = CATEGORY_SECTION_KEYS[hofCat];
+      const activityFlags = CATEGORY_ACTIVITY_FLAGS[hofCat];
+      const isVisible =
+        (rawHash === "hof-most-active" && activityFlags.showActive) ||
+        (rawHash === "hof-most-consistent" && activityFlags.showConsistent) ||
+        allowedKeys.some((k) => `hof-${k}` === rawHash);
+
+      if (!isVisible && hofCat !== "all") {
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.set("cat", "all");
+            return next;
+          },
+          { replace: true, preventScrollReset: true, state: location.state },
+        );
+        return;
+      }
+
+      const raf = window.requestAnimationFrame(() => {
+        scrollToSection(rawHash);
+      });
+      return () => window.cancelAnimationFrame(raf);
+    }, [location.hash, hofCat, setSearchParams, location.state, scrollToSection]);
+
+    const handleCategoryChange = (nextCat: HofCategory) => {
+      React.startTransition(() => {
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            if (nextCat === "top") next.delete("cat");
+            else next.set("cat", nextCat);
+            return next;
+          },
+          { replace: true, preventScrollReset: true, state: location.state },
+        );
+      });
+    };
+
+    const handleDivisionChange = (nextDiv: HofDivision) => {
+      React.startTransition(() => {
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            if (nextDiv === "ALL") next.delete("div");
+            else next.set("div", nextDiv);
+            return next;
+          },
+          { replace: true, preventScrollReset: true, state: location.state },
+        );
+      });
+    };
 
     if (!stats) {
       if (hasError || !isOnline || !isLoading) {
@@ -191,35 +355,15 @@ export const ASRWallOfFame = React.memo(
       return <WallOfFameSkeleton />;
     }
 
-    const tocItems = [
-      ...HOF_SECTIONS.map((sec) => ({ l: sec.l, id: `hof-${sec.k}` })),
-      ...(hasActivityBoards
-        ? [
-            { l: "MOST ACTIVE", id: "hof-most-active" },
-            { l: "MOST CONSISTENT", id: "hof-most-consistent" },
-          ]
-        : []),
-    ];
-
-    const scrollToSection = (id: string) => {
-      const el = document.getElementById(id);
-      if (!el) return;
-
-      // Dynamically query header height to account for mobile safe areas and PWA notch
-      const header = document.querySelector("header");
-      const headerHeight = header ? header.getBoundingClientRect().height : 105;
-      const extraPadding = 16;
-
-      const elementTop =
-        el.getBoundingClientRect().top +
-        (window.pageYOffset ||
-          window.scrollY ||
-          document.documentElement.scrollTop ||
-          0);
-      const targetScrollY = Math.max(0, elementTop - headerHeight - extraPadding);
-
-      scrollToTopSmooth(window, targetScrollY);
-    };
+    const visibleSections = HOF_SECTIONS.filter((sec) =>
+      CATEGORY_SECTION_KEYS[hofCat].includes(sec.k),
+    );
+    const activityFlags = CATEGORY_ACTIVITY_FLAGS[hofCat];
+    const hasActiveData =
+      activityBoards.active30d.length > 0 || activityBoards.activeYear.length > 0;
+    const hasConsistentData = activityBoards.consistent.length > 0;
+    const showMostActive = activityFlags.showActive && hasActiveData;
+    const showMostConsistent = activityFlags.showConsistent && hasConsistentData;
 
     const cardSurface =
       theme === "dark"
@@ -229,80 +373,64 @@ export const ASRWallOfFame = React.memo(
       theme === "dark" ? "divide-y divide-white/[0.06]" : "divide-y divide-black/[0.06]";
 
     return (
-      <div id="hof-top" className="flex flex-col gap-8 sm:gap-10 pb-32 animate-in fade-in duration-500 w-full max-w-6xl mx-auto">
-        {/* Sticky Mobile Horizontal Quick-Jump Bar */}
-        <nav
-          aria-label="Hall of Fame Quick Jump"
+      <div
+        id="hof-top"
+        className={cn(
+          "flex flex-col gap-6 sm:gap-8 animate-in fade-in duration-300 w-full mx-auto",
+          embedded ? "pb-8 max-w-5xl" : "pb-32 max-w-6xl",
+        )}
+      >
+        {/* Filter Toolbar: Category + Division */}
+        <div
           className={cn(
-            "sm:hidden sticky top-[var(--asr-header-h,56px)] z-20 border-b px-3 py-2 overflow-x-auto no-scrollbar",
-            theme === "dark"
-              ? "bg-zinc-950/95 border-white/[0.08]"
-              : "bg-white/95 border-black/[0.08]",
+            "w-full flex flex-col gap-2.5",
+            embedded ? "px-3 sm:px-4 pt-1" : "px-4 sm:px-6 pt-3",
           )}
         >
-          <div className="flex items-center gap-1.5 w-max">
-            {tocItems.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => scrollToSection(item.id)}
-                className={cn(
-                  "min-h-[32px] px-2.5 py-1 rounded-full border text-[10px] font-black uppercase tracking-wider whitespace-nowrap transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
-                  theme === "dark"
-                    ? "bg-white/[0.04] border-white/10 text-zinc-300 active:bg-purple-500/20 active:text-white"
-                    : "bg-zinc-50 border-black/10 text-zinc-700 active:bg-purple-500/10 active:text-black",
-                )}
-              >
-                {item.l}
-              </button>
-            ))}
-          </div>
-        </nav>
-
-        <div className="px-4 sm:px-6 w-full flex flex-col gap-2.5 sm:gap-3.5">
-          <div className="flex items-center pt-1">
-            <p className="text-[10px] sm:text-[11px] font-bold text-zinc-500/80 dark:text-zinc-500/80 tracking-widest uppercase select-none">
-              * SEND 3+ CHALLENGES TO JOIN THE HOF
-            </p>
-          </div>
-
-          {/* Desktop Table of Contents */}
-          <nav
-            aria-label="Hall of Fame Table of Contents"
-            className={cn(
-              "hidden sm:block p-2.5 sm:p-3 rounded-2xl border transition-colors",
-              theme === "dark"
-                ? "bg-zinc-950/90 border-white/[0.08]"
-                : "bg-white border-black/[0.08]",
-            )}
-          >
-            <div className="flex flex-wrap gap-1.5 sm:gap-2">
-              {tocItems.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => scrollToSection(item.id)}
-                  className={cn(
-                    "px-2.5 sm:px-3 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black uppercase tracking-wider transition-all duration-150 select-none cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
-                    theme === "dark"
-                      ? "bg-white/[0.04] hover:bg-white/[0.08] active:bg-purple-500/20 text-zinc-300 hover:text-white border border-white/5 hover:border-purple-500/40 active:scale-95"
-                      : "bg-zinc-50 hover:bg-zinc-100 active:bg-purple-500/10 text-zinc-700 hover:text-black border border-black/[0.08] hover:border-purple-500/40 active:scale-95",
-                  )}
-                >
-                  {item.l}
-                </button>
-              ))}
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div className="overflow-x-auto no-scrollbar max-w-full">
+              <InspectorSegmentedControl
+                options={HOF_CATEGORY_OPTIONS}
+                value={hofCat}
+                onChange={handleCategoryChange}
+                theme={theme}
+                ariaLabel="Hall of Fame categories"
+                size="sm"
+              />
             </div>
-          </nav>
+
+            <div className="flex items-center justify-between sm:justify-end gap-2">
+              <p className="sm:hidden text-[10px] font-bold text-zinc-500/80 tracking-widest uppercase select-none">
+                * 3+ CHALLENGES TO QUALIFY
+              </p>
+              <InspectorSegmentedControl
+                options={HOF_DIVISION_OPTIONS}
+                value={hofDiv}
+                onChange={handleDivisionChange}
+                theme={theme}
+                ariaLabel="Hall of Fame division"
+                size="sm"
+              />
+            </div>
+          </div>
+
+          <p className="hidden sm:block text-[10px] sm:text-[11px] font-bold text-zinc-500/80 tracking-widest uppercase select-none">
+            * SEND 3+ CHALLENGES TO JOIN THE HOF
+          </p>
         </div>
 
         {/* Leaderboard Grids */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 px-4 sm:px-6">
-          {HOF_SECTIONS.map((sec) => (
+        <div
+          className={cn(
+            "grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6",
+            embedded ? "px-3 sm:px-4" : "px-4 sm:px-6",
+          )}
+        >
+          {visibleSections.map((sec) => (
             <div
               key={sec.k}
               id={`hof-${sec.k}`}
-              className="scroll-mt-[calc(var(--asr-header-h,56px)+3.75rem)] sm:scroll-mt-24 flex flex-col gap-2 sm:gap-3"
+              className="scroll-mt-[calc(var(--asr-header-h,56px)+1rem)] sm:scroll-mt-24 flex flex-col gap-2 sm:gap-3"
             >
               <ASRSectionHeading
                 title={sec.l}
@@ -316,6 +444,14 @@ export const ASRWallOfFame = React.memo(
                     const limit = visibleCounts[sec.k] || 10;
                     const items = (stats.topStats as Record<string, HofEntry[]>)[sec.k] || [];
                     const isSetterBoard = sec.k === "impact" || sec.k === "sets";
+
+                    if (items.length === 0) {
+                      return (
+                        <div className="py-10 px-6 text-center text-xs font-bold uppercase tracking-widest opacity-50">
+                          No qualifying records in this division yet
+                        </div>
+                      );
+                    }
 
                     let currentRank = 1;
                     let prevValKey: string | null = null;
@@ -363,7 +499,7 @@ export const ASRWallOfFame = React.memo(
                                 )
                               }
                               className={cn(
-                                "flex items-center justify-between py-2 sm:py-3.5 px-3.5 sm:px-5 transition-colors duration-150 group relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-inset select-none",
+                                "min-h-[44px] flex items-center justify-between py-2 sm:py-3.5 px-3.5 sm:px-5 transition-colors duration-150 group relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-inset select-none cursor-pointer",
                                 hoverClass,
                                 isFirst && (theme === "dark" ? "bg-white/[0.02]" : "bg-black/[0.02]"),
                               )}
@@ -404,14 +540,13 @@ export const ASRWallOfFame = React.memo(
                           <div className="flex justify-center p-2.5 sm:p-4">
                             <button
                               type="button"
-                              className="group flex flex-col items-center gap-0.5 px-6 py-1.5 sm:py-3 bg-transparent hover:bg-black/5 dark:hover:bg-white/5 active:bg-black/10 dark:active:bg-white/10 active:scale-[0.98] text-[9.5px] sm:text-[10px] font-black tracking-widest uppercase text-zinc-400 hover:text-purple-500 active:text-purple-500 transition-all duration-300 rounded-2xl cursor-pointer"
+                              className="min-h-[44px] group flex flex-col items-center justify-center gap-0.5 px-6 py-1.5 sm:py-3 bg-transparent hover:bg-black/5 dark:hover:bg-white/5 active:bg-black/10 dark:active:bg-white/10 active:scale-[0.98] text-[9.5px] sm:text-[10px] font-black tracking-widest uppercase text-zinc-400 hover:text-purple-500 active:text-purple-500 transition-all duration-300 rounded-2xl cursor-pointer"
                               onClick={() =>
                                 setVisibleCounts((prev) => ({
                                   ...prev,
                                   [sec.k]: limit + 10,
                                 }))
                               }
-                              onTouchStart={() => {}}
                             >
                               <ChevronDown className="w-4 h-4 sm:w-5 sm:h-5 group-hover:translate-y-0.5 transition-transform" />
                               Load More
@@ -425,15 +560,12 @@ export const ASRWallOfFame = React.memo(
               </div>
             </div>
           ))}
-        </div>
 
-        {/* Activity & Consistency Boards */}
-        {hasActivityBoards && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 px-4 sm:px-6">
-            {/* MOST ACTIVE (30D / 2026) */}
+          {/* MOST ACTIVE (30D / YEAR) */}
+          {showMostActive && (
             <div
               id="hof-most-active"
-              className="scroll-mt-[calc(var(--asr-header-h,56px)+3.75rem)] sm:scroll-mt-24 flex flex-col gap-2 sm:gap-3"
+              className="scroll-mt-[calc(var(--asr-header-h,56px)+1rem)] sm:scroll-mt-24 flex flex-col gap-2 sm:gap-3"
             >
               <div className="flex items-end justify-between gap-2 pt-1 pb-0.5">
                 <ASRSectionHeading
@@ -445,37 +577,19 @@ export const ASRWallOfFame = React.memo(
                   }
                   theme={theme}
                 />
-                <div
-                  className={cn(
-                    "flex items-center p-1 rounded-xl border shrink-0",
-                    theme === "dark"
-                      ? "bg-zinc-900/70 border-white/10"
-                      : "bg-zinc-100 border-black/10",
-                  )}
-                >
-                  {(
+                <InspectorSegmentedControl
+                  options={
                     [
-                      { id: "30d", label: "30D" },
-                      { id: "year", label: String(new Date().getFullYear()) },
+                      { value: "30d", label: "30D" },
+                      { value: "year", label: String(new Date().getFullYear()) },
                     ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setActiveWindow(opt.id)}
-                      className={cn(
-                        "min-h-[34px] px-2.5 rounded-lg text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
-                        activeWindow === opt.id
-                          ? "bg-purple-600 text-white"
-                          : theme === "dark"
-                            ? "text-zinc-400 hover:text-white"
-                            : "text-zinc-600 hover:text-zinc-950",
-                      )}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
+                  }
+                  value={activeWindow}
+                  onChange={setActiveWindow}
+                  theme={theme}
+                  ariaLabel="Most active time window"
+                  size="sm"
+                />
               </div>
               <div className={cn("rounded-2xl overflow-hidden", cardSurface)}>
                 <div className={cn("flex flex-col", rowDivide)}>
@@ -527,17 +641,17 @@ export const ASRWallOfFame = React.memo(
                                 onEntityClick("player", a, { initialMode: "all-time" })
                               }
                               className={cn(
-                                "flex items-center justify-between py-2 sm:py-4 px-3.5 sm:px-6 transition-colors duration-150 group relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-inset select-none",
+                                "min-h-[44px] flex items-center justify-between py-2 sm:py-3.5 px-3.5 sm:px-5 transition-colors duration-150 group relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-inset select-none cursor-pointer",
                                 theme === "dark"
                                   ? "hover:bg-purple-500/10"
                                   : "hover:bg-purple-500/5",
                               )}
                             >
-                              <div className="flex items-center gap-2.5 sm:gap-4 min-w-0 flex-1 pr-2">
+                              <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0 flex-1 pr-2">
                                 <ASRRankBadge rank={rank} />
                                 <span
                                   className={cn(
-                                    "text-[12.5px] xs:text-[13.5px] sm:text-[18px] font-black uppercase truncate leading-none transition-colors group-hover:text-purple-500",
+                                    "text-[13px] sm:text-[16px] lg:text-[18px] font-black uppercase truncate leading-none transition-colors group-hover:text-purple-500",
                                     theme === "dark" ? "text-zinc-100" : "text-zinc-900",
                                   )}
                                 >
@@ -546,9 +660,9 @@ export const ASRWallOfFame = React.memo(
                               </div>
                               <span
                                 className={cn(
-                                  "text-[13px] xs:text-[14px] sm:text-[22px] font-mono font-black tracking-tight tabular-nums whitespace-nowrap group-hover:text-purple-500",
+                                  "text-[13px] sm:text-[19px] lg:text-[22px] font-mono font-black tracking-tight tabular-nums whitespace-nowrap group-hover:text-purple-500",
                                   theme === "dark" ? "text-white" : "text-zinc-900",
-                                  isTop3 ? "scale-105" : "",
+                                  isTop3 ? "text-purple-500" : "",
                                 )}
                               >
                                 {Math.round(a.value)}
@@ -560,7 +674,7 @@ export const ASRWallOfFame = React.memo(
                           <div className="flex justify-center p-2.5 sm:p-4">
                             <button
                               type="button"
-                              className="group flex flex-col items-center gap-0.5 px-6 py-1.5 sm:py-3 bg-transparent hover:bg-black/5 dark:hover:bg-white/5 text-[9.5px] sm:text-[10px] font-black tracking-widest uppercase text-zinc-400 hover:text-purple-500 transition-all duration-300 rounded-2xl cursor-pointer"
+                              className="min-h-[44px] group flex flex-col items-center justify-center gap-0.5 px-6 py-1.5 sm:py-3 bg-transparent hover:bg-black/5 dark:hover:bg-white/5 text-[9.5px] sm:text-[10px] font-black tracking-widest uppercase text-zinc-400 hover:text-purple-500 transition-all duration-300 rounded-2xl cursor-pointer"
                               onClick={() =>
                                 setVisibleCounts((prev) => ({
                                   ...prev,
@@ -579,11 +693,13 @@ export const ASRWallOfFame = React.memo(
                 </div>
               </div>
             </div>
+          )}
 
-            {/* MOST CONSISTENT (MONTHLY STREAKS) */}
+          {/* MOST CONSISTENT (MONTHLY STREAKS) */}
+          {showMostConsistent && (
             <div
               id="hof-most-consistent"
-              className="scroll-mt-[calc(var(--asr-header-h,56px)+3.75rem)] sm:scroll-mt-24 flex flex-col gap-2 sm:gap-3"
+              className="scroll-mt-[calc(var(--asr-header-h,56px)+1rem)] sm:scroll-mt-24 flex flex-col gap-2 sm:gap-3"
             >
               <ASRSectionHeading
                 title="MOST CONSISTENT"
@@ -639,18 +755,18 @@ export const ASRWallOfFame = React.memo(
                                 onEntityClick("player", a, { initialMode: "all-time" })
                               }
                               className={cn(
-                                "flex items-center justify-between py-2 sm:py-4 px-3.5 sm:px-6 transition-colors duration-150 group relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-inset select-none",
+                                "min-h-[44px] flex items-center justify-between py-2 sm:py-3.5 px-3.5 sm:px-5 transition-colors duration-150 group relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-inset select-none cursor-pointer",
                                 theme === "dark"
                                   ? "hover:bg-purple-500/10"
                                   : "hover:bg-purple-500/5",
                               )}
                             >
-                              <div className="flex items-center gap-2.5 sm:gap-4 min-w-0 flex-1 pr-2">
+                              <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0 flex-1 pr-2">
                                 <ASRRankBadge rank={rank} />
                                 <div className="flex flex-col text-left min-w-0">
                                   <span
                                     className={cn(
-                                      "text-[12.5px] xs:text-[13.5px] sm:text-[18px] font-black uppercase truncate leading-none transition-colors group-hover:text-purple-500",
+                                      "text-[13px] sm:text-[16px] lg:text-[18px] font-black uppercase truncate leading-none transition-colors group-hover:text-purple-500",
                                       theme === "dark" ? "text-zinc-100" : "text-zinc-900",
                                     )}
                                   >
@@ -666,9 +782,9 @@ export const ASRWallOfFame = React.memo(
                               </div>
                               <span
                                 className={cn(
-                                  "text-[13px] xs:text-[14px] sm:text-[22px] font-mono font-black tracking-tight tabular-nums whitespace-nowrap group-hover:text-purple-500",
+                                  "text-[13px] sm:text-[19px] lg:text-[22px] font-mono font-black tracking-tight tabular-nums whitespace-nowrap group-hover:text-purple-500",
                                   theme === "dark" ? "text-white" : "text-zinc-900",
-                                  isTop3 ? "scale-105" : "",
+                                  isTop3 ? "text-purple-500" : "",
                                 )}
                               >
                                 {Math.round(a.bestMonthStreak)} MO
@@ -680,7 +796,7 @@ export const ASRWallOfFame = React.memo(
                           <div className="flex justify-center p-2.5 sm:p-4">
                             <button
                               type="button"
-                              className="group flex flex-col items-center gap-0.5 px-6 py-1.5 sm:py-3 bg-transparent hover:bg-black/5 dark:hover:bg-white/5 text-[9.5px] sm:text-[10px] font-black tracking-widest uppercase text-zinc-400 hover:text-purple-500 transition-all duration-300 rounded-2xl cursor-pointer"
+                              className="min-h-[44px] group flex flex-col items-center justify-center gap-0.5 px-6 py-1.5 sm:py-3 bg-transparent hover:bg-black/5 dark:hover:bg-white/5 text-[9.5px] sm:text-[10px] font-black tracking-widest uppercase text-zinc-400 hover:text-purple-500 transition-all duration-300 rounded-2xl cursor-pointer"
                               onClick={() =>
                                 setVisibleCounts((prev) => ({
                                   ...prev,
@@ -699,12 +815,31 @@ export const ASRWallOfFame = React.memo(
                 </div>
               </div>
             </div>
+          )}
+        </div>
+
+        {hofCat !== "all" && (
+          <div className={cn("flex justify-center", embedded ? "px-3 sm:px-4" : "px-4 sm:px-6")}>
+            <button
+              type="button"
+              onClick={() => handleCategoryChange("all")}
+              className={cn(
+                "min-h-[44px] px-4 rounded-xl border text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                theme === "dark"
+                  ? "bg-white/[0.03] border-white/10 text-zinc-300 hover:text-white hover:bg-white/[0.07]"
+                  : "bg-zinc-50 border-black/10 text-zinc-700 hover:text-zinc-950 hover:bg-zinc-100",
+              )}
+            >
+              Show All 11 Hall of Fame Boards
+            </button>
           </div>
         )}
 
-        <div className="px-4 sm:px-6 mt-2">
-          <CompactPromoFooter scope="page" entityKey="hof" theme={theme} />
-        </div>
+        {!embedded && (
+          <div className="px-4 sm:px-6 mt-2">
+            <CompactPromoFooter scope="page" entityKey="hof" theme={theme} />
+          </div>
+        )}
       </div>
     );
   },

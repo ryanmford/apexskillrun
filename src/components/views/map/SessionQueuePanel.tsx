@@ -10,7 +10,11 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useSessionQueueStore } from "../../../store/useSessionQueueStore";
+import {
+  MAX_SESSION_QUEUE_ITEMS,
+  useQueueCapToast,
+  useSessionQueueStore,
+} from "../../../store/useSessionQueueStore";
 import { useAppStore } from "../../../store/useAppStore";
 import { simulateMultiSendRating } from "../../inspector/ASRRatingSimulator";
 import {
@@ -55,6 +59,7 @@ export const SessionQueuePanel = React.memo(
     const removeChallenge = useSessionQueueStore((s) => s.removeChallenge);
     const reorderQueue = useSessionQueueStore((s) => s.reorderQueue);
     const clearQueue = useSessionQueueStore((s) => s.clearQueue);
+    const showCapToast = useQueueCapToast();
     const userLocation = useAppStore((s) => s.userLocation);
     const openSubmitModal = useAppStore((s) => s.openSubmitModal);
     const [expanded, setExpanded] = useState(false);
@@ -232,6 +237,20 @@ export const SessionQueuePanel = React.memo(
             {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
           </span>
         </button>
+
+        {showCapToast && (
+          <div
+            role="status"
+            className={cn(
+              "px-3 py-1.5 border-t text-[11px] font-mono font-bold",
+              isDark
+                ? "bg-amber-500/12 border-amber-500/25 text-amber-300"
+                : "bg-amber-50 border-amber-500/25 text-amber-800",
+            )}
+          >
+            Queue full ({MAX_SESSION_QUEUE_ITEMS}/{MAX_SESSION_QUEUE_ITEMS}) — remove a stop first
+          </div>
+        )}
 
         {expanded && (
           <div

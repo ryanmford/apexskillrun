@@ -31,7 +31,7 @@ import { TokenChip } from "./VaultComponents";
 import { TeamProfile, ASRDataContext } from "../../types";
 import { useTeamDetailsData } from "../../hooks/useInspectorFormatting";
 
-type TeamTab = "players" | "setters" | "bio" | "vault";
+type TeamTab = "players" | "setters" | "info";
 type TeamDivision = "all-time" | "2026";
 type TeamPlayerSort = "points" | "sends" | "rating";
 type TeamSetterSort = "impact" | "sets";
@@ -44,8 +44,15 @@ interface TeamDetailsProps {
   initialMode?: "all-time" | "2026";
 }
 
-const TEAM_VALID_TABS = ["players", "athletes", "setters", "vault", "bio"];
+const TEAM_VALID_TABS = ["players", "athletes", "setters", "vault", "bio", "info"];
 const TEAM_VALID_MODES: TeamDivision[] = ["all-time", "2026"];
+
+function normalizeTeamTab(rawTab: string | null): TeamTab {
+  if (!rawTab || !TEAM_VALID_TABS.includes(rawTab)) return "players";
+  if (rawTab === "athletes" || rawTab === "players") return "players";
+  if (rawTab === "setters") return "setters";
+  return "info";
+}
 
 export const TeamDetails = React.memo(
   ({
@@ -60,13 +67,7 @@ export const TeamDetails = React.memo(
     const [searchParams, setSearchParams] = useSearchParams();
     const location = useLocation();
 
-    const urlTab = searchParams.get("tab");
-    const resolvedUrlTab: TeamTab =
-      urlTab && TEAM_VALID_TABS.includes(urlTab)
-        ? urlTab === "athletes"
-          ? "players"
-          : (urlTab as TeamTab)
-        : "players";
+    const resolvedUrlTab = normalizeTeamTab(searchParams.get("tab"));
 
     const [uiTab, setUiTab] = useState<TeamTab>(resolvedUrlTab);
     const [contentTab, setContentTab] = useState<TeamTab>(resolvedUrlTab);
@@ -129,8 +130,26 @@ export const TeamDetails = React.memo(
       team,
       contentMode,
       dataContext,
-      contentTab === "vault",
+      contentTab === "info",
     );
+
+    const isWaitingHydration =
+      isOnline &&
+      Boolean(dataContext.isDirectoryOnly && dataContext.isLoading) &&
+      players.length === 0 &&
+      setters.length === 0;
+
+    // Hide zero-state SETTERS (0) tab and recover gracefully if active
+    useEffect(() => {
+      if (
+        !isWaitingHydration &&
+        setters.length === 0 &&
+        (uiTab === "setters" || contentTab === "setters")
+      ) {
+        setUiTab("players");
+        setContentTab("players");
+      }
+    }, [isWaitingHydration, setters.length, uiTab, contentTab]);
 
     // Canonical ranks computed on default descending metric before applying user sort/direction
     const sortedPlayerTuples = useMemo(() => {
@@ -257,11 +276,16 @@ export const TeamDetails = React.memo(
     const ytRaw = String(tMeta?.youtube || team?.youtube || "").trim();
     const ytHref = normalizeSocialUrl("youtube", ytRaw);
 
-    const isWaitingHydration =
-      isOnline &&
-      Boolean(dataContext.isDirectoryOnly && dataContext.isLoading) &&
-      players.length === 0 &&
-      setters.length === 0;
+    const tabOptions = useMemo(() => {
+      const opts: Array<{ value: TeamTab; label: string }> = [
+        { value: "players", label: `PLAYERS (${players.length})` },
+      ];
+      if (setters.length > 0) {
+        opts.push({ value: "setters", label: `SETTERS (${setters.length})` });
+      }
+      opts.push({ value: "info", label: "INFO" });
+      return opts;
+    }, [players.length, setters.length]);
 
     return (
       <div
@@ -290,66 +314,50 @@ export const TeamDetails = React.memo(
             </div>
           }
           extra={
-            <div className="flex flex-col gap-3">
-              {uiTab === "players" && (
-                <InspectorSegmentedControl
-                  ariaLabel="Division"
-                  theme={theme}
-                  fullWidth
-                  value={uiMode}
-                  onChange={handleModeChange}
-                  options={[
-                    { value: "all-time", label: "ALL-TIME" },
-                    { value: "2026", label: "2026" },
-                  ]}
-                />
-              )}
-
-              {uiTab === "setters" ? (
-                <CompactKpiStrip
-                  theme={theme}
-                  items={[
-                    {
-                      label: "IMPACT",
-                      value: Math.round(Number(setterStats.impact || 0)),
-                    },
-                    {
-                      label: "SETS",
-                      value: Number(setterStats.sets || 0),
-                    },
-                    {
-                      label: "SETTERS",
-                      value: setters.length,
-                    },
-                  ]}
-                />
-              ) : (
-                <CompactKpiStrip
-                  theme={theme}
-                  items={[
-                    {
-                      label: "POINTS",
-                      value: Number(playerStats.points || 0).toFixed(2),
-                    },
-                    {
-                      label: "SENDS",
-                      value: Number(playerStats.sends || 0),
-                    },
-                    {
-                      label: "PLAYERS",
-                      value: players.length,
-                    },
-                  ]}
-                />
-              )}
-            </div>
+            uiTab === "setters" ? (
+              <CompactKpiStrip
+                theme={theme}
+                items={[
+                  {
+                    label: "IMPACT",
+                    value: Math.round(Number(setterStats.impact || 0)),
+                  },
+                  {
+                    label: "SETS",
+                    value: Number(setterStats.sets || 0),
+                  },
+                  {
+                    label: "SETTERS",
+                    value: setters.length,
+                  },
+                ]}
+              />
+            ) : (
+              <CompactKpiStrip
+                theme={theme}
+                items={[
+                  {
+                    label: "POINTS",
+                    value: Number(playerStats.points || 0).toFixed(2),
+                  },
+                  {
+                    label: "SENDS",
+                    value: Number(playerStats.sends || 0),
+                  },
+                  {
+                    label: "PLAYERS",
+                    value: players.length,
+                  },
+                ]}
+              />
+            )
           }
         />
 
         {/* Single sticky tab bar */}
         <div
           className={cn(
-            "sticky top-0 z-40 px-4 py-2.5 border-b transition-colors",
+            "sticky top-0 z-40 px-4 py-2 border-b transition-colors",
             isDark
               ? "bg-[#030303]/95 border-white/[0.08]"
               : "bg-white/95 border-black/[0.08]",
@@ -360,13 +368,9 @@ export const TeamDetails = React.memo(
             ariaLabel="Organization sections"
             theme={theme}
             fullWidth
-            value={uiTab === "vault" ? "bio" : uiTab}
+            value={uiTab === "setters" && setters.length === 0 ? "players" : uiTab}
             onChange={(t) => handleTabChange(t as TeamTab)}
-            options={[
-              { value: "players", label: `PLAYERS (${players.length})` },
-              { value: "setters", label: `SETTERS (${setters.length})` },
-              { value: "bio", label: "BIO" },
-            ]}
+            options={tabOptions}
           />
         </div>
 
@@ -374,9 +378,21 @@ export const TeamDetails = React.memo(
           {contentTab === "players" && (
             <InspectorTabContainer tight>
               <div className="flex items-center justify-between gap-2">
-                <SectionTitle noPadding>VERIFIED PLAYERS</SectionTitle>
+                <InspectorSegmentedControl
+                  ariaLabel="Division"
+                  theme={theme}
+                  tone="subtle"
+                  size="sm"
+                  value={uiMode}
+                  onChange={handleModeChange}
+                  options={[
+                    { value: "all-time", label: "ALL-TIME" },
+                    { value: "2026", label: "2026" },
+                  ]}
+                />
                 <InspectorSortMenu
                   theme={theme}
+                  size="sm"
                   ariaLabel="Sort players"
                   value={playerSort}
                   direction={sortDir}
@@ -439,12 +455,13 @@ export const TeamDetails = React.memo(
             </InspectorTabContainer>
           )}
 
-          {contentTab === "setters" && (
+          {contentTab === "setters" && setters.length > 0 && (
             <InspectorTabContainer tight>
               <div className="flex items-center justify-between gap-2">
                 <SectionTitle noPadding>VERIFIED SETTERS</SectionTitle>
                 <InspectorSortMenu
                   theme={theme}
+                  size="sm"
                   ariaLabel="Sort setters"
                   value={setterSort}
                   direction={sortDir}
@@ -488,7 +505,7 @@ export const TeamDetails = React.memo(
             </InspectorTabContainer>
           )}
 
-          {contentTab === "bio" && (
+          {contentTab === "info" && (
             <InspectorTabContainer tight>
               <div className="flex flex-col gap-2">
                 <SectionTitle>
@@ -554,19 +571,17 @@ export const TeamDetails = React.memo(
                   </div>
                 </div>
               )}
-            </InspectorTabContainer>
-          )}
 
-          {contentTab === "vault" && (
-            <InspectorTabContainer tight className="text-center">
-              <div className="flex flex-col gap-4">
-                <SectionTitle noPadding>BONUSES</SectionTitle>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {vaultItems.tokens.map((token) => (
-                    <TokenChip key={token.id} token={token} theme={theme} />
-                  ))}
+              {vaultItems.tokens.length > 0 && (
+                <div className="flex flex-col gap-2.5">
+                  <SectionTitle>BONUSES</SectionTitle>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-center">
+                    {vaultItems.tokens.map((token) => (
+                      <TokenChip key={token.id} token={token} theme={theme} />
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
             </InspectorTabContainer>
           )}
 

@@ -29,6 +29,7 @@ import {
   computeRatingUpgradeMetrics,
   copyTextWithFallback,
   parseCalendarDate,
+  resolveVideoPosterUrl,
   scrollToTopSmooth,
   slugify,
   buildApwEntityPath,
@@ -52,7 +53,11 @@ import { fetchChallengeDetail } from "../../hooks/useASRData";
 import { useOnlineStatus } from "../../hooks/useOnlineStatus";
 import { useAppStore } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
-import { useSessionQueueStore } from "../../store/useSessionQueueStore";
+import {
+  MAX_SESSION_QUEUE_ITEMS,
+  useQueueCapToast,
+  useSessionQueueStore,
+} from "../../store/useSessionQueueStore";
 import {
   ProfileHeader,
   ASRPatronPill,
@@ -74,6 +79,7 @@ import { SetterDisplay } from "./SetterDisplay";
 import {
   ModalScrollContext,
   ModalHeaderActionsContext,
+  ModalStoryActionContext,
 } from "../common/ASRBaseModal";
 import {
   PlayerProfile,
@@ -86,6 +92,14 @@ type SkillTab = "leaderboards" | "info";
 type SkillDivision = "all-time" | "2026";
 type SkillGender = "M" | "F";
 type SkillSortKey = "date" | "name";
+type ShowcaseVideoId = "first" | "men" | "women" | "demo";
+
+interface ShowcaseVideoSource {
+  id: ShowcaseVideoId;
+  label: string;
+  url: string;
+  caption: string;
+}
 
 const SKILL_VALID_MODES: SkillDivision[] = ["all-time", "2026"];
 
@@ -98,6 +112,57 @@ function resolveInitialGender(urlTab: string | null, urlGender: string | null): 
   if (urlGender === "F" || urlGender === "women" || urlTab === "women") return "F";
   return "M";
 }
+
+const ChallengeVideoStage = React.memo(
+  ({
+    videoUrl,
+    ariaLabel,
+    onPlay,
+  }: {
+    videoUrl: string;
+    ariaLabel: string;
+    onPlay: () => void;
+  }) => {
+    const posterUrl = resolveVideoPosterUrl(videoUrl);
+    const [failedUrl, setFailedUrl] = useState<string | null>(null);
+    const imgFailed = failedUrl === posterUrl;
+
+    return (
+      <button
+        type="button"
+        onClick={onPlay}
+        aria-label={ariaLabel}
+        className="group/vid relative w-full aspect-video rounded-xl overflow-hidden bg-zinc-950 border border-white/[0.08] flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+      >
+        {posterUrl && !imgFailed ? (
+          <img
+            src={posterUrl}
+            alt={ariaLabel}
+            referrerPolicy="no-referrer"
+            loading="lazy"
+            onError={() => setFailedUrl(posterUrl)}
+            className="absolute inset-0 w-full h-full object-cover transition-transform duration-300 group-hover/vid:scale-[1.02]"
+          />
+        ) : (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(168,85,247,0.22),rgba(9,9,11,0.96))]"
+          />
+        )}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-black/25 group-hover/vid:bg-black/15 transition-colors"
+        />
+        <span
+          aria-hidden="true"
+          className="relative z-10 w-14 h-14 rounded-full bg-black/70 group-hover/vid:bg-purple-600 border border-white/25 flex items-center justify-center text-white shadow-2xl transition-all duration-150 group-hover/vid:scale-105 group-active/vid:scale-95"
+        >
+          <Play size={22} className="fill-current ml-0.5" />
+        </span>
+      </button>
+    );
+  },
+);
 
 interface SkillDetailsProps {
   challenge: SkillData;
@@ -143,18 +208,26 @@ export const SkillDetails = React.memo(
     const isQueuedInSession = useSessionQueueStore((s) =>
       cName ? s.queuedNames.includes(cName) : false,
     );
+    const queuedCount = useSessionQueueStore((s) => s.queuedNames.length);
     const toggleSessionChallenge = useSessionQueueStore((s) => s.toggleChallenge);
+    const isQueueCapToastVisible = useQueueCapToast();
 
     const [coordsCopied, setCoordsCopied] = useState(false);
     const [notesExpanded, setNotesExpanded] = useState(false);
     const [sessionToast, setSessionToast] = useState<
       "queued" | "removed" | null
     >(null);
+    const [selectedVideoId, setSelectedVideoId] =
+      useState<ShowcaseVideoId | null>(null);
     const [localReceipts, setLocalReceipts] = useState<LocalSubmissionReceipt[]>(() =>
       loadLocalReceipts(),
     );
     const copyTimerRef = useRef<number | null>(null);
     const sessionTimerRef = useRef<number | null>(null);
+
+    useEffect(() => {
+      setSelectedVideoId(null);
+    }, [cName]);
 
     useEffect(() => {
       const syncReceipts = () => setLocalReceipts(loadLocalReceipts());
@@ -207,6 +280,7 @@ export const SkillDetails = React.memo(
 
     const scrollRef = React.useContext(ModalScrollContext);
     const headerActionsSlot = React.useContext(ModalHeaderActionsContext);
+    const registerStoryAction = React.useContext(ModalStoryActionContext);
     const scrollToTop = () => {
       if (scrollRef?.current && scrollRef.current.scrollTop > 150) {
         scrollToTopSmooth(scrollRef.current);
@@ -326,7 +400,6 @@ export const SkillDetails = React.memo(
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
-          // Always write explicit mode (including "all-time") so it overrides global eventType
           next.set("mode", nextMode);
           return next;
         },
@@ -541,20 +614,89 @@ export const SkillDetails = React.memo(
       ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destinationParam)}`
       : null;
 
-    const firstRunVideoUrl = useMemo(() => {
-      const runsWithVideo = allSkillRuns.filter((r) =>
-        Boolean(r.videoUrl && r.date),
-      );
-      if (runsWithVideo.length === 0) return null;
-      runsWithVideo.sort((a, b) => {
-        const dateA = parseCalendarDate(String(a.date || ""))?.getTime() ?? Infinity;
-        const dateB = parseCalendarDate(String(b.date || ""))?.getTime() ?? Infinity;
-        return dateA - dateB;
-      });
-      return String(runsWithVideo[0].videoUrl || "") || null;
-    }, [allSkillRuns]);
+    const { firstRunVideoUrl, showcaseVideos } = useMemo(() => {
+      const hasLegacyUndated = allSkillRuns.some((r) => !r.date);
+      const datedWithVideo = allSkillRuns
+        .filter((r) => Boolean(r.videoUrl && r.date))
+        .sort((a, b) => {
+          const dateA = parseCalendarDate(String(a.date || ""))?.getTime() ?? Infinity;
+          const dateB = parseCalendarDate(String(b.date || ""))?.getTime() ?? Infinity;
+          return dateA - dateB;
+        });
+
+      const firstVidEntry = datedWithVideo[0] || null;
+      const firstVid = firstVidEntry ? String(firstVidEntry.videoUrl || "") || null : null;
+
+      const menCandidates = [
+        ...datedWithVideo.filter((r) => String(r.gender || "M").toUpperCase() !== "F"),
+        ...allSkillRuns.filter(
+          (r) => !r.date && r.videoUrl && String(r.gender || "M").toUpperCase() !== "F",
+        ),
+      ];
+      const womenCandidates = [
+        ...datedWithVideo.filter((r) => String(r.gender || "").toUpperCase() === "F"),
+        ...allSkillRuns.filter(
+          (r) => !r.date && r.videoUrl && String(r.gender || "").toUpperCase() === "F",
+        ),
+      ];
+
+      const sources: ShowcaseVideoSource[] = [];
+      if (firstVid && firstVidEntry) {
+        const label = hasLegacyUndated ? "EARLIEST VIDEO" : "1ST SEND";
+        const athleteLabel = String(firstVidEntry.athlete || "").trim();
+        const dateLabel = firstVidEntry.date ? String(firstVidEntry.date) : "";
+        sources.push({
+          id: "first",
+          label,
+          url: firstVid,
+          caption: [label, athleteLabel, dateLabel].filter(Boolean).join(" · "),
+        });
+      }
+
+      const topMen = menCandidates[0];
+      if (topMen?.videoUrl && !sources.some((s) => s.url === topMen.videoUrl)) {
+        const athleteLabel = String(topMen.athlete || "").trim();
+        const dateLabel = topMen.date ? String(topMen.date) : "";
+        sources.push({
+          id: "men",
+          label: "MEN'S",
+          url: String(topMen.videoUrl),
+          caption: ["MEN'S SEND", athleteLabel, dateLabel].filter(Boolean).join(" · "),
+        });
+      }
+
+      const topWomen = womenCandidates[0];
+      if (topWomen?.videoUrl && !sources.some((s) => s.url === topWomen.videoUrl)) {
+        const athleteLabel = String(topWomen.athlete || "").trim();
+        const dateLabel = topWomen.date ? String(topWomen.date) : "";
+        sources.push({
+          id: "women",
+          label: "WOMEN'S",
+          url: String(topWomen.videoUrl),
+          caption: ["WOMEN'S SEND", athleteLabel, dateLabel].filter(Boolean).join(" · "),
+        });
+      }
+
+      const officialDemo = meta.demoVideo ? String(meta.demoVideo).trim() : "";
+      if (officialDemo && !sources.some((s) => s.url === officialDemo)) {
+        sources.push({
+          id: "demo",
+          label: sources.length > 0 ? "DEMO" : "OFFICIAL DEMO",
+          url: officialDemo,
+          caption: "OFFICIAL CHALLENGE DEMO",
+        });
+      }
+
+      return { firstRunVideoUrl: firstVid, showcaseVideos: sources };
+    }, [allSkillRuns, meta.demoVideo]);
 
     const rulesUrl = firstRunVideoUrl || meta.demoVideo || null;
+    const activeShowcaseVideo = useMemo(() => {
+      if (showcaseVideos.length === 0) return null;
+      return (
+        showcaseVideos.find((s) => s.id === selectedVideoId) || showcaseVideos[0]
+      );
+    }, [showcaseVideos, selectedVideoId]);
 
     // Empirical Difficulty Calibration & Send Telemetry
     const telemetry = useMemo(() => {
@@ -649,6 +791,10 @@ export const SkillDetails = React.memo(
 
     const handleToggleSessionQueue = () => {
       if (!cName) return;
+      if (!isQueuedInSession && queuedCount >= MAX_SESSION_QUEUE_ITEMS) {
+        toggleSessionChallenge(cName);
+        return;
+      }
       const nextState = isQueuedInSession ? "removed" : "queued";
       toggleSessionChallenge(cName);
       setSessionToast(nextState);
@@ -745,6 +891,19 @@ export const SkillDetails = React.memo(
       }
     };
 
+    const exportChallengeStoryRef = useRef(handleExportChallengeStory);
+    exportChallengeStoryRef.current = handleExportChallengeStory;
+
+    useEffect(() => {
+      if (!headerActionsSlot) return;
+      registerStoryAction({
+        label: "Save 9:16 Challenge Story",
+        onExportStory: () => exportChallengeStoryRef.current(),
+        isBusy: storyStatus === "busy",
+      });
+      return () => registerStoryAction(null);
+    }, [headerActionsSlot, registerStoryAction, storyStatus]);
+
     const scoutingMetaParts = useMemo(() => {
       const parts: string[] = [];
       if (meta.type && meta.type.toUpperCase() !== "STANDARD") {
@@ -766,7 +925,9 @@ export const SkillDetails = React.memo(
       typeof meta.sponsorName === "string" && meta.sponsorName.trim(),
     );
 
-    const actionCount = 1 + (rulesUrl ? 1 : 0) + (directionsUrl ? 1 : 0);
+    const showInlineDemoButton = Boolean(rulesUrl && !activeShowcaseVideo);
+    const actionCount =
+      1 + (showInlineDemoButton ? 1 : 0) + (directionsUrl ? 1 : 0);
     const actionGridCls =
       actionCount === 3
         ? "grid-cols-3"
@@ -786,6 +947,10 @@ export const SkillDetails = React.memo(
         {
           label: "All-Time Players",
           value: String(totalAllTimePlayers),
+        },
+        {
+          label: "Total Sends",
+          value: String(Math.max(totalAllTimePlayers, allSkillRuns.length)),
         },
         {
           label: "Length",
@@ -884,6 +1049,7 @@ export const SkillDetails = React.memo(
       meta.textures,
       meta.dateSet,
       totalAllTimePlayers,
+      allSkillRuns.length,
       hasLength,
       lengthInt,
       hasElev,
@@ -902,13 +1068,20 @@ export const SkillDetails = React.memo(
 
     const headerUtilityActions = (
       <div className="inline-flex items-center gap-0.5 relative shrink-0">
-        {(sessionToast || storyStatus === "done") && (
-          <div className="absolute -bottom-9 right-0 px-2.5 py-1 bg-purple-600 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-xl pointer-events-none whitespace-nowrap z-50">
-            {storyStatus === "done"
-              ? "Story Saved"
-              : sessionToast === "queued"
-                ? "Queued in Session"
-                : "Removed from Session"}
+        {(isQueueCapToastVisible || sessionToast || storyStatus === "done") && (
+          <div
+            className={cn(
+              "absolute -bottom-9 right-0 px-2.5 py-1 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-xl pointer-events-none whitespace-nowrap z-50",
+              isQueueCapToastVisible ? "bg-amber-600" : "bg-purple-600",
+            )}
+          >
+            {isQueueCapToastVisible
+              ? `Queue Full (${MAX_SESSION_QUEUE_ITEMS}/${MAX_SESSION_QUEUE_ITEMS} Max)`
+              : storyStatus === "done"
+                ? "Story Saved"
+                : sessionToast === "queued"
+                  ? "Queued in Session"
+                  : "Removed from Session"}
           </div>
         )}
         <button
@@ -940,29 +1113,31 @@ export const SkillDetails = React.memo(
             className={cn(isQueuedInSession && "fill-current")}
           />
         </button>
-        <button
-          type="button"
-          onClick={handleExportChallengeStory}
-          disabled={storyStatus === "busy"}
-          title="Export 9:16 Challenge Story Card PNG"
-          aria-label="Export 9:16 Challenge Story Card PNG"
-          className={cn(
-            "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 disabled:opacity-60",
-            storyStatus === "done"
-              ? "text-emerald-500"
-              : isDark
-                ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
-                : "text-zinc-500 hover:text-zinc-950 hover:bg-black/[0.05]",
-          )}
-        >
-          {storyStatus === "busy" ? (
-            <Loader2 size={18} className="animate-spin text-purple-500" />
-          ) : storyStatus === "done" ? (
-            <Check size={18} strokeWidth={2.5} />
-          ) : (
-            <ImageDown size={18} strokeWidth={2.5} />
-          )}
-        </button>
+        {!headerActionsSlot && (
+          <button
+            type="button"
+            onClick={handleExportChallengeStory}
+            disabled={storyStatus === "busy"}
+            title="Export 9:16 Challenge Story Card PNG"
+            aria-label="Export 9:16 Challenge Story Card PNG"
+            className={cn(
+              "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 disabled:opacity-60",
+              storyStatus === "done"
+                ? "text-emerald-500"
+                : isDark
+                  ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                  : "text-zinc-500 hover:text-zinc-950 hover:bg-black/[0.05]",
+            )}
+          >
+            {storyStatus === "busy" ? (
+              <Loader2 size={18} className="animate-spin text-purple-500" />
+            ) : storyStatus === "done" ? (
+              <Check size={18} strokeWidth={2.5} />
+            ) : (
+              <ImageDown size={18} strokeWidth={2.5} />
+            )}
+          </button>
+        )}
       </div>
     );
 
@@ -1028,6 +1203,41 @@ export const SkillDetails = React.memo(
           }
           extra={
             <div className="flex flex-col gap-3">
+              {activeShowcaseVideo && (
+                <div className="flex flex-col gap-1.5">
+                  {showcaseVideos.length > 1 && (
+                    <InspectorSegmentedControl
+                      ariaLabel="Challenge video source"
+                      theme={theme}
+                      tone="subtle"
+                      size="sm"
+                      fullWidth
+                      value={activeShowcaseVideo.id}
+                      onChange={(id) =>
+                        setSelectedVideoId(id as ShowcaseVideoId)
+                      }
+                      options={showcaseVideos.map((s) => ({
+                        value: s.id,
+                        label: s.label,
+                      }))}
+                    />
+                  )}
+                  <ChallengeVideoStage
+                    videoUrl={activeShowcaseVideo.url}
+                    ariaLabel={`Play ${cName} ${activeShowcaseVideo.label} video`}
+                    onPlay={() =>
+                      openVideo(
+                        activeShowcaseVideo.url,
+                        `${cName} · ${activeShowcaseVideo.label}`,
+                      )
+                    }
+                  />
+                  <div className="text-[10px] font-mono font-bold uppercase tracking-wider opacity-65 truncate px-0.5">
+                    {activeShowcaseVideo.caption}
+                  </div>
+                </div>
+              )}
+
               <div className={cn("grid gap-2", actionGridCls)}>
                 <button
                   type="button"
@@ -1038,7 +1248,7 @@ export const SkillDetails = React.memo(
                   <span>SUBMIT</span>
                 </button>
 
-                {rulesUrl && (
+                {showInlineDemoButton && rulesUrl && (
                   <a
                     href={rulesUrl}
                     target="_blank"
@@ -1201,6 +1411,7 @@ export const SkillDetails = React.memo(
               ariaLabel="Challenge division"
               theme={theme}
               tone="subtle"
+              size="sm"
               className="shrink-0"
               value={uiMode}
               onChange={handleModeChange}
@@ -1258,10 +1469,11 @@ export const SkillDetails = React.memo(
                 </div>
               )}
 
-              <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center justify-between gap-2">
                 <InspectorSegmentedControl
                   ariaLabel="Gender division"
                   theme={theme}
+                  size="sm"
                   value={uiGender}
                   onChange={handleGenderChange}
                   options={[
@@ -1272,6 +1484,7 @@ export const SkillDetails = React.memo(
 
                 <InspectorSortMenu
                   theme={theme}
+                  size="sm"
                   ariaLabel="Sort sends"
                   value={sortKey}
                   direction={sortDirection}

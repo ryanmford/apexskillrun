@@ -23,6 +23,7 @@ interface ColumnDef<T> {
   width?: string;
   onHeaderClick?: () => void;
   isActiveSort?: boolean;
+  headerControl?: React.ReactNode;
   getValue?: (item: T) => React.ReactNode;
   getSubValue?: (item: T) => React.ReactNode;
   getValueClassName?: (item: T) => string;
@@ -281,9 +282,9 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
       const hasError = useDataStore((s) => s.hasError);
       const { prefetchEntity } = useAppNavigation();
       const activeSkillId = useAppStore((s) =>
-        enableHoverSync ? s.activeSkillId : null,
+        enableHoverSync ? s.hoveredSkillId || s.activeSkillId : null,
       );
-      const setActiveSkillId = useAppStore((s) => s.setActiveSkillId);
+      const setHoveredSkillId = useAppStore((s) => s.setHoveredSkillId);
 
       const handleItemHover = React.useCallback(
         (item: Record<string, unknown>, isHovering: boolean) => {
@@ -310,7 +311,7 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
               prefetchPlayerDetail(itemPKey || itemName);
             }
             if (enableHoverSync) {
-              setActiveSkillId(itemId);
+              setHoveredSkillId(itemId);
             }
           } else {
             if (isChallengeRow && itemName) {
@@ -319,13 +320,13 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
               cancelPrefetchPlayerDetail(itemPKey || itemName);
             }
             if (enableHoverSync) {
-              if (!itemId || useAppStore.getState().activeSkillId === itemId) {
-                setActiveSkillId(null);
+              if (!itemId || useAppStore.getState().hoveredSkillId === itemId) {
+                setHoveredSkillId(null);
               }
             }
           }
         },
-        [prefetchEntity, setActiveSkillId, enableHoverSync],
+        [prefetchEntity, setHoveredSkillId, enableHoverSync],
       );
 
       const estimateSize = React.useCallback(() => {
@@ -403,6 +404,10 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
       const statColumns = React.useMemo(
         () => columns.filter((c) => !c.isRank && c.type !== "profile"),
         [columns],
+      );
+      const hasHeaderControl = React.useMemo(
+        () => statColumns.some((c) => Boolean(c.headerControl)),
+        [statColumns],
       );
 
       if (isLoading) {
@@ -484,13 +489,14 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
           className="flex flex-col w-full px-3 sm:px-4 pb-28"
           onPointerLeave={(e) => {
             if (enableHoverSync && e.pointerType === "mouse") {
-              setActiveSkillId(null);
+              setHoveredSkillId(null);
             }
           }}
         >
           <div
             className={cn(
-              "rounded-2xl border overflow-hidden",
+              "rounded-2xl border",
+              hasHeaderControl ? "overflow-visible" : "overflow-hidden",
               isDark
                 ? "bg-[#050507] border-white/[0.08]"
                 : "bg-white border-black/[0.08]",
@@ -499,8 +505,12 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
             {showRankings && (
               <div
                 className={cn(
-                  "flex items-center justify-between gap-2.5 text-[10px] font-black uppercase tracking-widest py-2.5 select-none border-b",
-                  isCompact ? "px-3" : "px-3 sm:px-4",
+                  "flex items-center justify-between gap-2.5 text-[10px] font-black uppercase tracking-widest select-none border-b rounded-t-2xl",
+                  hasHeaderControl
+                    ? "px-3 sm:px-4 py-1 sm:py-1.5"
+                    : isCompact
+                      ? "px-3 py-2"
+                      : "px-3 sm:px-4 py-2.5",
                   isDark
                     ? "text-zinc-500 border-white/[0.08] bg-white/[0.02]"
                     : "text-zinc-500 border-black/[0.08] bg-black/[0.02]",
@@ -529,6 +539,17 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
                     const colWidthCls =
                       c.width ||
                       (isCompact ? "min-w-[52px]" : "min-w-[56px] sm:min-w-[84px]");
+
+                    if (c.headerControl) {
+                      return (
+                        <div
+                          key={i}
+                          className={cn("flex justify-end text-right shrink-0", colWidthCls)}
+                        >
+                          {c.headerControl}
+                        </div>
+                      );
+                    }
 
                     if (c.onHeaderClick) {
                       return (
@@ -569,6 +590,7 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
             )}
 
             <div
+              className="overflow-hidden rounded-b-2xl"
               style={{
                 width: "100%",
                 position: "relative",

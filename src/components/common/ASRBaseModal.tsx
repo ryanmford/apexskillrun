@@ -1,5 +1,13 @@
-import React, { useState, useEffect, useRef, useLayoutEffect } from "react";
-import { Share, CornerUpLeft, CornerUpRight, X, Check } from "lucide-react";
+import React, { useState, useEffect, useRef, useLayoutEffect, useCallback } from "react";
+import {
+  Share,
+  CornerUpLeft,
+  CornerUpRight,
+  X,
+  Check,
+  ImageDown,
+  Link2,
+} from "lucide-react";
 import { cn, copyTextWithFallback } from "../../lib/asr-utils";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
 import { useSwipeSheet } from "../../hooks/useSwipeSheet";
@@ -32,12 +40,22 @@ interface ASRBaseModalProps {
   scrollKey?: string;
 }
 
+export interface ModalStoryAction {
+  label?: string;
+  onExportStory: () => Promise<void> | void;
+  isBusy?: boolean;
+}
+
 export const ModalScrollContext = React.createContext<
   React.RefObject<HTMLDivElement | null>
 >({ current: null });
 
 export const ModalHeaderActionsContext =
   React.createContext<HTMLDivElement | null>(null);
+
+export const ModalStoryActionContext = React.createContext<
+  (action: ModalStoryAction | null) => void
+>(() => {});
 
 export const ASRBaseModal = React.memo(
   ({
@@ -60,12 +78,15 @@ export const ASRBaseModal = React.memo(
     const backdropRef = useRef<HTMLDivElement>(null);
     const scrollContainerRef = useRef<HTMLDivElement>(null);
     const crumbsRef = useRef<HTMLDivElement>(null);
+    const shareMenuWrapperRef = useRef<HTMLDivElement>(null);
     const historyScrollPositions = useRef<Record<string, number>>({});
     const prevKeyRef = useRef<string | null>(null);
     const [copied, setCopied] = useState(false);
     const [isScrolled, setIsScrolled] = useState(false);
     const [headerActionsNode, setHeaderActionsNode] =
       useState<HTMLDivElement | null>(null);
+    const [storyAction, setStoryAction] = useState<ModalStoryAction | null>(null);
+    const [isShareMenuOpen, setIsShareMenuOpen] = useState(false);
 
     const activeItem = history?.[historyIndex];
     const currentEntityId =
@@ -82,6 +103,39 @@ export const ASRBaseModal = React.memo(
       enabled: isOpen,
       mobileOnly: true,
     });
+
+    const registerStoryAction = useCallback((action: ModalStoryAction | null) => {
+      setStoryAction(action);
+    }, []);
+
+    useEffect(() => {
+      setIsShareMenuOpen(false);
+    }, [currentEntityId, isOpen]);
+
+    useEffect(() => {
+      if (!isShareMenuOpen) return;
+      const onPointerDown = (e: PointerEvent) => {
+        if (
+          shareMenuWrapperRef.current &&
+          !shareMenuWrapperRef.current.contains(e.target as Node)
+        ) {
+          setIsShareMenuOpen(false);
+        }
+      };
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          setIsShareMenuOpen(false);
+        }
+      };
+      document.addEventListener("pointerdown", onPointerDown);
+      window.addEventListener("keydown", onKeyDown, true);
+      return () => {
+        document.removeEventListener("pointerdown", onPointerDown);
+        window.removeEventListener("keydown", onKeyDown, true);
+      };
+    }, [isShareMenuOpen]);
 
     useEffect(() => {
       if (copied) {
@@ -168,7 +222,8 @@ export const ASRBaseModal = React.memo(
       prevKeyRef.current = currentEntityId;
     }, [currentEntityId, isOpen]);
 
-    const handleShare = async () => {
+    const handleShareLink = async () => {
+      setIsShareMenuOpen(false);
       const url = window.location.href;
       if (typeof navigator !== "undefined" && navigator.share) {
         try {
@@ -178,7 +233,6 @@ export const ASRBaseModal = React.memo(
           });
           return;
         } catch (err) {
-          // Do not copy or flash toast if the user intentionally dismissed the native share sheet
           if (err instanceof Error && err.name === "AbortError") {
             return;
           }
@@ -186,6 +240,20 @@ export const ASRBaseModal = React.memo(
       }
       const ok = await copyTextWithFallback(url);
       if (ok) setCopied(true);
+    };
+
+    const handleShareButtonClick = () => {
+      if (storyAction) {
+        setIsShareMenuOpen((o) => !o);
+      } else {
+        void handleShareLink();
+      }
+    };
+
+    const handleStoryExportClick = async () => {
+      if (!storyAction || storyAction.isBusy) return;
+      setIsShareMenuOpen(false);
+      await storyAction.onExportStory();
     };
 
     if (!isOpen) return null;
@@ -340,7 +408,7 @@ export const ASRBaseModal = React.memo(
                 </div>
               </div>
 
-              {/* Custom Actions + Share + Close */}
+              {/* Custom Actions + Unified Share/Story + Close */}
               <div className="flex items-center gap-0.5 shrink-0 relative">
                 {copied && (
                   <div className="absolute -bottom-9 right-2 px-2.5 py-1 bg-purple-600 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-xl pointer-events-none whitespace-nowrap">
@@ -349,24 +417,78 @@ export const ASRBaseModal = React.memo(
                 )}
                 <div ref={setHeaderActionsNode} className="contents" />
                 {headerActions}
-                <button
-                  type="button"
-                  onClick={handleShare}
-                  className={cn(
-                    "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
-                    isDark
-                      ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
-                      : "text-zinc-500 hover:text-zinc-950 hover:bg-black/[0.05]",
+
+                <div ref={shareMenuWrapperRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={handleShareButtonClick}
+                    aria-haspopup={storyAction ? "menu" : undefined}
+                    aria-expanded={storyAction ? isShareMenuOpen : undefined}
+                    className={cn(
+                      "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                      isShareMenuOpen
+                        ? isDark
+                          ? "bg-white/[0.1] text-white"
+                          : "bg-black/[0.07] text-zinc-950"
+                        : isDark
+                          ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                          : "text-zinc-500 hover:text-zinc-950 hover:bg-black/[0.05]",
+                    )}
+                    title={storyAction ? "Share or export Story card" : "Share link"}
+                    aria-label={storyAction ? "Share or export Story card" : "Share link"}
+                  >
+                    {copied ? (
+                      <Check size={18} strokeWidth={2.5} className="text-emerald-500" />
+                    ) : (
+                      <Share size={18} strokeWidth={2.5} />
+                    )}
+                  </button>
+
+                  {isShareMenuOpen && storyAction && (
+                    <div
+                      role="menu"
+                      aria-label="Share options"
+                      className={cn(
+                        "absolute right-0 top-full mt-1.5 w-56 rounded-2xl border p-1.5 shadow-2xl z-[120] asr-dialog-in",
+                        isDark
+                          ? "bg-zinc-950 border-white/15 text-zinc-100"
+                          : "bg-white border-black/12 text-zinc-900",
+                      )}
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => void handleShareLink()}
+                        className={cn(
+                          "w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-2.5 text-left text-xs font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                          isDark ? "hover:bg-white/[0.07]" : "hover:bg-black/[0.05]",
+                        )}
+                      >
+                        <Link2 size={15} className="text-purple-500 shrink-0" />
+                        <span>Share / Copy Link</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={storyAction.isBusy}
+                        onClick={() => void handleStoryExportClick()}
+                        className={cn(
+                          "mt-0.5 w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-2.5 text-left text-xs font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 disabled:opacity-50",
+                          isDark ? "hover:bg-white/[0.07]" : "hover:bg-black/[0.05]",
+                        )}
+                      >
+                        <ImageDown size={15} className="text-purple-500 shrink-0" />
+                        <span>
+                          {storyAction.isBusy
+                            ? "Rendering Story..."
+                            : storyAction.label || "Save 9:16 Story Card"}
+                        </span>
+                      </button>
+                    </div>
                   )}
-                  title="Share link"
-                  aria-label="Share link"
-                >
-                  {copied ? (
-                    <Check size={18} strokeWidth={2.5} className="text-emerald-500" />
-                  ) : (
-                    <Share size={18} strokeWidth={2.5} />
-                  )}
-                </button>
+                </div>
+
                 <button
                   type="button"
                   onClick={onClose}
@@ -393,7 +515,9 @@ export const ASRBaseModal = React.memo(
             <div key={currentEntityId} className="flex-1 shrink-0 w-full flex flex-col h-fit">
               <ModalScrollContext.Provider value={scrollContainerRef}>
                 <ModalHeaderActionsContext.Provider value={headerActionsNode}>
-                  {children}
+                  <ModalStoryActionContext.Provider value={registerStoryAction}>
+                    {children}
+                  </ModalStoryActionContext.Provider>
                 </ModalHeaderActionsContext.Provider>
               </ModalScrollContext.Provider>
             </div>

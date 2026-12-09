@@ -1189,7 +1189,7 @@ export function VideoProofField({
                       }
                     }
                   }}
-                  placeholder="Paste YouTube, Instagram, Vimeo, or Drive link..."
+                  placeholder="paste video link..."
                   className={cn(inputCls, "pl-9", value ? "pr-28" : "pr-22")}
                 />
                 <div className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5">

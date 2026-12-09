@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams, useLocation, useNavigate } from "react-router-dom";
 import {
@@ -15,6 +15,7 @@ import {
   ImageDown,
   Loader2,
   Check,
+  Play,
 } from "lucide-react";
 import {
   cn,
@@ -24,6 +25,7 @@ import {
   formatLocation,
   getCombinedFlags,
   getSetterLevel,
+  getSkillTierConfig,
   formatYYYYMMDD,
   normalizeCountryKey,
   normalizeName,
@@ -60,6 +62,7 @@ import { ListSkeleton } from "../common/Skeletons";
 import {
   ModalScrollContext,
   ModalHeaderActionsContext,
+  ModalStoryActionContext,
 } from "../common/ASRBaseModal";
 import { ASRWeeklyActivityChart } from "./ASRWeeklyActivityChart";
 import { ASRCompareDrawer } from "./ASRCompareDrawer";
@@ -96,6 +99,7 @@ export const PlayerDetails = React.memo(
     const location = useLocation();
     const navigate = useNavigate();
 
+    const openVideo = useAppStore((s) => s.openVideo);
     const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
     const setPinnedPlayerKey = useAppStore((s) => s.setPinnedPlayerKey);
     const snapshotKind = useDataStore((s) => s.snapshotKind);
@@ -213,6 +217,7 @@ export const PlayerDetails = React.memo(
 
     const scrollRef = React.useContext(ModalScrollContext);
     const headerActionsSlot = React.useContext(ModalHeaderActionsContext);
+    const registerStoryAction = React.useContext(ModalStoryActionContext);
     const scrollToTop = () => {
       if (scrollRef?.current && scrollRef.current.scrollTop > 150) {
         scrollToTopSmooth(scrollRef.current);
@@ -232,6 +237,18 @@ export const PlayerDetails = React.memo(
       rankListRuns,
     } = usePlayerDetailsData(player, contentMode, dataContext, false);
 
+    // Hide zero-state SETS (0) tab and recover gracefully if active
+    useEffect(() => {
+      if (
+        !isAwaitingDirectoryDetail &&
+        skillsSet.length === 0 &&
+        (uiTab === "sets" || contentTab === "sets")
+      ) {
+        setUiTab("sends");
+        setContentTab("sends");
+      }
+    }, [isAwaitingDirectoryDetail, skillsSet.length, uiTab, contentTab]);
+
     const displayName = meta?.name || player.name;
     const pSlug = slugify(displayName);
     const canonicalPinKey = player.pKey || playerNormKey;
@@ -241,7 +258,7 @@ export const PlayerDetails = React.memo(
         normalizeName(pinnedPlayerKey || "") === playerNormKey);
 
     const [pinToast, setPinToast] = useState<"pinned" | "unpinned" | null>(null);
-    const pinToastTimerRef = React.useRef<number | null>(null);
+    const pinToastTimerRef = useRef<number | null>(null);
 
     const handleTogglePin = () => {
       const nextState = isPinned ? "unpinned" : "pinned";
@@ -260,7 +277,7 @@ export const PlayerDetails = React.memo(
     };
 
     const [storyStatus, setStoryStatus] = useState<"idle" | "busy" | "done">("idle");
-    const storyTimerRef = React.useRef<number | null>(null);
+    const storyTimerRef = useRef<number | null>(null);
 
     useEffect(() => {
       return () => {
@@ -355,6 +372,43 @@ export const PlayerDetails = React.memo(
       });
       return sorted;
     }, [rankListRuns, matchesLocationFilter, sortCategory, sortDirection]);
+
+    const bestVideoSend = useMemo(() => {
+      let best: {
+        videoUrl: string;
+        challengeName: string;
+        lvl: number;
+        dateMs: number;
+      } | null = null;
+
+      for (const item of rankListRuns as Array<Record<string, unknown>>) {
+        const rawUrl = String(item?.videoUrl || "").trim();
+        if (!rawUrl) continue;
+        const rawName = String(
+          item?.challenge || item?.label || item?.name || "",
+        ).trim();
+        if (!rawName) continue;
+        const lvl = Math.round(
+          Number(item?.pts ?? item?.skillPoints ?? item?.points ?? 0),
+        );
+        const dateMs = item?.date
+          ? parseCalendarDate(String(item.date))?.getTime() || 0
+          : 0;
+        if (
+          !best ||
+          lvl > best.lvl ||
+          (lvl === best.lvl && dateMs > best.dateMs)
+        ) {
+          best = {
+            videoUrl: rawUrl,
+            challengeName: rawName.toUpperCase(),
+            lvl,
+            dateMs,
+          };
+        }
+      }
+      return best;
+    }, [rankListRuns]);
 
     const sortedRankListSets = useMemo(() => {
       const filtered = rankListSets.filter((item) =>
@@ -552,6 +606,39 @@ export const PlayerDetails = React.memo(
       }
     };
 
+    const exportPlayerStoryRef = useRef(handleExportStoryCard);
+    exportPlayerStoryRef.current = handleExportStoryCard;
+
+    useEffect(() => {
+      if (!headerActionsSlot) return;
+      const isSetterFocus = uiTab === "sets" && skillsSet.length > 0;
+      registerStoryAction({
+        label: isSetterFocus
+          ? "Save 9:16 Setter Story"
+          : "Save 9:16 Player Story",
+        onExportStory: () => exportPlayerStoryRef.current(),
+        isBusy: storyStatus === "busy",
+      });
+      return () => registerStoryAction(null);
+    }, [
+      headerActionsSlot,
+      registerStoryAction,
+      storyStatus,
+      uiTab,
+      skillsSet.length,
+    ]);
+
+    const tabOptions = useMemo(() => {
+      const opts: Array<{ value: PlayerTab; label: string }> = [
+        { value: "sends", label: "SENDS" },
+      ];
+      if (skillsSet.length > 0) {
+        opts.push({ value: "sets", label: `SETS (${skillsSet.length})` });
+      }
+      opts.push({ value: "bio", label: "BIO" });
+      return opts;
+    }, [skillsSet.length]);
+
     const headerUtilityActions = (
       <div className="inline-flex items-center gap-0.5 relative shrink-0">
         {(pinToast || storyStatus === "done") && (
@@ -605,29 +692,31 @@ export const PlayerDetails = React.memo(
         >
           <Scale size={17} strokeWidth={2.5} />
         </button>
-        <button
-          type="button"
-          onClick={handleExportStoryCard}
-          disabled={storyStatus === "busy"}
-          title="Export 9:16 Story Card PNG"
-          aria-label="Export 9:16 Story Card PNG"
-          className={cn(
-            "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 disabled:opacity-60",
-            storyStatus === "done"
-              ? "text-emerald-500"
-              : isDark
-                ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
-                : "text-zinc-500 hover:text-zinc-950 hover:bg-black/[0.05]",
-          )}
-        >
-          {storyStatus === "busy" ? (
-            <Loader2 size={17} className="animate-spin text-purple-500" />
-          ) : storyStatus === "done" ? (
-            <Check size={17} strokeWidth={2.5} />
-          ) : (
-            <ImageDown size={17} strokeWidth={2.5} />
-          )}
-        </button>
+        {!headerActionsSlot && (
+          <button
+            type="button"
+            onClick={handleExportStoryCard}
+            disabled={storyStatus === "busy"}
+            title="Export 9:16 Story Card PNG"
+            aria-label="Export 9:16 Story Card PNG"
+            className={cn(
+              "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 disabled:opacity-60",
+              storyStatus === "done"
+                ? "text-emerald-500"
+                : isDark
+                  ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                  : "text-zinc-500 hover:text-zinc-950 hover:bg-black/[0.05]",
+            )}
+          >
+            {storyStatus === "busy" ? (
+              <Loader2 size={17} className="animate-spin text-purple-500" />
+            ) : storyStatus === "done" ? (
+              <Check size={17} strokeWidth={2.5} />
+            ) : (
+              <ImageDown size={17} strokeWidth={2.5} />
+            )}
+          </button>
+        )}
       </div>
     );
 
@@ -658,7 +747,7 @@ export const PlayerDetails = React.memo(
             },
           ]}
         />
-      ) : !compareParam && uiTab === "sets" ? (
+      ) : !compareParam && uiTab === "sets" && skillsSet.length > 0 ? (
         <CompactKpiStrip
           theme={theme}
           items={[
@@ -691,6 +780,10 @@ export const PlayerDetails = React.memo(
           ]}
         />
       ) : undefined;
+
+    const bestVideoTier = bestVideoSend
+      ? getSkillTierConfig(bestVideoSend.lvl)
+      : null;
 
     return (
       <div
@@ -753,19 +846,16 @@ export const PlayerDetails = React.memo(
                 theme={theme}
                 fullWidth
                 className="flex-1 min-w-0"
-                value={uiTab}
+                value={uiTab === "sets" && skillsSet.length === 0 ? "sends" : uiTab}
                 onChange={(t) => handleTabChange(t as PlayerTab)}
-                options={[
-                  { value: "sends", label: "SENDS" },
-                  { value: "sets", label: `SETS (${skillsSet.length})` },
-                  { value: "bio", label: "BIO" },
-                ]}
+                options={tabOptions}
               />
               {uiTab === "sends" && (
                 <InspectorSegmentedControl
                   ariaLabel="Player division"
                   theme={theme}
                   tone="subtle"
+                  size="sm"
                   className="shrink-0"
                   value={uiMode}
                   onChange={handleModeChange}
@@ -780,6 +870,51 @@ export const PlayerDetails = React.memo(
             <div className="flex flex-col flex-1">
               {contentTab === "sends" && (
                 <InspectorTabContainer tight>
+                  {bestVideoSend && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openVideo(
+                          bestVideoSend.videoUrl,
+                          `${displayName} · ${bestVideoSend.challengeName}`,
+                        )
+                      }
+                      aria-label={`Play best verified send: ${bestVideoSend.challengeName}`}
+                      className={cn(
+                        "group w-full min-h-[48px] px-3 py-2 rounded-2xl border flex items-center justify-between gap-3 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                        isDark
+                          ? "bg-zinc-950/80 border-white/[0.08] hover:border-purple-500/40"
+                          : "bg-zinc-50/90 border-black/[0.08] hover:border-purple-500/40",
+                      )}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-8 h-8 rounded-full bg-purple-600 group-hover:bg-purple-500 text-white flex items-center justify-center shrink-0 transition-colors">
+                          <Play size={13} className="fill-current ml-0.5" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-[9px] font-mono font-black uppercase tracking-widest text-purple-500 leading-none">
+                            BEST VERIFIED SEND
+                          </div>
+                          <div className="font-display text-xs font-black uppercase tracking-wide truncate mt-0.5">
+                            {bestVideoSend.challengeName}
+                          </div>
+                        </div>
+                      </div>
+                      {bestVideoSend.lvl > 0 && bestVideoTier && (
+                        <span
+                          className={cn(
+                            "text-[11px] font-mono font-black tabular-nums uppercase tracking-wider shrink-0",
+                            isDark
+                              ? bestVideoTier.textDarkCls
+                              : bestVideoTier.textLightCls,
+                          )}
+                        >
+                          LVL {bestVideoSend.lvl} · {bestVideoTier.tierName}
+                        </span>
+                      )}
+                    </button>
+                  )}
+
                   <ASRRatingSimulator
                     player={player}
                     playerNormKey={playerNormKey}
@@ -812,6 +947,7 @@ export const PlayerDetails = React.memo(
                       </SectionTitle>
                       <InspectorSortMenu
                         theme={theme}
+                        size="sm"
                         ariaLabel="Sort sends"
                         value={sortCategory}
                         direction={sortDirection}
@@ -874,7 +1010,7 @@ export const PlayerDetails = React.memo(
                 </InspectorTabContainer>
               )}
 
-              {contentTab === "sets" && (
+              {contentTab === "sets" && skillsSet.length > 0 && (
                 <InspectorTabContainer tight>
                   <InspectorSpecGrid
                     theme={theme}
@@ -917,59 +1053,59 @@ export const PlayerDetails = React.memo(
                   )}
 
                   <div className="flex flex-col gap-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <SectionTitle noPadding>
-                          VERIFIED SETS ({sortedRankListSets.length})
-                        </SectionTitle>
-                        {skillsSet.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleOpenLocationsOnMap(
-                                "sets",
-                                locationFilter.country,
-                                locationFilter.city,
-                              )
-                            }
-                            className={cn(
-                              "inline-flex items-center gap-1 px-3 min-h-[44px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
-                              isDark
-                                ? "bg-purple-500/12 border-purple-500/30 text-purple-300 hover:bg-purple-500/20"
-                                : "bg-purple-50 border-purple-500/30 text-purple-700 hover:bg-purple-100",
-                            )}
-                          >
-                            <MapPin size={11} strokeWidth={2.5} />
-                            <span>MAP ({sortedRankListSets.length})</span>
-                          </button>
-                        )}
-                      </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <SectionTitle noPadding>
+                        VERIFIED SETS ({sortedRankListSets.length})
+                      </SectionTitle>
 
-                      <InspectorSortMenu
-                        theme={theme}
-                        ariaLabel="Sort sets"
-                        value={sortCategory}
-                        direction={sortDirection}
-                        onSelect={(next) => setSortState(next, "desc")}
-                        onToggleDirection={() =>
-                          setSortState(
-                            sortCategory,
-                            sortDirection === "desc" ? "asc" : "desc",
-                          )
-                        }
-                        options={[
-                          {
-                            value: "points",
-                            label: "LEVEL",
-                            desc: "Sort by challenge level",
-                          },
-                          {
-                            value: "date",
-                            label: "DATE",
-                            desc: "Sort by date set",
-                          },
-                        ]}
-                      />
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleOpenLocationsOnMap(
+                              "sets",
+                              locationFilter.country,
+                              locationFilter.city,
+                            )
+                          }
+                          className={cn(
+                            "inline-flex items-center gap-1 px-2.5 min-h-[36px] rounded-xl border text-[10px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap",
+                            isDark
+                              ? "bg-purple-500/12 border-purple-500/30 text-purple-300 hover:bg-purple-500/20"
+                              : "bg-purple-50 border-purple-500/30 text-purple-700 hover:bg-purple-100",
+                          )}
+                        >
+                          <MapPin size={11} strokeWidth={2.5} />
+                          <span>MAP ({sortedRankListSets.length})</span>
+                        </button>
+
+                        <InspectorSortMenu
+                          theme={theme}
+                          size="sm"
+                          ariaLabel="Sort sets"
+                          value={sortCategory}
+                          direction={sortDirection}
+                          onSelect={(next) => setSortState(next, "desc")}
+                          onToggleDirection={() =>
+                            setSortState(
+                              sortCategory,
+                              sortDirection === "desc" ? "asc" : "desc",
+                            )
+                          }
+                          options={[
+                            {
+                              value: "points",
+                              label: "LEVEL",
+                              desc: "Sort by challenge level",
+                            },
+                            {
+                              value: "date",
+                              label: "DATE",
+                              desc: "Sort by date set",
+                            },
+                          ]}
+                        />
+                      </div>
                     </div>
 
                     {sortedRankListSets.length > 0 ? (
@@ -1143,12 +1279,12 @@ export const PlayerDetails = React.memo(
                             className={cn(
                               "min-h-[44px] px-3.5 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-display font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                               isDark
-                                ? "bg-zinc-950/70 border-white/[0.08] text-zinc-200 hover:border-[#fe732c]/45 hover:text-white"
-                                : "bg-zinc-50/80 border-black/[0.08] text-zinc-800 hover:border-[#fe732c]/45 hover:text-zinc-950",
+                                ? "bg-zinc-950/70 border-white/[0.08] text-zinc-200 hover:border-[#f4792f]/45 hover:text-white"
+                                : "bg-zinc-50/80 border-black/[0.08] text-zinc-800 hover:border-[#f4792f]/45 hover:text-zinc-950",
                             )}
                           >
                             <span className="inline-flex items-center gap-2 truncate">
-                              <span className="w-2 h-2 rounded-full bg-[#fe732c] shrink-0" />
+                              <span className="w-2 h-2 rounded-full bg-[#f4792f] shrink-0" />
                               <span className="truncate">APEX SPEED RUN</span>
                             </span>
                             <ArrowUpRight size={13} className="opacity-60 shrink-0" />

@@ -34,7 +34,7 @@ export default defineConfig(({ mode }) => {
         registerType: 'autoUpdate',
         injectRegister: 'auto',
         devOptions: {
-          enabled: !hmrDisabled,
+          enabled: false,
           type: 'module',
         },
         workbox: {

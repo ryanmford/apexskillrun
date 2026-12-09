@@ -1646,6 +1646,11 @@ export interface VideoEmbedSpec {
   endSeconds?: number;
 }
 
+export const resolveVideoPosterUrl = (url?: string | null): string | null => {
+  const ytId = extractYouTubeId(url);
+  return ytId ? `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg` : null;
+};
+
 export const resolveVideoEmbed = (url?: string | null): VideoEmbedSpec | null => {
   const parsed = parseSafeHttpUrl(url);
   if (!parsed) return null;
@@ -1675,7 +1680,14 @@ export const resolveVideoEmbed = (url?: string | null): VideoEmbedSpec | null =>
       autoplay: "1",
       rel: "0",
       playsinline: "1",
+      enablejsapi: "1",
     });
+    if (
+      typeof window !== "undefined" &&
+      window.location?.origin?.startsWith("http")
+    ) {
+      embedParams.set("origin", window.location.origin);
+    }
     if (validStart !== undefined) embedParams.set("start", String(validStart));
     if (validEnd !== undefined) embedParams.set("end", String(validEnd));
 
@@ -2070,11 +2082,17 @@ const SPEED_RUN_ENTITY_SEGMENTS: Record<string, string> = {
 export const buildApwEntityPath = (
   entityType: string | null | undefined,
   slug: string | null | undefined,
-  options?: { name?: string | null },
+  options?: {
+    name?: string | null;
+    country?: string | null;
+    city?: string | null;
+  },
 ): string => {
   const cleanType = (entityType || "").trim().toLowerCase();
   const cleanSlug = (slug || "").trim().replace(/^\/+|\/+$/g, "");
   const cleanName = (options?.name || "").trim();
+  const cleanCountry = (options?.country || "").trim();
+  const cleanCity = (options?.city || "").trim();
 
   const seg = APW_ENTITY_SEGMENTS[cleanType];
   if (seg && cleanSlug) {
@@ -2092,6 +2110,15 @@ export const buildApwEntityPath = (
   }
 
   if (cleanType === "region") {
+    if (cleanCity && cleanCountry) {
+      return `map?country=${encodeURIComponent(cleanCountry)}&city=${encodeURIComponent(cleanCity)}`;
+    }
+    if (cleanCity) {
+      return `map?city=${encodeURIComponent(cleanCity)}`;
+    }
+    if (cleanCountry) {
+      return `map?country=${encodeURIComponent(cleanCountry)}`;
+    }
     const label = cleanName || cleanSlug.replace(/-/g, " ");
     if (!label) return "";
     if (label.includes(",")) {
@@ -2106,16 +2133,37 @@ export const buildApwEntityPath = (
 
 /**
  * Build a valid Apex Speed Run subpath for cross-app deep links.
+ * For Challenges and Regions with known city/country metadata, deep-links to Speed Run's map filtered to that location.
  */
 export const buildSpeedRunEntityPath = (
   entityType: string | null | undefined,
   slug: string | null | undefined,
+  options?: { country?: string | null; city?: string | null },
 ): string => {
   const cleanType = (entityType || "").trim().toLowerCase();
   const cleanSlug = (slug || "").trim().replace(/^\/+|\/+$/g, "");
-  if (!cleanSlug) return "";
   const seg = SPEED_RUN_ENTITY_SEGMENTS[cleanType];
-  return seg ? `${seg}/${cleanSlug}` : "";
+  if (seg && cleanSlug) {
+    return `${seg}/${cleanSlug}`;
+  }
+  if (
+    cleanType === "challenge" ||
+    cleanType === "skill" ||
+    cleanType === "region"
+  ) {
+    const cleanCountry = (options?.country || "").trim();
+    const cleanCity = (options?.city || "").trim();
+    const params = new URLSearchParams();
+    if (cleanCountry && cleanCountry.toUpperCase() !== "UNKNOWN") {
+      params.set("country", cleanCountry);
+    }
+    if (cleanCity && cleanCity.toUpperCase() !== "UNKNOWN") {
+      params.set("city", cleanCity);
+    }
+    const qs = params.toString();
+    return qs ? `courses?${qs}` : "";
+  }
+  return "";
 };
 
 export interface ActivityStreakSummary {

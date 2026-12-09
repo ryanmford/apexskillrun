@@ -10,6 +10,8 @@ import {
   ChevronRight,
   MapPin,
   Plus,
+  ImageDown,
+  Loader2,
 } from "lucide-react";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
@@ -27,6 +29,7 @@ import {
   slugify,
 } from "../../lib/asr-utils";
 import { PlayerProfile, ASRDataContext } from "../../types";
+import { shareOrDownloadCompareStoryCard } from "../../lib/asr-story-card";
 
 import { InspectorSegmentedControl } from "../common/ASRPrimitives";
 
@@ -69,7 +72,9 @@ export const ASRCompareDrawer = React.memo(
     const [searchQuery, setSearchQuery] = useState("");
     const [matrixTab, setMatrixTab] = useState<MatrixTab>("shared");
     const [copiedLink, setCopiedLink] = useState(false);
+    const [storyStatus, setStoryStatus] = useState<"idle" | "busy" | "done">("idle");
     const copyTimerRef = React.useRef<number | null>(null);
+    const storyTimerRef = React.useRef<number | null>(null);
 
     useEffect(() => {
       setMatrixTab("shared");
@@ -79,6 +84,9 @@ export const ASRCompareDrawer = React.memo(
       return () => {
         if (copyTimerRef.current !== null) {
           window.clearTimeout(copyTimerRef.current);
+        }
+        if (storyTimerRef.current !== null) {
+          window.clearTimeout(storyTimerRef.current);
         }
       };
     }, []);
@@ -323,6 +331,10 @@ export const ASRCompareDrawer = React.memo(
         ratingGap,
         oneSendTargetLvl,
         maxOneSendGain,
+        baseMaxLvl,
+        oppMaxLvl,
+        baseRating,
+        oppRating,
       };
     }, [opponent, baseRecord, getPlayerChallengeMap, setterMet, cMet]);
 
@@ -347,6 +359,68 @@ export const ASRCompareDrawer = React.memo(
         { replace: true },
       );
     };
+
+    const handleExportStoryCard = async () => {
+      if (!opponent || !comparison || storyStatus === "busy") return;
+      setStoryStatus("busy");
+      const outcome = await shareOrDownloadCompareStoryCard({
+        division: "all-time",
+        playerA: {
+          name: baseRecord.name,
+          slug: slugify(baseRecord.name),
+          flags: getCombinedFlags(baseRecord).trim(),
+          rank: baseRecord.rank,
+          rating: comparison.baseRating,
+          pts: Number(baseRecord.pts || 0),
+          challenges: Number(baseRecord.challenges || 0),
+          sends: Number(baseRecord.sends || 0),
+          firstSends: Number(baseRecord.firstSends || 0),
+          maxLvl: comparison.baseMaxLvl,
+        },
+        playerB: {
+          name: opponent.name,
+          slug: slugify(opponent.name),
+          flags: getCombinedFlags(opponent).trim(),
+          rank: opponent.rank,
+          rating: comparison.oppRating,
+          pts: Number(opponent.pts || 0),
+          challenges: Number(opponent.challenges || 0),
+          sends: Number(opponent.sends || 0),
+          firstSends: Number(opponent.firstSends || 0),
+          maxLvl: comparison.oppMaxLvl,
+        },
+        sharedChallenges: comparison.shared.map((r) => ({
+          name: r.name,
+          lvl: r.lvl,
+        })),
+        totalShared: comparison.shared.length,
+        onlyACount: comparison.onlyBase.length,
+        onlyBCount: comparison.onlyOpp.length,
+        oneSendTargetLvl: comparison.oneSendTargetLvl,
+      });
+      if (outcome === "shared" || outcome === "downloaded") {
+        setStoryStatus("done");
+        if (storyTimerRef.current !== null) {
+          window.clearTimeout(storyTimerRef.current);
+        }
+        storyTimerRef.current = window.setTimeout(() => {
+          setStoryStatus("idle");
+          storyTimerRef.current = null;
+        }, 2000);
+      } else {
+        setStoryStatus("idle");
+      }
+    };
+
+    const firstNameA = useMemo(() => {
+      const token = String(baseRecord.name || "").trim().split(/\s+/)[0] || "Subject";
+      return token.length > 10 ? `${token.slice(0, 9)}…` : token;
+    }, [baseRecord.name]);
+
+    const firstNameB = useMemo(() => {
+      const token = String(opponent?.name || "").trim().split(/\s+/)[0] || "Rival";
+      return token.length > 10 ? `${token.slice(0, 9)}…` : token;
+    }, [opponent?.name]);
 
     const activeMatrixRows = comparison
       ? matrixTab === "shared"
@@ -379,7 +453,7 @@ export const ASRCompareDrawer = React.memo(
                   onClick={handleSwapPlayers}
                   title="Swap subject and rival"
                   className={cn(
-                    "min-h-[40px] px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    "min-h-[44px] px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap",
                     isDark
                       ? "border-white/[0.1] text-zinc-200 hover:bg-white/[0.08]"
                       : "border-black/[0.1] text-zinc-700 hover:bg-black/[0.05]",
@@ -390,9 +464,30 @@ export const ASRCompareDrawer = React.memo(
                 </button>
                 <button
                   type="button"
+                  onClick={handleExportStoryCard}
+                  disabled={storyStatus === "busy"}
+                  title="Save 9:16 Head-to-Head Story Card"
+                  className={cn(
+                    "min-h-[44px] px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap",
+                    isDark
+                      ? "border-purple-500/35 bg-purple-500/12 text-purple-300 hover:bg-purple-500/20"
+                      : "border-purple-500/30 bg-purple-500/10 text-purple-700 hover:bg-purple-500/15",
+                  )}
+                >
+                  {storyStatus === "busy" ? (
+                    <Loader2 size={12} className="animate-spin" />
+                  ) : storyStatus === "done" ? (
+                    <Check size={12} className="text-emerald-500" />
+                  ) : (
+                    <ImageDown size={12} />
+                  )}
+                  <span>{storyStatus === "done" ? "Saved" : "Story"}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={handleCopyMatchup}
                   className={cn(
-                    "min-h-[40px] px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    "min-h-[44px] px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap",
                     isDark
                       ? "border-white/[0.1] text-zinc-200 hover:bg-white/[0.08]"
                       : "border-black/[0.1] text-zinc-700 hover:bg-black/[0.05]",
@@ -412,7 +507,7 @@ export const ASRCompareDrawer = React.memo(
               onClick={() => onSelectOpponent(null)}
               aria-label="Close compare"
               className={cn(
-                "min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
                 isDark
                   ? "text-zinc-400 hover:text-white hover:bg-white/[0.08]"
                   : "text-zinc-500 hover:text-zinc-900 hover:bg-black/[0.05]",
@@ -439,7 +534,7 @@ export const ASRCompareDrawer = React.memo(
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Find opponent to compare..."
+                placeholder="search player to compare..."
                 className="flex-1 bg-transparent outline-none text-[16px] font-medium placeholder:opacity-50"
               />
               {searchQuery && (
@@ -676,11 +771,11 @@ export const ASRCompareDrawer = React.memo(
                     },
                     {
                       value: "onlyBase" as MatrixTab,
-                      label: `Only A (${comparison.onlyBase.length})`,
+                      label: `Only ${firstNameA} (${comparison.onlyBase.length})`,
                     },
                     {
                       value: "onlyOpp" as MatrixTab,
-                      label: `Only B (${comparison.onlyOpp.length})`,
+                      label: `Only ${firstNameB} (${comparison.onlyOpp.length})`,
                     },
                   ]}
                 />

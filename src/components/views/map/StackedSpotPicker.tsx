@@ -4,7 +4,11 @@ import type { SkillData } from "../../../types";
 import { cn, getSkillRating, getSkillTierConfig, formatLocation } from "../../../lib/asr-utils";
 import { useModalBehavior } from "../../../hooks/useModalBehavior";
 import { useSwipeSheet } from "../../../hooks/useSwipeSheet";
-import { useSessionQueueStore } from "../../../store/useSessionQueueStore";
+import {
+  MAX_SESSION_QUEUE_ITEMS,
+  useQueueCapToast,
+  useSessionQueueStore,
+} from "../../../store/useSessionQueueStore";
 
 type StackSortMode = "lvl_desc" | "lvl_asc" | "unsent";
 
@@ -30,6 +34,7 @@ export const StackedSpotPicker = React.memo(
     const [sortMode, setSortMode] = useState<StackSortMode>("lvl_desc");
     const queuedNames = useSessionQueueStore((s) => s.queuedNames);
     const toggleQueueChallenge = useSessionQueueStore((s) => s.toggleChallenge);
+    const showCapToast = useQueueCapToast();
     const queuedSet = useMemo(() => new Set(queuedNames), [queuedNames]);
     const containerRef = useRef<HTMLDivElement>(null);
     const backdropRef = useRef<HTMLDivElement>(null);
@@ -141,6 +146,20 @@ export const StackedSpotPicker = React.memo(
               </button>
             </div>
           </div>
+
+          {showCapToast && (
+            <div
+              role="status"
+              className={cn(
+                "px-4 py-1.5 border-b text-[11px] font-mono font-bold shrink-0",
+                theme === "dark"
+                  ? "bg-amber-500/12 border-amber-500/25 text-amber-300"
+                  : "bg-amber-50 border-amber-500/25 text-amber-800",
+              )}
+            >
+              Queue full ({MAX_SESSION_QUEUE_ITEMS}/{MAX_SESSION_QUEUE_ITEMS}) — remove a stop first
+            </div>
+          )}
 
           {showQuickSort && (
             <div

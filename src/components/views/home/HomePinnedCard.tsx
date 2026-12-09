@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Pin, ArrowLeftRight, Radar, ArrowUpRight, X } from "lucide-react";
+import { Pin, ArrowLeftRight, Radar, X } from "lucide-react";
 import { useAppStore } from "../../../store/useAppStore";
 import { useDataStore } from "../../../store/useDataStore";
 import { useAppNavigation } from "../../../hooks/useDerivedData";
@@ -36,6 +36,7 @@ export const HomePinnedCard = React.memo(
     const cMet = useDataStore((s) => s.cMet);
     const snapshotKind = useDataStore((s) => s.snapshotKind);
     const hydratedPlayers = useDataStore((s) => s.hydratedPlayers);
+    const isLoading = useDataStore((s) => s.isLoading);
 
     const navigate = useNavigate();
     const location = useLocation();
@@ -97,8 +98,52 @@ export const HomePinnedCard = React.memo(
       hydratedPlayers,
     ]);
 
+    const hasLoadedPlayers =
+      (playerList_M_AT?.length || 0) > 0 || (playerList_F_AT?.length || 0) > 0;
+
     if (!pinnedPlayerKey) return <HomePinPromptCard theme={theme} />;
-    if (!pinnedData) return null;
+
+    if (!pinnedData) {
+      if (isLoading && !hasLoadedPlayers) {
+        return (
+          <section
+            aria-label="Loading pinned player record"
+            className="w-full max-w-4xl mx-auto mt-3 mb-2 px-2"
+          >
+            <div
+              className={cn(
+                "min-h-[168px] rounded-2xl border p-4 sm:p-5 flex flex-col justify-between animate-pulse",
+                isDark
+                  ? "bg-zinc-950/70 border-purple-500/20"
+                  : "bg-white border-purple-500/20",
+              )}
+            >
+              <div className="space-y-2">
+                <div
+                  className={cn(
+                    "h-3 w-28 rounded",
+                    isDark ? "bg-white/10" : "bg-black/10",
+                  )}
+                />
+                <div
+                  className={cn(
+                    "h-7 w-48 rounded-lg",
+                    isDark ? "bg-white/10" : "bg-black/10",
+                  )}
+                />
+              </div>
+              <div
+                className={cn(
+                  "h-12 w-full rounded-xl mt-3",
+                  isDark ? "bg-white/[0.06]" : "bg-black/[0.05]",
+                )}
+              />
+            </div>
+          </section>
+        );
+      }
+      return <HomePinPromptCard theme={theme} />;
+    }
 
     const {
       player,
@@ -146,7 +191,7 @@ export const HomePinnedCard = React.memo(
             cancelPrefetchPlayerDetail(player.pKey || player.name)
           }
           className={cn(
-            "relative group rounded-2xl border p-5 transition-colors",
+            "relative group rounded-2xl border p-4 sm:p-5 transition-colors",
             isDark
               ? "bg-zinc-950/70 border-purple-500/25 hover:border-purple-400/45"
               : "bg-white border-purple-500/25 hover:border-purple-500/45",
@@ -265,7 +310,7 @@ export const HomePinnedCard = React.memo(
               <button
                 type="button"
                 onClick={handleOpenUpgradeRadar}
-                className="min-h-[44px] px-3.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+                className="min-h-[44px] px-3.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap"
               >
                 <Radar size={14} />
                 <span>Upgrade Radar</span>
@@ -274,7 +319,7 @@ export const HomePinnedCard = React.memo(
                 type="button"
                 onClick={handleOpenCompare}
                 className={cn(
-                  "min-h-[44px] px-3.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                  "min-h-[44px] px-3.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap",
                   isDark
                     ? "border-white/12 text-zinc-200 hover:bg-white/8"
                     : "border-black/12 text-zinc-800 hover:bg-black/5",
@@ -282,19 +327,6 @@ export const HomePinnedCard = React.memo(
               >
                 <ArrowLeftRight size={13} />
                 <span>Compare</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleOpenProfile}
-                className={cn(
-                  "min-h-[44px] px-3.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
-                  isDark
-                    ? "border-white/12 text-zinc-300 hover:bg-white/8"
-                    : "border-black/12 text-zinc-700 hover:bg-black/5",
-                )}
-              >
-                <span>Profile</span>
-                <ArrowUpRight size={13} />
               </button>
             </div>
           </div>

@@ -260,6 +260,9 @@ export interface TeamsAggregatedMap {
 
 export interface SearchLocationItem {
   name: string;
+  slug?: string;
+  citySlug?: string;
+  countrySlug?: string;
   city: string;
   stateProv: string;
   country: string;
@@ -278,21 +281,16 @@ export interface ASRDataContext {
   hasError?: boolean;
   hasPartialError?: boolean;
   data?: PlayerProfile[];
-  openData?: PlayerProfile[];
   season26Data?: PlayerProfile[];
   atPerfs?: Record<string, PerfRecord[]>;
-  opPerfs?: Record<string, PerfRecord[]>;
   season26Perfs?: Record<string, PerfRecord[]>;
   lbAT?: { M: SkillRecordMap; F: SkillRecordMap };
-  lbOP?: { M: SkillRecordMap; F: SkillRecordMap };
-  lbOpen?: { M: SkillRecordMap; F: SkillRecordMap };
   lbSeason26?: { M: SkillRecordMap; F: SkillRecordMap };
   atMet?: Record<string, PlayerProfile>;
   dnMap?: Record<string, string>;
   cMet?: Record<string, SkillData>;
   settersData?: SetterProfile[];
   atRawBest?: Record<string, Record<string, RawBestEntry>>;
-  opRawBest?: Record<string, Record<string, RawBestEntry>>;
   season26RawBest?: Record<string, Record<string, RawBestEntry>>;
   recentFeed?: FeedItem[];
   pRaw?: Record<string, Record<string, PerfRecord[]>>;
@@ -304,32 +302,23 @@ export interface ASRDataContext {
   kpiStats?: KpiStats | null;
   kpiTrends?: Record<string, { value: number }[]> | null;
   playerLB_AT?: { M: Record<string, PlayerProfile>; F: Record<string, PlayerProfile> };
-  playerLB_OP?: { M: Record<string, PlayerProfile>; F: Record<string, PlayerProfile> };
   playerLB_2026?: { M: Record<string, PlayerProfile>; F: Record<string, PlayerProfile> };
   lbAT_Skills?: { M?: SkillRecordMap; F?: SkillRecordMap };
-  lbOP_Skills?: { M?: SkillRecordMap; F?: SkillRecordMap };
   masterSkillList?: SkillData[];
   searchLocations?: SearchLocationItem[];
   skillRecords_M_AT?: Record<string, SkillSendRecord[]>;
   skillRecords_F_AT?: Record<string, SkillSendRecord[]>;
-  skillRecords_M_OP?: Record<string, SkillSendRecord[]>;
-  skillRecords_F_OP?: Record<string, SkillSendRecord[]>;
   skillRecords_M_2026?: Record<string, SkillSendRecord[]>;
   skillRecords_F_2026?: Record<string, SkillSendRecord[]>;
   playerList_M_AT?: PlayerProfile[];
   playerList_F_AT?: PlayerProfile[];
-  playerList_M_OP?: PlayerProfile[];
-  playerList_F_OP?: PlayerProfile[];
   playerList_M_2026?: PlayerProfile[];
   playerList_F_2026?: PlayerProfile[];
   skillList_AT?: SkillData[];
-  skillList_OP?: SkillData[];
   skillList_2026?: SkillData[];
   settersList?: SetterProfile[];
   teamList_gyms_AT?: TeamProfile[];
   teamList_teams_AT?: TeamProfile[];
-  teamList_gyms_OP?: TeamProfile[];
-  teamList_teams_OP?: TeamProfile[];
   teamList_gyms_2026?: TeamProfile[];
   teamList_teams_2026?: TeamProfile[];
   submissionStatuses?: Record<

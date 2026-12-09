@@ -1,11 +1,9 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   User,
   MapPin,
-  Users,
-  Trophy,
-  ArrowRight,
+  ArrowUpRight,
   Globe,
   Target,
   Flame,
@@ -14,11 +12,19 @@ import { useDataStore } from "../../../store/useDataStore";
 import { useAppStore } from "../../../store/useAppStore";
 import { useOnlineStatus } from "../../../hooks/useOnlineStatus";
 import { CountUp } from "../../common/CountUp";
+import { InspectorSegmentedControl } from "../../common/ASRPrimitives";
 import { cn } from "../../../lib/asr-utils";
 
 interface HomeKpiGridProps {
   theme: "light" | "dark";
 }
+
+type NetworkTab = "mission" | "stats";
+
+const NETWORK_TABS: ReadonlyArray<{ value: NetworkTab; label: string }> = [
+  { value: "mission", label: "MISSION" },
+  { value: "stats", label: "ALL STATS" },
+];
 
 const MISSION_TARGETS = {
   countries: 100,
@@ -34,56 +40,16 @@ export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
   const kpiStats = useDataStore((s) => s.kpiStats);
   const teamList_gyms_AT = useDataStore((s) => s.teamList_gyms_AT);
   const teamList_teams_AT = useDataStore((s) => s.teamList_teams_AT);
-  const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
-  const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
   const atMet = useDataStore((s) => s.atMet);
   const isLoading = useDataStore((s) => s.isLoading);
   const setTeamCategory = useAppStore((s) => s.setTeamCategory);
 
-  const {
-    kpi,
-    totalGyms,
-    totalTeams,
-    playerCountries,
-    teamCountries,
-    totalCoins,
-  } = useMemo(() => {
+  const [tab, setTab] = useState<NetworkTab>("mission");
+
+  const { kpi, totalGyms, totalTeams, totalCoins } = useMemo(() => {
     const kpiData = (kpiStats as Record<string, number>) || {};
-    const tGyms = Math.max(teamList_gyms_AT?.length || 0, 1);
-    const tTeams = Math.max(teamList_teams_AT?.length || 0, 1);
-
-    const flagRegex = /[\uD83C][\uDDE6-\uDDFF][\uD83C][\uDDE6-\uDDFF]/g;
-
-    const pFlags = new Set<string>();
-    [...(playerList_M_AT || []), ...(playerList_F_AT || [])].forEach((p) => {
-      if (!p || p.isDivider) return;
-      const pRec = p as unknown as Record<string, unknown>;
-      [pRec.gymFlag, pRec.townFlag, pRec.region].forEach((f) => {
-        if (f) {
-          const matches = String(f).match(flagRegex);
-          if (matches) matches.forEach((m) => pFlags.add(m));
-        }
-      });
-      if (Array.isArray(p.teams)) {
-        p.teams.forEach((t) => {
-          const tFlag =
-            typeof t === "object" && t ? (t as { flag?: string }).flag : undefined;
-          if (tFlag) {
-            const matches = String(tFlag).match(flagRegex);
-            if (matches) matches.forEach((m) => pFlags.add(m));
-          }
-        });
-      }
-    });
-
-    const tFlags = new Set<string>();
-    [...(teamList_teams_AT || []), ...(teamList_gyms_AT || [])].forEach((t) => {
-      const tFlag = (t as unknown as { flag?: string })?.flag;
-      if (tFlag) {
-        const matches = String(tFlag).match(flagRegex);
-        if (matches) matches.forEach((m) => tFlags.add(m));
-      }
-    });
+    const tGyms = Math.max(teamList_gyms_AT?.length || 0, 0);
+    const tTeams = Math.max(teamList_teams_AT?.length || 0, 0);
 
     let tCoins = 0;
     if (atMet) {
@@ -96,18 +62,9 @@ export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
       kpi: kpiData,
       totalGyms: tGyms,
       totalTeams: tTeams,
-      playerCountries: Math.max(pFlags.size, 1),
-      teamCountries: Math.max(tFlags.size, 1),
       totalCoins: tCoins,
     };
-  }, [
-    kpiStats,
-    teamList_gyms_AT,
-    teamList_teams_AT,
-    playerList_M_AT,
-    playerList_F_AT,
-    atMet,
-  ]);
+  }, [kpiStats, teamList_gyms_AT, teamList_teams_AT, atMet]);
 
   const missionItems = useMemo(() => {
     const countriesCount = Number(kpi.countries || 0);
@@ -132,7 +89,7 @@ export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
         barClass: "bg-purple-500",
         textClass: "text-purple-500",
         icon: <User className="w-3.5 h-3.5 text-purple-500" />,
-        to: "/players?eventType=all-time&mode=players",
+        to: "/rankings",
       },
       {
         label: "CHALLENGES",
@@ -150,7 +107,7 @@ export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
         barClass: "bg-amber-500",
         textClass: "text-amber-500",
         icon: <Flame className="w-3.5 h-3.5 text-amber-500" />,
-        to: "/players?eventType=all-time&mode=players",
+        to: "/rankings",
       },
     ].map((m) => ({
       ...m,
@@ -162,264 +119,230 @@ export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
 
   if (showSkeleton) {
     return (
-      <div className="grid grid-cols-12 gap-3.5 w-full max-w-4xl mx-auto px-2">
-        {[...Array(4)].map((_, i) => (
-          <div
-            key={i}
-            className={cn(
-              "col-span-12 sm:col-span-6 rounded-2xl border p-6 h-[200px] flex flex-col justify-between animate-pulse",
-              isDark
-                ? "bg-zinc-950/70 border-white/[0.08]"
-                : "bg-white border-black/[0.08]",
-            )}
-          >
-            <div className="space-y-2">
-              <div className="w-28 h-7 bg-black/10 dark:bg-white/10 rounded-lg" />
-              <div className="w-24 h-3.5 bg-black/10 dark:bg-white/10 rounded" />
-            </div>
-            <div className="space-y-2">
-              <div className="w-32 h-4 bg-black/10 dark:bg-white/10 rounded" />
-              <div className="w-28 h-4 bg-black/10 dark:bg-white/10 rounded" />
-            </div>
-          </div>
-        ))}
+      <div className="w-full max-w-4xl mx-auto px-2 my-1">
+        <div
+          className={cn(
+            "rounded-2xl border p-5 h-[196px] animate-pulse",
+            isDark
+              ? "bg-zinc-950/70 border-white/[0.08]"
+              : "bg-white border-black/[0.08]",
+          )}
+        />
       </div>
     );
   }
 
-  const cardSurface = cn(
-    "col-span-12 sm:col-span-6 relative overflow-hidden rounded-2xl border p-6 flex flex-col items-start text-left cursor-pointer transition-colors group min-h-[196px] outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
-    isDark
-      ? "bg-zinc-950/70 border-white/[0.08] hover:border-white/[0.18] hover:bg-white/[0.03]"
-      : "bg-white border-black/[0.08] hover:border-black/[0.18] hover:bg-zinc-50/70",
-  );
+  const allStatCells: Array<{
+    label: string;
+    value: number;
+    decimals?: number;
+    onClick: () => void;
+  }> = [
+    {
+      label: "PLAYERS",
+      value: Number(kpi.players || 0),
+      onClick: () => navigate("/rankings"),
+    },
+    {
+      label: "SENDS",
+      value: Number(kpi.sends || 0),
+      onClick: () => navigate("/rankings"),
+    },
+    {
+      label: "CHALLENGES",
+      value: Number(kpi.challenges || 0),
+      onClick: () => navigate("/challenges"),
+    },
+    {
+      label: "CITIES",
+      value: Number(kpi.cities || 0),
+      onClick: () => navigate("/challenges"),
+    },
+    {
+      label: "COUNTRIES",
+      value: Number(kpi.countries || 0),
+      onClick: () => navigate("/challenges"),
+    },
+    {
+      label: "TEAMS",
+      value: totalTeams,
+      onClick: () => {
+        setTeamCategory("teams");
+        navigate("/rankings?mode=teams");
+      },
+    },
+    {
+      label: "GYMS",
+      value: totalGyms,
+      onClick: () => {
+        setTeamCategory("gyms");
+        navigate("/rankings?mode=teams&teamType=gyms");
+      },
+    },
+    {
+      label: "COINS",
+      value: totalCoins,
+      decimals: 2,
+      onClick: () => navigate("/rankings?mode=hof"),
+    },
+  ];
 
   return (
-    <div className="grid grid-cols-12 gap-3.5 w-full max-w-4xl mx-auto px-2">
-      {/* Card 1: PLAYERS & SENDS */}
-      <button
-        type="button"
-        className={cardSurface}
-        onClick={() => navigate("/players?eventType=all-time&mode=players")}
-      >
-        <div className="absolute top-5 right-5 pointer-events-none">
-          <User className="w-10 h-10 text-purple-500/20 dark:text-purple-500/25 group-hover:text-purple-500/45 transition-colors" />
-        </div>
-
-        <div className="flex flex-col items-start gap-1 w-full">
-          <h2 className="text-2xl sm:text-3xl font-display font-black tracking-tight text-zinc-900 dark:text-white uppercase">
-            Players
-          </h2>
-          <p className="text-xs font-medium text-zinc-500">
-            View leaderboards
-          </p>
-        </div>
-
-        <div className="mt-auto pt-6 w-full flex items-end justify-between text-xs text-zinc-500">
-          <div className="flex flex-col items-start gap-1 font-mono font-medium">
-            <span className="flex items-baseline gap-1.5">
-              <strong className="text-zinc-900 dark:text-white tabular-nums text-sm sm:text-base">
-                <CountUp end={kpi.players || 0} />
-              </strong>
-              <span>PLAYERS</span>
-            </span>
-            <span className="flex items-baseline gap-1.5">
-              <strong className="text-zinc-900 dark:text-white tabular-nums text-sm sm:text-base">
-                <CountUp end={kpi.sends || 0} />
-              </strong>
-              <span>SENDS</span>
-            </span>
-            <span className="flex items-baseline gap-1.5">
-              <strong className="text-zinc-900 dark:text-white tabular-nums text-sm sm:text-base">
-                <CountUp end={playerCountries || 0} />
-              </strong>
-              <span>COUNTRIES</span>
-            </span>
-          </div>
-          <ArrowRight className="w-5 h-5 text-purple-500 opacity-50 group-hover:opacity-100 group-hover:translate-x-1 transition-all" />
-        </div>
-      </button>
-
-      {/* Card 2: CHALLENGES */}
-      <button
-        type="button"
-        className={cardSurface}
-        onClick={() => navigate("/challenges")}
-      >
-        <div className="absolute top-5 right-5 pointer-events-none">
-          <MapPin className="w-10 h-10 text-emerald-500/20 dark:text-emerald-500/25 group-hover:text-emerald-500/45 transition-colors" />
-        </div>
-
-        <div className="flex flex-col items-start gap-1 w-full">
-          <h2 className="text-2xl sm:text-3xl font-display font-black tracking-tight text-zinc-900 dark:text-white uppercase">
-            Challenges
-          </h2>
-          <p className="text-xs font-medium text-zinc-500">
-            Explore challenges
-          </p>
-        </div>
-
-        <div className="mt-auto pt-6 w-full flex items-end justify-between text-xs text-zinc-500">
-          <div className="flex flex-col items-start gap-1 font-mono font-medium">
-            <span className="flex items-baseline gap-1.5">
-              <strong className="text-zinc-900 dark:text-white tabular-nums text-sm sm:text-base">
-                <CountUp end={kpi.challenges || 0} />
-              </strong>
-              <span>CHALLENGES</span>
-            </span>
-            <span className="flex items-baseline gap-1.5">
-              <strong className="text-zinc-900 dark:text-white tabular-nums text-sm sm:text-base">
-                <CountUp end={kpi.cities || 0} />
-              </strong>
-              <span>CITIES</span>
-            </span>
-            <span className="flex items-baseline gap-1.5">
-              <strong className="text-zinc-900 dark:text-white tabular-nums text-sm sm:text-base">
-                <CountUp end={kpi.countries || 0} />
-              </strong>
-              <span>COUNTRIES</span>
-            </span>
-          </div>
-          <ArrowRight className="w-5 h-5 text-emerald-500 opacity-50 group-hover:opacity-100 group-hover:translate-x-1 transition-all" />
-        </div>
-      </button>
-
-      {/* Card 3: GYMS & TEAMS */}
-      <button
-        type="button"
-        className={cardSurface}
-        onClick={() => {
-          setTeamCategory("gyms");
-          navigate("/gyms?eventType=all-time&mode=gyms");
-        }}
-      >
-        <div className="absolute top-5 right-5 pointer-events-none">
-          <Users className="w-10 h-10 text-indigo-500/20 dark:text-indigo-500/25 group-hover:text-indigo-500/45 transition-colors" />
-        </div>
-
-        <div className="flex flex-col items-start gap-1 w-full">
-          <h2 className="text-2xl sm:text-3xl font-display font-black tracking-tight text-zinc-900 dark:text-white uppercase">
-            Teams
-          </h2>
-          <p className="text-xs font-medium text-zinc-500">
-            Find gyms &amp; teams
-          </p>
-        </div>
-
-        <div className="mt-auto pt-6 w-full flex items-end justify-between text-xs text-zinc-500">
-          <div className="flex flex-col items-start gap-1 font-mono font-medium">
-            <span className="flex items-baseline gap-1.5">
-              <strong className="text-zinc-900 dark:text-white tabular-nums text-sm sm:text-base">
-                <CountUp end={totalGyms || 0} />
-              </strong>
-              <span>GYMS</span>
-            </span>
-            <span className="flex items-baseline gap-1.5">
-              <strong className="text-zinc-900 dark:text-white tabular-nums text-sm sm:text-base">
-                <CountUp end={totalTeams || 0} />
-              </strong>
-              <span>TEAMS</span>
-            </span>
-            <span className="flex items-baseline gap-1.5">
-              <strong className="text-zinc-900 dark:text-white tabular-nums text-sm sm:text-base">
-                <CountUp end={teamCountries || 0} />
-              </strong>
-              <span>COUNTRIES</span>
-            </span>
-          </div>
-          <ArrowRight className="w-5 h-5 text-indigo-500 opacity-50 group-hover:opacity-100 group-hover:translate-x-1 transition-all" />
-        </div>
-      </button>
-
-      {/* Card 4: HALL OF FAME */}
-      <button
-        type="button"
-        className={cardSurface}
-        onClick={() => navigate("/hof")}
-      >
-        <div className="absolute top-5 right-5 pointer-events-none">
-          <Trophy className="w-10 h-10 text-amber-500/20 dark:text-amber-500/25 group-hover:text-amber-500/45 transition-colors" />
-        </div>
-
-        <div className="flex flex-col items-start gap-1 w-full">
-          <h2 className="text-2xl sm:text-3xl font-display font-black tracking-tight text-zinc-900 dark:text-white uppercase">
-            HOF
-          </h2>
-          <p className="text-xs font-medium text-zinc-500">See ASR legends</p>
-        </div>
-
-        <div className="mt-auto pt-6 w-full flex items-end justify-between text-xs text-zinc-500">
-          <div className="flex flex-col items-start gap-1 font-mono font-medium">
-            <span className="flex items-baseline gap-1.5">
-              <strong className="text-zinc-900 dark:text-white tabular-nums text-sm sm:text-base">
-                <CountUp end={totalCoins || 0} decimals={2} />
-              </strong>
-              <span>COINS</span>
-            </span>
-          </div>
-          <ArrowRight className="w-5 h-5 text-amber-500 opacity-50 group-hover:opacity-100 group-hover:translate-x-1 transition-all" />
-        </div>
-      </button>
-
-      {/* Mission Progress Strip: 100 Countries · 1K Players · 1K Challenges · 10K Sends */}
+    <section
+      aria-label="Global Network"
+      className="w-full max-w-4xl mx-auto px-2 my-1"
+    >
       <div
         className={cn(
-          "col-span-12 rounded-2xl p-5 border transition-colors",
+          "rounded-2xl border p-4 sm:p-5 flex flex-col gap-4 transition-colors",
           isDark
             ? "bg-zinc-950/70 border-white/[0.08]"
             : "bg-white border-black/[0.08]",
         )}
       >
-        <div className="flex items-center justify-between gap-2 mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Target className="w-4 h-4 text-purple-500 shrink-0" />
-            <span className="text-[11px] font-display font-black uppercase tracking-widest text-zinc-900 dark:text-white">
-              Network Mission
-            </span>
+            <div className="flex flex-col">
+              <span className="text-[11px] font-display font-black uppercase tracking-widest text-zinc-900 dark:text-white">
+                Global Network
+              </span>
+              <span className="text-[10px] font-mono tabular-nums uppercase tracking-widest text-zinc-500">
+                100 Countries · 1K Players · 1K Challenges · 10K Sends
+              </span>
+            </div>
           </div>
-          <span className="text-[10px] font-mono tabular-nums uppercase tracking-widest text-zinc-500">
-            100 · 1K · 1K · 10K
-          </span>
+
+          <InspectorSegmentedControl
+            options={NETWORK_TABS}
+            value={tab}
+            onChange={setTab}
+            theme={theme}
+            ariaLabel="Global network stats mode"
+            size="sm"
+          />
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-          {missionItems.map((m) => (
-            <button
-              key={m.label}
-              type="button"
-              onClick={() => navigate(m.to)}
+        {tab === "mission" ? (
+          <div className="flex flex-col gap-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              {missionItems.map((m) => (
+                <button
+                  key={m.label}
+                  type="button"
+                  onClick={() => navigate(m.to)}
+                  className={cn(
+                    "min-h-[48px] flex flex-col justify-center gap-1.5 text-left rounded-xl p-2 -m-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    isDark ? "hover:bg-white/[0.04]" : "hover:bg-black/[0.03]",
+                  )}
+                >
+                  <div className="flex items-center justify-between text-[10px] font-mono tabular-nums w-full">
+                    <span className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">
+                      {m.icon}
+                      {m.label}
+                    </span>
+                    <span className={cn("font-black", m.textClass)}>
+                      {m.current.toLocaleString()} / {m.target.toLocaleString()}
+                    </span>
+                  </div>
+                  <div
+                    className={cn(
+                      "w-full h-1.5 rounded-full overflow-hidden",
+                      isDark ? "bg-white/10" : "bg-black/10",
+                    )}
+                  >
+                    <div
+                      className={cn(
+                        "h-full rounded-full transition-all duration-700",
+                        m.barClass,
+                      )}
+                      style={{
+                        width: `${Math.max(m.pct, m.current > 0 ? 2 : 0)}%`,
+                      }}
+                    />
+                  </div>
+                </button>
+              ))}
+            </div>
+
+            <div
               className={cn(
-                "flex flex-col gap-1.5 text-left rounded-xl p-2 -m-2 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
-                isDark ? "hover:bg-white/[0.04]" : "hover:bg-black/[0.03]",
+                "pt-3 border-t flex flex-wrap items-center justify-between gap-2",
+                isDark ? "border-white/[0.06]" : "border-black/[0.06]",
               )}
             >
-              <div className="flex items-center justify-between text-[10px] font-mono tabular-nums w-full">
-                <span className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">
-                  {m.icon}
-                  {m.label}
-                </span>
-                <span className={cn("font-black", m.textClass)}>
-                  {m.current.toLocaleString()} / {m.target.toLocaleString()}
-                </span>
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                {[
+                  {
+                    label: `${totalTeams} Teams`,
+                    onClick: () => {
+                      setTeamCategory("teams");
+                      navigate("/rankings?mode=teams");
+                    },
+                  },
+                  {
+                    label: `${totalGyms} Gyms`,
+                    onClick: () => {
+                      setTeamCategory("gyms");
+                      navigate("/rankings?mode=teams&teamType=gyms");
+                    },
+                  },
+                  {
+                    label: "Setters",
+                    onClick: () => navigate("/rankings?mode=setters"),
+                  },
+                  {
+                    label: "Hall of Fame",
+                    onClick: () => navigate("/rankings?mode=hof"),
+                  },
+                ].map((link) => (
+                  <button
+                    key={link.label}
+                    type="button"
+                    onClick={link.onClick}
+                    className={cn(
+                      "min-h-[44px] sm:min-h-[32px] px-2.5 rounded-lg border text-[10px] font-mono font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap",
+                      isDark
+                        ? "border-white/[0.08] bg-white/[0.02] text-zinc-300 hover:text-white hover:bg-white/[0.06]"
+                        : "border-black/[0.08] bg-zinc-50 text-zinc-700 hover:text-zinc-950 hover:bg-zinc-100",
+                    )}
+                  >
+                    <span>{link.label}</span>
+                    <ArrowUpRight size={11} className="opacity-60" />
+                  </button>
+                ))}
               </div>
-              <div
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {allStatCells.map((cell) => (
+              <button
+                key={cell.label}
+                type="button"
+                onClick={cell.onClick}
                 className={cn(
-                  "w-full h-1.5 rounded-full overflow-hidden",
-                  isDark ? "bg-white/10" : "bg-black/10",
+                  "min-h-[60px] px-3 py-2.5 rounded-xl border flex flex-col items-start justify-between text-left transition-colors cursor-pointer group outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                  isDark
+                    ? "bg-white/[0.02] border-white/[0.07] hover:border-purple-500/40 hover:bg-white/[0.04]"
+                    : "bg-zinc-50/80 border-black/[0.07] hover:border-purple-500/40 hover:bg-zinc-100/80",
                 )}
               >
-                <div
-                  className={cn(
-                    "h-full rounded-full transition-all duration-700",
-                    m.barClass,
-                  )}
-                  style={{ width: `${Math.max(m.pct, m.current > 0 ? 2 : 0)}%` }}
-                />
-              </div>
-            </button>
-          ))}
-        </div>
+                <div className="w-full flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-zinc-500">
+                  <span>{cell.label}</span>
+                  <ArrowUpRight
+                    size={12}
+                    className="opacity-40 group-hover:opacity-100 group-hover:text-purple-500 transition-opacity"
+                  />
+                </div>
+                <span className="mt-1 font-mono tabular-nums text-base sm:text-lg font-black text-zinc-900 dark:text-white">
+                  <CountUp end={cell.value} decimals={cell.decimals} />
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
-    </div>
+    </section>
   );
 });

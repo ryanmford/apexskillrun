@@ -29,7 +29,6 @@ export interface PlayerDetailPayload {
   slug: string;
   pKey: string;
   atPerfs: PerfRecord[];
-  opPerfs: PerfRecord[];
   season26Perfs: PerfRecord[];
   authoredSkillRuns?: Record<string, RunHistoryEntry[]>;
 }
@@ -40,8 +39,6 @@ export interface ChallengeDetailPayload {
   skillRunsHistory: RunHistoryEntry[];
   skillRecords_M_AT: SkillSendRecord[];
   skillRecords_F_AT: SkillSendRecord[];
-  skillRecords_M_OP: SkillSendRecord[];
-  skillRecords_F_OP: SkillSendRecord[];
   skillRecords_M_2026: SkillSendRecord[];
   skillRecords_F_2026: SkillSendRecord[];
 }
@@ -183,18 +180,12 @@ export function buildPlayerLeaderboardMap(
 
 export function buildPlayerList(
   data: PlayerProfile[] | undefined,
-  openData: PlayerProfile[] | undefined,
   season26Data: PlayerProfile[] | undefined,
   mode: boolean | string,
   gen: "M" | "F",
 ): PlayerProfile[] {
   const athletePool =
-    mode === true || mode === "all-time"
-      ? data || []
-      : mode === "2026"
-        ? season26Data || []
-        : openData || [];
-  const allTimeRankedKeys = new Set((data || []).map((p) => p.pKey));
+    mode === true || mode === "all-time" ? data || [] : season26Data || [];
   const filtered = athletePool.filter(
     (p) =>
       p &&
@@ -210,12 +201,7 @@ export function buildPlayerList(
   filtered.forEach((p) => {
     if (isQualifiedAthlete(p, mode)) {
       qual.push(p);
-    } else if (
-      mode === "2026" ||
-      mode === true ||
-      mode === "all-time" ||
-      allTimeRankedKeys.has(p.pKey)
-    ) {
+    } else {
       unranked.push(p);
     }
   });
@@ -245,7 +231,7 @@ export function buildPlayerList(
     label: dividerLabel,
   };
 
-  if ((mode === false || mode === "open" || mode === "2026") && fQual.length === 0) {
+  if (mode === "2026" && fQual.length === 0) {
     return [dividerRow, ...fUnranked];
   }
   return fQual.length && fUnranked.length
@@ -282,11 +268,9 @@ export function buildTeamList(
 
 export function buildSkillLists(
   masterSkillList: SkillData[] | undefined,
-  lbOpen?: { M?: Record<string, Record<string, unknown>>; F?: Record<string, Record<string, unknown>> },
   lbSeason26?: { M?: Record<string, Record<string, unknown>>; F?: Record<string, Record<string, unknown>> },
 ): {
   skillList_AT: (SkillData & { currentRank: number })[];
-  skillList_OP: (SkillData & { openRuns: number; currentRank: number })[];
   skillList_2026: (SkillData & { season26Runs: number; currentRank: number })[];
 } {
   const list = masterSkillList || [];
@@ -296,22 +280,6 @@ export function buildSkillLists(
       .filter((c) => c.isAllTimeSkill)
       .sort((a, b) => (b.totalAllTimeRuns || 0) - (a.totalAllTimeRuns || 0)),
     (prev, curr) => (prev.totalAllTimeRuns || 0) === (curr.totalAllTimeRuns || 0),
-  );
-
-  const skillList_OP = assignTieRanks(
-    list
-      .filter((c) => c.isOpenSkill)
-      .map((c) => {
-        const upper = String(c.name).toUpperCase();
-        const openRuns =
-          typeof c.openRuns === "number"
-            ? c.openRuns
-            : Object.keys(lbOpen?.M?.[upper] || {}).length +
-              Object.keys(lbOpen?.F?.[upper] || {}).length;
-        return { ...c, openRuns };
-      })
-      .sort((a, b) => b.openRuns - a.openRuns),
-    (prev, curr) => prev.openRuns === curr.openRuns,
   );
 
   const skillList_2026 = assignTieRanks(
@@ -330,7 +298,7 @@ export function buildSkillLists(
     (prev, curr) => prev.season26Runs === curr.season26Runs,
   );
 
-  return { skillList_AT, skillList_OP, skillList_2026 };
+  return { skillList_AT, skillList_2026 };
 }
 
 export function buildSettersList(
@@ -471,23 +439,29 @@ export function buildSearchLocations(
   const locationMap = new Map<string, SearchLocationItem>();
   for (const c of masterSkillList || []) {
     if (!c || c.isDivider) continue;
-    const city = String(c.city || "").trim();
-    const stateProv = String(c.stateProv || "").trim();
-    const country = String(c.country || "").trim();
-    const locKey = normalizeForSearch(`${city}, ${stateProv}, ${country}`);
+    const rawCity = String(c.city || "").trim();
+    const city = rawCity === "UNKNOWN" ? "" : rawCity;
+    const rawState = String(c.stateProv || "").trim();
+    const stateProv = rawState === "UNKNOWN" ? "" : rawState;
+    const rawCountry = String(c.country || "").trim();
+    const country = rawCountry === "UNKNOWN" ? "" : rawCountry;
+    const locName = [city, stateProv, country].filter(Boolean).join(", ");
+    const locKey = normalizeForSearch(locName);
     if (!locKey) continue;
     const existing = locationMap.get(locKey);
     if (!existing) {
-      const locName = [city, stateProv, country].filter(Boolean).join(", ");
       const flag = String(c.flag || "").trim();
       locationMap.set(locKey, {
         name: locName,
+        slug: slugify(locName),
+        citySlug: city ? slugify(city) : "",
+        countrySlug: country ? slugify(country) : "",
         city,
         stateProv,
         country,
         flag,
         count: 1,
-        normName: normalizeForSearch(locName),
+        normName: locKey,
       });
     } else {
       existing.count += 1;
@@ -605,21 +579,15 @@ const DERIVED_WIRE_KEYS = [
   "setterMet",
   "settersList",
   "playerLB_AT",
-  "playerLB_OP",
   "playerLB_2026",
   "playerList_M_AT",
   "playerList_F_AT",
-  "playerList_M_OP",
-  "playerList_F_OP",
   "playerList_M_2026",
   "playerList_F_2026",
   "skillList_AT",
-  "skillList_OP",
   "skillList_2026",
   "teamList_gyms_AT",
   "teamList_teams_AT",
-  "teamList_gyms_OP",
-  "teamList_teams_OP",
   "teamList_gyms_2026",
   "teamList_teams_2026",
 ] as const;
@@ -670,7 +638,6 @@ export function hydrateSnapshot<T extends ASRDataContext>(raw: T): T {
   );
   const teamsAggregated = hydrateTeamsAggregated(raw.teamsAggregated);
   const data = (raw.data || []) as PlayerProfile[];
-  const openData = (raw.openData || []) as PlayerProfile[];
   const season26Data = (raw.season26Data || []) as PlayerProfile[];
   const settersWithImpact = (raw.settersWithImpact || []) as SetterProfile[];
 
@@ -678,7 +645,7 @@ export function hydrateSnapshot<T extends ASRDataContext>(raw: T): T {
     raw.atMet && Object.keys(raw.atMet).length > 0
       ? (raw.atMet as Record<string, PlayerProfile>)
       : Object.fromEntries(
-          [...data, ...openData, ...season26Data]
+          [...data, ...season26Data]
             .filter((p) => p?.pKey)
             .map((p) => [p.pKey, p]),
         );
@@ -713,10 +680,6 @@ export function hydrateSnapshot<T extends ASRDataContext>(raw: T): T {
   const playerLB_AT = needsPlayerLB
     ? buildPlayerLeaderboardMap(data, true)
     : raw.playerLB_AT!;
-  const playerLB_OP =
-    isCompactWire || !raw.playerLB_OP
-      ? buildPlayerLeaderboardMap(openData, false)
-      : raw.playerLB_OP;
   const playerLB_2026 =
     isCompactWire || !raw.playerLB_2026
       ? buildPlayerLeaderboardMap(season26Data, "2026")
@@ -729,26 +692,18 @@ export function hydrateSnapshot<T extends ASRDataContext>(raw: T): T {
       (!Array.isArray(raw.playerList_F_AT) || raw.playerList_F_AT.length === 0));
 
   const playerList_M_AT = needsPlayerLists
-    ? buildPlayerList(data, openData, season26Data, true, "M")
+    ? buildPlayerList(data, season26Data, true, "M")
     : raw.playerList_M_AT || [];
   const playerList_F_AT = needsPlayerLists
-    ? buildPlayerList(data, openData, season26Data, true, "F")
+    ? buildPlayerList(data, season26Data, true, "F")
     : raw.playerList_F_AT || [];
-  const playerList_M_OP =
-    isCompactWire || !Array.isArray(raw.playerList_M_OP)
-      ? buildPlayerList(data, openData, season26Data, false, "M")
-      : raw.playerList_M_OP;
-  const playerList_F_OP =
-    isCompactWire || !Array.isArray(raw.playerList_F_OP)
-      ? buildPlayerList(data, openData, season26Data, false, "F")
-      : raw.playerList_F_OP;
   const playerList_M_2026 =
     isCompactWire || !Array.isArray(raw.playerList_M_2026)
-      ? buildPlayerList(data, openData, season26Data, "2026", "M")
+      ? buildPlayerList(data, season26Data, "2026", "M")
       : raw.playerList_M_2026;
   const playerList_F_2026 =
     isCompactWire || !Array.isArray(raw.playerList_F_2026)
-      ? buildPlayerList(data, openData, season26Data, "2026", "F")
+      ? buildPlayerList(data, season26Data, "2026", "F")
       : raw.playerList_F_2026;
 
   const needsSkillLists =
@@ -756,7 +711,7 @@ export function hydrateSnapshot<T extends ASRDataContext>(raw: T): T {
     !Array.isArray(raw.skillList_AT) ||
     (masterSkillList.length > 0 && raw.skillList_AT.length === 0);
   const rebuiltSkills = needsSkillLists
-    ? buildSkillLists(masterSkillList, raw.lbOpen, raw.lbSeason26)
+    ? buildSkillLists(masterSkillList, raw.lbSeason26)
     : null;
 
   const needsTeamLists =
@@ -765,7 +720,9 @@ export function hydrateSnapshot<T extends ASRDataContext>(raw: T): T {
     !Array.isArray(raw.teamList_teams_AT);
 
   const searchLocations =
-    Array.isArray(raw.searchLocations) && raw.searchLocations.length > 0
+    Array.isArray(raw.searchLocations) &&
+    raw.searchLocations.length > 0 &&
+    Boolean((raw.searchLocations[0] as SearchLocationItem | undefined)?.slug)
       ? (raw.searchLocations as SearchLocationItem[])
       : buildSearchLocations(masterSkillList);
 
@@ -778,19 +735,14 @@ export function hydrateSnapshot<T extends ASRDataContext>(raw: T): T {
   const out: Record<string, unknown> = {
     ...raw,
     atPerfs: raw.atPerfs || {},
-    opPerfs: raw.opPerfs || {},
     season26Perfs: raw.season26Perfs || {},
     lbAT: raw.lbAT || { M: {}, F: {} },
-    lbOpen: raw.lbOpen || { M: {}, F: {} },
     lbSeason26: raw.lbSeason26 || { M: {}, F: {} },
     atRawBest: raw.atRawBest || {},
-    opRawBest: raw.opRawBest || {},
     season26RawBest: raw.season26RawBest || {},
     skillRunsHistory: raw.skillRunsHistory || {},
     skillRecords_M_AT: raw.skillRecords_M_AT || {},
     skillRecords_F_AT: raw.skillRecords_F_AT || {},
-    skillRecords_M_OP: raw.skillRecords_M_OP || {},
-    skillRecords_F_OP: raw.skillRecords_F_OP || {},
     skillRecords_M_2026: raw.skillRecords_M_2026 || {},
     skillRecords_F_2026: raw.skillRecords_F_2026 || {},
     settersData: raw.settersData || [],
@@ -802,16 +754,12 @@ export function hydrateSnapshot<T extends ASRDataContext>(raw: T): T {
     setterMet,
     settersList,
     playerLB_AT,
-    playerLB_OP,
     playerLB_2026,
     playerList_M_AT,
     playerList_F_AT,
-    playerList_M_OP,
-    playerList_F_OP,
     playerList_M_2026,
     playerList_F_2026,
     skillList_AT: rebuiltSkills ? rebuiltSkills.skillList_AT : raw.skillList_AT || [],
-    skillList_OP: rebuiltSkills ? rebuiltSkills.skillList_OP : raw.skillList_OP || [],
     skillList_2026: rebuiltSkills ? rebuiltSkills.skillList_2026 : raw.skillList_2026 || [],
     teamList_gyms_AT: needsTeamLists
       ? buildTeamList(teamsAggregated, "gyms", true)
@@ -819,12 +767,6 @@ export function hydrateSnapshot<T extends ASRDataContext>(raw: T): T {
     teamList_teams_AT: needsTeamLists
       ? buildTeamList(teamsAggregated, "teams", true)
       : raw.teamList_teams_AT || [],
-    teamList_gyms_OP: needsTeamLists
-      ? buildTeamList(teamsAggregated, "gyms", false)
-      : raw.teamList_gyms_OP || [],
-    teamList_teams_OP: needsTeamLists
-      ? buildTeamList(teamsAggregated, "teams", false)
-      : raw.teamList_teams_OP || [],
     teamList_gyms_2026: needsTeamLists
       ? buildTeamList(teamsAggregated, "gyms", "2026")
       : raw.teamList_gyms_2026 || [],
@@ -863,7 +805,6 @@ export function serializeDirectorySnapshot(
     __directory: 1,
     snapshotKind: "directory",
     data: state.data || [],
-    openData: state.openData || [],
     season26Data: state.season26Data || [],
     lbAT: state.lbAT || { M: {}, F: {} },
     atMet: state.atMet || {},
@@ -956,14 +897,12 @@ export function buildPlayerDetailPayload(
   }
 
   const atPerfsMap = state.atPerfs || {};
-  const opPerfsMap = state.opPerfs || {};
   const s26PerfsMap = state.season26Perfs || {};
 
   return {
     slug,
     pKey,
     atPerfs: Array.isArray(atPerfsMap[pKey]) ? atPerfsMap[pKey] : [],
-    opPerfs: Array.isArray(opPerfsMap[pKey]) ? opPerfsMap[pKey] : [],
     season26Perfs: Array.isArray(s26PerfsMap[pKey]) ? s26PerfsMap[pKey] : [],
     ...(Object.keys(authoredSkillRuns).length > 0 ? { authoredSkillRuns } : {}),
   };
@@ -1015,8 +954,6 @@ export function buildChallengeDetailPayload(
     skillRunsHistory: lookup<RunHistoryEntry>(state.skillRunsHistory),
     skillRecords_M_AT: lookup<SkillSendRecord>(state.skillRecords_M_AT),
     skillRecords_F_AT: lookup<SkillSendRecord>(state.skillRecords_F_AT),
-    skillRecords_M_OP: lookup<SkillSendRecord>(state.skillRecords_M_OP),
-    skillRecords_F_OP: lookup<SkillSendRecord>(state.skillRecords_F_OP),
     skillRecords_M_2026: lookup<SkillSendRecord>(state.skillRecords_M_2026),
     skillRecords_F_2026: lookup<SkillSendRecord>(state.skillRecords_F_2026),
   };

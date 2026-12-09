@@ -5,6 +5,7 @@ import {
   CONFIG,
   computeRatingUpgradeMetrics,
   resolveVideoEmbed,
+  resolveVideoPosterUrl,
   isSafeHttpUrl,
   buildSisterAppUrl,
   getSetterLevel,
@@ -227,12 +228,19 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
     expect(yt?.src).toContain("youtube-nocookie.com/embed/dQw4w9WgXcQ");
     expect(yt?.startSeconds).toBeUndefined();
 
-    // Timestamped YouTube links (youtu.be?t=, watch&t=2m1s, #t=, start=&end=)
+    // Timestamped YouTube links (youtu.be?t=, watch&t=2m1s, #t=, start=&end=) + IFrame postMessage JS API enabled
     const ytBoulder28 = resolveVideoEmbed("https://youtu.be/5jzrloWmMWg?t=121");
     expect(ytBoulder28?.src).toBe(
-      "https://www.youtube-nocookie.com/embed/5jzrloWmMWg?autoplay=1&rel=0&playsinline=1&start=121",
+      "https://www.youtube-nocookie.com/embed/5jzrloWmMWg?autoplay=1&rel=0&playsinline=1&enablejsapi=1&start=121",
     );
     expect(ytBoulder28?.startSeconds).toBe(121);
+    expect(resolveVideoPosterUrl("https://youtu.be/5jzrloWmMWg?t=121")).toBe(
+      "https://i.ytimg.com/vi/5jzrloWmMWg/hqdefault.jpg",
+    );
+    expect(resolveVideoPosterUrl("https://youtube.com/shorts/dQw4w9WgXcQ")).toBe(
+      "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+    );
+    expect(resolveVideoPosterUrl("https://vimeo.com/123456789")).toBeNull();
 
     const ytBoulder27 = resolveVideoEmbed("https://youtu.be/XeAgNQ2dV4g?t=73");
     expect(ytBoulder27?.src).toContain("&start=73");
@@ -447,6 +455,9 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
     expect(buildApwEntityPath("region", "boulder-usa", { name: "Boulder, USA" })).toBe(
       "map?city=Boulder",
     );
+    expect(
+      buildApwEntityPath("region", "boulder-usa", { country: "USA", city: "Boulder" }),
+    ).toBe("map?country=USA&city=Boulder");
     expect(buildApwEntityPath("gym", "apex-school")).toBe("");
     expect(buildApwEntityPath("team", "apex-squad")).toBe("");
     expect(buildApwEntityPath("player", "")).toBe("");
@@ -454,6 +465,15 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
     expect(buildSpeedRunEntityPath("player", "ryan-ford")).toBe("players/ryan-ford");
     expect(buildSpeedRunEntityPath("setter", "ryan-ford")).toBe("setters/ryan-ford");
     expect(buildSpeedRunEntityPath("challenge", "boulder-wall")).toBe("");
+    expect(
+      buildSpeedRunEntityPath("challenge", "boulder-wall", {
+        country: "USA",
+        city: "Boulder",
+      }),
+    ).toBe("courses?country=USA&city=Boulder");
+    expect(
+      buildSpeedRunEntityPath("region", "usa", { country: "USA" }),
+    ).toBe("courses?country=USA");
     expect(buildSpeedRunEntityPath("player", "")).toBe("");
   });
 
@@ -631,6 +651,7 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
 
   it("preloads paired background + inspector chunks and formats 9:16 story cards cleanly", () => {
     expect(resolveInitialRouteKeys("/")).toEqual(["home"]);
+    expect(resolveInitialRouteKeys("/hof")).toEqual(["rankings"]);
     expect(resolveInitialRouteKeys("/challenges/evry-1")).toEqual([
       "challenges",
       "inspector",

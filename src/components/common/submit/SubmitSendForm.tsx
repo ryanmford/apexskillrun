@@ -38,7 +38,6 @@ interface SubmitSendFormProps {
   onAutoMatchChallengeQuery: () => void;
   matchedChallenges: SkillData[];
   nearestChallenges: Array<{ skill: SkillData; distKm: number }>;
-  popularChallenges: SkillData[];
   userLocation: [number, number] | null;
   isLocatingNearby: boolean;
   nearbyError: string | null;
@@ -103,7 +102,6 @@ export function SubmitSendForm({
   onAutoMatchChallengeQuery,
   matchedChallenges,
   nearestChallenges,
-  popularChallenges,
   userLocation,
   isLocatingNearby,
   nearbyError,
@@ -382,7 +380,7 @@ export function SubmitSendForm({
                       setChallengeActiveIdx(-1);
                     }
                   }}
-                  placeholder="Type challenge name (e.g. DENVER 14)..."
+                  placeholder="search challenges..."
                   aria-label="Search challenge"
                   autoComplete="off"
                   className={cn(inputCls, "pl-9 pr-11")}
@@ -451,39 +449,6 @@ export function SubmitSendForm({
                       <span className="font-mono text-[11px] opacity-65 tabular-nums">
                         {distKm < 1 ? `${Math.round(distKm * 1000)}m` : `${distKm.toFixed(1)}km`}
                       </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {!challengeQuery && nearestChallenges.length === 0 && popularChallenges.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-mono text-[10px] font-black uppercase tracking-wider opacity-60 mr-0.5">
-                  POPULAR
-                </span>
-                {popularChallenges.map((skill) => {
-                  const lvl = Math.round(getSkillRating(skill));
-                  const loc = [skill.city, skill.country].filter(Boolean).join(", ");
-                  return (
-                    <button
-                      key={skill.name}
-                      type="button"
-                      onClick={() =>
-                        onSelectChallenge({
-                          name: skill.name,
-                          lvl: lvl > 0 ? lvl : undefined,
-                          location: loc || undefined,
-                        })
-                      }
-                      className={cn(
-                        "min-h-[44px] px-3 py-1.5 rounded-lg border text-left text-xs font-display font-black uppercase tracking-wide transition-colors cursor-pointer",
-                        isDark
-                          ? "bg-zinc-900/70 border-white/[0.1] text-zinc-200 hover:border-purple-500/50"
-                          : "bg-zinc-50 border-black/[0.1] text-zinc-800 hover:border-purple-500/50",
-                      )}
-                    >
-                      {skill.name}
                     </button>
                   );
                 })}

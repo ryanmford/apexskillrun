@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { MapPin, Trophy, Plus, Home, Users } from "lucide-react";
+import { MapPin, Trophy, Plus, Home, Search } from "lucide-react";
 import { cn, scrollToTopSmooth } from "../../lib/asr-utils";
 import { preloadRouteChunk } from "../../lib/route-preload";
 import { useDataStore } from "../../store/useDataStore";
@@ -12,18 +12,22 @@ interface ASRNavDockProps {
 }
 
 const NAV_ITEMS = [
-  { id: "home", icon: Home, label: "HOME" },
-  { id: "challenges", icon: MapPin, label: "CHALLENGES" },
-  { id: "submit", icon: Plus, label: "SUBMIT" },
-  { id: "rankings", icon: Users, label: "RANKINGS" },
-  { id: "hof", icon: Trophy, label: "HOF" },
+  { id: "home", icon: Home, label: "Home" },
+  { id: "challenges", icon: MapPin, label: "Map" },
+  { id: "submit", icon: Plus, label: "Submit" },
+  { id: "rankings", icon: Trophy, label: "Stats" },
+  { id: "search", icon: Search, label: "Global Search" },
 ] as const;
 
-function resolveActiveTabId(view: string): string | null {
+function resolveActiveTabId(view: string, isSearchOpen: boolean): string | null {
+  if (isSearchOpen) return "search";
   if (view === "home") return "home";
   if (view === "challenges" || view === "map") return "challenges";
   if (
     view === "rankings" ||
+    view === "stats" ||
+    view === "hof" ||
+    view === "wof" ||
     view === "players" ||
     view === "teams" ||
     view === "gyms" ||
@@ -32,7 +36,6 @@ function resolveActiveTabId(view: string): string | null {
   ) {
     return "rankings";
   }
-  if (view === "hof") return "hof";
   return null;
 }
 
@@ -43,6 +46,8 @@ export const ASRNavDock = React.memo(
     const isKeyboardOpen = useAppStore((s) => s.isKeyboardOpen);
     const setIsKeyboardOpen = useAppStore((s) => s.setIsKeyboardOpen);
     const isMapInspectorOpen = useAppStore((s) => s.isMapInspectorOpen);
+    const isSearchOpen = useAppStore((s) => s.isSearchOpen);
+    const setIsSearchOpen = useAppStore((s) => s.setIsSearchOpen);
     const triggerRefresh = useDataStore((s) => s.triggerRefresh);
     const triggerMapReset = useAppStore((s) => s.triggerMapReset);
     const openSubmitModal = useAppStore((s) => s.openSubmitModal);
@@ -53,7 +58,7 @@ export const ASRNavDock = React.memo(
       setOptimisticView(currentView);
     }, [currentView]);
 
-    const activeTabId = resolveActiveTabId(optimisticView);
+    const activeTabId = resolveActiveTabId(optimisticView, isSearchOpen);
     const activeIndex = activeTabId
       ? NAV_ITEMS.findIndex((item) => item.id === activeTabId)
       : -1;
@@ -162,19 +167,19 @@ export const ASRNavDock = React.memo(
       };
     }, [setIsCompact]);
 
-    const isHidden = isKeyboardOpen || isMapInspectorOpen;
+    const isHidden = (isKeyboardOpen && !isSearchOpen) || isMapInspectorOpen;
 
     return (
       <div
         className={cn(
-          "md:hidden fixed left-1/2 -translate-x-1/2 z-[100] px-4 w-full max-w-[392px] pointer-events-none transition-[transform,opacity] duration-300 ease-out flex justify-center items-center",
+          "md:hidden fixed left-1/2 -translate-x-1/2 z-[100] px-4 w-full max-w-[360px] pointer-events-none transition-[transform,opacity] duration-200 ease-out flex justify-center items-center",
           isHidden
             ? "translate-y-24 opacity-0 pointer-events-none"
             : "translate-y-0 opacity-100",
         )}
         style={{
           bottom: "max(16px, calc(env(safe-area-inset-bottom, 0px) - 6px))",
-          height: "58px",
+          height: "54px",
         }}
       >
         <div
@@ -195,7 +200,9 @@ export const ASRNavDock = React.memo(
               aria-hidden="true"
               className={cn(
                 "asr-nav-pill pointer-events-none absolute top-1 bottom-1 rounded-full z-10",
-                theme === "dark" ? "bg-purple-500/15" : "bg-purple-500/10",
+                theme === "dark"
+                  ? "bg-purple-500/18 ring-1 ring-inset ring-purple-400/25"
+                  : "bg-purple-500/12 ring-1 ring-inset ring-purple-500/20",
               )}
               style={{
                 width: "calc((100% - 8px) / 5)",
@@ -208,25 +215,45 @@ export const ASRNavDock = React.memo(
             {NAV_ITEMS.map((item) => {
               const isActive = activeTabId === item.id;
               const Icon = item.icon;
+              const isActionTrigger = item.id === "submit" || item.id === "search";
 
-              const submitAriaLabel =
-                item.id === "submit" ? "Submit a send or challenge" : `View ${item.label}`;
+              const itemAriaLabel =
+                item.id === "submit"
+                  ? "Submit a send or challenge"
+                  : item.id === "search"
+                    ? "Open global search"
+                    : `View ${item.label}`;
 
               return (
                 <button
                   key={item.id}
                   type="button"
-                  aria-label={submitAriaLabel}
-                  aria-current={isActive ? "page" : undefined}
-                  onPointerEnter={() => preloadRouteChunk(item.id)}
-                  onTouchStart={() => preloadRouteChunk(item.id)}
-                  onFocus={() => preloadRouteChunk(item.id)}
+                  aria-label={itemAriaLabel}
+                  aria-current={!isActionTrigger && isActive ? "page" : undefined}
+                  aria-expanded={item.id === "search" ? isSearchOpen : undefined}
+                  onPointerEnter={() => {
+                    if (!isActionTrigger) preloadRouteChunk(item.id);
+                  }}
+                  onTouchStart={() => {
+                    if (!isActionTrigger) preloadRouteChunk(item.id);
+                  }}
+                  onFocus={() => {
+                    if (!isActionTrigger) preloadRouteChunk(item.id);
+                  }}
                   onClick={() => {
                     if (item.id === "submit") {
+                      setIsSearchOpen(false);
                       openSubmitModal();
                       return;
                     }
-                    const currentActiveId = resolveActiveTabId(currentView);
+                    if (item.id === "search") {
+                      setIsSearchOpen(!isSearchOpen);
+                      return;
+                    }
+                    if (isSearchOpen) {
+                      setIsSearchOpen(false);
+                    }
+                    const currentActiveId = resolveActiveTabId(currentView, false);
                     if (currentActiveId === item.id) {
                       if (item.id === "challenges") {
                         setIsCompact(false);
@@ -249,33 +276,28 @@ export const ASRNavDock = React.memo(
                   }}
                   style={{ WebkitTapHighlightColor: "transparent" }}
                   className={cn(
-                    "relative flex flex-col items-center justify-center flex-1 h-12 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500 cursor-pointer overflow-visible transition-transform duration-150 active:scale-[0.86]",
+                    "relative flex items-center justify-center flex-1 h-11 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500 cursor-pointer overflow-visible transition-transform duration-150 active:scale-[0.88]",
                     isActive ? "z-20" : "z-10",
                   )}
                 >
-                  <div className="relative flex flex-col items-center justify-center z-10 w-full h-full pointer-events-none">
-                    <div
-                      className="asr-nav-icon relative"
-                      style={{
-                        transform: isActive ? "translateY(-1px)" : "translateY(0)",
-                        color: isActive
-                          ? "#a855f7"
+                  <div
+                    className={cn(
+                      "relative flex items-center justify-center z-10 w-full h-full pointer-events-none transition-colors duration-150",
+                      isActive
+                        ? "text-purple-500"
+                        : item.id === "submit"
+                          ? "text-purple-500"
                           : theme === "dark"
-                            ? "#a1a1aa"
-                            : "#71717a",
-                      }}
-                    >
-                      <Icon
-                        size={item.id === "submit" ? 25 : 22}
-                        strokeWidth={
-                          item.id === "submit" && !isActive
-                            ? 2.5
-                            : isActive
-                              ? 2.5
-                              : 2
-                        }
-                      />
-                    </div>
+                            ? "text-zinc-400"
+                            : "text-zinc-500",
+                    )}
+                  >
+                    <Icon
+                      size={item.id === "submit" ? 21 : 20}
+                      strokeWidth={
+                        item.id === "submit" || isActive ? 2.5 : 2
+                      }
+                    />
                   </div>
                 </button>
               );

@@ -322,6 +322,7 @@ export function getSnapshotHealth() {
 const KNOWN_SINGLE_SEGMENT_ROUTES = new Set([
   "home",
   "rankings",
+  "stats",
   "hof",
   "wof",
 ]);
@@ -350,10 +351,17 @@ export function isKnownAppRoute(urlPath: string): boolean {
   return false;
 }
 
+function isStaticTopLevelPath(urlPath: string): boolean {
+  const clean = String(urlPath || "").split("?")[0].split("#")[0];
+  const parts = clean.replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
+  return parts.length <= 1;
+}
+
 export async function getPageMeta(
   urlPath: string,
   searchParams: URLSearchParams,
   includeInitialData: boolean = false,
+  opts?: { nonBlocking?: boolean },
 ): Promise<MetaData> {
   if (!isKnownAppRoute(urlPath)) {
     return {
@@ -362,15 +370,45 @@ export async function getPageMeta(
       notFound: true,
     };
   }
+
+  const baseTitle = "APEX SKILL RUN";
+  const baseDesc = "FINDING THE HIGHEST SKILLED HUMANS IRL 🌎 🌍 🌏";
+  const hasFilterQuery = Boolean(
+    searchParams.get("setter") ||
+      searchParams.get("country") ||
+      searchParams.get("city"),
+  );
+
+  if (
+    !cachedBundle &&
+    !cachedData &&
+    !includeInitialData &&
+    (opts?.nonBlocking || (isStaticTopLevelPath(urlPath) && !hasFilterQuery))
+  ) {
+    getServerSnapshot().catch(() => {});
+    const parts = urlPath.replace(/^\//, "").split("/").filter(Boolean);
+    const root = (parts[0] || "").toLowerCase();
+    if (root === "rankings" || root === "stats") {
+      return { title: "GLOBAL RANKINGS — APEX SKILL RUN", description: baseDesc };
+    }
+    if (root === "setters") {
+      return { title: "CHALLENGE SETTERS — APEX SKILL RUN", description: baseDesc };
+    }
+    if (root === "hof" || root === "wof") {
+      return { title: "HALL OF FAME — APEX SKILL RUN", description: baseDesc };
+    }
+    if (root === "challenges" || root === "map") {
+      return { title: "CHALLENGE MAP — APEX SKILL RUN", description: baseDesc };
+    }
+    return { title: baseTitle, description: baseDesc };
+  }
+
   let snapshotBundle: ServerSnapshotBundle | null = null;
   try {
     snapshotBundle = await getServerSnapshot();
   } catch (e) {
     console.error("Meta fetch failed", e);
   }
-
-  const baseTitle = "APEX SKILL RUN";
-  const baseDesc = "FINDING THE HIGHEST SKILLED HUMANS IRL 🌎 🌍 🌏";
 
   const activeData = snapshotBundle?.full || cachedData;
   if (!activeData) return { title: baseTitle, description: baseDesc };
@@ -678,7 +716,51 @@ export async function getPageMeta(
       }
     } else if (parts[0] === "regions" && parts[1]) {
       const rawRegion = (safeDecodeSegment(parts[1]) || "").trim();
-      const regionUpper = rawRegion
+      const slugKey = createSlug(rawRegion);
+      const searchKey = rawRegion.toLowerCase().replace(/-/g, " ");
+      const masterSkills: SkillData[] = activeData.masterSkillList || [];
+      const searchLocs =
+        activeData.searchLocations && activeData.searchLocations.length > 0
+          ? activeData.searchLocations
+          : [];
+
+      const exactLoc = searchLocs.find(
+        (l) => l.slug === slugKey || createSlug(l.name) === slugKey,
+      );
+      const cityMatchedLoc = !exactLoc
+        ? searchLocs.find((l) => l.citySlug === slugKey)
+        : undefined;
+
+      const resolvedTarget = exactLoc
+        ? {
+            name: exactLoc.name,
+            city: exactLoc.city,
+            country: exactLoc.country,
+            flag: exactLoc.flag,
+            type: exactLoc.city ? "city" : "country",
+          }
+        : cityMatchedLoc
+          ? {
+              name: cityMatchedLoc.name,
+              city: cityMatchedLoc.city,
+              country: cityMatchedLoc.country,
+              flag: cityMatchedLoc.flag,
+              type: "city",
+            }
+          : {
+              name: rawRegion.includes(",") ? rawRegion : searchKey,
+            };
+
+      const matchingSkills = rawRegion
+        ? masterSkills.filter((c: SkillData) =>
+            matchesRegionTarget(
+              resolvedTarget,
+              c as unknown as Record<string, unknown>,
+            ),
+          )
+        : [];
+
+      const regionUpper = String(resolvedTarget.name || rawRegion)
         .toUpperCase()
         .replace(/[\uD83C][\uDDE6-\uDDFF]|\p{Extended_Pictographic}/gu, "")
         .trim();
@@ -686,22 +768,24 @@ export async function getPageMeta(
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean);
-      const potentialCountry = targetTokens[targetTokens.length - 1] || "";
-      const flagInfo = fixCountryEntity(potentialCountry, "");
+      const singleTokenIsCountry =
+        targetTokens.length === 1 && fixCountryEntity(targetTokens[0], "").flag !== "🏳️";
+      const potentialCountry =
+        resolvedTarget.country ||
+        (targetTokens.length > 1
+          ? targetTokens[targetTokens.length - 1]
+          : singleTokenIsCountry
+            ? targetTokens[0]
+            : matchingSkills[0]?.country || "");
+      const flagInfo = fixCountryEntity(
+        potentialCountry,
+        resolvedTarget.flag || matchingSkills[0]?.flag || "",
+      );
       const flag =
         flagInfo.flag && flagInfo.flag !== "🏳️"
           ? flagInfo.flag
-          : getCombinedFlags(rawRegion).trim();
+          : getCombinedFlags(rawRegion, resolvedTarget.flag, matchingSkills[0]?.flag).trim();
       const titlePrefix = flag && flag !== "🏳️" ? `${flag} ` : "";
-
-      const matchingSkills = rawRegion
-        ? (activeData.masterSkillList || []).filter((c: SkillData) =>
-            matchesRegionTarget(
-              { name: rawRegion },
-              c as unknown as Record<string, unknown>,
-            ),
-          )
-        : [];
 
       if (matchingSkills.length === 0) {
         notFound = true;
@@ -733,6 +817,7 @@ export async function getPageMeta(
       parts.length === 0 ||
       parts[0] === "home" ||
       parts[0] === "rankings" ||
+      parts[0] === "stats" ||
       parts[0] === "setters" ||
       parts[0] === "challenges" ||
       parts[0] === "map" ||
@@ -808,7 +893,7 @@ export async function getPageMeta(
           { value: String(totalRuns), label: "IMPACT" },
           { value: String(totalCountries), label: "COUNTRIES" },
         ];
-      } else if (parts[0] === "rankings") {
+      } else if (parts[0] === "rankings" || parts[0] === "stats") {
         title = "GLOBAL RANKINGS — APEX SKILL RUN";
         description = `PLAYERS: ${totalPlayers} | CHALLENGES: ${totalSkills} | SENDS: ${totalRuns} | COUNTRIES: ${totalCountries}`;
         ogType = "directory";

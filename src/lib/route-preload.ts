@@ -17,7 +17,7 @@ const ROUTE_LOADERS: Record<string, () => Promise<unknown>> = {
   gyms: () => import("../components/views/RankingsView"),
   regions: () => import("../components/views/RankingsView"),
   setters: () => import("../components/views/RankingsView"),
-  hof: () => import("../components/views/ASRWallOfFame"),
+  hof: () => import("../components/views/RankingsView"),
   submit: () => import("../components/common/ASRSubmitModal"),
   inspector: () => import("../components/inspector/InspectorBody"),
 };
@@ -44,18 +44,23 @@ export function resolveInitialRouteKeys(
   if (first === "challenges" || first === "map") {
     return parts.length >= 2 ? ["challenges", "inspector"] : ["challenges"];
   }
-  if (first === "hof" || first === "wof") {
-    return ["hof"];
-  }
   if (
     first === "rankings" ||
+    first === "stats" ||
+    first === "hof" ||
+    first === "wof" ||
     first === "players" ||
     first === "setters" ||
     first === "gyms" ||
     first === "teams" ||
     first === "regions"
   ) {
-    const isEntityDeepLink = first !== "rankings" && parts.length >= 2;
+    const isEntityDeepLink =
+      first !== "rankings" &&
+      first !== "stats" &&
+      first !== "hof" &&
+      first !== "wof" &&
+      parts.length >= 2;
     return isEntityDeepLink ? ["rankings", "inspector"] : ["rankings"];
   }
   return [];
@@ -71,17 +76,18 @@ export function resolveInitialRouteKey(
 export function preloadRouteChunk(routeId: string): void {
   const key = String(routeId || "").toLowerCase();
   const normalizedKey =
+    key === "stats" ||
     key === "players" ||
     key === "teams" ||
     key === "gyms" ||
     key === "regions" ||
-    key === "setters"
+    key === "setters" ||
+    key === "hof" ||
+    key === "wof"
       ? "rankings"
       : key === "map"
         ? "challenges"
-        : key === "wof"
-          ? "hof"
-          : key;
+        : key;
 
   if (normalizedKey === "challenges") {
     ensureMapboxPreconnect();

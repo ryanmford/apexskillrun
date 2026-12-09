@@ -967,3 +967,315 @@ export async function shareOrDownloadChallengeStoryCard(
     `${payload.name} — APEX SKILL RUN`,
   );
 }
+
+export interface CompareStoryPlayerSummary {
+  name: string;
+  slug: string;
+  flags?: string;
+  rank?: number | string;
+  rating: number;
+  pts: number;
+  challenges: number;
+  sends: number;
+  firstSends: number;
+  maxLvl: number;
+}
+
+export interface CompareStoryCardPayload {
+  division: "all-time" | "2026";
+  playerA: CompareStoryPlayerSummary;
+  playerB: CompareStoryPlayerSummary;
+  sharedChallenges: Array<{ name: string; lvl: number }>;
+  totalShared: number;
+  onlyACount: number;
+  onlyBCount: number;
+  oneSendTargetLvl?: number | null;
+}
+
+export async function renderCompareStoryCardBlob(
+  payload: CompareStoryCardPayload,
+): Promise<Blob | null> {
+  if (typeof document === "undefined") return null;
+  await waitForFontsReady();
+
+  const W = 1080;
+  const H = 1920;
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+
+  const divisionLabel = payload.division === "2026" ? "2026" : "ALL-TIME";
+  const { cardY, cardH, padX, innerW } = drawCardShell(
+    ctx,
+    W,
+    H,
+    "rgba(168, 85, 247, 0.16)",
+    `HEAD-TO-HEAD · ${divisionLabel}`,
+    "MATCHUP",
+    "#d8b4fe",
+    "#190d29",
+    "#7e22ce",
+  );
+
+  // Dual Player Header Cards (Purple Subject vs Emerald Rival)
+  const colGap = 24;
+  const colW = (innerW - colGap) / 2;
+  const headY = cardY + 190;
+  const headH = 262;
+
+  const drawPlayerCol = (
+    p: CompareStoryPlayerSummary,
+    x: number,
+    accent: string,
+    bg: string,
+    border: string,
+    role: string,
+  ) => {
+    fillAndStrokeCard(ctx, x, headY, colW, headH, 28, bg, border, 2.2);
+    const rankStr =
+      p.rank === "UR" || !p.rank ? "UR" : `#${p.rank}`;
+    ctx.font = '700 17px "JetBrains Mono", ui-monospace, monospace';
+    ctx.fillStyle = accent;
+    ctx.fillText(`${role} · ${rankStr}`, x + 28, headY + 46);
+
+    const flags = String(p.flags || "").trim();
+    const displayTitle = flags ? `${flags} ${p.name.toUpperCase()}` : p.name.toUpperCase();
+    ctx.font = '700 32px "Space Grotesk", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(truncateCanvasText(ctx, displayTitle, colW - 56), x + 28, headY + 96);
+
+    ctx.font = '700 16px "Space Grotesk", system-ui, sans-serif';
+    ctx.fillStyle = "#a1a1aa";
+    ctx.fillText("TOP-10 RATING", x + 28, headY + 144);
+
+    ctx.font = '700 66px "JetBrains Mono", ui-monospace, monospace';
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(Number(p.rating || 0).toFixed(2), x + 28, headY + 220);
+  };
+
+  drawPlayerCol(
+    payload.playerA,
+    padX,
+    "#c084fc",
+    "#190d29",
+    "#7e22ce",
+    "SUBJECT",
+  );
+  drawPlayerCol(
+    payload.playerB,
+    padX + colW + colGap,
+    "#34d399",
+    "#072319",
+    "#059669",
+    "RIVAL",
+  );
+
+  // Center VS pill
+  const vsW = 72;
+  const vsH = 44;
+  const vsX = padX + innerW / 2 - vsW / 2;
+  const vsY = headY + headH / 2 - vsH / 2;
+  fillAndStrokeCard(ctx, vsX, vsY, vsW, vsH, 22, "#09090b", "#3f3f46", 2);
+  ctx.font = '700 20px "JetBrains Mono", ui-monospace, monospace';
+  ctx.fillStyle = "#e4e4e7";
+  const vsTxtW = ctx.measureText("VS").width;
+  ctx.fillText("VS", vsX + (vsW - vsTxtW) / 2, vsY + 29);
+
+  // Lead / Pass Target Callout Strip
+  const calloutY = headY + headH + 24;
+  const calloutH = 92;
+  fillAndStrokeCard(ctx, padX, calloutY, innerW, calloutH, 22, "#111114", "#27272a", 1.8);
+  const gap = Number(payload.playerB.rating || 0) - Number(payload.playerA.rating || 0);
+  let calloutText: string;
+  if (Math.abs(gap) < 1e-4) {
+    calloutText = `DEAD HEAT AT ${Number(payload.playerA.rating || 0).toFixed(2)} RATING`;
+  } else if (gap < 0) {
+    calloutText = `${payload.playerA.name.toUpperCase()} LEADS BY +${Math.abs(gap).toFixed(2)} RATING`;
+  } else if (payload.oneSendTargetLvl) {
+    calloutText = `GAP -${gap.toFixed(2)} · 1 UNSENT LVL ${payload.oneSendTargetLvl}+ SEND PASSES ${payload.playerB.name.toUpperCase()}`;
+  } else {
+    calloutText = `${payload.playerB.name.toUpperCase()} LEADS BY +${gap.toFixed(2)} RATING`;
+  }
+  ctx.font = '700 21px "JetBrains Mono", ui-monospace, monospace';
+  ctx.fillStyle = gap <= 0 ? "#c084fc" : "#34d399";
+  const cTxt = truncateCanvasText(ctx, calloutText, innerW - 64);
+  const cTxtW = ctx.measureText(cTxt).width;
+  ctx.fillText(cTxt, padX + (innerW - cTxtW) / 2, calloutY + 54);
+
+  // Opposing Metric Comparison Bars
+  const barsY = calloutY + calloutH + 24;
+  const barsH = 496;
+  fillAndStrokeCard(ctx, padX, barsY, innerW, barsH, 26, "#111114", "#27272a", 2);
+
+  const statRows = [
+    {
+      label: "RATING",
+      a: Number(payload.playerA.rating || 0),
+      b: Number(payload.playerB.rating || 0),
+      fmtA: Number(payload.playerA.rating || 0).toFixed(2),
+      fmtB: Number(payload.playerB.rating || 0).toFixed(2),
+    },
+    {
+      label: "POINTS",
+      a: Number(payload.playerA.pts || 0),
+      b: Number(payload.playerB.pts || 0),
+      fmtA: Number(payload.playerA.pts || 0).toFixed(2),
+      fmtB: Number(payload.playerB.pts || 0).toFixed(2),
+    },
+    {
+      label: "CHALLENGES",
+      a: Number(payload.playerA.challenges || 0),
+      b: Number(payload.playerB.challenges || 0),
+      fmtA: String(Math.round(payload.playerA.challenges || 0)),
+      fmtB: String(Math.round(payload.playerB.challenges || 0)),
+    },
+    {
+      label: "SENDS",
+      a: Number(payload.playerA.sends || 0),
+      b: Number(payload.playerB.sends || 0),
+      fmtA: String(Math.round(payload.playerA.sends || 0)),
+      fmtB: String(Math.round(payload.playerB.sends || 0)),
+    },
+    {
+      label: "1ST SENDS",
+      a: Number(payload.playerA.firstSends || 0),
+      b: Number(payload.playerB.firstSends || 0),
+      fmtA: String(Math.round(payload.playerA.firstSends || 0)),
+      fmtB: String(Math.round(payload.playerB.firstSends || 0)),
+    },
+    {
+      label: "MAX LVL",
+      a: Number(payload.playerA.maxLvl || 0),
+      b: Number(payload.playerB.maxLvl || 0),
+      fmtA: payload.playerA.maxLvl > 0 ? `LVL ${Math.round(payload.playerA.maxLvl)}` : "—",
+      fmtB: payload.playerB.maxLvl > 0 ? `LVL ${Math.round(payload.playerB.maxLvl)}` : "—",
+    },
+  ];
+
+  const barInnerW = innerW - 72;
+  const halfTrackW = (barInnerW - 20) / 2;
+  const barLeftX = padX + 36;
+
+  statRows.forEach((m, idx) => {
+    const ry = barsY + 52 + idx * 76;
+    const aWins = m.a > m.b;
+    const bWins = m.b > m.a;
+    const maxVal = Math.max(m.a, m.b, 1);
+    const wA = m.a > 0 ? Math.max(10, Math.round((m.a / maxVal) * halfTrackW)) : 0;
+    const wB = m.b > 0 ? Math.max(10, Math.round((m.b / maxVal) * halfTrackW)) : 0;
+
+    ctx.font = '700 23px "JetBrains Mono", ui-monospace, monospace';
+    ctx.fillStyle = aWins ? "#c084fc" : "#a1a1aa";
+    ctx.fillText(m.fmtA, barLeftX, ry);
+
+    ctx.font = '700 17px "Space Grotesk", system-ui, sans-serif';
+    ctx.fillStyle = "#71717a";
+    const lblW = ctx.measureText(m.label).width;
+    ctx.fillText(m.label, padX + (innerW - lblW) / 2, ry);
+
+    ctx.font = '700 23px "JetBrains Mono", ui-monospace, monospace';
+    ctx.fillStyle = bWins ? "#34d399" : "#a1a1aa";
+    const bW = ctx.measureText(m.fmtB).width;
+    ctx.fillText(m.fmtB, barLeftX + barInnerW - bW, ry);
+
+    const trackY = ry + 14;
+    drawRoundedRect(ctx, barLeftX, trackY, halfTrackW, 11, 5.5);
+    ctx.fillStyle = "rgba(255,255,255,0.07)";
+    ctx.fill();
+    if (wA > 0) {
+      drawRoundedRect(ctx, barLeftX + halfTrackW - wA, trackY, wA, 11, 5.5);
+      ctx.fillStyle = aWins ? "#a855f7" : "#52525b";
+      ctx.fill();
+    }
+
+    const rightTrackX = barLeftX + halfTrackW + 20;
+    drawRoundedRect(ctx, rightTrackX, trackY, halfTrackW, 11, 5.5);
+    ctx.fillStyle = "rgba(255,255,255,0.07)";
+    ctx.fill();
+    if (wB > 0) {
+      drawRoundedRect(ctx, rightTrackX, trackY, wB, 11, 5.5);
+      ctx.fillStyle = bWins ? "#10b981" : "#52525b";
+      ctx.fill();
+    }
+  });
+
+  // Shared Challenges Card
+  const sharedY = barsY + barsH + 24;
+  const sharedH = 382;
+  fillAndStrokeCard(ctx, padX, sharedY, innerW, sharedH, 26, "#111114", "#27272a", 2);
+
+  ctx.font = '700 20px "Space Grotesk", system-ui, sans-serif';
+  ctx.fillStyle = "#d4d4d8";
+  ctx.fillText("SHARED CHALLENGES SENT", padX + 36, sharedY + 52);
+
+  const overlapSummary = `${payload.totalShared} SHARED  ·  ${payload.onlyACount} ONLY A  ·  ${payload.onlyBCount} ONLY B`;
+  ctx.font = '600 17px "JetBrains Mono", ui-monospace, monospace';
+  const ovW = ctx.measureText(overlapSummary).width;
+  ctx.fillStyle = "#71717a";
+  ctx.fillText(overlapSummary, padX + innerW - 36 - ovW, sharedY + 52);
+
+  const topShared = (payload.sharedChallenges || []).slice(0, 3);
+  if (topShared.length === 0) {
+    ctx.font = '500 24px "Inter", system-ui, sans-serif';
+    ctx.fillStyle = "#71717a";
+    ctx.fillText(
+      "No overlapping challenges sent yet — meet on the same landmark.",
+      padX + 36,
+      sharedY + 200,
+    );
+  } else {
+    topShared.forEach((item, idx) => {
+      const ry = sharedY + 84 + idx * 92;
+      if (idx > 0) {
+        ctx.strokeStyle = "rgba(255,255,255,0.06)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(padX + 36, ry);
+        ctx.lineTo(padX + innerW - 36, ry);
+        ctx.stroke();
+      }
+      const pal = getStoryTierPalette(item.lvl);
+      const lvlTxt = item.lvl > 0 ? `LVL ${Math.round(item.lvl)}` : "UNRATED";
+      ctx.font = '700 22px "JetBrains Mono", ui-monospace, monospace';
+      const lvlW = ctx.measureText(lvlTxt).width;
+
+      ctx.beginPath();
+      ctx.arc(padX + 46, ry + 46, 8, 0, Math.PI * 2);
+      ctx.fillStyle = pal.accent;
+      ctx.fill();
+
+      ctx.font = '700 28px "Space Grotesk", system-ui, sans-serif';
+      ctx.fillStyle = "#f4f4f5";
+      ctx.fillText(
+        truncateCanvasText(ctx, item.name.toUpperCase(), innerW - 140 - lvlW),
+        padX + 68,
+        ry + 55,
+      );
+
+      ctx.font = '700 22px "JetBrains Mono", ui-monospace, monospace';
+      ctx.fillStyle = pal.accent;
+      ctx.fillText(lvlTxt, padX + innerW - 36 - lvlW, ry + 54);
+    });
+  }
+
+  const canonicalUrl = `apexskillrun.com/players/${payload.playerA.slug}?compare=${payload.playerB.slug}`;
+  drawCardFooter(ctx, padX, innerW, cardY, cardH, canonicalUrl, "#a855f7");
+
+  return new Promise<Blob | null>((resolve) => {
+    canvas.toBlob((blob) => resolve(blob), "image/png");
+  });
+}
+
+export async function shareOrDownloadCompareStoryCard(
+  payload: CompareStoryCardPayload,
+): Promise<StoryCardOutcome> {
+  const blob = await renderCompareStoryCardBlob(payload);
+  return shareOrDownloadBlob(
+    blob,
+    `asr-vs-${payload.playerA.slug || "player"}-${payload.playerB.slug || "rival"}.png`,
+    `${payload.playerA.name} vs ${payload.playerB.name} — APEX SKILL RUN`,
+  );
+}
+

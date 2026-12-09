@@ -17,7 +17,6 @@ import {
   getSearchShortcutLabel,
 } from "../../lib/asr-utils";
 import { preloadRouteChunk } from "../../lib/route-preload";
-import { ASRNeonToggle } from "./ASRNeonToggle";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { useAppStore } from "../../store/useAppStore";
 
@@ -31,6 +30,8 @@ interface ASRHeaderProps {
   activeEntitySlug?: string | null;
   activeEntityType?: string | null;
   activeEntityName?: string | null;
+  activeEntityCountry?: string | null;
+  activeEntityCity?: string | null;
   hideTabs?: boolean;
   centerSlot?: React.ReactNode;
   leftSlot?: React.ReactNode;
@@ -41,23 +42,21 @@ interface ASRHeaderProps {
 
 const DESKTOP_NAV_ITEMS = [
   { id: "home", label: "Home" },
-  { id: "challenges", label: "Challenges" },
-  { id: "rankings", label: "Rankings" },
-  { id: "hof", label: "HOF" },
+  { id: "challenges", label: "Map" },
+  { id: "rankings", label: "Stats" },
 ];
 
 export const ASRHeader = React.memo(
   ({
     theme,
     setTheme,
-    eventType,
-    setEventType,
     currentView,
     onNavigateView,
     activeEntitySlug,
     activeEntityType,
     activeEntityName,
-    hideTabs,
+    activeEntityCountry,
+    activeEntityCity,
     centerSlot,
     isTransparent,
     overDarkHero: overDarkHeroProp,
@@ -173,15 +172,24 @@ export const ASRHeader = React.memo(
       };
     }, [isNetworkOpen]);
 
-    // Deep-link to matching entity slug/search on sister apps when inspecting an entity
+    // Deep-link to matching entity slug/search/location on sister apps when inspecting an entity
     const apwPath = buildApwEntityPath(activeEntityType, activeEntitySlug, {
       name: activeEntityName,
+      country: activeEntityCountry,
+      city: activeEntityCity,
     });
     const apwHref = buildSisterAppUrl(CONFIG.LINKS.APW, {
       path: apwPath,
       theme,
     });
-    const speedRunPath = buildSpeedRunEntityPath(activeEntityType, activeEntitySlug);
+    const speedRunPath = buildSpeedRunEntityPath(
+      activeEntityType,
+      activeEntitySlug,
+      {
+        country: activeEntityCountry,
+        city: activeEntityCity,
+      },
+    );
     const speedRunHref = buildSisterAppUrl(CONFIG.LINKS.SPEED_RUN, {
       path: speedRunPath,
       theme,
@@ -189,9 +197,11 @@ export const ASRHeader = React.memo(
     const hqHref = buildSisterAppUrl(CONFIG.LINKS.HQ, { theme });
 
     const speedRunHint = speedRunPath
-      ? activeEntityType === "setter"
-        ? "SETTER"
-        : "PROFILE"
+      ? speedRunPath.startsWith("courses")
+        ? "MAP"
+        : activeEntityType === "setter"
+          ? "SETTER"
+          : "PROFILE"
       : null;
     const apwHint = apwPath
       ? apwPath.startsWith("map")
@@ -201,20 +211,11 @@ export const ASRHeader = React.memo(
           : "PROFILE"
       : null;
 
-    const isMapOrRankings =
-      currentView === "rankings" ||
-      currentView === "players" ||
-      currentView === "teams" ||
-      currentView === "gyms" ||
-      currentView === "regions" ||
-      currentView === "setters" ||
-      currentView === "challenges";
-
     return (
       <header
         ref={headerRef}
         className={cn(
-          "z-[60] w-full px-3 sm:px-5 pt-[max(0.5rem,var(--safe-top))] sm:pt-[max(0.75rem,var(--safe-top))] pb-2.5 sm:pb-3 flex flex-col gap-2.5 pointer-events-auto transition-[background-color,border-color,box-shadow,color] duration-300 select-none",
+          "z-[60] w-full px-3 sm:px-5 pt-[max(0.375rem,var(--safe-top))] sm:pt-[max(0.5rem,var(--safe-top))] pb-1.5 sm:pb-2 flex flex-col pointer-events-auto transition-[background-color,border-color,box-shadow,color] duration-300 select-none",
           isOverDarkHero
             ? "bg-gradient-to-b from-black/75 via-black/35 to-transparent bg-no-repeat border-b-0 shadow-none text-white"
             : cn(
@@ -357,7 +358,7 @@ export const ASRHeader = React.memo(
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span
-                      className="w-1 h-4 rounded-full bg-[#fe732c] shrink-0"
+                      className="w-1 h-4 rounded-full bg-[#f4792f] shrink-0"
                       aria-hidden="true"
                     />
                     <span className="font-display text-xs font-bold uppercase tracking-tight truncate">
@@ -369,7 +370,7 @@ export const ASRHeader = React.memo(
                       <span
                         className={cn(
                           "font-mono text-[10px] font-semibold uppercase",
-                          theme === "dark" ? "text-[#fe732c]" : "text-orange-600",
+                          theme === "dark" ? "text-[#f4792f]" : "text-orange-600",
                         )}
                       >
                         {speedRunHint}
@@ -456,8 +457,18 @@ export const ASRHeader = React.memo(
             {DESKTOP_NAV_ITEMS.map((item) => {
               const isActive =
                 currentView === item.id ||
+                (item.id === "challenges" && currentView === "map") ||
                 (item.id === "rankings" &&
-                  ["players", "teams", "gyms", "regions", "setters"].includes(currentView));
+                  [
+                    "stats",
+                    "hof",
+                    "wof",
+                    "players",
+                    "teams",
+                    "gyms",
+                    "regions",
+                    "setters",
+                  ].includes(currentView));
               return (
                 <button
                   key={item.id}
@@ -493,7 +504,7 @@ export const ASRHeader = React.memo(
               onClick={() => setIsSearchOpen(true)}
               aria-label="Open global search"
               className={cn(
-                "min-w-[44px] min-h-[44px] sm:w-auto sm:px-3.5 rounded-full border flex items-center justify-center gap-2 text-xs font-bold transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                "hidden md:inline-flex min-h-[44px] px-3.5 rounded-full border items-center justify-center gap-2 text-xs font-bold transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer whitespace-nowrap",
                 isOverDarkHero
                   ? "bg-black/40 border-white/20 text-white hover:bg-black/60 hover:border-purple-400/70"
                   : theme === "dark"
@@ -502,10 +513,10 @@ export const ASRHeader = React.memo(
               )}
             >
               <Search size={15} strokeWidth={2.5} />
-              <span className="hidden lg:inline opacity-70 font-medium">Search</span>
+              <span className="hidden lg:inline opacity-70 font-medium">search</span>
               <kbd
                 className={cn(
-                  "hidden sm:inline-block px-1.5 py-0.5 rounded text-[10px] font-mono",
+                  "inline-block px-1.5 py-0.5 rounded text-[10px] font-mono",
                   useDarkSurface ? "bg-white/15 text-zinc-100" : "bg-black/5 text-zinc-600",
                 )}
               >
@@ -544,25 +555,8 @@ export const ASRHeader = React.memo(
           </div>
         </div>
 
-        {/* Secondary Compact Row: Division Toggle (only on Rankings / Challenges) */}
-        {!hideTabs && isMapOrRankings && (
-          <div className="w-full max-w-6xl mx-auto flex items-center justify-center">
-            <ASRNeonToggle
-              options={[
-                { label: "ALL-TIME", value: "all-time" },
-                { label: "2026", value: "2026" },
-              ]}
-              activeOption={eventType}
-              onChange={(t) => setEventType(t as "all-time" | "2026")}
-              theme={theme}
-              roleVariant="tablist"
-              ariaLabel="Division"
-              className="w-full max-w-[228px] sm:max-w-[256px]"
-            />
-          </div>
-        )}
-        {hideTabs && centerSlot && (
-          <div className="w-full max-w-6xl mx-auto flex items-center justify-center">
+        {centerSlot && (
+          <div className="w-full max-w-6xl mx-auto flex items-center justify-center pt-1.5">
             {centerSlot}
           </div>
         )}

@@ -1,9 +1,25 @@
 import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
-import satori from "satori";
-import { Resvg } from "@resvg/resvg-js";
+import type satori from "satori";
 import { getMapboxStaticImageUrl, getMapboxServerToken } from "./mapbox.ts";
+
+let satoriLoader: Promise<typeof import("satori").default> | null = null;
+let resvgLoader: Promise<typeof import("@resvg/resvg-js").Resvg> | null = null;
+
+function loadSatori() {
+  if (!satoriLoader) {
+    satoriLoader = import("satori").then((m) => m.default);
+  }
+  return satoriLoader;
+}
+
+function loadResvg() {
+  if (!resvgLoader) {
+    resvgLoader = import("@resvg/resvg-js").then((m) => m.Resvg);
+  }
+  return resvgLoader;
+}
 
 export class OgImageCache {
   private cache = new Map<string, Buffer>();
@@ -746,7 +762,9 @@ export async function fetchTwemojiSvgDataUri(
 export async function renderOgPngBufferWithMeta(
   opts: RenderOgOptions,
 ): Promise<{ png: Buffer; backdropMeta: BackdropFetchMeta; flagMeta: FlagFetchMeta }> {
-  const [fontData, backdropMeta] = await Promise.all([
+  const [satoriFn, ResvgClass, fontData, backdropMeta] = await Promise.all([
+    loadSatori(),
+    loadResvg(),
     getInterFontData(),
     fetchMapboxBackdropWithMeta(opts.coords, {
       skipMapbox: Boolean(opts.skipMapbox),
@@ -756,7 +774,7 @@ export async function renderOgPngBufferWithMeta(
 
   const flagMeta: FlagFetchMeta = { diskHits: 0, memoryHits: 0, fetched: 0 };
 
-  const svg = await satori(
+  const svg = await satoriFn(
     buildOgSvgNode(opts.title, opts.desc, opts.stats, backdropMeta.dataUri),
     {
       width: 1200,
@@ -783,7 +801,7 @@ export async function renderOgPngBufferWithMeta(
     },
   );
 
-  const resvg = new Resvg(svg, {
+  const resvg = new ResvgClass(svg, {
     background: "#09090b",
     fitTo: { mode: "width", value: 1200 },
   });

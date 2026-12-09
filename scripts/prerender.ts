@@ -308,6 +308,7 @@ async function main() {
     },
     {
       routePath: "/challenges",
+      aliasPaths: ["/map"],
       ogFileName: "challenges.png",
       title: "CHALLENGE MAP — APEX SKILL RUN",
       description: `CHALLENGES: ${totalChallenges} | SENDS: ${totalSends} | COUNTRIES: ${totalCountries}`,
@@ -316,6 +317,7 @@ async function main() {
     },
     {
       routePath: "/rankings",
+      aliasPaths: ["/stats"],
       ogFileName: "rankings.png",
       title: "GLOBAL RANKINGS — APEX SKILL RUN",
       description: `PLAYERS: ${totalPlayers} | CHALLENGES: ${totalChallenges} | SENDS: ${totalSends}`,
@@ -542,8 +544,6 @@ async function main() {
     apiOrigin: process.env.VITE_API_ORIGIN || null,
     appsScriptWebhookUrl: process.env.VITE_APPS_SCRIPT_WEBHOOK_URL || null,
   };
-  const homeHeroPosterPreload =
-    '<link rel="preload" as="image" href="/posters/hero-clip-0060.webp" type="image/webp" fetchpriority="high">';
 
   // Update root index.html with home metadata + WebApp JSON-LD + static CSP meta
   const homeOgUrl = `${SITE_ORIGIN}/og/home.png`;
@@ -555,7 +555,6 @@ async function main() {
       canonicalUrl: `${SITE_ORIGIN}/`,
       ogImageUrl: homeOgUrl,
       jsonLd: webAppJsonLd,
-      extraHeadTags: [homeHeroPosterPreload],
     }),
     uploadPublicOrigin,
     staticCspOptions,
@@ -631,7 +630,6 @@ async function main() {
         ogImageUrl: ogUrl,
         ogType: job.ogType || "website",
         jsonLd: job.jsonLd || webAppJsonLd,
-        extraHeadTags: job.routePath === "/home" ? [homeHeroPosterPreload] : undefined,
       }),
       uploadPublicOrigin,
       staticCspOptions,

@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { SkillData } from "../types";
 import { useAppStore } from "../store/useAppStore";
+import { useSessionQueueStore } from "../store/useSessionQueueStore";
 import { useUserLocation } from "../hooks/useUserLocation";
 import {
   prefetchChallengeDetail,
@@ -40,6 +41,7 @@ import {
   getAtmosphereFog,
   buildChallengesGeoJson,
   buildSelectedGeoJson,
+  buildSessionQueueGeoJson,
   buildUserAccuracyGeoJson,
   computeClusterExtent,
   resolveClusterClickCamera,
@@ -81,6 +83,8 @@ export interface ASRMapHandle {
 const SOURCE_CHALLENGES = "asr-challenges";
 const SOURCE_SELECTED = "asr-selected";
 const SOURCE_USER_ACCURACY = "asr-user-accuracy";
+const SOURCE_SESSION_QUEUE_LINE = "asr-session-queue-line";
+const SOURCE_SESSION_QUEUE_STOPS = "asr-session-queue-stops";
 
 const LAYER_CLUSTERS = "asr-clusters";
 const LAYER_CLUSTER_COUNT = "asr-cluster-count";
@@ -93,6 +97,10 @@ const LAYER_SELECTED_PULSE = "asr-selected-pulse";
 const LAYER_SELECTED_CENTER_DOT = "asr-selected-center-dot";
 const LAYER_USER_ACCURACY_FILL = "asr-user-accuracy-fill";
 const LAYER_USER_ACCURACY_LINE = "asr-user-accuracy-line";
+const LAYER_SESSION_ROUTE_CASING = "asr-session-route-casing";
+const LAYER_SESSION_ROUTE_LINE = "asr-session-route-line";
+const LAYER_SESSION_STOP_CIRCLE = "asr-session-stop-circle";
+const LAYER_SESSION_STOP_LABEL = "asr-session-stop-label";
 
 function buildUserLocationDom(theme: "light" | "dark"): {
   root: HTMLDivElement;
@@ -174,6 +182,8 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
     } | null>(null);
 
     const activeSkillId = useAppStore((s) => s.activeSkillId);
+    const hoveredSkillId = useAppStore((s) => s.hoveredSkillId);
+    const queuedNames = useSessionQueueStore((s) => s.queuedNames);
     const setIsMapReady = useAppStore((s) => s.setIsMapReady);
     const mapViewport = useAppStore((s) => s.mapViewport);
     const setMapViewport = useAppStore((s) => s.setMapViewport);
@@ -265,7 +275,21 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       return challenges.find((c) => (c.name || "").toUpperCase() === upper) || null;
     }, [activeSkillId, challenges]);
 
-    const selectedGeoJson = useMemo(() => buildSelectedGeoJson(activeSkill), [activeSkill]);
+    const hoveredSkill = useMemo(() => {
+      if (!hoveredSkillId) return null;
+      const upper = hoveredSkillId.toUpperCase();
+      return challenges.find((c) => (c.name || "").toUpperCase() === upper) || null;
+    }, [hoveredSkillId, challenges]);
+
+    const selectedGeoJson = useMemo(
+      () => buildSelectedGeoJson(hoveredSkill || activeSkill),
+      [hoveredSkill, activeSkill],
+    );
+
+    const queueGeoJson = useMemo(
+      () => buildSessionQueueGeoJson(queuedNames, challenges),
+      [queuedNames, challenges],
+    );
 
     const accuracyGeoJson = useMemo(
       () =>
@@ -277,8 +301,18 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       [userLocation, userLocationAccuracy],
     );
 
-    const latestGeoRef = useRef({ challengesGeoJson, selectedGeoJson, accuracyGeoJson });
-    latestGeoRef.current = { challengesGeoJson, selectedGeoJson, accuracyGeoJson };
+    const latestGeoRef = useRef({
+      challengesGeoJson,
+      selectedGeoJson,
+      queueGeoJson,
+      accuracyGeoJson,
+    });
+    latestGeoRef.current = {
+      challengesGeoJson,
+      selectedGeoJson,
+      queueGeoJson,
+      accuracyGeoJson,
+    };
 
     const emitBounds = useCallback((map: mapboxgl.Map) => {
       const b = map.getBounds();
@@ -304,6 +338,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         const {
           challengesGeoJson: cGeo,
           selectedGeoJson: sGeo,
+          queueGeoJson: qGeo,
           accuracyGeoJson: aGeo,
         } = latestGeoRef.current;
 
@@ -334,6 +369,47 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
               "line-color": "#3b82f6",
               "line-width": 1.5,
               "line-opacity": 0.45,
+            },
+          });
+        }
+
+        // 1b. Session Queue Ordered Route Polyline (underneath clusters & pins)
+        if (!map.getSource(SOURCE_SESSION_QUEUE_LINE)) {
+          map.addSource(SOURCE_SESSION_QUEUE_LINE, {
+            type: "geojson",
+            data: qGeo.lineGeoJson,
+          });
+        }
+        if (!map.getLayer(LAYER_SESSION_ROUTE_CASING)) {
+          map.addLayer({
+            id: LAYER_SESSION_ROUTE_CASING,
+            type: "line",
+            source: SOURCE_SESSION_QUEUE_LINE,
+            layout: {
+              "line-cap": "round",
+              "line-join": "round",
+            },
+            paint: {
+              "line-color": theme === "dark" || isSat ? "#09090b" : "#ffffff",
+              "line-opacity": 0.72,
+              "line-width": 5,
+            },
+          });
+        }
+        if (!map.getLayer(LAYER_SESSION_ROUTE_LINE)) {
+          map.addLayer({
+            id: LAYER_SESSION_ROUTE_LINE,
+            type: "line",
+            source: SOURCE_SESSION_QUEUE_LINE,
+            layout: {
+              "line-cap": "round",
+              "line-join": "round",
+            },
+            paint: {
+              "line-color": "#a855f7",
+              "line-opacity": 0.92,
+              "line-width": 2.6,
+              "line-dasharray": [2, 1.6],
             },
           });
         }
@@ -605,6 +681,46 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
               "circle-color": "#ffffff",
               "circle-stroke-color": "#09090b",
               "circle-stroke-width": 1,
+            },
+          });
+        }
+
+        // 4. Session Queue Numbered Stop Badges (1..N)
+        if (!map.getSource(SOURCE_SESSION_QUEUE_STOPS)) {
+          map.addSource(SOURCE_SESSION_QUEUE_STOPS, {
+            type: "geojson",
+            data: qGeo.stopsGeoJson,
+          });
+        }
+        if (!map.getLayer(LAYER_SESSION_STOP_CIRCLE)) {
+          map.addLayer({
+            id: LAYER_SESSION_STOP_CIRCLE,
+            type: "circle",
+            source: SOURCE_SESSION_QUEUE_STOPS,
+            paint: {
+              "circle-radius": 8.5,
+              "circle-color": "#9333ea",
+              "circle-stroke-width": 1.8,
+              "circle-stroke-color": theme === "dark" || isSat ? "#09090b" : "#ffffff",
+              "circle-translate": [11, -11],
+            },
+          });
+        }
+        if (!map.getLayer(LAYER_SESSION_STOP_LABEL)) {
+          map.addLayer({
+            id: LAYER_SESSION_STOP_LABEL,
+            type: "symbol",
+            source: SOURCE_SESSION_QUEUE_STOPS,
+            layout: {
+              "text-field": ["get", "label"],
+              "text-font": ["DIN Pro Bold", "Arial Unicode MS Bold"],
+              "text-size": 10,
+              "text-allow-overlap": true,
+              "text-ignore-placement": true,
+            },
+            paint: {
+              "text-color": "#ffffff",
+              "text-translate": [11, -11],
             },
           });
         }
@@ -966,28 +1082,41 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       map.setStyle(getMapboxGlStyleUrl(desiredKey));
     }, [theme, mapLayerMode]);
 
-    // Push updated challenges GeoJSON to GPU source without recreating map
+    // Push updated challenges GeoJSON to GPU source without recreating map (frozen while off-tab)
     useEffect(() => {
+      if (!isActive) return;
       const map = mapRef.current;
       if (!map || !styleLoadedRef.current) return;
       const src = map.getSource(SOURCE_CHALLENGES) as mapboxgl.GeoJSONSource | undefined;
       if (src) src.setData(challengesGeoJson);
-    }, [challengesGeoJson]);
+    }, [challengesGeoJson, isActive]);
 
-    // Push updated selected challenge highlight
+    // Push updated selected/hovered challenge highlight (frozen while off-tab)
     useEffect(() => {
+      if (!isActive) return;
       const map = mapRef.current;
       if (!map || !styleLoadedRef.current) return;
       const src = map.getSource(SOURCE_SELECTED) as mapboxgl.GeoJSONSource | undefined;
       if (src) src.setData(selectedGeoJson);
-    }, [selectedGeoJson]);
+    }, [selectedGeoJson, isActive]);
+
+    // Push updated Session Queue route polyline & stop badges (frozen while off-tab)
+    useEffect(() => {
+      if (!isActive) return;
+      const map = mapRef.current;
+      if (!map || !styleLoadedRef.current) return;
+      const lineSrc = map.getSource(SOURCE_SESSION_QUEUE_LINE) as mapboxgl.GeoJSONSource | undefined;
+      if (lineSrc) lineSrc.setData(queueGeoJson.lineGeoJson);
+      const stopsSrc = map.getSource(SOURCE_SESSION_QUEUE_STOPS) as mapboxgl.GeoJSONSource | undefined;
+      if (stopsSrc) stopsSrc.setData(queueGeoJson.stopsGeoJson);
+    }, [queueGeoJson, isActive]);
 
     // Push updated GPS accuracy polygon & user location puck marker
     useEffect(() => {
       const map = mapRef.current;
       if (!map) return;
 
-      if (styleLoadedRef.current) {
+      if (isActive && styleLoadedRef.current) {
         const src = map.getSource(SOURCE_USER_ACCURACY) as mapboxgl.GeoJSONSource | undefined;
         if (src) src.setData(accuracyGeoJson);
       }
@@ -1015,7 +1144,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         userMarkerRef.current = null;
         headingWrapRef.current = null;
       }
-    }, [userLocation, accuracyGeoJson, theme]);
+    }, [userLocation, accuracyGeoJson, theme, isActive]);
 
     // Rotate user puck POV heading cone & sync map bearing when in Compass mode
     useEffect(() => {

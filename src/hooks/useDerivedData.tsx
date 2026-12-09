@@ -6,7 +6,14 @@ import {
   useNavigate,
   useSearchParams,
 } from "react-router-dom";
-import { createSlug, normalizeName } from "../lib/asr-utils";
+import {
+  createSlug,
+  fixCountryEntity,
+  formatCountryDisplayName,
+  formatLocation,
+  normalizeCountryKey,
+  normalizeName,
+} from "../lib/asr-utils";
 import { buildSearchLocations } from "../lib/asr-snapshot";
 import {
   SkillData,
@@ -22,8 +29,11 @@ export const useURLState = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const rawEventType = searchParams.get("eventType");
+  const legacyMode = searchParams.get("mode");
   const eventType: "all-time" | "2026" =
-    rawEventType === "2026" ? "2026" : "all-time";
+    rawEventType === "2026" || (!rawEventType && legacyMode === "2026")
+      ? "2026"
+      : "all-time";
   const isAllTimeContext = eventType === "all-time";
 
   const setEventType = useCallback(
@@ -36,6 +46,10 @@ export const useURLState = () => {
               next.delete("eventType");
             } else {
               next.set("eventType", nextType);
+            }
+            const prevMode = next.get("mode");
+            if (prevMode === "2026" || prevMode === "all-time") {
+              next.delete("mode");
             }
             return next;
           },
@@ -117,6 +131,7 @@ const ENTITY_SCOPED_PARAMS = [
   "tab",
   "sort",
   "dir",
+  "div",
   "compare",
   "q",
   "filter",
@@ -124,6 +139,7 @@ const ENTITY_SCOPED_PARAMS = [
   "city",
   "setter",
   "mode",
+  "teamType",
   "minLvl",
   "rating",
   "tier",
@@ -167,7 +183,6 @@ export const useAppNavigation = () => {
     void entity;
     if (hasPrefetchedInspector) return;
     hasPrefetchedInspector = true;
-    // Zero-Latency Hover Prefetching: Eagerly load the inspector chunks once per session
     import("../components/inspector/InspectorBody").catch(() => {});
     import("../components/inspector/PlayerDetails").catch(() => {});
     import("../components/inspector/SkillDetails").catch(() => {});
@@ -177,18 +192,63 @@ export const useAppNavigation = () => {
   const navigateToEntity = useCallback(
     (type: string, entityData: Record<string, unknown> | string) => {
       try {
-        const entityName =
-          (entityData as { name?: string })?.name ||
-          (entityData as { pKey?: string })?.pKey ||
-          (entityData as { label?: string })?.label ||
+        const entityObj =
+          typeof entityData === "object" && entityData !== null
+            ? (entityData as Record<string, unknown>)
+            : null;
+        const rawEntityName =
+          (entityObj?.name as string | undefined) ||
+          (entityObj?.pKey as string | undefined) ||
+          (entityObj?.label as string | undefined) ||
           (typeof entityData === "string" ? entityData : "");
-        if (entityName && typeof entityName === "string") {
+        if (rawEntityName && typeof rawEntityName === "string") {
           clearForwardStack();
-          const slug = encodeURIComponent(createSlug(entityName));
-          const entityCategory =
-            typeof entityData === "object" && entityData !== null
-              ? (entityData as { category?: string }).category
-              : undefined;
+
+          let slugSource = rawEntityName;
+          let resolvedRegionMeta: Record<string, unknown> | undefined;
+
+          if (type === "region" && entityObj) {
+            const rawCity =
+              typeof entityObj.city === "string" ? entityObj.city.trim() : "";
+            const rawState =
+              typeof entityObj.stateProv === "string"
+                ? entityObj.stateProv.trim()
+                : "";
+            const rawCountry =
+              typeof entityObj.country === "string"
+                ? entityObj.country.trim()
+                : "";
+            const rawFlag =
+              typeof entityObj.flag === "string" ? entityObj.flag.trim() : "";
+            const rawRegionType =
+              typeof entityObj.type === "string" ? entityObj.type.trim() : "";
+            const structuredLabel = [rawCity, rawState, rawCountry]
+              .filter(
+                (v, idx, arr) =>
+                  Boolean(v) &&
+                  v.toUpperCase() !== "UNKNOWN" &&
+                  arr.findIndex((x) => x.toUpperCase() === v.toUpperCase()) === idx,
+              )
+              .join(", ");
+            const displayName =
+              !rawEntityName.includes(",") && structuredLabel.includes(",")
+                ? structuredLabel
+                : rawEntityName;
+            slugSource = displayName;
+            resolvedRegionMeta = {
+              name: displayName,
+              ...(rawCity ? { city: rawCity } : {}),
+              ...(rawState ? { stateProv: rawState } : {}),
+              ...(rawCountry ? { country: rawCountry } : {}),
+              ...(rawFlag ? { flag: rawFlag } : {}),
+              ...(rawRegionType ? { type: rawRegionType } : {}),
+            };
+          }
+
+          const slug = encodeURIComponent(createSlug(slugSource));
+          const entityCategory = entityObj
+            ? (entityObj.category as string | undefined)
+            : undefined;
           let prefix = "players";
           if (type === "challenge") prefix = "challenges";
           if (type === "setter") prefix = "setters";
@@ -207,12 +267,14 @@ export const useAppNavigation = () => {
                 : null;
             const cityVal =
               obj?.city ||
-              (entityName.includes(",") ? entityName.split(",")[0].trim() : "");
+              (rawEntityName.includes(",")
+                ? rawEntityName.split(",")[0].trim()
+                : "");
             const countryVal =
               obj?.country ||
-              (entityName.includes(",")
-                ? entityName.split(",").slice(1).join(",").trim()
-                : entityName.trim());
+              (rawEntityName.includes(",")
+                ? rawEntityName.split(",").slice(1).join(",").trim()
+                : rawEntityName.trim());
             if (cityVal) searchParams.set("city", String(cityVal).toUpperCase());
             if (countryVal) {
               searchParams.set("country", String(countryVal).toUpperCase());
@@ -226,15 +288,20 @@ export const useAppNavigation = () => {
             return;
           }
 
-          // Strip entity-scoped URL params (tab/sort/compare/q/mode/etc.) while preserving global eventType
+          // Preserve only global view context (eventType); strip entity-scoped params
           const search = stripEntityScopedParams(location.search);
+
+          // Replace when drilling modal-to-modal so browser Back never accumulates ghost modal stacks;
+          // in-modal breadcrumb history remains intact via location.state.backgroundLocation chain.
+          const isAlreadyInModal = Boolean(location.state?.backgroundLocation);
 
           navigate(`/${prefix}/${slug}${search}`, {
             state: {
               backgroundLocation: location,
               customIdx: (location.state?.customIdx || 0) + 1,
+              ...(resolvedRegionMeta ? { regionMeta: resolvedRegionMeta } : {}),
             },
-            replace: false,
+            replace: isAlreadyInModal,
           });
         }
       } catch (e) {
@@ -247,22 +314,59 @@ export const useAppNavigation = () => {
   const closeModals = useCallback(() => {
     try {
       clearForwardStack();
-      useAppStore.getState().setActiveSkillId(null);
       let current = location;
       while (current.state && current.state.backgroundLocation) {
         current = current.state.backgroundLocation;
       }
 
       let rootPath = current.pathname;
+      let rootSearch = current.search;
       const segments = rootPath.split("/").filter(Boolean);
+      const isDirectChallengeRoute =
+        segments.length > 1 && segments[0] === "challenges";
+
+      if (!isDirectChallengeRoute) {
+        useAppStore.getState().setActiveSkillId(null);
+      }
+
       if (
         segments.length > 1 &&
         ["players", "challenges", "setters", "teams", "gyms", "regions"].includes(segments[0])
       ) {
-        rootPath = segments[0] === "regions" ? "/rankings" : `/${segments[0]}`;
+        const entityPrefix = segments[0];
+        const incomingParams = new URLSearchParams(current.search);
+        const cleanParams = new URLSearchParams();
+        const incomingEventType =
+          incomingParams.get("eventType") ||
+          (incomingParams.get("mode") === "2026" ? "2026" : null);
+        if (incomingEventType === "2026") {
+          cleanParams.set("eventType", "2026");
+        }
+
+        if (entityPrefix === "teams") {
+          rootPath = "/rankings";
+          cleanParams.set("mode", "teams");
+          cleanParams.set("teamType", "teams");
+        } else if (entityPrefix === "gyms") {
+          rootPath = "/rankings";
+          cleanParams.set("mode", "teams");
+          cleanParams.set("teamType", "gyms");
+        } else if (entityPrefix === "setters") {
+          rootPath = "/rankings";
+          cleanParams.set("mode", "setters");
+        } else if (entityPrefix === "players") {
+          rootPath = "/rankings";
+        } else if (entityPrefix === "regions") {
+          rootPath = "/rankings";
+        } else {
+          rootPath = `/${entityPrefix}`;
+        }
+
+        const qs = cleanParams.toString();
+        rootSearch = qs ? `?${qs}` : "";
       }
 
-      navigate(`${rootPath}${current.search}`, { replace: false, state: {} });
+      navigate(`${rootPath}${rootSearch}`, { replace: true, state: {} });
     } catch (e) {
       console.error(e);
     }
@@ -289,16 +393,62 @@ export const useAppNavigation = () => {
     }
   }, [navigate, location, closeModals]);
 
+  const jumpBackSteps = useCallback(
+    (steps: number) => {
+      try {
+        if (steps <= 0) return;
+        let targetLoc = location as {
+          pathname: string;
+          search: string;
+          state?: { backgroundLocation?: unknown } & Record<string, unknown>;
+        };
+        const skipped: ForwardStackEntry[] = [];
+        for (let i = 0; i < steps; i++) {
+          const nextBg = targetLoc.state?.backgroundLocation as
+            | typeof targetLoc
+            | undefined;
+          if (!nextBg) break;
+          skipped.push({
+            pathname: targetLoc.pathname,
+            search: targetLoc.search,
+            state: targetLoc.state,
+          });
+          targetLoc = nextBg;
+        }
+        if (skipped.length === 0) return;
+        for (const entry of skipped) {
+          pushForwardEntry(entry);
+        }
+        navigate(`${targetLoc.pathname}${targetLoc.search}`, {
+          state: targetLoc.state,
+          replace: true,
+        });
+      } catch (e) {
+        console.error(e);
+      }
+    },
+    [navigate, location],
+  );
+
   return useMemo(
     () => ({
       navigateToEntity,
       closeModals,
       goBackOne,
+      jumpBackSteps,
       canGoForward,
       goForwardOne,
       prefetchEntity,
     }),
-    [navigateToEntity, closeModals, goBackOne, canGoForward, goForwardOne, prefetchEntity],
+    [
+      navigateToEntity,
+      closeModals,
+      goBackOne,
+      jumpBackSteps,
+      canGoForward,
+      goForwardOne,
+      prefetchEntity,
+    ],
   );
 };
 
@@ -383,7 +533,6 @@ export const getInspectorDataForPath = (
         break;
       }
     }
-    // Fallback against cMet keys for diacritic / legacy keys not yet in masterSkillList
     if (!found && cMet) {
       const matchedKey = Object.keys(cMet).find(
         (k) => normalizeName(k) === normalizedKey || createSlug(k) === slugKey,
@@ -475,20 +624,142 @@ export const getInspectorDataForPath = (
         : useDataStore.getState().searchLocations?.length
           ? useDataStore.getState().searchLocations
           : buildSearchLocations(masterSkillList);
-    const foundRegion = (locationsSource || []).find(
+
+    // 1. Exact disambiguated slug / full-label slug match (e.g. /regions/boulder-co-united-states or /regions/london-uk)
+    const exactSearchLoc = (locationsSource || []).find(
       (l) =>
+        l.slug === slugKey ||
         createSlug(l.name) === slugKey ||
-        normalizeName(l.name) === normalizedKey ||
-        (!l.city &&
-          l.country &&
-          (createSlug(l.country) === slugKey ||
-            normalizeName(l.country) === normalizedKey)),
+        normalizeName(l.name) === normalizedKey,
     );
+    if (exactSearchLoc) {
+      return {
+        type: "region",
+        data: {
+          ...exactSearchLoc,
+          type: exactSearchLoc.city ? "city" : "country",
+        },
+      };
+    }
+
+    for (let i = 0; i < masterSkillList.length; i++) {
+      const c = masterSkillList[i];
+      if (!c || c.isDivider) continue;
+      const fullLabel = formatLocation(c);
+      if (fullLabel && fullLabel !== "UNKNOWN" && createSlug(fullLabel) === slugKey) {
+        return {
+          type: "region",
+          data: {
+            name: fullLabel,
+            city: c.city,
+            stateProv: c.stateProv,
+            country: c.country,
+            flag: c.flag,
+            type: "city",
+          },
+        };
+      }
+      const cityCountry = [c.city, c.country].filter(Boolean).join(", ");
+      if (cityCountry && createSlug(cityCountry) === slugKey) {
+        return {
+          type: "region",
+          data: {
+            name: fullLabel && fullLabel !== "UNKNOWN" ? fullLabel : cityCountry.toUpperCase(),
+            city: c.city,
+            stateProv: c.stateProv,
+            country: c.country,
+            flag: c.flag,
+            type: "city",
+          },
+        };
+      }
+    }
+
+    // 2. Known country slug match (e.g., /regions/usa, /regions/united-states, /regions/japan)
+    const countryInfo = fixCountryEntity(searchKey, "");
+    const countryKey = normalizeCountryKey(searchKey);
+    if (countryInfo.flag && countryInfo.flag !== "🏳️" && countryKey) {
+      return {
+        type: "region",
+        data: {
+          name: formatCountryDisplayName(countryKey) || countryKey,
+          country: countryKey,
+          flag: countryInfo.flag,
+          type: "country",
+        },
+      };
+    }
+
+    // 3. Bare city slug match against challenges (e.g., /regions/boulder or /regions/denver)
+    const cityChallenges = masterSkillList.filter(
+      (c) => c && !c.isDivider && c.city && createSlug(c.city) === slugKey,
+    );
+    if (cityChallenges.length > 0) {
+      const uniqueCountries = new Set(
+        cityChallenges
+          .map((c) => normalizeCountryKey(c.country))
+          .filter(Boolean),
+      );
+      const best = [...cityChallenges].sort(
+        (a, b) =>
+          Number(b.totalAllTimeRuns || 0) - Number(a.totalAllTimeRuns || 0),
+      )[0];
+      if (uniqueCountries.size === 1 && best) {
+        const fullLabel = formatLocation(best);
+        return {
+          type: "region",
+          data: {
+            name:
+              fullLabel && fullLabel !== "UNKNOWN"
+                ? fullLabel
+                : (best.city || searchKey).toUpperCase(),
+            city: best.city,
+            stateProv: best.stateProv,
+            country: best.country,
+            flag: best.flag,
+            type: "city",
+          },
+        };
+      }
+      if (best) {
+        return {
+          type: "region",
+          data: {
+            name: (best.city || searchKey).toUpperCase(),
+            city: best.city,
+            flag: best.flag,
+          },
+        };
+      }
+    }
+
+    // 4. Player hometown location match when no challenge is set in that city yet
+    if (atMet) {
+      for (const k in atMet) {
+        const p = atMet[k];
+        if (!p?.location) continue;
+        const formattedPlayerLoc = formatLocation(p.location);
+        if (
+          formattedPlayerLoc &&
+          formattedPlayerLoc !== "UNKNOWN" &&
+          (createSlug(formattedPlayerLoc) === slugKey ||
+            createSlug(p.location.split(",")[0] || "") === slugKey)
+        ) {
+          return {
+            type: "region",
+            data: {
+              name: formattedPlayerLoc,
+              country: p.countryName || p.country,
+              flag: p.townFlag || p.region || p.flag,
+            },
+          };
+        }
+      }
+    }
+
     return {
       type: "region",
-      data: foundRegion
-        ? { ...foundRegion }
-        : { name: searchKey.toUpperCase() },
+      data: { name: searchKey.toUpperCase() },
     };
   }
 
@@ -513,9 +784,17 @@ export const useInspectorData = () => {
 
   return useMemo(() => {
     const history = [];
-    let currentLoc: { pathname: string; state?: { backgroundLocation?: unknown } } | null = {
+    let currentLoc: {
+      pathname: string;
+      state?: {
+        backgroundLocation?: unknown;
+        regionMeta?: Record<string, unknown>;
+      };
+    } | null = {
       pathname: locationPathname,
-      state: locationState as { backgroundLocation?: unknown } | undefined,
+      state: locationState as
+        | { backgroundLocation?: unknown; regionMeta?: Record<string, unknown> }
+        | undefined,
     };
 
     while (currentLoc) {
@@ -530,12 +809,25 @@ export const useInspectorData = () => {
         searchLocations,
       );
       if (data) {
-        history.unshift(data);
+        if (data.type === "region" && currentLoc.state?.regionMeta) {
+          history.unshift({
+            ...data,
+            data: {
+              ...(data.data as Record<string, unknown>),
+              ...currentLoc.state.regionMeta,
+            },
+          });
+        } else {
+          history.unshift(data);
+        }
       }
       if (currentLoc.state && currentLoc.state.backgroundLocation) {
         currentLoc = currentLoc.state.backgroundLocation as {
           pathname: string;
-          state?: { backgroundLocation?: unknown };
+          state?: {
+            backgroundLocation?: unknown;
+            regionMeta?: Record<string, unknown>;
+          };
         };
       } else {
         break;

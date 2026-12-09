@@ -8,6 +8,7 @@ import {
   normalizeHeading,
   shortestAngleDelta,
   buildChallengesGeoJson,
+  buildSessionQueueGeoJson,
   buildUserAccuracyGeoJson,
   computeClusterExtent,
   resolveClusterClickCamera,
@@ -135,6 +136,31 @@ describe("Mapbox GL v3 Spatial Utilities", () => {
     ]);
     const cam = resolveClusterClickCamera(6, 7, [-105.2705, 40.015], coLocatedExtent);
     expect(cam.zoom).toBeGreaterThanOrEqual(SINGLE_PIN_ZOOM);
+  });
+
+  it("builds ordered Session Queue route LineString and 1..N stop badges on the map", () => {
+    const spot1 = makeSkill({ name: "PEARL ST", parsedCoords: [40.0176, -105.2797] });
+    const spot2 = makeSkill({ name: "CU CAMPUS", parsedCoords: [40.0076, -105.2659] });
+    const spotNoCoords = makeSkill({ name: "UNMAPPED", parsedCoords: undefined });
+
+    const single = buildSessionQueueGeoJson(["PEARL ST"], [spot1, spot2]);
+    expect(single.stopsGeoJson.features).toHaveLength(1);
+    expect(single.stopsGeoJson.features[0].properties.stopNumber).toBe(1);
+    expect(single.lineGeoJson.features).toHaveLength(0);
+
+    const multi = buildSessionQueueGeoJson(
+      ["CU CAMPUS", "UNMAPPED", "PEARL ST"],
+      [spot1, spot2, spotNoCoords],
+    );
+    expect(multi.stopsGeoJson.features.map((f) => [f.properties.name, f.properties.label])).toEqual([
+      ["CU CAMPUS", "1"],
+      ["PEARL ST", "2"],
+    ]);
+    expect(multi.lineGeoJson.features).toHaveLength(1);
+    expect(multi.lineGeoJson.features[0].geometry.coordinates).toEqual([
+      [-105.2659, 40.0076],
+      [-105.2797, 40.0176],
+    ]);
   });
 });
 
@@ -278,6 +304,8 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     expect(isKnownAppRoute("/players/ryan-ford")).toBe(true);
     expect(isKnownAppRoute("/hof")).toBe(true);
     expect(isKnownAppRoute("/wof")).toBe(true);
+    expect(isKnownAppRoute("/stats")).toBe(true);
+    expect(isKnownAppRoute("/map")).toBe(true);
     expect(isKnownAppRoute("/map/boulder-wall")).toBe(true);
 
     expect(isKnownAppRoute("/admin/annotator")).toBe(false);
@@ -286,6 +314,8 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     expect(isKnownAppRoute("/players/a/b/c")).toBe(false);
 
     const emptyParams = new URLSearchParams();
+    expect((await getPageMeta("/stats", emptyParams)).notFound).toBeFalsy();
+    expect((await getPageMeta("/map", emptyParams)).notFound).toBeFalsy();
     expect((await getPageMeta("/admin/annotator", emptyParams)).notFound).toBe(true);
     expect((await getPageMeta("/totally-unknown", emptyParams)).notFound).toBe(true);
     expect((await getPageMeta("/players/a/b/c", emptyParams)).notFound).toBe(true);

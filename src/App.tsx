@@ -71,7 +71,6 @@ const ASRSubmitModal = lazyWithRetry(() => import("./components/common/ASRSubmit
 const RankingsView = lazyWithRetry(() => import("./components/views/RankingsView").then(m => ({ default: m.RankingsView })));
 const HomeView = lazyWithRetry(() => import("./components/views/HomeView").then(m => ({ default: m.HomeView })));
 const MapSkillsView = lazyWithRetry(() => import("./components/views/MapSkillsView").then(m => ({ default: m.MapSkillsView })));
-const ASRWallOfFame = lazyWithRetry(() => import("./components/views/ASRWallOfFame").then(m => ({ default: m.ASRWallOfFame })));
 const InspectorBody = lazyWithRetry(() => import("./components/inspector/InspectorBody").then(m => ({ default: m.InspectorBody })));
 
 import { RouteScrollRestoration } from "./components/common/RouteScrollRestoration";
@@ -110,6 +109,17 @@ function LegacyMapRedirect() {
     ? `/challenges/${encodeURIComponent(id)}${location.search}`
     : `/challenges${location.search}`;
   return <Navigate to={target} replace state={location.state} />;
+}
+
+function LegacyStatsRedirect() {
+  const location = useLocation();
+  return (
+    <Navigate
+      to={`/rankings${location.search}`}
+      replace
+      state={location.state}
+    />
+  );
 }
 
 function getInitialTheme(): "light" | "dark" {
@@ -180,8 +190,14 @@ function MainAppContent({
   const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
 
   const { eventType, setEventType } = useURLState();
-  const { navigateToEntity, closeModals, goBackOne, canGoForward, goForwardOne } =
-    useAppNavigation();
+  const {
+    navigateToEntity,
+    closeModals,
+    goBackOne,
+    jumpBackSteps,
+    canGoForward,
+    goForwardOne,
+  } = useAppNavigation();
 
   // Silently warm & cache submit capabilities shortly after boot so opening
   // the Submit modal renders the native upload button on frame 0 with zero pop-in.
@@ -311,13 +327,16 @@ function MainAppContent({
   const triggerMapReset = useAppStore((s) => s.triggerMapReset);
 
   const isChallengeInspectorOpen = inspectorData?.type === "challenge";
-  const prevChallengeInspectorOpenRef = React.useRef(isChallengeInspectorOpen);
+  const challengeInspectorName =
+    isChallengeInspectorOpen && typeof inspectorData?.data?.name === "string"
+      ? inspectorData.data.name
+      : null;
+
   useEffect(() => {
-    if (prevChallengeInspectorOpenRef.current && !isChallengeInspectorOpen) {
-      setActiveSkillId(null);
+    if (challengeInspectorName) {
+      setActiveSkillId(challengeInspectorName);
     }
-    prevChallengeInspectorOpenRef.current = isChallengeInspectorOpen;
-  }, [isChallengeInspectorOpen, setActiveSkillId]);
+  }, [challengeInspectorName, setActiveSkillId]);
 
   const view = backgroundLocation.pathname.split("/")[1] || "home";
 
@@ -325,9 +344,18 @@ function MainAppContent({
     view === "challenges",
   );
   useEffect(() => {
-    if (view === "challenges" && !hasVisitedChallenges) {
-      setHasVisitedChallenges(true);
+    if (view === "challenges") {
+      if (!hasVisitedChallenges) {
+        setHasVisitedChallenges(true);
+      }
+      return;
     }
+    if (!hasVisitedChallenges) return;
+    // Reclaim ~100MB Mapbox WebGL context after 5 minutes off-tab; viewport restores seamlessly from mapViewport store
+    const idleTimer = window.setTimeout(() => {
+      setHasVisitedChallenges(false);
+    }, 300_000);
+    return () => window.clearTimeout(idleTimer);
   }, [view, hasVisitedChallenges]);
 
   const [isHeroScrolled, setIsHeroScrolled] = useState(false);
@@ -454,12 +482,15 @@ function MainAppContent({
           activeEntitySlug={inspectorData?.data?.name ? slugify(inspectorData.data.name) : null}
           activeEntityType={inspectorData?.type || null}
           activeEntityName={inspectorData?.data?.name || null}
-          hideTabs={
-            view === "hof" ||
-            view === "setters" ||
-            view === "home" ||
-            (view === "rankings" &&
-              new URLSearchParams(backgroundLocation.search).get("mode") === "setters")
+          activeEntityCountry={
+            typeof inspectorData?.data?.country === "string"
+              ? inspectorData.data.country
+              : null
+          }
+          activeEntityCity={
+            typeof inspectorData?.data?.city === "string"
+              ? inspectorData.data.city
+              : null
           }
           isTransparent={view === "home"}
           overDarkHero={overDarkHero}
@@ -530,6 +561,7 @@ function MainAppContent({
                     </div>
                   }
                 />
+                <Route path="/stats" element={<LegacyStatsRedirect />} />
                 <Route
                   path="/players/:id?"
                   element={
@@ -577,8 +609,8 @@ function MainAppContent({
                 <Route
                   path="/hof"
                   element={
-                    <div className="flex flex-col asr-fade-in">
-                      <ASRWallOfFame theme={theme} onEntityClick={navigateToEntity} />
+                    <div className="flex-1 flex flex-col asr-fade-in">
+                      <RankingsView theme={theme} />
                     </div>
                   }
                 />
@@ -617,16 +649,7 @@ function MainAppContent({
         onJump={(idx) => {
           const spacesToGoBack = inspectorDataObj.historyIndex - idx;
           if (spacesToGoBack > 0) {
-            let targetLoc = activeLocation;
-            for (let i = 0; i < spacesToGoBack; i++) {
-              if (targetLoc.state?.backgroundLocation) {
-                targetLoc = targetLoc.state.backgroundLocation;
-              }
-            }
-            navigate(`${targetLoc.pathname}${targetLoc.search}`, {
-              state: targetLoc.state,
-              replace: true,
-            });
+            jumpBackSteps(spacesToGoBack);
           }
         }}
         title={

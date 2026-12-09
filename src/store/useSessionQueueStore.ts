@@ -1,7 +1,8 @@
+import { useEffect, useState } from "react";
 import { create } from "zustand";
 
 const SESSION_QUEUE_STORAGE_KEY = "asr_session_queue_v1";
-const MAX_SESSION_QUEUE_ITEMS = 12;
+export const MAX_SESSION_QUEUE_ITEMS = 12;
 
 function normalizeChallengeKey(name: string): string {
   return String(name || "").trim().toUpperCase();
@@ -42,6 +43,8 @@ function writeStoredQueue(names: string[]): void {
 
 interface SessionQueueState {
   queuedNames: string[];
+  maxItems: number;
+  lastCapRejectedAt: number;
   toggleChallenge: (challengeName: string) => boolean;
   removeChallenge: (challengeName: string) => void;
   reorderQueue: (orderedNames: string[]) => void;
@@ -51,6 +54,8 @@ interface SessionQueueState {
 
 export const useSessionQueueStore = create<SessionQueueState>((set, get) => ({
   queuedNames: readStoredQueue(),
+  maxItems: MAX_SESSION_QUEUE_ITEMS,
+  lastCapRejectedAt: 0,
 
   toggleChallenge: (challengeName: string) => {
     const norm = normalizeChallengeKey(challengeName);
@@ -59,12 +64,16 @@ export const useSessionQueueStore = create<SessionQueueState>((set, get) => ({
     if (current.includes(norm)) {
       const next = current.filter((n) => n !== norm);
       writeStoredQueue(next);
-      set({ queuedNames: next });
+      set({ queuedNames: next, lastCapRejectedAt: 0 });
       return false;
     }
-    const next = [...current, norm].slice(-MAX_SESSION_QUEUE_ITEMS);
+    if (current.length >= MAX_SESSION_QUEUE_ITEMS) {
+      set({ lastCapRejectedAt: Date.now() });
+      return false;
+    }
+    const next = [...current, norm];
     writeStoredQueue(next);
-    set({ queuedNames: next });
+    set({ queuedNames: next, lastCapRejectedAt: 0 });
     return true;
   },
 
@@ -73,7 +82,7 @@ export const useSessionQueueStore = create<SessionQueueState>((set, get) => ({
     if (!norm) return;
     const next = get().queuedNames.filter((n) => n !== norm);
     writeStoredQueue(next);
-    set({ queuedNames: next });
+    set({ queuedNames: next, lastCapRejectedAt: 0 });
   },
 
   reorderQueue: (orderedNames: string[]) => {
@@ -103,13 +112,41 @@ export const useSessionQueueStore = create<SessionQueueState>((set, get) => ({
 
   clearQueue: () => {
     writeStoredQueue([]);
-    set({ queuedNames: [] });
+    set({ queuedNames: [], lastCapRejectedAt: 0 });
   },
 
   syncFromStorage: () => {
     set({ queuedNames: readStoredQueue() });
   },
 }));
+
+/**
+ * Returns `true` for 3.2 seconds after a user attempts to add a 13th stop
+ * to a full 12/12 Session Queue, resetting immediately if a stop is removed.
+ */
+export function useQueueCapToast(durationMs = 3200): boolean {
+  const lastCapRejectedAt = useSessionQueueStore((s) => s.lastCapRejectedAt);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    if (!lastCapRejectedAt) {
+      setVisible(false);
+      return;
+    }
+    const elapsed = Date.now() - lastCapRejectedAt;
+    if (elapsed >= durationMs) {
+      setVisible(false);
+      return;
+    }
+    setVisible(true);
+    const timer = window.setTimeout(() => {
+      setVisible(false);
+    }, durationMs - elapsed);
+    return () => window.clearTimeout(timer);
+  }, [lastCapRejectedAt, durationMs]);
+
+  return visible;
+}
 
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (e: StorageEvent) => {

@@ -45,6 +45,8 @@ export interface AppState {
   setIsSearchOpen: (val: boolean) => void;
   activeSkillId: string | null;
   setActiveSkillId: (id: string | null) => void;
+  hoveredSkillId: string | null;
+  setHoveredSkillId: (id: string | null) => void;
 
   // Pinned Player & Recent Searches
   pinnedPlayerKey: string | null;
@@ -106,9 +108,9 @@ const getInitialTeamCategory = (): "gyms" | "teams" => {
   try {
     const val = JSON.parse(localStorage.getItem("teamCategory") || "null");
     if (val === "countries") return "teams";
-    return val || "gyms";
+    return val === "gyms" ? "gyms" : "teams";
   } catch {
-    return "gyms";
+    return "teams";
   }
 };
 
@@ -198,6 +200,8 @@ export const useAppStore = create<AppState>((set) => ({
   setIsSearchOpen: (isSearchOpen) => set({ isSearchOpen }),
   activeSkillId: null,
   setActiveSkillId: (activeSkillId) => set({ activeSkillId }),
+  hoveredSkillId: null,
+  setHoveredSkillId: (hoveredSkillId) => set({ hoveredSkillId }),
 
   pinnedPlayerKey: getInitialPinnedPlayerKey(),
   setPinnedPlayerKey: (pinnedPlayerKey) => {

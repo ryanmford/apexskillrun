@@ -3,17 +3,23 @@ import { useSearchParams, useLocation } from "react-router-dom";
 import { ASRDataTable, type ASRDataTableRef } from "../list/ASRDataTable";
 import { ErrorBoundary } from "../common/ErrorBoundary";
 import { ASRBottomSheet } from "../common/ASRBottomSheet";
+import { InspectorSegmentedControl } from "../common/ASRPrimitives";
 import { PlayerProfile, SkillData } from "../../types";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppNavigation, useSkillList, useURLState } from "../../hooks/useDerivedData";
 import { useDebounce } from "../../hooks/useDataHooks";
-import { fetchPlayerDetail } from "../../hooks/useASRData";
+import { fetchPlayerDetail, prefetchChallengeDetail } from "../../hooks/useASRData";
 import { useAppStore } from "../../store/useAppStore";
-import { useSessionQueueStore } from "../../store/useSessionQueueStore";
+import {
+  MAX_SESSION_QUEUE_ITEMS,
+  useQueueCapToast,
+  useSessionQueueStore,
+} from "../../store/useSessionQueueStore";
 import {
   cn,
   SKILL_RATING_TIERS,
   SkillRatingTierId,
+  getCombinedFlags,
   getSkillRating,
   getSkillTierConfig,
   parseRatingRangesList,
@@ -31,7 +37,24 @@ import {
   filterChallengesByLocationAndSetter,
 } from "../../lib/asr-snapshot";
 import { computeDistanceKm } from "../../lib/geo-utils";
-import { ChevronLeft, ChevronRight, X, Compass, Navigation, Radar, MapPin, User, Sliders, Pin, ArrowUpRight, Sparkles, Plus } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  X,
+  Compass,
+  Navigation,
+  Radar,
+  MapPin,
+  User,
+  Sliders,
+  Pin,
+  ArrowUpRight,
+  Sparkles,
+  Plus,
+  Bookmark,
+  Play,
+  ArrowRight,
+} from "lucide-react";
 import { ASRSearchInput } from "../common/ASRSearchInput";
 import { StackedSpotPicker } from "./map/StackedSpotPicker";
 import { SessionQueuePanel } from "./map/SessionQueuePanel";
@@ -39,8 +62,8 @@ import type { ASRMapHandle } from "../ASRMap";
 
 const ASRMap = React.lazy(() => import("../ASRMap").then((m) => ({ default: m.ASRMap })));
 
-const DEFAULT_MAP_SHEET_SNAP = 0.2;
-const MAP_SHEET_SNAP_POINTS = [0, 0.2, 0.5, 0.85];
+const DEFAULT_MAP_SHEET_SNAP = 0.32;
+const MAP_SHEET_SNAP_POINTS = [0, 0.32, 0.52, 0.88];
 
 type MapSortMode = "sends_desc" | "sends_asc" | "easiest" | "hardest" | "nearest";
 
@@ -82,8 +105,10 @@ export const MapSkillsView = React.memo(
   const skillList = useSkillList();
   const isMobile = useIsMobileViewport();
   const setIsSearchOpen = useAppStore((s) => s.setIsSearchOpen);
+  const openVideo = useAppStore((s) => s.openVideo);
   const queuedNames = useSessionQueueStore((s) => s.queuedNames);
   const toggleQueueChallenge = useSessionQueueStore((s) => s.toggleChallenge);
+  const isQueueCapToastVisible = useQueueCapToast();
   const queuedSet = useMemo(() => new Set(queuedNames), [queuedNames]);
   const handleToggleQueueItem = React.useCallback(
     (c: SkillData) => {
@@ -122,6 +147,15 @@ export const MapSkillsView = React.memo(
   const cityParam = activeSearchParams.get("city") || "";
 
   const [isSidebarOpen, setIsSidebarOpen] = React.useState(true);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = React.useState<boolean>(
+    () => ratingParam !== "all",
+  );
+  const [selectedPinChallenge, setSelectedPinChallenge] =
+    React.useState<SkillData | null>(null);
+  const [confirmUnpin, setConfirmUnpin] = React.useState(false);
+  const unpinTimerRef = useRef<number | null>(null);
+  const pendingNearestSortRef = useRef(false);
+
   const listRefDesktop = useRef<ASRDataTableRef | null>(null);
   const listRefMobile = useRef<ASRDataTableRef | null>(null);
   const scrollContainerRefDesktop = React.useRef<HTMLDivElement>(null);
@@ -144,6 +178,18 @@ export const MapSkillsView = React.memo(
   const setIsMapInspectorOpen = useAppStore(s => s.setIsMapInspectorOpen);
   const openSubmitModal = useAppStore(s => s.openSubmitModal);
   const mapViewport = useAppStore(s => s.mapViewport);
+
+  React.useEffect(() => {
+    return () => {
+      if (unpinTimerRef.current !== null) {
+        window.clearTimeout(unpinTimerRef.current);
+      }
+    };
+  }, []);
+
+  React.useEffect(() => {
+    setConfirmUnpin(false);
+  }, [pinnedPlayerKey]);
 
   const rawFilterParam = activeSearchParams.get("filter");
   const rawUnsentShorthand = activeSearchParams.get("unsent");
@@ -183,6 +229,27 @@ export const MapSkillsView = React.memo(
     [setMapFilterMode, setSearchParams, location.state],
   );
 
+  const handleDivisionChange = React.useCallback(
+    (nextDiv: "all-time" | "2026") => {
+      startTransition(() => {
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.delete("mode");
+            if (nextDiv === "2026") {
+              next.set("eventType", "2026");
+            } else {
+              next.delete("eventType");
+            }
+            return next;
+          },
+          { replace: true, state: location.state },
+        );
+      });
+    },
+    [setSearchParams, location.state],
+  );
+
   const snapshotKind = useDataStore(s => s.snapshotKind);
   const hydratedPlayers = useDataStore(s => s.hydratedPlayers);
   const playerList_M_AT = useDataStore(s => s.playerList_M_AT);
@@ -202,6 +269,7 @@ export const MapSkillsView = React.memo(
   React.useEffect(() => {
     if (!isActive) {
       setStackedChallenges((prev) => (prev.length > 0 ? [] : prev));
+      setSelectedPinChallenge(null);
       setIsNavCompact(false);
       setIsMapInspectorOpen(false);
       return;
@@ -445,6 +513,10 @@ export const MapSkillsView = React.memo(
         return next;
       }, { replace: true, state: location.state });
     });
+    if (val && typeof window !== "undefined" && window.innerWidth < 768) {
+      setSelectedPinChallenge(null);
+      setSnap(prevSnap => (prevSnap < 0.52 ? 0.52 : prevSnap));
+    }
   };
 
   const setRatingFilter = React.useCallback((clickedTier: SkillRatingTierId) => {
@@ -462,7 +534,8 @@ export const MapSkillsView = React.memo(
       }, { replace: true, state: location.state });
     });
     if (typeof window !== "undefined" && window.innerWidth < 768) {
-      setSnap(prevSnap => (prevSnap < 0.5 ? 0.5 : prevSnap));
+      setSelectedPinChallenge(null);
+      setSnap(prevSnap => (prevSnap < 0.52 ? 0.52 : prevSnap));
     }
   }, [setSearchParams, location.state]);
 
@@ -484,7 +557,8 @@ export const MapSkillsView = React.memo(
       }, { replace: true, state: location.state });
     });
     if (typeof window !== "undefined" && window.innerWidth < 768) {
-      setSnap(prevSnap => (prevSnap < 0.5 ? 0.5 : prevSnap));
+      setSelectedPinChallenge(null);
+      setSnap(prevSnap => (prevSnap < 0.52 ? 0.52 : prevSnap));
     }
     if (scrollContainerRefDesktop.current) {
       scrollToTopSmooth(scrollContainerRefDesktop.current);
@@ -494,18 +568,30 @@ export const MapSkillsView = React.memo(
     }
   }, [setSearchParams, location.state, setSkillSortMode]);
 
+  // Automatically activate "nearest" sort once GPS coordinates arrive from a 1-tap request
+  React.useEffect(() => {
+    if (userLocation && pendingNearestSortRef.current) {
+      pendingNearestSortRef.current = false;
+      setSortMode("nearest");
+    }
+  }, [userLocation, setSortMode]);
+
+  const handleRequestNearestGps = React.useCallback(() => {
+    pendingNearestSortRef.current = true;
+    mapRef.current?.locateUser?.();
+  }, []);
+
   const handleLvlHeaderClick = React.useCallback(() => {
-    // Cycle LVL sort: easiest (1 -> 100) <-> hardest (100 -> 1)
     setSortMode(sortMode === "easiest" ? "hardest" : "easiest");
   }, [sortMode, setSortMode]);
 
   const handleSendsHeaderClick = React.useCallback(() => {
-    // Cycle SENDS sort: most sends (desc) <-> fewest sends (asc)
     setSortMode(sortMode === "sends_desc" ? "sends_asc" : "sends_desc");
   }, [sortMode, setSortMode]);
 
   const clearAllFilters = React.useCallback(() => {
     setActiveSkillId(null);
+    setSelectedPinChallenge(null);
     setMapFilterMode("all");
     startTransition(() => {
       setSearchParams(prev => {
@@ -585,7 +671,6 @@ export const MapSkillsView = React.memo(
   React.useEffect(() => {
     if (mapResetTrigger > prevMapResetTrigger.current) {
       prevMapResetTrigger.current = mapResetTrigger;
-      // Reset view & bottom sheet to Denver default when Challenges/Map nav button is intentionally clicked while active
       if (document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
       }
@@ -608,6 +693,7 @@ export const MapSkillsView = React.memo(
         }, { replace: true, state: location.state });
       });
       setActiveSkillId(null);
+      setSelectedPinChallenge(null);
       setIsNavCompact(false);
       setSnap(DEFAULT_MAP_SHEET_SNAP);
       setSnapResetKey((k) => k + 1);
@@ -626,7 +712,6 @@ export const MapSkillsView = React.memo(
   const debouncedSearch = useDebounce(search, 300);
   const effectiveSearch = search === "" ? "" : debouncedSearch;
 
-  // Parse power-syntax rating operators from search input (e.g. "<30", "10-40", ">75")
   const { textQuery, ratingRange: searchRatingRange } = useMemo(
     () => parseSearchQueryWithRating(String(effectiveSearch || "")),
     [effectiveSearch]
@@ -642,7 +727,6 @@ export const MapSkillsView = React.memo(
     [searchRatingRange, urlRatingRanges]
   );
 
-  // Step 0: Filter by URL setter / country / city deep-link params
   const urlScopedData = useMemo(
     () =>
       filterChallengesByLocationAndSetter(skillsWithDistance, {
@@ -653,7 +737,6 @@ export const MapSkillsView = React.memo(
     [skillsWithDistance, setterParam, countryParam, cityParam],
   );
 
-  // Step 1: Filter by text query (name, city, state, country)
   const textFilteredData = useMemo(() => {
     const term = normalizeForSearch(textQuery);
     if (!term) return urlScopedData;
@@ -664,7 +747,6 @@ export const MapSkillsView = React.memo(
     });
   }, [textQuery, urlScopedData]);
 
-  // Helper to check if a challenge is inside current map viewport bounds
   const isWithinBounds = React.useCallback((item: SkillData, bounds: MapBounds | null) => {
     if (!bounds) return true;
     if (!item?.parsedCoords) return true;
@@ -679,7 +761,6 @@ export const MapSkillsView = React.memo(
     return latOk && lngOk;
   }, []);
 
-  // Compute live viewport counts per tier so empty tiers automatically dim
   const viewportTierCounts = useMemo(() => {
     const counts: Record<SkillRatingTierId, number> = {
       "1-19": 0,
@@ -699,7 +780,6 @@ export const MapSkillsView = React.memo(
     return counts;
   }, [textFilteredData, visibleBounds, isWithinBounds]);
 
-  // Step 2: Filter by active rating range(s), minLvl, and pinned player radar filter
   const searchedData = useMemo(() => {
     let base = textFilteredData;
     if (minLvlParam !== null) {
@@ -737,7 +817,6 @@ export const MapSkillsView = React.memo(
 
   const nearestOverallSkill = useMemo(() => {
     if (!userLocation) return null;
-    // Do not hijack zero-match search/filter queries with an unrelated GPS pin
     const hasFilterQuery = Boolean(
       String(effectiveSearch || "").trim() ||
       activeRatingRanges.length > 0 ||
@@ -814,7 +893,7 @@ export const MapSkillsView = React.memo(
       const activeSkills = searchedData.filter((c: SkillData) => c && !c.isDivider);
       if (activeSkills.length === 1) {
         lastAutoOpenedQueryRef.current = textQuery;
-        setSnap(0.5);
+        setSnap(0.52);
         setActiveSkillId(activeSkills[0].name || null);
       } else if (lastAutoOpenedQueryRef.current) {
         lastAutoOpenedQueryRef.current = "";
@@ -835,7 +914,6 @@ export const MapSkillsView = React.memo(
     };
   }, [isActive, setActiveSkillId]);
 
-  // Auto-fit map bounds when deep-linked with ?setter=, ?country=, or ?city=
   const lastFittedUrlScopeRef = useRef("");
   React.useEffect(() => {
     if (!isActive) return;
@@ -853,7 +931,6 @@ export const MapSkillsView = React.memo(
     return () => window.clearTimeout(timer);
   }, [isActive, setterParam, countryParam, cityParam, isMapReady, searchedData.length]);
 
-  // Step 3: Filter to visible map bounds, apply active sort mode, and re-index currentRank (1, 2, 3...)
   const visibleData = useMemo(() => {
     const inBounds = !visibleBounds
       ? searchedData
@@ -882,13 +959,11 @@ export const MapSkillsView = React.memo(
       sorted.sort((a: SkillData, b: SkillData) => {
         const rA = Math.round(getSkillRating(a));
         const rB = Math.round(getSkillRating(b));
-        // Keep unrated (0) challenges at the bottom when sorting by easiest or hardest
         if (rA <= 0 && rB > 0) return 1;
         if (rB <= 0 && rA > 0) return -1;
         if (rA !== rB) {
           return sortMode === "easiest" ? rA - rB : rB - rA;
         }
-        // Tiebreaker: most sends first
         const sendsA = Number(a[runKey] || 0);
         const sendsB = Number(b[runKey] || 0);
         return sendsB - sendsA;
@@ -907,7 +982,7 @@ export const MapSkillsView = React.memo(
       clearAllFilters();
     }
     setActiveSkillId(nearestOverallSkill.name || null);
-    setSnap(0.5);
+    setSnap(0.52);
     if (nearestOverallSkill.parsedCoords && mapRef.current?.frameSkillAndUser) {
       mapRef.current.frameSkillAndUser(nearestOverallSkill.parsedCoords);
     }
@@ -919,34 +994,116 @@ export const MapSkillsView = React.memo(
   );
 
   const handleItemClick = React.useCallback((c: SkillData) => {
+    setSelectedPinChallenge(null);
     navigateToEntity("challenge", c);
   }, [navigateToEntity]);
 
   const handlePinClick = React.useCallback((c: SkillData) => {
-     if (c.name && createSlug(c.name)) {
-       setActiveSkillId(c.name);
-     }
-     navigateToEntity("challenge", c);
-  }, [navigateToEntity, setActiveSkillId]);
+    if (c.name && createSlug(c.name)) {
+      setActiveSkillId(c.name);
+      prefetchChallengeDetail(c.name);
+    }
+    setStackedChallenges([]);
+    if (isMobile) {
+      setSelectedPinChallenge(c);
+      setSnap(DEFAULT_MAP_SHEET_SNAP);
+    } else {
+      navigateToEntity("challenge", c);
+    }
+  }, [isMobile, navigateToEntity, setActiveSkillId]);
 
   const handleMapBackgroundClick = React.useCallback(() => {
+    setSelectedPinChallenge(null);
     setSnap((prev) => (prev > DEFAULT_MAP_SHEET_SNAP ? DEFAULT_MAP_SHEET_SNAP : prev));
     setActiveSkillId(null);
   }, [setActiveSkillId]);
 
   const handleSheetSnapChange = React.useCallback((nextSnap: number) => {
     setSnap(nextSnap);
+    if (nextSnap > 0.4) {
+      setSelectedPinChallenge(null);
+    }
     if (nextSnap < 0.8) {
       setIsNavCompact(false);
     }
   }, [setIsNavCompact]);
+
+  const handleUnpinButtonClick = React.useCallback(() => {
+    if (!confirmUnpin) {
+      setConfirmUnpin(true);
+      if (unpinTimerRef.current !== null) {
+        window.clearTimeout(unpinTimerRef.current);
+      }
+      unpinTimerRef.current = window.setTimeout(() => {
+        setConfirmUnpin(false);
+      }, 2500);
+      return;
+    }
+    if (unpinTimerRef.current !== null) {
+      window.clearTimeout(unpinTimerRef.current);
+    }
+    setConfirmUnpin(false);
+    setPinnedPlayerKey(null);
+    handleSetMapFilterMode("all");
+  }, [confirmUnpin, setPinnedPlayerKey, handleSetMapFilterMode]);
+
+  const renderTierFilterGrid = (isDark: boolean, className?: string) => (
+    <div
+      className={cn("grid grid-cols-5 gap-1.5 w-full", className)}
+      role="group"
+      aria-label="Filter by challenge level"
+    >
+      {SKILL_RATING_TIERS.map((tier) => {
+        const isActiveTier = activeRatingRanges.some(
+          (r) => r.min <= tier.min && r.max >= tier.max,
+        );
+        const count = viewportTierCounts[tier.id];
+
+        return (
+          <button
+            key={tier.id}
+            type="button"
+            aria-pressed={isActiveTier}
+            aria-label={`${tier.tierName} Level ${tier.label}`}
+            title={`${tier.tierName} (LVL ${tier.label})`}
+            onClick={() => setRatingFilter(tier.id)}
+            className={cn(
+              "min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1 px-1 rounded-xl border transition-all active:scale-95 outline-none select-none cursor-pointer",
+              isActiveTier
+                ? isDark
+                  ? tier.activePillDarkCls
+                  : tier.activePillLightCls
+                : isDark
+                  ? "bg-zinc-900/60 border-white/10 text-zinc-300 hover:bg-white/10 hover:border-white/20"
+                  : "bg-zinc-100/80 border-black/10 text-zinc-700 hover:bg-black/5 hover:border-black/20",
+              count === 0 && !isActiveTier && "opacity-35",
+            )}
+          >
+            <span className="flex items-center justify-center gap-1 leading-none">
+              <span
+                className={cn(
+                  "w-1.5 h-1.5 rounded-full shrink-0",
+                  isActiveTier && !isDark ? "bg-white" : tier.dotCls,
+                )}
+              />
+              <span className="font-display text-[10px] font-black uppercase tracking-wider leading-none">
+                {tier.tierName}
+              </span>
+            </span>
+            <span className="text-[10px] sm:text-[11px] font-mono font-bold tracking-tighter leading-none opacity-80 tabular-nums">
+              {tier.label}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
 
   const renderListContent = (
     currentSnap: number,
     scrollRef: React.RefObject<HTMLDivElement | null>,
     dRef: React.RefObject<ASRDataTableRef | null>,
   ) => {
-    const skillCount = validSkillList.length;
     const visibleRealSkillsCount = visibleData.length;
     const isDark = theme === "dark";
     const hasActiveFilter =
@@ -958,10 +1115,13 @@ export const MapSkillsView = React.memo(
       !!cityParam ||
       (!!pinnedPlayerName && mapFilterMode !== "all");
 
+    const activeTierFilterCount =
+      activeRatingRanges.length + (minLvlParam !== null ? 1 : 0);
+
     const headerMiddleLabel = (
       <div className="flex items-center gap-2 min-w-0">
         <span className="truncate">
-          {userLocation && sortMode === "nearest" ? "CHALLENGE • DISTANCE" : "CHALLENGE"}
+          {userLocation && sortMode === "nearest" ? "CHALLENGE · DISTANCE" : "CHALLENGE"}
         </span>
         {hasActiveFilter && (
           <button
@@ -984,13 +1144,40 @@ export const MapSkillsView = React.memo(
     return (
     <div className="flex flex-col h-full bg-transparent">
       <div className="px-4 pb-1 pt-2 shrink-0 pointer-events-auto flex flex-col gap-2">
-        <ASRSearchInput
-          value={search}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
-          theme={theme}
-          placeholder={`search ${skillCount} challenges...`}
-          enableFocusShortcut="slash"
-        />
+        <div className="flex items-center gap-2">
+          <div className="flex-1 min-w-0">
+            <ASRSearchInput
+              value={search}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
+              theme={theme}
+              placeholder="search challenges, cities..."
+              enableFocusShortcut="slash"
+            />
+          </div>
+
+          {/* Mobile collapsible LVL filter toggle (desktop keeps all 5 LVL tier chips directly visible) */}
+          <button
+            type="button"
+            onClick={() => setMobileFiltersOpen((o) => !o)}
+            aria-expanded={mobileFiltersOpen}
+            aria-label="Toggle level filters"
+            className={cn(
+              "md:hidden min-h-[44px] px-3 rounded-xl border inline-flex items-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap",
+              mobileFiltersOpen || activeTierFilterCount > 0
+                ? "bg-purple-600 border-purple-500 text-white"
+                : isDark
+                  ? "bg-zinc-900/80 border-white/10 text-zinc-300"
+                  : "bg-zinc-100/90 border-black/10 text-zinc-700",
+            )}
+          >
+            <Sliders size={13} strokeWidth={2.5} />
+            <span>
+              {activeTierFilterCount > 0
+                ? `FILTERS (${activeTierFilterCount})`
+                : "FILTERS"}
+            </span>
+          </button>
+        </div>
 
         {/* Active URL Location / Setter / Min-LVL Scope Chips */}
         {(setterParam || countryParam || cityParam || minLvlParam !== null) && (
@@ -1052,52 +1239,9 @@ export const MapSkillsView = React.memo(
           </div>
         )}
 
-        {/* Difficulty Level Tier Pills (Multi-Select Capable) */}
-        <div className="grid grid-cols-5 gap-1.5 w-full" role="group" aria-label="Filter by challenge level">
-          {SKILL_RATING_TIERS.map((tier) => {
-            const isActive = activeRatingRanges.some(
-              r => r.min <= tier.min && r.max >= tier.max
-            );
-            const count = viewportTierCounts[tier.id];
-
-            return (
-              <button
-                key={tier.id}
-                type="button"
-                aria-pressed={isActive}
-                aria-label={`${tier.tierName} Level ${tier.label}`}
-                title={`${tier.tierName} (LVL ${tier.label})`}
-                onClick={() => setRatingFilter(tier.id)}
-                className={cn(
-                  "min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1 px-1 rounded-xl border transition-all active:scale-95 outline-none select-none cursor-pointer",
-                  isActive
-                    ? isDark
-                      ? tier.activePillDarkCls
-                      : tier.activePillLightCls
-                    : isDark
-                      ? "bg-zinc-900/60 border-white/10 text-zinc-300 hover:bg-white/10 hover:border-white/20"
-                      : "bg-zinc-100/80 border-black/10 text-zinc-700 hover:bg-black/5 hover:border-black/20",
-                  count === 0 && !isActive && "opacity-35"
-                )}
-              >
-                <span className="flex items-center justify-center gap-1 leading-none">
-                  <span
-                    className={cn(
-                      "w-1.5 h-1.5 rounded-full shrink-0",
-                      isActive && !isDark ? "bg-white" : tier.dotCls
-                    )}
-                  />
-                  <span className="font-display text-[10px] font-black uppercase tracking-wider leading-none">
-                    {tier.tierName}
-                  </span>
-                </span>
-                <span className="text-[10px] sm:text-[11px] font-mono font-bold tracking-tighter leading-none opacity-80 tabular-nums">
-                  {tier.label}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+        {/* Desktop: Always show 5 LVL Tier Chips directly. Mobile: Collapsible behind [ FILTERS ] */}
+        {renderTierFilterGrid(isDark, "hidden md:grid")}
+        {mobileFiltersOpen && renderTierFilterGrid(isDark, "grid md:hidden")}
 
         {/* Unpinned Player Upgrade Radar Activation CTA */}
         {!pinnedPlayerName && (
@@ -1124,84 +1268,75 @@ export const MapSkillsView = React.memo(
           </button>
         )}
 
-        {/* Pinned Player Identity Strip + Quick Unpin */}
+        {/* Pinned Player Identity Strip + Folded Qualification Progress + 2-Tap Unpin Guard */}
         {pinnedPlayerName && pinnedPlayerObj && (
           <div
             className={cn(
-              "w-full rounded-xl border pl-3 pr-1 py-1 flex items-center justify-between gap-2",
+              "w-full rounded-xl border overflow-hidden",
               isDark
                 ? "bg-purple-500/10 border-purple-500/25 text-zinc-100"
                 : "bg-purple-50/90 border-purple-500/25 text-zinc-900",
             )}
           >
-            <button
-              type="button"
-              onClick={() =>
-                navigateToEntity("player", pinnedPlayerObj as unknown as Record<string, unknown>)
-              }
-              className="flex-1 min-w-0 min-h-[44px] -my-1 flex items-center gap-2 text-left group outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-lg cursor-pointer"
-            >
-              <Pin size={12} className="text-purple-500 fill-purple-500 shrink-0" />
-              <span className="text-[11px] font-display font-black uppercase tracking-wider truncate group-hover:text-purple-500 transition-colors">
-                {pinnedPlayerName}
-              </span>
-              <ArrowUpRight size={12} className="opacity-45 group-hover:opacity-100 group-hover:text-purple-500 shrink-0" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setPinnedPlayerKey(null);
-                handleSetMapFilterMode("all");
-              }}
-              aria-label={`Unpin ${pinnedPlayerName}`}
-              title="Unpin player"
-              className={cn(
-                "min-w-[44px] min-h-[44px] -my-1 rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
-                isDark
-                  ? "text-zinc-400 hover:text-white hover:bg-white/10"
-                  : "text-zinc-500 hover:text-zinc-950 hover:bg-black/5",
-              )}
-            >
-              <X size={15} strokeWidth={2.5} />
-            </button>
-          </div>
-        )}
-
-        {/* Pinned Player Qualification Progress Strip (when < 3 unique challenges) */}
-        {pinnedPlayerName && remainingToQualify > 0 && (
-          <button
-            type="button"
-            onClick={() => {
-              handleSetMapFilterMode("unsent");
-              if (currentSnap < 0.5) setSnap(0.5);
-            }}
-            className={cn(
-              "w-full min-h-[44px] px-3 py-2 rounded-xl border flex flex-col gap-1.5 text-left transition-all active:scale-[0.99] outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer",
-              isDark
-                ? "bg-purple-500/10 border-purple-500/30 hover:bg-purple-500/15"
-                : "bg-purple-50 border-purple-500/25 hover:bg-purple-100/70",
-            )}
-          >
-            <div className="w-full flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums font-black uppercase tracking-wider">
-              <span className={isDark ? "text-purple-300" : "text-purple-700"}>
-                QUALIFY: {pinnedUniqueCount}/3 CHALLENGES
-              </span>
-              <span className={isDark ? "text-purple-400" : "text-purple-600"}>
-                {remainingToQualify} LEFT →
-              </span>
+            <div className="pl-3 pr-1 py-1 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  navigateToEntity("player", pinnedPlayerObj as unknown as Record<string, unknown>)
+                }
+                className="flex-1 min-w-0 min-h-[44px] -my-1 flex items-center gap-1.5 text-left group outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-lg cursor-pointer"
+              >
+                <Pin size={12} className="text-purple-500 fill-purple-500 shrink-0" />
+                <span className="text-[11px] font-display font-black uppercase tracking-wider truncate group-hover:text-purple-500 transition-colors">
+                  {pinnedPlayerName}
+                </span>
+                {remainingToQualify > 0 && (
+                  <span className="text-[10px] font-mono font-black tabular-nums uppercase tracking-wider text-purple-500 shrink-0">
+                    · QUALIFY {pinnedUniqueCount}/3
+                  </span>
+                )}
+                <ArrowUpRight size={12} className="opacity-45 group-hover:opacity-100 group-hover:text-purple-500 shrink-0" />
+              </button>
+              <button
+                type="button"
+                onClick={handleUnpinButtonClick}
+                aria-label={
+                  confirmUnpin
+                    ? `Confirm unpin ${pinnedPlayerName}`
+                    : `Unpin ${pinnedPlayerName}`
+                }
+                title={confirmUnpin ? "Tap again to unpin" : "Unpin player"}
+                className={cn(
+                  "min-h-[44px] -my-1 rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer",
+                  confirmUnpin
+                    ? "px-2.5 bg-rose-600 text-white text-[10px] font-display font-black uppercase tracking-wider"
+                    : cn(
+                        "min-w-[44px]",
+                        isDark
+                          ? "text-zinc-400 hover:text-white hover:bg-white/10"
+                          : "text-zinc-500 hover:text-zinc-950 hover:bg-black/5",
+                      ),
+                )}
+              >
+                {confirmUnpin ? "UNPIN?" : <X size={15} strokeWidth={2.5} />}
+              </button>
             </div>
-            <div
-              className={cn(
-                "w-full h-1.5 rounded-full overflow-hidden",
-                isDark ? "bg-white/10" : "bg-black/10",
-              )}
-            >
+            {remainingToQualify > 0 && (
               <div
-                className="h-full rounded-full bg-purple-500 transition-all duration-500"
-                style={{ width: `${Math.min(100, Math.max(8, (pinnedUniqueCount / 3) * 100))}%` }}
-              />
-            </div>
-          </button>
+                className={cn(
+                  "w-full h-1",
+                  isDark ? "bg-white/10" : "bg-black/10",
+                )}
+              >
+                <div
+                  className="h-full bg-purple-500 transition-all duration-300"
+                  style={{
+                    width: `${Math.min(100, Math.max(10, (pinnedUniqueCount / 3) * 100))}%`,
+                  }}
+                />
+              </div>
+            )}
+          </div>
         )}
 
         {/* Pinned Player Rating Upgrade Radar Filters */}
@@ -1223,7 +1358,7 @@ export const MapSkillsView = React.memo(
                     type="button"
                     onClick={() => handleSetMapFilterMode(opt.id)}
                     className={cn(
-                      "min-h-[44px] py-1.5 px-2.5 rounded-full border text-[11px] font-black uppercase tracking-wider flex items-center justify-center gap-1 transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer",
+                      "min-h-[44px] py-1.5 px-2.5 rounded-full border text-[11px] font-black uppercase tracking-wider flex items-center justify-center gap-1 transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer whitespace-nowrap",
                       active
                         ? opt.id === "sent"
                           ? "bg-emerald-600 border-emerald-500 text-white shadow-[0_0_12px_rgba(16,185,129,0.35)]"
@@ -1284,23 +1419,47 @@ export const MapSkillsView = React.memo(
           onSelectChallenge={handleItemClick}
         />
 
-        {/* Viewport Count & Proximity Sort Controls */}
-        <div className="flex items-center justify-between px-1">
-          <span className="text-[11px] font-black uppercase tracking-widest opacity-55 tabular-nums">
-            {visibleRealSkillsCount} IN VIEW
-          </span>
+        {/* Viewport Count, Inline Division Switcher & Proximity Sort Controls */}
+        <div className="flex items-center justify-between gap-1.5 px-0.5 flex-wrap">
+          {visibleRealSkillsCount === 0 && searchedData.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => mapRef.current?.fitToChallenges?.()}
+              className="min-h-[36px] px-2.5 rounded-xl border border-purple-500/35 bg-purple-500/12 text-purple-500 text-[10px] font-mono font-black uppercase tracking-wider tabular-nums hover:bg-purple-500/20 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              0 IN VIEW · FIT {searchedData.length}
+            </button>
+          ) : (
+            <span className="text-[11px] font-black uppercase tracking-widest opacity-55 tabular-nums whitespace-nowrap">
+              {visibleRealSkillsCount} IN VIEW
+            </span>
+          )}
+
           <div className="flex items-center gap-1.5">
+            <InspectorSegmentedControl
+              ariaLabel="Challenge division"
+              theme={theme}
+              tone="subtle"
+              size="sm"
+              value={eventType === "2026" ? "2026" : "all-time"}
+              onChange={(d) => handleDivisionChange(d as "all-time" | "2026")}
+              options={[
+                { value: "all-time", label: "ALL-TIME" },
+                { value: "2026", label: "2026" },
+              ]}
+            />
+
             <button
               type="button"
               onClick={() => {
                 if (!userLocation) {
-                  mapRef.current?.locateUser?.();
+                  handleRequestNearestGps();
                 } else {
                   setSortMode(sortMode === "nearest" ? "sends_desc" : "nearest");
                 }
               }}
               className={cn(
-                "min-h-[44px] flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border text-[11px] font-black uppercase tracking-wider transition-all active:scale-95 outline-none cursor-pointer",
+                "min-h-[36px] flex items-center gap-1 px-2.5 rounded-xl border text-[10px] font-display font-black uppercase tracking-wider transition-all active:scale-95 outline-none cursor-pointer whitespace-nowrap",
                 userLocation && sortMode === "nearest"
                   ? "bg-purple-600 border-purple-400 text-white shadow-[0_0_12px_rgba(168,85,247,0.4)]"
                   : isDark
@@ -1308,23 +1467,10 @@ export const MapSkillsView = React.memo(
                     : "bg-white/90 border-black/10 text-zinc-700 hover:text-black"
               )}
             >
-              <Navigation size={12} strokeWidth={2.5} className={cn(userLocation && sortMode === "nearest" ? "fill-current" : "")} />
-              <span>{userLocation && sortMode === "nearest" ? "SORT: NEAREST" : "NEAREST"}</span>
+              <Navigation size={11} strokeWidth={2.5} className={cn(userLocation && sortMode === "nearest" ? "fill-current" : "")} />
+              <span>NEAREST</span>
             </button>
-            {userLocation && sortMode === "nearest" && (
-              <button
-                type="button"
-                onClick={() => setSortMode("sends_desc")}
-                className={cn(
-                  "min-h-[44px] px-3.5 py-1.5 rounded-full border text-[11px] font-black uppercase tracking-wider transition-all active:scale-95 outline-none cursor-pointer",
-                  isDark
-                    ? "bg-zinc-900/80 border-white/10 text-zinc-300 hover:text-white"
-                    : "bg-white/90 border-black/10 text-zinc-700 hover:text-black"
-                )}
-              >
-                SENDS
-              </button>
-            )}
+
             <button
               type="button"
               onClick={() => {
@@ -1340,14 +1486,14 @@ export const MapSkillsView = React.memo(
               }}
               aria-label="Add a new challenge spot"
               className={cn(
-                "min-h-[44px] flex items-center gap-1 px-3.5 py-1.5 rounded-full border text-[11px] font-black uppercase tracking-wider transition-all active:scale-95 outline-none cursor-pointer",
+                "min-h-[36px] flex items-center gap-1 px-2.5 rounded-xl border text-[10px] font-display font-black uppercase tracking-wider transition-all active:scale-95 outline-none cursor-pointer whitespace-nowrap",
                 isDark
                   ? "bg-purple-500/15 border-purple-500/35 text-purple-200 hover:bg-purple-500/25"
                   : "bg-purple-50 border-purple-500/35 text-purple-700 hover:bg-purple-100"
               )}
             >
-              <Plus size={12} strokeWidth={2.8} />
-              <span>ADD SPOT</span>
+              <Plus size={11} strokeWidth={2.8} />
+              <span>SPOT</span>
             </button>
           </div>
         </div>
@@ -1365,7 +1511,47 @@ export const MapSkillsView = React.memo(
         className="flex-1 px-0 pb-4 pt-0 overflow-y-auto overscroll-none"
         style={{ touchAction: currentSnap >= 0.45 ? 'pan-y' : 'none' }}
       >
-        {!isLoading && visibleRealSkillsCount === 0 && nearestOverallSkill ? (
+        {!isLoading && searchedData.length === 0 ? (
+          <div className="px-4">
+            <div
+              className={cn(
+                "flex flex-col items-center justify-center text-center p-6 mt-3 rounded-2xl border gap-3",
+                isDark
+                  ? "bg-zinc-900/40 border-white/10"
+                  : "bg-white/60 border-black/10",
+              )}
+            >
+              <Compass
+                className={cn(
+                  "w-7 h-7 opacity-50",
+                  isDark ? "text-white" : "text-zinc-900",
+                )}
+              />
+              <div className="flex flex-col gap-1">
+                <span
+                  className={cn(
+                    "text-xs font-black uppercase tracking-widest",
+                    isDark ? "text-white" : "text-zinc-900",
+                  )}
+                >
+                  NO MATCHING CHALLENGES
+                </span>
+                <span className="text-[11px] font-bold text-zinc-500 uppercase tracking-wider">
+                  No challenges match your active search or filters.
+                </span>
+              </div>
+              {hasActiveFilter && (
+                <button
+                  type="button"
+                  onClick={clearAllFilters}
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-black uppercase tracking-wider transition-all active:scale-95 cursor-pointer"
+                >
+                  RESET FILTERS
+                </button>
+              )}
+            </div>
+          </div>
+        ) : !isLoading && visibleRealSkillsCount === 0 && nearestOverallSkill ? (
           <div className="px-4">
             <div
               className={cn(
@@ -1495,6 +1681,59 @@ export const MapSkillsView = React.memo(
     );
   };
 
+  const isDarkTheme = theme === "dark";
+  const pinPreviewUpper = selectedPinChallenge
+    ? (selectedPinChallenge.name || "").toUpperCase()
+    : "";
+  const pinPreviewLvl = selectedPinChallenge
+    ? Math.round(getSkillRating(selectedPinChallenge))
+    : 0;
+  const pinPreviewTier = getSkillTierConfig(pinPreviewLvl);
+  const pinPreviewSends = selectedPinChallenge
+    ? Number(selectedPinChallenge[runKey] || 0)
+    : 0;
+  const pinPreviewDistKm =
+    selectedPinChallenge && userLocation && selectedPinChallenge.parsedCoords
+      ? computeDistanceKm(userLocation, selectedPinChallenge.parsedCoords)
+      : typeof selectedPinChallenge?.distanceKm === "number"
+        ? selectedPinChallenge.distanceKm
+        : null;
+  const pinPreviewIsQueued = Boolean(
+    pinPreviewUpper && queuedSet.has(pinPreviewUpper),
+  );
+  const pinPreviewIsCleared = Boolean(
+    pinPreviewUpper && clearedSet?.has(pinPreviewUpper),
+  );
+  const pinPreviewDelta = pinPreviewUpper
+    ? upgradeDeltaMap?.get(pinPreviewUpper) || 0
+    : 0;
+  const pinPreviewVideoUrl = selectedPinChallenge
+    ? String(
+        selectedPinChallenge.firstRunVideoUrl ||
+          selectedPinChallenge.videoUrl ||
+          selectedPinChallenge.demoVideo ||
+          "",
+      ).trim() || null
+    : null;
+
+  const pinPreviewMetaParts: string[] = [];
+  if (pinPreviewLvl > 0) {
+    pinPreviewMetaParts.push(`LVL ${pinPreviewLvl} ${pinPreviewTier.tierName}`);
+  } else {
+    pinPreviewMetaParts.push("UNRATED");
+  }
+  if (pinPreviewDistKm !== null) {
+    pinPreviewMetaParts.push(`${pinPreviewDistKm.toFixed(2)} KM`);
+  }
+  pinPreviewMetaParts.push(
+    `${pinPreviewSends} ${pinPreviewSends === 1 ? "SEND" : "SENDS"}`,
+  );
+  if (pinPreviewIsCleared) {
+    pinPreviewMetaParts.push("CLEARED");
+  } else if (pinPreviewDelta > 0) {
+    pinPreviewMetaParts.push(`+${pinPreviewDelta.toFixed(2)} RATING`);
+  }
+
   return (
     <div ref={containerRef} className="relative flex-1 w-full overflow-hidden bg-slate-100 dark:bg-zinc-900">
       {/* Map Layer */}
@@ -1569,20 +1808,164 @@ export const MapSkillsView = React.memo(
           </button>
         </>
       ) : (
-        /* Mobile Bottom Sheet */
-        <div className="md:hidden pointer-events-none absolute inset-0 z-50">
-          <ASRBottomSheet
-            snapPoints={MAP_SHEET_SNAP_POINTS}
-            initialSnap={DEFAULT_MAP_SHEET_SNAP}
-            activeSnap={snap}
-            onSnapChange={handleSheetSnapChange}
-            resetSignal={snapResetKey}
-          >
-            <div className="flex-1 overflow-hidden h-full pt-2">
-              {renderListContent(snap, scrollContainerRefMobile, listRefMobile)}
-            </div>
-          </ASRBottomSheet>
-        </div>
+        <>
+          {/* Cold-Start Mobile "Find Challenges Near Me" Floating GPS Pill */}
+          {!userLocation &&
+            !selectedPinChallenge &&
+            stackedChallenges.length === 0 &&
+            snap <= 0.4 && (
+              <div
+                className="md:hidden fixed left-1/2 -translate-x-1/2 z-[42] pointer-events-auto"
+                style={{ bottom: "calc(32dvh + 12px)" }}
+              >
+                <button
+                  type="button"
+                  onClick={handleRequestNearestGps}
+                  className={cn(
+                    "min-h-[44px] px-4 rounded-full border shadow-xl inline-flex items-center gap-2 text-xs font-display font-black uppercase tracking-wider active:scale-95 transition-all cursor-pointer whitespace-nowrap",
+                    isDarkTheme
+                      ? "bg-zinc-950/95 border-white/15 text-white hover:border-purple-500/50"
+                      : "bg-white/95 border-black/12 text-zinc-900 hover:border-purple-500/50",
+                  )}
+                >
+                  <Navigation
+                    size={13}
+                    strokeWidth={2.5}
+                    className="text-blue-500 fill-blue-500 shrink-0"
+                  />
+                  <span>Find Challenges Near Me</span>
+                </button>
+              </div>
+            )}
+
+          {/* Mobile Thumb-Zone Map Pin Preview Card */}
+          {selectedPinChallenge &&
+            stackedChallenges.length === 0 &&
+            snap <= 0.4 && (
+              <div
+                role="region"
+                aria-label={`Selected challenge ${selectedPinChallenge.name}`}
+                className={cn(
+                  "md:hidden fixed left-3 right-3 z-[45] pointer-events-auto rounded-2xl border shadow-2xl p-3 asr-dialog-in",
+                  isDarkTheme
+                    ? "bg-zinc-950/95 border-white/15 text-zinc-100"
+                    : "bg-white/95 border-black/12 text-zinc-900",
+                )}
+                style={{ bottom: "calc(32dvh + 12px)" }}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleItemClick(selectedPinChallenge)}
+                    className="flex-1 min-w-0 text-left outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-lg cursor-pointer"
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="shrink-0 leading-none">
+                        {getCombinedFlags(selectedPinChallenge)}
+                      </span>
+                      <span className="font-display text-sm font-black uppercase tracking-tight truncate">
+                        {selectedPinChallenge.name}
+                      </span>
+                    </div>
+                    <div className="mt-1 text-[11px] font-mono font-bold uppercase tracking-wider opacity-75 truncate tabular-nums">
+                      {pinPreviewMetaParts.join(" · ")}
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedPinChallenge(null);
+                      setActiveSkillId(null);
+                    }}
+                    aria-label="Close challenge preview"
+                    className={cn(
+                      "min-w-[44px] min-h-[44px] -mt-1.5 -mr-1.5 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer",
+                      isDarkTheme
+                        ? "text-zinc-400 hover:text-white hover:bg-white/10"
+                        : "text-zinc-500 hover:text-zinc-950 hover:bg-black/5",
+                    )}
+                  >
+                    <X size={16} strokeWidth={2.5} />
+                  </button>
+                </div>
+
+                {isQueueCapToastVisible && !pinPreviewIsQueued && (
+                  <div className="mt-1.5 text-[10px] font-mono font-black uppercase tracking-wider text-amber-500">
+                    Queue Full ({MAX_SESSION_QUEUE_ITEMS}/{MAX_SESSION_QUEUE_ITEMS} Max)
+                  </div>
+                )}
+
+                <div className="mt-2.5 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleToggleQueueItem(selectedPinChallenge)}
+                    aria-pressed={pinPreviewIsQueued}
+                    className={cn(
+                      "min-h-[44px] px-3 rounded-xl border inline-flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap",
+                      pinPreviewIsQueued
+                        ? "bg-purple-500/15 border-purple-500/40 text-purple-400"
+                        : isDarkTheme
+                          ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
+                          : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200/80",
+                    )}
+                  >
+                    <Bookmark
+                      size={13}
+                      strokeWidth={2.5}
+                      className={cn(pinPreviewIsQueued && "fill-current")}
+                    />
+                    <span>{pinPreviewIsQueued ? "Queued" : "+ Queue"}</span>
+                  </button>
+
+                  {pinPreviewVideoUrl && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openVideo(
+                          pinPreviewVideoUrl,
+                          `${selectedPinChallenge.name} · VIDEO`,
+                        )
+                      }
+                      className={cn(
+                        "min-h-[44px] px-3 rounded-xl border inline-flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap",
+                        isDarkTheme
+                          ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
+                          : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200/80",
+                      )}
+                    >
+                      <Play size={12} className="fill-current" />
+                      <span>Video</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => handleItemClick(selectedPinChallenge)}
+                    className="flex-1 min-h-[44px] px-3 rounded-xl bg-purple-600 hover:bg-purple-500 text-white inline-flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <span>Open</span>
+                    <ArrowRight size={13} strokeWidth={2.6} />
+                  </button>
+                </div>
+              </div>
+            )}
+
+          {/* Mobile Bottom Sheet */}
+          <div className="md:hidden pointer-events-none absolute inset-0 z-50">
+            <ASRBottomSheet
+              snapPoints={MAP_SHEET_SNAP_POINTS}
+              initialSnap={DEFAULT_MAP_SHEET_SNAP}
+              activeSnap={snap}
+              onSnapChange={handleSheetSnapChange}
+              resetSignal={snapResetKey}
+            >
+              <div className="flex-1 overflow-hidden h-full pt-2">
+                {renderListContent(snap, scrollContainerRefMobile, listRefMobile)}
+              </div>
+            </ASRBottomSheet>
+          </div>
+        </>
       )}
     </div>
   );

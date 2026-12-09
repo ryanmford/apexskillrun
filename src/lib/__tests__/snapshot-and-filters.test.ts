@@ -18,6 +18,10 @@ import {
   buildMultiStopWalkingUrl,
 } from "../geo-utils";
 import { sortPlayersWithQualificationGate } from "../../components/views/RankingsView";
+import {
+  useSessionQueueStore,
+  MAX_SESSION_QUEUE_ITEMS,
+} from "../../store/useSessionQueueStore";
 import type { ASRDataContext, PlayerProfile, SkillData } from "../../types";
 
 function makeFullState(): ASRDataContext {
@@ -62,7 +66,6 @@ function makeFullState(): ASRDataContext {
 
   return {
     data: [ryan, jason],
-    openData: [],
     season26Data: [],
     atPerfs: {
       ryanford: [
@@ -70,7 +73,6 @@ function makeFullState(): ASRDataContext {
         { label: "LONDON GAP", skillPoints: 88, date: "2026-04-05" },
       ],
     },
-    opPerfs: { ryanford: [] },
     season26Perfs: { ryanford: [] },
     lbAT: {
       M: {
@@ -79,7 +81,6 @@ function makeFullState(): ASRDataContext {
       },
       F: {},
     },
-    lbOpen: { M: {}, F: {} },
     lbSeason26: { M: {}, F: {} },
     atMet: {
       ryanford: ryan,
@@ -93,7 +94,6 @@ function makeFullState(): ASRDataContext {
     },
     settersData: [],
     atRawBest: { ryanford: {} },
-    opRawBest: {},
     season26RawBest: {},
     recentFeed: [],
     skillRunsHistory: {
@@ -115,30 +115,22 @@ function makeFullState(): ASRDataContext {
     },
     teamsAggregated: [],
     playerLB_AT: { M: {}, F: {} },
-    playerLB_OP: { M: {}, F: {} },
     playerLB_2026: { M: {}, F: {} },
     skillRecords_M_AT: {
       "BOULDER WALL": [{ pKey: "ryanford", rank: 1 }],
     },
     skillRecords_F_AT: {},
-    skillRecords_M_OP: {},
-    skillRecords_F_OP: {},
     skillRecords_M_2026: {},
     skillRecords_F_2026: {},
     playerList_M_AT: [],
     playerList_F_AT: [],
-    playerList_M_OP: [],
-    playerList_F_OP: [],
     playerList_M_2026: [],
     playerList_F_2026: [],
     skillList_AT: skills,
-    skillList_OP: [],
     skillList_2026: [],
     settersList: [],
     teamList_gyms_AT: [],
     teamList_teams_AT: [],
-    teamList_gyms_OP: [],
-    teamList_teams_OP: [],
     teamList_gyms_2026: [],
     teamList_teams_2026: [],
     hasError: false,
@@ -242,7 +234,6 @@ describe("Split-Snapshot Serialization & Lazy Payloads", () => {
     expect(hydratedBob?.currentRank).toBe(2);
     expect(hydrated.skillList_AT.length).toBe(3);
     expect(hydrated.skillList_2026.length).toBe(2);
-    expect(hydrated.skillList_OP.length).toBe(2);
     expect(hydrated.teamList_gyms_AT.length).toBe(1);
     expect(hydrated.teamList_teams_AT.length).toBe(1);
     expect(hydrated.settersList.length).toBe(2);
@@ -386,9 +377,30 @@ describe("extractPlayerClearedSkills & Location/Setter Filtering", () => {
       },
     ];
 
-    const locs = buildSearchLocations(full.masterSkillList);
-    expect(locs.length).toBe(3);
-    expect(locs.some((l) => l.city === "Boulder" && l.count === 1)).toBe(true);
+    const locs = buildSearchLocations([
+      ...full.masterSkillList,
+      {
+        name: "LONDON ONTARIO RAIL",
+        points: 50,
+        city: "London",
+        country: "Canada",
+        isAllTimeSkill: true,
+      },
+    ]);
+    expect(locs.length).toBe(4);
+    expect(
+      locs.some(
+        (l) =>
+          l.city === "Boulder" &&
+          l.count === 1 &&
+          l.slug === "boulder-usa" &&
+          l.citySlug === "boulder",
+      ),
+    ).toBe(true);
+    // Colliding city names across different countries receive disambiguated slugs
+    const londonSlugs = locs.filter((l) => l.city === "London").map((l) => l.slug);
+    expect(new Set(londonSlugs).size).toBe(2);
+    expect(londonSlugs.every((s) => Boolean(s && s.startsWith("london-")))).toBe(true);
 
     const wire = dehydrateSnapshot(full);
     expect(wire.__compact).toBe(1);
@@ -522,6 +534,43 @@ describe("Rankings Qualification Gate & Session Queue Route Optimizer", () => {
     expect(byFirstSends[0].currentRank).toBe(1);
     expect(byFirstSends[fsDivIdx + 1].pKey).toBe("unrankedHighPts");
     expect(byFirstSends[fsDivIdx + 1].currentRank).toBe("UR");
+
+    // Ascending sort flips qualified order with canonical descending rank badges while keeping UR below divider
+    const byPtsAsc = sortPlayersWithQualificationGate(roster, "pts", "asc");
+    const ascDivIdx = byPtsAsc.findIndex((p) => p.isDivider);
+    expect(ascDivIdx).toBe(3);
+    expect(byPtsAsc[0].pKey).toBe("qualC");
+    expect(byPtsAsc[0].currentRank).toBe(3);
+    expect(byPtsAsc.slice(ascDivIdx + 1).map((p) => [p.pKey, p.currentRank])).toEqual([
+      ["unrankedOne", "UR"],
+      ["unrankedHighPts", "UR"],
+    ]);
+  });
+
+  it("enforces non-destructive 12/12 Session Queue cap rejection without evicting item #1", () => {
+    const store = useSessionQueueStore.getState();
+    store.clearQueue();
+
+    for (let i = 1; i <= MAX_SESSION_QUEUE_ITEMS; i++) {
+      expect(useSessionQueueStore.getState().toggleChallenge(`SPOT ${i}`)).toBe(true);
+    }
+    expect(useSessionQueueStore.getState().queuedNames).toHaveLength(MAX_SESSION_QUEUE_ITEMS);
+    expect(useSessionQueueStore.getState().queuedNames[0]).toBe("SPOT 1");
+    expect(useSessionQueueStore.getState().lastCapRejectedAt).toBe(0);
+
+    // 13th distinct challenge must be rejected non-destructively (SPOT 1 stays at index 0)
+    expect(useSessionQueueStore.getState().toggleChallenge("SPOT 13")).toBe(false);
+    expect(useSessionQueueStore.getState().queuedNames).toHaveLength(MAX_SESSION_QUEUE_ITEMS);
+    expect(useSessionQueueStore.getState().queuedNames[0]).toBe("SPOT 1");
+    expect(useSessionQueueStore.getState().queuedNames).not.toContain("SPOT 13");
+    expect(useSessionQueueStore.getState().lastCapRejectedAt).toBeGreaterThan(0);
+
+    // Toggling an existing stop removes it and clears the cap rejection timestamp
+    expect(useSessionQueueStore.getState().toggleChallenge("SPOT 1")).toBe(false);
+    expect(useSessionQueueStore.getState().queuedNames).toHaveLength(MAX_SESSION_QUEUE_ITEMS - 1);
+    expect(useSessionQueueStore.getState().lastCapRejectedAt).toBe(0);
+
+    useSessionQueueStore.getState().clearQueue();
   });
 
   it("optimizes nearest-neighbor walking circuits and builds multi-stop Google Maps walking URLs", () => {

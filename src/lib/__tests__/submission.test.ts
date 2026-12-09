@@ -704,7 +704,6 @@ describe("CSV parser pending approval gates & snapshot sync", () => {
     // Directory snapshot serialization & hydration must preserve submissionStatuses
     const dirWire = serializeDirectorySnapshot({
       data: [],
-      openData: [],
       season26Data: [],
       lbAT: { M: {}, F: {} },
       atMet: {},

@@ -62,10 +62,57 @@ const VISIBILITY_THROTTLE_MS = 90 * 1000;
 const SNAPSHOT_ETAG_KEY = `${CONFIG.SNAPSHOT_KEY}_etag`;
 const ETAG_HINT_STORAGE_KEY = "asr_etag_hint_v1";
 const LIVE_SYNC_STAMP_KEY = `${CONFIG.SNAPSHOT_KEY}_live_sync_ts`;
+const RAW_CSV_HASH_KEY = `${CONFIG.SNAPSHOT_KEY}_raw_csv_hash_v1`;
 const DETAIL_CACHE_KEY = "asr_entity_detail_cache_v2";
 const MAX_DETAIL_CACHE_ITEMS = 40;
 const PREFETCH_DEBOUNCE_MS = 130;
 const MAX_CONCURRENT_PREFETCH = 2;
+
+function hashCsvBundle(
+  rM: string | null,
+  rF: string | null,
+  rLive: string | null,
+  rSet: string | null,
+): string {
+  const parts = [rM || "", rF || "", rLive || "", rSet || ""];
+  let h = 2166136261 >>> 0;
+  for (let p = 0; p < parts.length; p++) {
+    const s = parts[p];
+    h ^= s.length;
+    h = Math.imul(h, 16777619) >>> 0;
+    const step = s.length > 32768 ? 3 : 1;
+    for (let i = 0; i < s.length; i += step) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    const tailStart = Math.max(0, s.length - 128);
+    for (let i = tailStart; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+  }
+  return `${h.toString(36)}:${parts.map((x) => x.length).join(",")}`;
+}
+
+function readRawCsvHash(): string | null {
+  try {
+    return typeof localStorage !== "undefined"
+      ? localStorage.getItem(RAW_CSV_HASH_KEY)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeRawCsvHash(hash: string): void {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(RAW_CSV_HASH_KEY, hash);
+    }
+  } catch {
+    // ignore storage quota or privacy mode errors
+  }
+}
 
 const IS_STATIC_DEPLOY = (() => {
   try {
@@ -348,7 +395,6 @@ function applyPromotedFullSnapshot(
   useDataStore.setState((prev) => ({
     snapshotKind: "full",
     atPerfs: { ...(hydratedSnap.atPerfs || {}), ...(prev.atPerfs || {}) },
-    opPerfs: { ...(hydratedSnap.opPerfs || {}), ...(prev.opPerfs || {}) },
     season26Perfs: {
       ...(hydratedSnap.season26Perfs || {}),
       ...(prev.season26Perfs || {}),
@@ -364,14 +410,6 @@ function applyPromotedFullSnapshot(
     skillRecords_F_AT: {
       ...(hydratedSnap.skillRecords_F_AT || {}),
       ...(prev.skillRecords_F_AT || {}),
-    },
-    skillRecords_M_OP: {
-      ...(hydratedSnap.skillRecords_M_OP || {}),
-      ...(prev.skillRecords_M_OP || {}),
-    },
-    skillRecords_F_OP: {
-      ...(hydratedSnap.skillRecords_F_OP || {}),
-      ...(prev.skillRecords_F_OP || {}),
     },
     skillRecords_M_2026: {
       ...(hydratedSnap.skillRecords_M_2026 || {}),
@@ -814,13 +852,15 @@ export const useFetchASRData = () => {
       inFlightRef.current = true;
       setFetchStatus({ isSyncing: true, hasError: false });
 
-      const RAW_CSV_KEY = `${CONFIG.SNAPSHOT_KEY}_raw_csvs`;
+      const LEGACY_RAW_CSV_KEY = `${CONFIG.SNAPSHOT_KEY}_raw_csvs`;
 
       try {
         let restored = useDataStore.getState().data.length > 0;
         let restoredFromLocalCache = restored;
 
         if (isInitialFetch) {
+          // Lazily reclaim legacy multi-MB raw CSV IndexedDB entry in background
+          localforage.removeItem(LEGACY_RAW_CSV_KEY).catch(() => {});
           // Stage 1: Legacy SSR Data injected into HTML (if present)
           if (!initialDataConsumed.current) {
             if (
@@ -1014,6 +1054,29 @@ export const useFetchASRData = () => {
 
         // Stage 3b: Prebuilt static snapshot-directory.json -> snapshot.json two-phase fast-path
         if (import.meta.env.PROD || IS_STATIC_DEPLOY) {
+          if (
+            !forceRefresh &&
+            restored &&
+            useDataStore.getState().snapshotKind === "full"
+          ) {
+            const existingFullTs = Math.max(
+              Number(useDataStore.getState().lastUpdated || 0),
+              restoredFromLocalCache ? readLiveSyncStamp() : 0,
+            );
+            if (
+              existingFullTs > 0 &&
+              Date.now() - existingFullTs < STATIC_SNAPSHOT_FRESH_MS
+            ) {
+              consumePrimedSnapshot("static-dir");
+              setFetchStatus({
+                isLoading: false,
+                isSyncing: false,
+                hasError: false,
+              });
+              return;
+            }
+          }
+
           const baseUrl = getBaseUrl();
           for (const filename of ["snapshot-directory.json", "snapshot.json"] as const) {
             const isDirFile = filename === "snapshot-directory.json";
@@ -1024,6 +1087,15 @@ export const useFetchASRData = () => {
               // Discard unused static-dir prime if IndexedDB already restored full state
               consumePrimedSnapshot("static-dir");
               continue;
+            }
+            if (
+              !isDirFile &&
+              !forceRefresh &&
+              restoredFromLocalCache &&
+              useDataStore.getState().snapshotKind === "full"
+            ) {
+              // Full snapshot already restored from IndexedDB; let Stage 5 check lightweight CSVs after idle
+              break;
             }
             try {
               const primedStaticDir =
@@ -1055,7 +1127,10 @@ export const useFetchASRData = () => {
                 const hasExistingData =
                   currentStore.data.length > 0 ||
                   currentStore.masterSkillList.length > 0;
-                const currentTs = Number(currentStore.lastUpdated || 0);
+                const currentTs = Math.max(
+                  Number(currentStore.lastUpdated || 0),
+                  restoredFromLocalCache ? readLiveSyncStamp() : 0,
+                );
                 const prebuiltTs = Number(prebuilt.lastUpdated || 0);
                 const isDegraded = hasExistingData
                   ? isDegradedSnapshotUpdate(currentStore, prebuilt).degraded
@@ -1128,44 +1203,6 @@ export const useFetchASRData = () => {
           }
         }
 
-        // Stage 4: Cached raw CSVs processed off-thread (with main-thread fallback)
-        if (isInitialFetch && !restored) {
-          try {
-            const rawCached = (await localforage.getItem(
-              RAW_CSV_KEY,
-            )) as Record<string, string> | null;
-            if (rawCached && rawCached.rM && rawCached.rF && rawCached.rLive) {
-              const cacheReqId = ++latestComputeReqId;
-              const cachedPayload = await runComputeInWorker(
-                {
-                  rM: rawCached.rM,
-                  rF: rawCached.rF,
-                  rLive: rawCached.rLive,
-                  rSet: rawCached.rSet || "",
-                  hasTotalError: false,
-                  hasPartialError: false,
-                },
-                cacheReqId,
-                5000,
-              );
-              if (cacheReqId === latestComputeReqId && cachedPayload) {
-                setData({
-                  ...cachedPayload,
-                  snapshotKind: "full",
-                  weeklySendActivity: extractWeeklySendActivity(cachedPayload),
-                  isLoading: false,
-                });
-                restored = true;
-              }
-            }
-          } catch (e) {
-            console.warn(
-              "Failed to hydrate cached raw sheets from localforage:",
-              e,
-            );
-          }
-        }
-
         // Yield an idle slot when UI is already painted on initial boot so hero video & Mapbox have priority
         if (isInitialFetch && restored && !forceRefresh) {
           await waitForIdleSlot(1200);
@@ -1213,25 +1250,25 @@ export const useFetchASRData = () => {
           return;
         }
 
-        if (!hasTotalError && !forceRefresh) {
-          try {
-            const oldCsvs = (await localforage.getItem(
-              RAW_CSV_KEY,
-            )) as Record<string, unknown> | null;
-            if (
-              oldCsvs &&
-              !isInitialFetch &&
-              oldCsvs.rM === rM &&
-              oldCsvs.rF === rF &&
-              oldCsvs.rLive === rLive &&
-              oldCsvs.rSet === rSet
-            ) {
-              writeLiveSyncStamp(Date.now());
-              setFetchStatus({ isSyncing: false });
-              return;
-            }
-          } catch {
-            // ignore cache comparison error
+        const incomingCsvHash = !hasTotalError
+          ? hashCsvBundle(rM, rF, rLive, rSet)
+          : "";
+        if (
+          !hasTotalError &&
+          !hasPartialError &&
+          !forceRefresh &&
+          hasHealthyCache &&
+          prevStore.snapshotKind === "full"
+        ) {
+          const prevHash = readRawCsvHash();
+          if (prevHash && prevHash === incomingCsvHash) {
+            writeLiveSyncStamp(Date.now());
+            setFetchStatus({
+              isLoading: false,
+              isSyncing: false,
+              hasError: false,
+            });
+            return;
           }
         }
 
@@ -1281,6 +1318,9 @@ export const useFetchASRData = () => {
         };
 
         setData(enrichedData);
+        if (incomingCsvHash) {
+          writeRawCsvHash(incomingCsvHash);
+        }
         writeLiveSyncStamp(Date.now());
         setFetchStatus({
           isSyncing: false,
@@ -1289,13 +1329,10 @@ export const useFetchASRData = () => {
         });
 
         try {
-          await Promise.all([
-            localforage.setItem(RAW_CSV_KEY, { rM, rF, rLive, rSet }),
-            localforage.setItem(
-              CONFIG.SNAPSHOT_KEY,
-              dehydrateSnapshot(enrichedData),
-            ),
-          ]);
+          await localforage.setItem(
+            CONFIG.SNAPSHOT_KEY,
+            dehydrateSnapshot(enrichedData),
+          );
         } catch (storageError) {
           console.warn(
             "Could not write cache to localforage.",

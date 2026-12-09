@@ -1313,7 +1313,15 @@ async function startServer() {
     meta: Awaited<ReturnType<typeof getPageMeta>>,
   ): string => {
     const baseUrl = resolveBaseUrl(req);
-    const canonicalUrl = `${baseUrl}${req.path === "/" ? "/" : req.path}`;
+    const canonicalPath =
+      req.path === "/" || req.path === "/home"
+        ? "/"
+        : req.path === "/stats"
+          ? "/rankings"
+          : req.path === "/map"
+            ? "/challenges"
+            : req.path;
+    const canonicalUrl = `${baseUrl}${canonicalPath}`;
     const ogParams = new URLSearchParams();
     for (const key of ["mode", "eventType", "setter", "country", "city"]) {
       const val = searchParams.get(key);
@@ -1326,10 +1334,6 @@ async function startServer() {
         ? "profile"
         : "website";
 
-    const isHomeRoute = req.path === "/" || req.path === "/home";
-    const homeHeroPosterPreload =
-      '<link rel="preload" as="image" href="/posters/hero-clip-0060.webp" type="image/webp" fetchpriority="high">';
-
     return injectMetaTags(html, {
       title: meta.title,
       description: meta.description,
@@ -1338,7 +1342,6 @@ async function startServer() {
       ogType,
       noIndex: Boolean(meta.notFound),
       jsonLd: meta.notFound ? null : buildRouteJsonLd(req.path, baseUrl, meta),
-      extraHeadTags: isHomeRoute ? [homeHeroPosterPreload] : undefined,
     });
   };
 
@@ -1411,18 +1414,29 @@ async function startServer() {
   });
 
   if (!isProd) {
-    const { createServer: createViteServer } = await import("vite");
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: "custom",
+    const vitePromise = import("vite").then(({ createServer: createViteServer }) =>
+      createViteServer({
+        server: { middlewareMode: true },
+        appType: "custom",
+      }),
+    );
+
+    app.use(async (req, res, next) => {
+      try {
+        const vite = await vitePromise;
+        return vite.middlewares(req, res, next);
+      } catch (err) {
+        return next(err);
+      }
     });
-    app.use(vite.middlewares);
 
     app.get("*", async (req, res, next) => {
       if (STATIC_ASSET_REGEX.test(req.path)) {
         return res.status(404).end();
       }
+      let vite: Awaited<typeof vitePromise> | null = null;
       try {
+        vite = await vitePromise;
         const url = req.originalUrl;
         let template = await fs.readFile(
           path.join(process.cwd(), "index.html"),
@@ -1431,7 +1445,9 @@ async function startServer() {
         template = await vite.transformIndexHtml(url, template);
 
         const searchParams = requestQueryToSearchParams(req.query);
-        const meta = await getPageMeta(req.path, searchParams, false);
+        const meta = await getPageMeta(req.path, searchParams, false, {
+          nonBlocking: true,
+        });
         template = applySsrMeta(template, req, searchParams, meta);
 
         const statusCode = meta.notFound ? 404 : 200;
@@ -1440,7 +1456,7 @@ async function startServer() {
           .set({ "Content-Type": "text/html; charset=utf-8" })
           .end(template);
       } catch (e: unknown) {
-        if (e instanceof Error) vite.ssrFixStacktrace(e);
+        if (vite && e instanceof Error) vite.ssrFixStacktrace(e);
         next(e);
       }
     });

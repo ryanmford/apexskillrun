@@ -21,7 +21,13 @@ function readInitialDismissed(): boolean {
 }
 
 export const HomePinPromptCard = React.memo(
-  ({ theme }: { theme: "light" | "dark" }) => {
+  ({
+    theme,
+    compact = false,
+  }: {
+    theme: "light" | "dark";
+    compact?: boolean;
+  }) => {
     const isDark = theme === "dark";
     const setPinnedPlayerKey = useAppStore((s) => s.setPinnedPlayerKey);
     const openSubmitModal = useAppStore((s) => s.openSubmitModal);
@@ -43,6 +49,11 @@ export const HomePinPromptCard = React.memo(
           out.push(p);
         }
       }
+      out.sort(
+        (a, b) =>
+          Number(b.rating || 0) - Number(a.rating || 0) ||
+          Number(b.pts || 0) - Number(a.pts || 0),
+      );
       return out;
     }, [playerList_M_AT, playerList_F_AT]);
 
@@ -68,7 +79,10 @@ export const HomePinPromptCard = React.memo(
         .slice(0, 5);
     }, [allPlayers, query]);
 
-    if (dismissed || (isLoading && allPlayers.length === 0)) return null;
+    // Scope dismissal strictly to compact mode (Rankings); Home Slot-1 stays permanently anchored
+    if ((compact && dismissed) || (isLoading && allPlayers.length === 0)) {
+      return null;
+    }
 
     const handleDismiss = () => {
       setDismissed(true);
@@ -78,6 +92,175 @@ export const HomePinPromptCard = React.memo(
         // ignore storage restrictions
       }
     };
+
+    const topPlayer = allPlayers[0] || null;
+
+    const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (e.key === "Enter" && matchedPlayers.length > 0) {
+        e.preventDefault();
+        const first = matchedPlayers[0];
+        const key = String(first.pKey || first.name || "");
+        if (key) {
+          setPinnedPlayerKey(key);
+          setQuery("");
+        }
+      }
+    };
+
+    const renderMatches = () => {
+      if (query.trim().length === 0) return null;
+      return (
+        <div
+          className={cn(
+            "mt-2 rounded-xl border divide-y overflow-hidden",
+            isDark
+              ? "bg-zinc-900/80 border-white/[0.08] divide-white/[0.06]"
+              : "bg-zinc-50/90 border-black/[0.08] divide-black/[0.06]",
+          )}
+        >
+          {matchedPlayers.length > 0 ? (
+            matchedPlayers.map((p) => {
+              const key = String(p.pKey || p.name || "");
+              const flag = getCombinedFlags(p).trim();
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => {
+                    setPinnedPlayerKey(key);
+                    setQuery("");
+                  }}
+                  className={cn(
+                    "w-full min-h-[44px] px-3 py-2 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500",
+                    isDark
+                      ? "hover:bg-purple-500/15 text-zinc-100"
+                      : "hover:bg-purple-500/10 text-zinc-900",
+                  )}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    {flag && <span className="text-sm leading-none shrink-0">{flag}</span>}
+                    <span className="font-display text-xs sm:text-sm font-black uppercase truncate">
+                      {p.name}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <span className="font-mono tabular-nums text-[11px] opacity-65">
+                      {Number(p.rating || 0).toFixed(2)} RTG · {Math.round(Number(p.challenges || 0))} CHAL
+                    </span>
+                    <span className="px-2 py-1 rounded-md bg-purple-600 text-white text-[10px] font-display font-black uppercase tracking-wider inline-flex items-center gap-1">
+                      <Pin size={10} className="fill-current" />
+                      <span>PIN</span>
+                    </span>
+                  </div>
+                </button>
+              );
+            })
+          ) : (
+            <div className="px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="opacity-65">
+                No player record found for "{query.trim()}".
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                {topPlayer && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const key = String(topPlayer.pKey || topPlayer.name || "");
+                      if (key) {
+                        setPinnedPlayerKey(key);
+                        setQuery("");
+                      }
+                    }}
+                    className={cn(
+                      "min-h-[44px] sm:min-h-[34px] px-2.5 rounded-lg border text-[10px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                      isDark
+                        ? "border-white/10 bg-white/[0.04] text-zinc-200 hover:bg-white/[0.08]"
+                        : "border-black/10 bg-white text-zinc-800 hover:bg-zinc-100",
+                    )}
+                  >
+                    PIN #1 PLAYER
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => openSubmitModal(null)}
+                  className="min-h-[44px] sm:min-h-[34px] px-2.5 rounded-lg text-[10px] font-display font-black uppercase tracking-wider text-purple-500 hover:underline cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+                >
+                  SUBMIT 1ST SEND →
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    };
+
+    if (compact) {
+      return (
+        <div
+          aria-label="Pin your player record"
+          className={cn(
+            "w-full rounded-xl border p-2.5 transition-colors",
+            isDark
+              ? "bg-zinc-950/70 border-white/[0.08]"
+              : "bg-white border-black/[0.08]",
+          )}
+        >
+          <div className="flex items-center gap-2">
+            <div
+              className={cn(
+                "flex-1 min-h-[44px] sm:min-h-[38px] px-2.5 rounded-lg border flex items-center gap-2 transition-colors focus-within:border-purple-500",
+                isDark
+                  ? "bg-white/[0.03] border-white/[0.08]"
+                  : "bg-zinc-50 border-black/[0.08]",
+              )}
+            >
+              <Pin size={13} className="text-purple-500 shrink-0" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={handleInputKeyDown}
+                placeholder="pin your player name for rank jump & upgrade radar..."
+                aria-label="Search your player name to pin"
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+                className={cn(
+                  "flex-1 min-w-0 bg-transparent outline-none text-[16px] sm:text-xs font-medium placeholder:opacity-50",
+                  isDark ? "text-white" : "text-zinc-900",
+                )}
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery("")}
+                  aria-label="Clear name search"
+                  className="min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center opacity-60 hover:opacity-100 cursor-pointer"
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={handleDismiss}
+              aria-label="Dismiss pin player prompt"
+              title="Dismiss"
+              className={cn(
+                "min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] rounded-lg flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                isDark
+                  ? "text-zinc-500 hover:text-white hover:bg-white/10"
+                  : "text-zinc-400 hover:text-zinc-900 hover:bg-black/5",
+              )}
+            >
+              <X size={14} strokeWidth={2.5} />
+            </button>
+          </div>
+          {renderMatches()}
+        </div>
+      );
+    }
 
     return (
       <section
@@ -92,36 +275,19 @@ export const HomePinPromptCard = React.memo(
               : "bg-white border-black/[0.08]",
           )}
         >
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-purple-500">
-                <Pin size={12} className="shrink-0" />
-                <span>PIN YOUR PLAYER RECORD</span>
-              </div>
-              <p
-                className={cn(
-                  "mt-1 text-xs sm:text-sm font-medium leading-relaxed",
-                  isDark ? "text-zinc-300" : "text-zinc-600",
-                )}
-              >
-                Unlock Map Upgrade Radar, Top-10 Rating targets, and live 3-challenge rank progress.
-              </p>
+          <div className="min-w-0">
+            <div className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-purple-500">
+              <Pin size={12} className="shrink-0" />
+              <span>PIN YOUR PLAYER RECORD</span>
             </div>
-
-            <button
-              type="button"
-              onClick={handleDismiss}
-              aria-label="Dismiss pin player card"
-              title="Dismiss"
+            <p
               className={cn(
-                "min-w-[44px] min-h-[44px] -mt-1.5 -mr-1.5 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
-                isDark
-                  ? "text-zinc-500 hover:text-white hover:bg-white/10"
-                  : "text-zinc-400 hover:text-zinc-900 hover:bg-black/5",
+                "mt-1 text-xs sm:text-sm font-medium leading-relaxed",
+                isDark ? "text-zinc-300" : "text-zinc-600",
               )}
             >
-              <X size={16} strokeWidth={2.5} />
-            </button>
+              Unlock Map Upgrade Radar, Top-10 Rating targets, and live 3-challenge rank progress.
+            </p>
           </div>
 
           <div className="mt-3 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
@@ -138,7 +304,8 @@ export const HomePinPromptCard = React.memo(
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search your player name to pin..."
+                onKeyDown={handleInputKeyDown}
+                placeholder="search your player name to pin..."
                 aria-label="Search your player name to pin"
                 autoComplete="off"
                 autoCorrect="off"
@@ -164,7 +331,7 @@ export const HomePinPromptCard = React.memo(
               type="button"
               onClick={() => openSubmitModal(null)}
               className={cn(
-                "min-h-[44px] px-3.5 rounded-xl border text-[11px] font-display font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                "min-h-[44px] px-3.5 rounded-xl border text-[11px] font-display font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap",
                 isDark
                   ? "border-purple-500/35 bg-purple-500/12 text-purple-200 hover:bg-purple-500/20"
                   : "border-purple-500/30 bg-purple-50 text-purple-800 hover:bg-purple-100",
@@ -175,63 +342,7 @@ export const HomePinPromptCard = React.memo(
             </button>
           </div>
 
-          {query.trim().length > 0 && (
-            <div
-              className={cn(
-                "mt-2 rounded-xl border divide-y overflow-hidden",
-                isDark
-                  ? "bg-zinc-900/70 border-white/[0.08] divide-white/[0.06]"
-                  : "bg-zinc-50/80 border-black/[0.08] divide-black/[0.06]",
-              )}
-            >
-              {matchedPlayers.length > 0 ? (
-                matchedPlayers.map((p) => {
-                  const key = String(p.pKey || p.name || "");
-                  const flag = getCombinedFlags(p).trim();
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setPinnedPlayerKey(key)}
-                      className={cn(
-                        "w-full min-h-[44px] px-3 py-2 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500",
-                        isDark
-                          ? "hover:bg-purple-500/15 text-zinc-100"
-                          : "hover:bg-purple-500/10 text-zinc-900",
-                      )}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        {flag && <span className="text-sm leading-none shrink-0">{flag}</span>}
-                        <span className="font-display text-xs sm:text-sm font-black uppercase truncate">
-                          {p.name}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2.5 shrink-0">
-                        <span className="font-mono tabular-nums text-[11px] opacity-65">
-                          {Number(p.rating || 0).toFixed(2)} RTG · {Math.round(Number(p.challenges || 0))} CHAL
-                        </span>
-                        <span className="px-2 py-1 rounded-md bg-purple-600 text-white text-[10px] font-display font-black uppercase tracking-wider inline-flex items-center gap-1">
-                          <Pin size={10} className="fill-current" />
-                          <span>PIN</span>
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })
-              ) : (
-                <div className="px-3 py-2.5 flex items-center justify-between gap-2 text-xs">
-                  <span className="opacity-65">No player record found for "{query.trim()}".</span>
-                  <button
-                    type="button"
-                    onClick={() => openSubmitModal(null)}
-                    className="min-h-[36px] px-2.5 rounded-lg text-[10px] font-display font-black uppercase tracking-wider text-purple-500 hover:underline cursor-pointer"
-                  >
-                    SUBMIT YOUR 1ST SEND →
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
+          {renderMatches()}
         </div>
       </section>
     );

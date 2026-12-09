@@ -28,6 +28,7 @@ interface AnimatedListColumn<T> {
   width?: string;
   onHeaderClick?: () => void;
   isActiveSort?: boolean;
+  headerControl?: React.ReactNode;
   getValue?: (item: T) => React.ReactNode;
   getSubValue?: (item: T) => React.ReactNode;
   getValueClassName?: (item: T) => string;
@@ -81,7 +82,10 @@ function AnimatedListViewInner<T extends ListItemBase>({
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const legacyKey = `q_${title}`;
-  const search = searchParams.get("q") ?? searchParams.get(legacyKey) ?? "";
+  const isSearchEnabled = Boolean(searchPlaceholder);
+  const search = isSearchEnabled
+    ? searchParams.get("q") ?? searchParams.get(legacyKey) ?? ""
+    : "";
 
   const setSearch = (val: string) => {
     startTransition(() => {
@@ -103,7 +107,7 @@ function AnimatedListViewInner<T extends ListItemBase>({
 
   const debouncedSearch = useDebounce(search, 250);
   // Bypass debounce when clearing so clearing the search box is instant
-  const effectiveSearch = search.trim() ? debouncedSearch : "";
+  const effectiveSearch = isSearchEnabled && search.trim() ? debouncedSearch : "";
 
   const searchedData = useMemo<T[]>(() => {
     const term = normalizeForSearch(String(effectiveSearch || ""));
@@ -139,22 +143,32 @@ function AnimatedListViewInner<T extends ListItemBase>({
   return (
     <div className="flex flex-col flex-1 w-full max-w-5xl mx-auto">
       <PageHeader title={hideTitle ? undefined : title} theme={theme}>
-        {topControls && <div className="flex justify-center w-full">{topControls}</div>}
-        <div className="flex flex-col w-full gap-1">
-          <div className="flex w-full gap-2 items-center">
-            {searchPlaceholder && (
-              <ASRSearchInput
-                value={search}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
-                placeholder={searchPlaceholder}
-                theme={theme}
-                className="flex-1 w-full"
-                enableFocusShortcut="slash"
-              />
-            )}
-            {headerControls}
-          </div>
+        <div className="flex flex-col gap-2 w-full">
+          {(topControls || headerControls) && (
+            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2 w-full">
+              {topControls && (
+                <div className="flex justify-center md:justify-start shrink-0">
+                  {topControls}
+                </div>
+              )}
+              {headerControls && (
+                <div className="flex items-center justify-between md:justify-end w-full md:w-auto shrink-0">
+                  {headerControls}
+                </div>
+              )}
+            </div>
+          )}
           {searchSubtext && <div>{searchSubtext}</div>}
+          {searchPlaceholder && (
+            <ASRSearchInput
+              value={search}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
+              placeholder={searchPlaceholder}
+              theme={theme}
+              className="w-full"
+              enableFocusShortcut="slash"
+            />
+          )}
         </div>
       </PageHeader>
 
