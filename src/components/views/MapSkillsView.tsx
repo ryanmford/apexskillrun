@@ -54,6 +54,7 @@ import {
   Bookmark,
   Play,
   ArrowRight,
+  List,
 } from "lucide-react";
 import { ASRSearchInput } from "../common/ASRSearchInput";
 import { StackedSpotPicker } from "./map/StackedSpotPicker";
@@ -108,6 +109,7 @@ export const MapSkillsView = React.memo(
   const openVideo = useAppStore((s) => s.openVideo);
   const queuedNames = useSessionQueueStore((s) => s.queuedNames);
   const toggleQueueChallenge = useSessionQueueStore((s) => s.toggleChallenge);
+  const setSessionQueue = useSessionQueueStore((s) => s.setQueue);
   const isQueueCapToastVisible = useQueueCapToast();
   const queuedSet = useMemo(() => new Set(queuedNames), [queuedNames]);
   const handleToggleQueueItem = React.useCallback(
@@ -145,6 +147,8 @@ export const MapSkillsView = React.memo(
   const setterParam = activeSearchParams.get("setter") || "";
   const countryParam = activeSearchParams.get("country") || "";
   const cityParam = activeSearchParams.get("city") || "";
+  const sessionParam = activeSearchParams.get("session") || "";
+  const hydratedSessionRef = useRef<string>("");
 
   const [isSidebarOpen, setIsSidebarOpen] = React.useState(true);
   const [mobileFiltersOpen, setMobileFiltersOpen] = React.useState<boolean>(
@@ -471,6 +475,60 @@ export const MapSkillsView = React.memo(
     () => (skillList ? (skillList as SkillData[]).filter((c) => c && !c.isDivider) : []),
     [skillList]
   );
+
+  // Hydrate shareable /challenges?session=slug1,slug2 links into Session Queue
+  React.useEffect(() => {
+    if (!isActive || !sessionParam || validSkillList.length === 0) return;
+    if (hydratedSessionRef.current === sessionParam) return;
+    hydratedSessionRef.current = sessionParam;
+
+    const tokens = sessionParam
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (tokens.length === 0) return;
+
+    const bySlug = new Map<string, string>();
+    const byNorm = new Map<string, string>();
+    for (const item of validSkillList) {
+      if (!item?.name) continue;
+      const upper = item.name.toUpperCase();
+      const slug = createSlug(upper);
+      const norm = normalizeName(upper);
+      if (slug) bySlug.set(slug, upper);
+      if (norm) byNorm.set(norm, upper);
+    }
+
+    const matched: string[] = [];
+    for (const raw of tokens) {
+      const slug = createSlug(raw);
+      const norm = normalizeName(raw);
+      const hit = (slug && bySlug.get(slug)) || (norm && byNorm.get(norm));
+      if (hit) matched.push(hit);
+    }
+
+    if (matched.length > 0) {
+      setSessionQueue(matched);
+    }
+
+    startTransition(() => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete("session");
+          return next;
+        },
+        { replace: true, state: location.state },
+      );
+    });
+  }, [
+    isActive,
+    sessionParam,
+    validSkillList,
+    setSessionQueue,
+    setSearchParams,
+    location.state,
+  ]);
 
   const skillsWithDistance = useMemo(() => {
     return validSkillList.map((item) => {
@@ -1006,7 +1064,7 @@ export const MapSkillsView = React.memo(
     setStackedChallenges([]);
     if (isMobile) {
       setSelectedPinChallenge(c);
-      setSnap(DEFAULT_MAP_SHEET_SNAP);
+      setSnap((prev) => (prev > DEFAULT_MAP_SHEET_SNAP ? DEFAULT_MAP_SHEET_SNAP : prev));
     } else {
       navigateToEntity("challenge", c);
     }
@@ -1458,16 +1516,38 @@ export const MapSkillsView = React.memo(
                   setSortMode(sortMode === "nearest" ? "sends_desc" : "nearest");
                 }
               }}
+              aria-label={
+                !userLocation
+                  ? "Find challenges near me"
+                  : sortMode === "nearest"
+                    ? "Sorted by nearest challenges"
+                    : "Sort challenges by nearest"
+              }
+              title={
+                !userLocation
+                  ? "Find challenges near me"
+                  : "Sort by nearest challenges"
+              }
               className={cn(
                 "min-h-[36px] flex items-center gap-1 px-2.5 rounded-xl border text-[10px] font-display font-black uppercase tracking-wider transition-all active:scale-95 outline-none cursor-pointer whitespace-nowrap",
                 userLocation && sortMode === "nearest"
                   ? "bg-purple-600 border-purple-400 text-white shadow-[0_0_12px_rgba(168,85,247,0.4)]"
                   : isDark
-                    ? "bg-zinc-900/80 border-white/10 text-zinc-300 hover:text-white"
-                    : "bg-white/90 border-black/10 text-zinc-700 hover:text-black"
+                    ? "bg-zinc-900/80 border-white/10 text-zinc-200 hover:text-white"
+                    : "bg-white/90 border-black/10 text-zinc-800 hover:text-black"
               )}
             >
-              <Navigation size={11} strokeWidth={2.5} className={cn(userLocation && sortMode === "nearest" ? "fill-current" : "")} />
+              <Navigation
+                size={11}
+                strokeWidth={2.5}
+                className={cn(
+                  userLocation && sortMode === "nearest"
+                    ? "fill-current"
+                    : !userLocation
+                      ? "text-blue-500 fill-blue-500"
+                      : "",
+                )}
+              />
               <span>NEAREST</span>
             </button>
 
@@ -1757,6 +1837,11 @@ export const MapSkillsView = React.memo(
             onOpenStackedPicker={setStackedChallenges}
             onMapClick={handleMapBackgroundClick}
             onBoundsChange={handleBoundsChange}
+            onOpenMobileSheet={
+              isMobile && snap <= 0.05
+                ? () => setSnap(DEFAULT_MAP_SHEET_SNAP)
+                : undefined
+            }
             clearedSet={clearedSet}
             upgradeDeltaMap={upgradeDeltaMap}
             isSidebarOpen={isSidebarOpen}
@@ -1809,35 +1894,6 @@ export const MapSkillsView = React.memo(
         </>
       ) : (
         <>
-          {/* Cold-Start Mobile "Find Challenges Near Me" Floating GPS Pill */}
-          {!userLocation &&
-            !selectedPinChallenge &&
-            stackedChallenges.length === 0 &&
-            snap <= 0.4 && (
-              <div
-                className="md:hidden fixed left-1/2 -translate-x-1/2 z-[42] pointer-events-auto"
-                style={{ bottom: "calc(32dvh + 12px)" }}
-              >
-                <button
-                  type="button"
-                  onClick={handleRequestNearestGps}
-                  className={cn(
-                    "min-h-[44px] px-4 rounded-full border shadow-xl inline-flex items-center gap-2 text-xs font-display font-black uppercase tracking-wider active:scale-95 transition-all cursor-pointer whitespace-nowrap",
-                    isDarkTheme
-                      ? "bg-zinc-950/95 border-white/15 text-white hover:border-purple-500/50"
-                      : "bg-white/95 border-black/12 text-zinc-900 hover:border-purple-500/50",
-                  )}
-                >
-                  <Navigation
-                    size={13}
-                    strokeWidth={2.5}
-                    className="text-blue-500 fill-blue-500 shrink-0"
-                  />
-                  <span>Find Challenges Near Me</span>
-                </button>
-              </div>
-            )}
-
           {/* Mobile Thumb-Zone Map Pin Preview Card */}
           {selectedPinChallenge &&
             stackedChallenges.length === 0 &&
@@ -1851,7 +1907,12 @@ export const MapSkillsView = React.memo(
                     ? "bg-zinc-950/95 border-white/15 text-zinc-100"
                     : "bg-white/95 border-black/12 text-zinc-900",
                 )}
-                style={{ bottom: "calc(32dvh + 12px)" }}
+                style={{
+                  bottom:
+                    snap <= 0.05
+                      ? "calc(max(16px, env(safe-area-inset-bottom, 0px) - 6px) + 64px)"
+                      : "calc(32dvh + 12px)",
+                }}
               >
                 <div className="flex items-start justify-between gap-2">
                   <button
@@ -1951,6 +2012,34 @@ export const MapSkillsView = React.memo(
               </div>
             )}
 
+          {/* Thumb-Zone Restore Pill when Mobile Sheet is Minimized */}
+          {snap <= 0.05 &&
+            !selectedPinChallenge &&
+            stackedChallenges.length === 0 && (
+              <div
+                className="md:hidden fixed inset-x-0 z-[45] flex justify-center pointer-events-none"
+                style={{
+                  bottom:
+                    "calc(max(16px, env(safe-area-inset-bottom, 0px) - 6px) + 64px)",
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setSnap(DEFAULT_MAP_SHEET_SNAP)}
+                  aria-label="Show challenge list"
+                  className={cn(
+                    "pointer-events-auto min-h-[44px] px-4 rounded-full border shadow-xl inline-flex items-center gap-2 text-[11px] font-display font-black uppercase tracking-wider transition-transform active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer",
+                    isDarkTheme
+                      ? "bg-zinc-950/95 border-white/15 text-zinc-100"
+                      : "bg-white/95 border-black/12 text-zinc-900",
+                  )}
+                >
+                  <List size={14} className="text-purple-500 shrink-0" />
+                  <span>Challenges ({visibleData.length})</span>
+                </button>
+              </div>
+            )}
+
           {/* Mobile Bottom Sheet */}
           <div className="md:hidden pointer-events-none absolute inset-0 z-50">
             <ASRBottomSheet
@@ -1960,7 +2049,7 @@ export const MapSkillsView = React.memo(
               onSnapChange={handleSheetSnapChange}
               resetSignal={snapResetKey}
             >
-              <div className="flex-1 overflow-hidden h-full pt-2">
+              <div className="flex-1 overflow-hidden h-full">
                 {renderListContent(snap, scrollContainerRefMobile, listRefMobile)}
               </div>
             </ASRBottomSheet>

@@ -545,6 +545,28 @@ describe("Rankings Qualification Gate & Session Queue Route Optimizer", () => {
       ["unrankedOne", "UR"],
       ["unrankedHighPts", "UR"],
     ]);
+
+    // Country-scoped Rating sort (`reRankRating = true`) re-numbers filtered qualified subset #1..#N while keeping UR below divider
+    const countrySubset = [
+      { ...roster[0], currentRank: 14 }, // global #14, rating 50
+      { ...roster[2], currentRank: 29 }, // global #29, rating 40
+      roster[3], // divider
+      roster[4], // UR (< 3 challenges)
+    ];
+    const reRankedCountry = sortPlayersWithQualificationGate(
+      countrySubset,
+      "rating",
+      "desc",
+      true,
+    );
+    const countryDivIdx = reRankedCountry.findIndex((p) => p.isDivider);
+    expect(
+      reRankedCountry.slice(0, countryDivIdx).map((p) => [p.pKey, p.currentRank]),
+    ).toEqual([
+      ["qualA", 1],
+      ["qualC", 2],
+    ]);
+    expect(reRankedCountry[countryDivIdx + 1].currentRank).toBe("UR");
   });
 
   it("enforces non-destructive 12/12 Session Queue cap rejection without evicting item #1", () => {
@@ -619,6 +641,31 @@ describe("Rankings Qualification Gate & Session Queue Route Optimizer", () => {
     expect(urlNoOrigin!).toContain("waypoints=40.017600%2C-105.279700");
     expect(urlNoOrigin!).toContain("destination=40.007600%2C-105.265900");
     expect(buildMultiStopWalkingUrl(null, [null, undefined])).toBeNull();
+
+    // GPS-free multi-start optimizer: if middle stop ("CU CAMPUS") is listed first between two endpoints
+    // ("NORTH BOULDER" -> "CU CAMPUS" -> "DENVER 1"), evaluating all candidate start anchors finds a strictly shorter open walk
+    // than starting in the middle and doubling back.
+    const middleFirstStops = [
+      { key: "CU CAMPUS", coords: [40.0076, -105.2659] as [number, number] },
+      { key: "DENVER 1", coords: [39.7392, -104.9903] as [number, number] },
+      { key: "NORTH BOULDER", coords: [40.05, -105.28] as [number, number] },
+    ];
+    const naiveMiddleStartKm = computeCircuitDistanceKm(null, [
+      middleFirstStops[0].coords,
+      middleFirstStops[2].coords,
+      middleFirstStops[1].coords,
+    ]);
+    const gpsFreeOpt = optimizeNearestNeighborCircuit(null, middleFirstStops);
+    expect(gpsFreeOpt.totalCircuitKm).toBeLessThan(naiveMiddleStartKm);
+    expect(["NORTH BOULDER", "DENVER 1"]).toContain(gpsFreeOpt.orderedKeys[0]);
+
+    // Session Queue URL hydration via setQueue deduplicates and caps cleanly
+    useSessionQueueStore.getState().setQueue(["  boulder wall ", "BOULDER WALL", "DENVER RAIL"]);
+    expect(useSessionQueueStore.getState().queuedNames).toEqual([
+      "BOULDER WALL",
+      "DENVER RAIL",
+    ]);
+    useSessionQueueStore.getState().clearQueue();
   });
 });
 

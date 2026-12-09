@@ -15,6 +15,7 @@ import {
   Compass,
   Navigation,
   Layers,
+  List,
   RotateCcw,
   AlertCircle,
   X,
@@ -65,6 +66,7 @@ interface ASRMapProps {
   onOpenStackedPicker?: (challenges: SkillData[]) => void;
   onMapClick?: () => void;
   onBoundsChange?: (bounds: MapBounds) => void;
+  onOpenMobileSheet?: () => void;
   clearedSet?: Set<string>;
   upgradeDeltaMap?: Map<string, number>;
   isSidebarOpen?: boolean;
@@ -141,6 +143,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       onOpenStackedPicker,
       onMapClick,
       onBoundsChange,
+      onOpenMobileSheet,
       clearedSet,
       upgradeDeltaMap,
       isSidebarOpen,
@@ -1561,8 +1564,8 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
           <button
             type="button"
             onClick={resetView}
-            aria-label="Reset map view to Denver"
-            title="Reset map to Denver"
+            aria-label="Reset globe view"
+            title="Reset globe view"
             className={cn(
               "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-md transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 sm:backdrop-blur-md",
               isDarkControl
@@ -1572,6 +1575,23 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
           >
             <RotateCcw size={17} strokeWidth={2.3} />
           </button>
+
+          {onOpenMobileSheet && (
+            <button
+              type="button"
+              onClick={onOpenMobileSheet}
+              aria-label="Show challenge list"
+              title="Show challenge list"
+              className={cn(
+                "md:hidden w-11 h-11 rounded-2xl border flex items-center justify-center shadow-md transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                isDarkControl
+                  ? "bg-zinc-950/92 border-white/15 text-zinc-200 hover:text-white"
+                  : "bg-white/95 border-black/10 text-zinc-800 hover:text-black",
+              )}
+            >
+              <List size={18} strokeWidth={2.3} />
+            </button>
+          )}
         </div>
       </div>
     );

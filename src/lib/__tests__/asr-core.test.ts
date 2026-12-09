@@ -6,6 +6,9 @@ import {
   computeRatingUpgradeMetrics,
   resolveVideoEmbed,
   resolveVideoPosterUrl,
+  extractYouTubeId,
+  shouldBypassVideoIframe,
+  buildTimestampedVideoUrl,
   isSafeHttpUrl,
   buildSisterAppUrl,
   getSetterLevel,
@@ -280,6 +283,34 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
     const mp4 = resolveVideoEmbed("https://cdn.example.com/clip.mp4");
     expect(mp4?.kind).toBe("video");
     expect(mp4?.provider).toBe("direct");
+
+    // YouTube thumbnail URLs (e.g. accidental ytimg paste in sheet) still extract 11-char video ID cleanly
+    expect(extractYouTubeId("https://i.ytimg.com/vi/5jzrloWmMWg/hqdefault.jpg")).toBe(
+      "5jzrloWmMWg",
+    );
+    expect(
+      resolveVideoEmbed("https://i.ytimg.com/vi/5jzrloWmMWg/hqdefault.jpg")?.src,
+    ).toContain("youtube-nocookie.com/embed/5jzrloWmMWg");
+
+    // Provider iframe bypass policy: Instagram always bypasses dead login-walled embed;
+    // Google Drive bypasses only inside cross-origin parent frames; YouTube/MP4 never bypass.
+    expect(shouldBypassVideoIframe(ig, false)).toBe(true);
+    expect(shouldBypassVideoIframe(ig, true)).toBe(true);
+    expect(shouldBypassVideoIframe(gd, false)).toBe(false);
+    expect(shouldBypassVideoIframe(gd, true)).toBe(true);
+    expect(shouldBypassVideoIframe(yt, true)).toBe(false);
+    expect(shouldBypassVideoIframe(mp4, true)).toBe(false);
+
+    // Shareable timestamped audit links
+    expect(
+      buildTimestampedVideoUrl("https://www.youtube.com/watch?v=5jzrloWmMWg", 73.9),
+    ).toBe("https://youtu.be/5jzrloWmMWg?t=73");
+    expect(buildTimestampedVideoUrl("https://vimeo.com/123456789", 45)).toBe(
+      "https://vimeo.com/123456789#t=45s",
+    );
+    expect(buildTimestampedVideoUrl("https://cdn.example.com/clip.mp4", 12)).toBe(
+      "https://cdn.example.com/clip.mp4#t=12",
+    );
   });
 
   it("builds sister-app URLs with theme handoff and canonical ecosystem origins", () => {

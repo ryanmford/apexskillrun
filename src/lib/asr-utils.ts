@@ -1549,6 +1549,15 @@ const YOUTUBE_HOSTS = new Set([
   "youtu.be",
 ]);
 
+const YOUTUBE_THUMB_HOSTS = new Set([
+  "i.ytimg.com",
+  "i1.ytimg.com",
+  "i2.ytimg.com",
+  "i3.ytimg.com",
+  "i4.ytimg.com",
+  "img.youtube.com",
+]);
+
 const INSTAGRAM_HOSTS = new Set(["instagram.com", "www.instagram.com", "m.instagram.com"]);
 const VIMEO_HOSTS = new Set(["vimeo.com", "www.vimeo.com", "player.vimeo.com"]);
 const TIKTOK_HOSTS = new Set(["tiktok.com", "www.tiktok.com", "m.tiktok.com"]);
@@ -1557,6 +1566,12 @@ export const extractYouTubeId = (raw?: string | null): string | null => {
   const parsed = parseSafeHttpUrl(raw);
   if (!parsed) return null;
   const host = parsed.hostname.toLowerCase();
+
+  if (YOUTUBE_THUMB_HOSTS.has(host)) {
+    const thumbMatch = parsed.pathname.match(/^\/vi(?:_webp)?\/([a-zA-Z0-9_-]{11})(?:\/|$)/i);
+    return thumbMatch?.[1] || null;
+  }
+
   if (!YOUTUBE_HOSTS.has(host)) return null;
 
   if (host === "youtu.be") {
@@ -1791,6 +1806,72 @@ export const resolveVideoEmbed = (url?: string | null): VideoEmbedSpec | null =>
   }
 
   return null;
+};
+
+export const isCrossOriginFramed = (): boolean => {
+  if (typeof window === "undefined") return false;
+  try {
+    if (window.self === window.top) return false;
+    // Accessing top.location.origin throws SecurityError when cross-origin framed
+    void window.top?.location?.origin;
+    return false;
+  } catch {
+    return true;
+  }
+};
+
+/**
+ * Returns true when an embed provider blocks inline video playback or fails inside
+ * cross-origin iframes (Instagram login-walled embeds; Google Drive /preview inside
+ * nested cross-origin frames), so ASRVideoModal can render an instant direct-open card.
+ */
+export const shouldBypassVideoIframe = (
+  spec?: VideoEmbedSpec | null,
+  crossOriginFramed: boolean = isCrossOriginFramed(),
+): boolean => {
+  if (!spec || spec.kind !== "iframe") return false;
+  if (spec.provider === "instagram") return true;
+  if (
+    (spec.provider === "gdrive-file" || spec.provider === "gdrive-folder") &&
+    crossOriginFramed
+  ) {
+    return true;
+  }
+  return false;
+};
+
+/**
+ * Builds a shareable URL pinned to `seconds` for YouTube, Vimeo, or direct HTML5 clips.
+ */
+export const buildTimestampedVideoUrl = (
+  rawUrl?: string | null,
+  seconds?: number,
+): string | null => {
+  const parsed = parseSafeHttpUrl(rawUrl);
+  if (!parsed) return null;
+  const sec = Math.max(0, Math.floor(Number(seconds || 0)));
+
+  const ytId = extractYouTubeId(parsed.href);
+  if (ytId) {
+    const out = new URL(`https://youtu.be/${ytId}`);
+    if (sec > 0) out.searchParams.set("t", String(sec));
+    return out.toString();
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (VIMEO_HOSTS.has(host)) {
+    const next = new URL(parsed.href);
+    next.hash = sec > 0 ? `t=${sec}s` : "";
+    return next.toString();
+  }
+
+  if (parsed.protocol === "https:" && /\.(mp4|webm|mov|m4v)$/i.test(parsed.pathname)) {
+    const next = new URL(parsed.href);
+    next.hash = sec > 0 ? `t=${sec}` : "";
+    return next.toString();
+  }
+
+  return parsed.href;
 };
 
 export const UTM_STORAGE_KEY = "asr_session_utms_v1";

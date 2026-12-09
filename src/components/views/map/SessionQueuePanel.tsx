@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Bookmark,
   Check,
   ChevronDown,
   ChevronUp,
+  Link2,
   Navigation,
   Plus,
   Route,
@@ -26,6 +27,8 @@ import {
 } from "../../../lib/geo-utils";
 import {
   cn,
+  copyTextWithFallback,
+  createSlug,
   formatLocation,
   getSkillRating,
   getSkillTierConfig,
@@ -63,6 +66,16 @@ export const SessionQueuePanel = React.memo(
     const userLocation = useAppStore((s) => s.userLocation);
     const openSubmitModal = useAppStore((s) => s.openSubmitModal);
     const [expanded, setExpanded] = useState(false);
+    const [copiedShareUrl, setCopiedShareUrl] = useState(false);
+    const copyTimerRef = useRef<number | null>(null);
+
+    useEffect(() => {
+      return () => {
+        if (copyTimerRef.current !== null) {
+          window.clearTimeout(copyTimerRef.current);
+        }
+      };
+    }, []);
 
     const isDark = theme === "dark";
 
@@ -172,6 +185,26 @@ export const SessionQueuePanel = React.memo(
         })),
       );
       reorderQueue(result.orderedKeys);
+    };
+
+    const handleCopyShareUrl = async () => {
+      if (typeof window === "undefined" || queuedItems.length === 0) return;
+      const slugs = queuedItems
+        .map((it) => createSlug(it.upperName))
+        .filter(Boolean);
+      if (slugs.length === 0) return;
+      const url = `${window.location.origin}/challenges?session=${slugs.join(",")}`;
+      const ok = await copyTextWithFallback(url);
+      if (ok) {
+        setCopiedShareUrl(true);
+        if (copyTimerRef.current !== null) {
+          window.clearTimeout(copyTimerRef.current);
+        }
+        copyTimerRef.current = window.setTimeout(() => {
+          setCopiedShareUrl(false);
+          copyTimerRef.current = null;
+        }, 2000);
+      }
     };
 
     if (queuedItems.length === 0) return null;
@@ -390,10 +423,26 @@ export const SessionQueuePanel = React.memo(
               })}
             </div>
 
-            <div className="px-3 py-1 flex items-center justify-between gap-2">
-              <span className="text-[10px] font-mono uppercase tracking-wider opacity-55">
-                Stored locally on this device
-              </span>
+            <div className="px-2.5 py-1 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={handleCopyShareUrl}
+                className={cn(
+                  "min-h-[44px] px-2.5 inline-flex items-center gap-1.5 text-[10px] font-mono font-black uppercase tracking-wider rounded-lg transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                  copiedShareUrl
+                    ? "text-emerald-500"
+                    : isDark
+                      ? "text-purple-300 hover:bg-white/5"
+                      : "text-purple-700 hover:bg-black/5",
+                )}
+              >
+                {copiedShareUrl ? (
+                  <Check size={12} className="text-emerald-500" />
+                ) : (
+                  <Link2 size={12} />
+                )}
+                <span>{copiedShareUrl ? "LINK COPIED" : "SHARE SESSION"}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {

@@ -215,7 +215,7 @@ export function useModalBehavior(
           const activeToken = (
             window.history.state as { __asrModalToken?: string } | null
           )?.__asrModalToken;
-          if (!hasOpenModal() && activeToken === tokenToClean) {
+          if (activeToken === tokenToClean) {
             window.history.back();
           }
         }, 60);

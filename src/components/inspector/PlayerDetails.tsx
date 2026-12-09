@@ -611,6 +611,7 @@ export const PlayerDetails = React.memo(
 
     useEffect(() => {
       if (!headerActionsSlot) return;
+      if (compareParam && compareParam !== "open") return;
       const isSetterFocus = uiTab === "sets" && skillsSet.length > 0;
       registerStoryAction({
         label: isSetterFocus
@@ -623,6 +624,7 @@ export const PlayerDetails = React.memo(
     }, [
       headerActionsSlot,
       registerStoryAction,
+      compareParam,
       storyStatus,
       uiTab,
       skillsSet.length,
@@ -827,6 +829,8 @@ export const PlayerDetails = React.memo(
             onSelectOpponent={setCompareOpponent}
             onEntityClick={onEntityClick}
             dataContext={dataContext}
+            division={uiMode}
+            onDivisionChange={handleModeChange}
             theme={theme}
           />
         ) : (

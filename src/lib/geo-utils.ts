@@ -71,9 +71,10 @@ export interface RouteStopInput {
 }
 
 /**
- * Orders stops using a greedy Nearest-Neighbor walk starting from `origin`
- * (or from the first coordinated stop when `origin` is unavailable), appending
- * any uncoordinated stops at the tail in their existing order.
+ * Orders stops using a greedy Nearest-Neighbor walk starting from `origin`.
+ * When `origin` is unavailable (no GPS), evaluates each coordinated stop as
+ * a candidate starting anchor and picks the shortest total open-path circuit,
+ * appending any uncoordinated stops at the tail in their existing order.
  */
 export function optimizeNearestNeighborCircuit(
   origin: [number, number] | null | undefined,
@@ -102,38 +103,61 @@ export function optimizeNearestNeighborCircuit(
     };
   }
 
-  const remaining = [...withCoords];
-  const ordered: Array<{ key: string; coords: [number, number] }> = [];
-  let totalCircuitKm = 0;
-  let anchor: [number, number];
+  const runGreedyWalk = (
+    initialAnchor: [number, number],
+    seedOrdered: Array<{ key: string; coords: [number, number] }>,
+    pool: Array<{ key: string; coords: [number, number] }>,
+  ) => {
+    const remaining = [...pool];
+    const ordered = [...seedOrdered];
+    let totalKm = 0;
+    let anchor = initialAnchor;
+
+    while (remaining.length > 0) {
+      let bestIdx = 0;
+      let bestDist = computeDistanceKm(anchor, remaining[0].coords);
+      for (let i = 1; i < remaining.length; i++) {
+        const d = computeDistanceKm(anchor, remaining[i].coords);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
+        }
+      }
+      const chosen = remaining.splice(bestIdx, 1)[0];
+      totalKm += bestDist;
+      ordered.push(chosen);
+      anchor = chosen.coords;
+    }
+
+    return { ordered, totalKm };
+  };
 
   if (isValidCoordPair(origin)) {
-    anchor = origin;
-  } else {
-    const first = remaining.shift()!;
-    ordered.push(first);
-    anchor = first.coords;
+    const { ordered, totalKm } = runGreedyWalk(origin, [], withCoords);
+    return {
+      orderedKeys: [...ordered.map((s) => s.key), ...withoutCoords],
+      totalCircuitKm: totalKm,
+      coordinatedCount: withCoords.length,
+    };
   }
 
-  while (remaining.length > 0) {
-    let bestIdx = 0;
-    let bestDist = computeDistanceKm(anchor, remaining[0].coords);
-    for (let i = 1; i < remaining.length; i++) {
-      const d = computeDistanceKm(anchor, remaining[i].coords);
-      if (d < bestDist) {
-        bestDist = d;
-        bestIdx = i;
-      }
+  let bestWalk: {
+    ordered: Array<{ key: string; coords: [number, number] }>;
+    totalKm: number;
+  } | null = null;
+
+  for (let startIdx = 0; startIdx < withCoords.length; startIdx++) {
+    const startStop = withCoords[startIdx];
+    const rest = withCoords.filter((_, idx) => idx !== startIdx);
+    const candidate = runGreedyWalk(startStop.coords, [startStop], rest);
+    if (!bestWalk || candidate.totalKm < bestWalk.totalKm - 1e-6) {
+      bestWalk = candidate;
     }
-    const chosen = remaining.splice(bestIdx, 1)[0];
-    totalCircuitKm += bestDist;
-    ordered.push(chosen);
-    anchor = chosen.coords;
   }
 
   return {
-    orderedKeys: [...ordered.map((s) => s.key), ...withoutCoords],
-    totalCircuitKm,
+    orderedKeys: [...(bestWalk?.ordered.map((s) => s.key) || []), ...withoutCoords],
+    totalCircuitKm: bestWalk?.totalKm || 0,
     coordinatedCount: withCoords.length,
   };
 }

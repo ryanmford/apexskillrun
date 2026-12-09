@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useLocation } from "react-router-dom";
-import { Pin, ArrowUpRight, Crosshair } from "lucide-react";
 import { AnimatedListView, type AnimatedListViewHandle } from "../common/AnimatedListView";
 import {
   CompactPromoFooter,
@@ -8,7 +7,6 @@ import {
   InspectorSortMenu,
   type InspectorSortOption,
 } from "../common/ASRPrimitives";
-import { HomePinPromptCard } from "./home/HomePinPromptCard";
 import { ASRWallOfFame } from "./ASRWallOfFame";
 import { PlayerProfile, SetterProfile, TeamProfile } from "../../types";
 import { useDataStore } from "../../store/useDataStore";
@@ -20,10 +18,8 @@ import {
   useURLState,
 } from "../../hooks/useDerivedData";
 import {
-  cn,
   getCombinedFlags,
   getSetterLevel,
-  matchesPlayerIdentity,
   normalizeForSearch,
   normalizeName,
   resolvePlayerCountries,
@@ -128,13 +124,14 @@ function resolveModeAndTeamType(
  * Challenge qualification gate (`isQualifiedAthlete`): qualified players earn
  * tie-aware `#1, #2, ...` ranks above the divider, while `< 3` challenge (`UR`)
  * players sort by the metric below the divider and retain `currentRank: "UR"`.
- * When `sortDir === "asc"`, qualified and unranked groups reverse independently
- * around the divider while preserving true descending `#1..#N` rank numbers.
+ * When `reRankRating` is true (e.g. country-scoped view), qualified players are
+ * re-numbered `#1..#N` within the filtered subset on Rating sort as well.
  */
 export function sortPlayersWithQualificationGate(
   base: PlayerProfile[],
   playerSort: PlayerSortKey,
   sortDir: SortDir = "desc",
+  reRankRating = false,
 ): PlayerProfile[] {
   const existingDivider = base.find((p) => p && p.isDivider);
   const realPlayers = base.filter((p) => p && !p.isDivider);
@@ -157,7 +154,10 @@ export function sortPlayersWithQualificationGate(
       }
       return {
         ...p,
-        currentRank: typeof p.currentRank === "number" ? p.currentRank : currentRank,
+        currentRank:
+          !reRankRating && typeof p.currentRank === "number"
+            ? p.currentRank
+            : currentRank,
       };
     });
     sortedUnranked = realPlayers
@@ -220,10 +220,6 @@ export function sortPlayersWithQualificationGate(
 
 export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) => {
   const isLoading = useDataStore((s) => s.isLoading);
-  const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
-  const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
-  const playerList_M_2026 = useDataStore((s) => s.playerList_M_2026);
-  const playerList_F_2026 = useDataStore((s) => s.playerList_F_2026);
   const settersList = useDataStore((s) => s.settersList);
   const settersWithImpact = useDataStore((s) => s.settersWithImpact);
   const atMet = useDataStore((s) => s.atMet);
@@ -232,7 +228,6 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
   const setGen = useAppStore((s) => s.setGen);
   const teamCategory = useAppStore((s) => s.teamCategory);
   const setTeamCategory = useAppStore((s) => s.setTeamCategory);
-  const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
   const { navigateToEntity, prefetchEntity } = useAppNavigation();
   const { eventType, setEventType, searchParams, setSearchParams } = useURLState();
   const location = useLocation();
@@ -264,18 +259,7 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
   const [teamSort, setTeamSort] = useState<TeamSortKey>("pts");
   const [teamSortDir, setTeamSortDir] = useState<SortDir>("desc");
 
-  const [highlightedKey, setHighlightedKey] = useState<string | null>(null);
-  const highlightTimerRef = useRef<number | null>(null);
   const listRef = useRef<AnimatedListViewHandle<RankingsRow>>(null);
-  const pendingScrollToPinnedRef = useRef(false);
-
-  useEffect(() => {
-    return () => {
-      if (highlightTimerRef.current !== null) {
-        window.clearTimeout(highlightTimerRef.current);
-      }
-    };
-  }, []);
 
   useEffect(() => {
     setUiGen(gen);
@@ -298,19 +282,16 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
   const rawPlayerList = usePlayerList();
   const teamList = useTeamList();
 
-  const filteredAndSortedPlayers = useMemo<PlayerProfile[]>(() => {
-    if (playerSort === "rating" && playerSortDir === "desc") {
-      return rawPlayerList;
-    }
-
-    return sortPlayersWithQualificationGate(rawPlayerList, playerSort, playerSortDir);
-  }, [rawPlayerList, playerSort, playerSortDir]);
-
-  const enrichedSettersList = useMemo<SetterProfile[]>(() => {
+  const baseSettersPool = useMemo<SetterProfile[]>(() => {
     const source =
       settersList && settersList.length > 0 ? settersList : settersWithImpact || [];
-    const base = source
-      .filter((s) => s && !s.isDivider && (Number(s.sets || 0) > 0 || Number(s.impact || 0) > 0))
+    return source
+      .filter(
+        (s) =>
+          s &&
+          !s.isDivider &&
+          (Number(s.sets || 0) > 0 || Number(s.impact || 0) > 0),
+      )
       .map((s) => {
         const norm = normalizeName(s.name || "");
         const athlete = norm ? atMet?.[norm] : undefined;
@@ -337,14 +318,27 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
           ),
         };
       });
+  }, [settersList, settersWithImpact, atMet]);
 
+  const filteredAndSortedPlayers = useMemo<PlayerProfile[]>(() => {
+    if (playerSort === "rating" && playerSortDir === "desc") {
+      return rawPlayerList;
+    }
+    return sortPlayersWithQualificationGate(
+      rawPlayerList,
+      playerSort,
+      playerSortDir,
+    );
+  }, [rawPlayerList, playerSort, playerSortDir]);
+
+  const enrichedSettersList = useMemo<SetterProfile[]>(() => {
     const getMetric = (s: SetterProfile): number => {
       if (setterSort === "sets") return Number(s.sets || 0);
       if (setterSort === "leads") return Number(s.leads || 0);
       return Number(s.impact || 0);
     };
 
-    const sortedDesc = [...base].sort((a, b) => {
+    const sortedDesc = [...baseSettersPool].sort((a, b) => {
       const diff = getMetric(b) - getMetric(a);
       if (diff !== 0) return diff;
       const impactDiff = Number(b.impact || 0) - Number(a.impact || 0);
@@ -366,7 +360,7 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
     });
 
     return setterSortDir === "asc" ? [...ranked].reverse() : ranked;
-  }, [settersList, settersWithImpact, atMet, setterSort, setterSortDir]);
+  }, [baseSettersPool, setterSort, setterSortDir]);
 
   const sortedTeamList = useMemo<TeamProfile[]>(() => {
     const base = (teamList || []).filter((t) => t && !t.isDivider);
@@ -401,60 +395,6 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
 
     return teamSortDir === "asc" ? [...ranked].reverse() : ranked;
   }, [teamList, teamSort, teamSortDir]);
-
-  const pinnedEntry = useMemo<{ player: PlayerProfile; gender: "M" | "F" } | null>(() => {
-    if (!pinnedPlayerKey) return null;
-    const mDiv = eventType === "2026" ? playerList_M_2026 : playerList_M_AT;
-    const fDiv = eventType === "2026" ? playerList_F_2026 : playerList_F_AT;
-    const match = (list: PlayerProfile[]) =>
-      list.find((p) => p && !p.isDivider && matchesPlayerIdentity(p, pinnedPlayerKey));
-    const inM = match(mDiv || []);
-    if (inM) return { player: inM, gender: "M" };
-    const inF = match(fDiv || []);
-    if (inF) return { player: inF, gender: "F" };
-    const inMAll = match(playerList_M_AT || []);
-    if (inMAll) return { player: inMAll, gender: "M" };
-    const inFAll = match(playerList_F_AT || []);
-    if (inFAll) return { player: inFAll, gender: "F" };
-    return null;
-  }, [
-    pinnedPlayerKey,
-    eventType,
-    playerList_M_AT,
-    playerList_F_AT,
-    playerList_M_2026,
-    playerList_F_2026,
-  ]);
-
-  const pulsePinnedHighlight = React.useCallback((player: PlayerProfile) => {
-    const key = String(player.pKey || player.name || "");
-    if (!key) return;
-    setHighlightedKey(key);
-    if (highlightTimerRef.current !== null) {
-      window.clearTimeout(highlightTimerRef.current);
-    }
-    highlightTimerRef.current = window.setTimeout(() => {
-      setHighlightedKey(null);
-      highlightTimerRef.current = null;
-    }, 2400);
-  }, []);
-
-  // Complete deferred scroll after switching gender or clearing country filter
-  useEffect(() => {
-    if (!pendingScrollToPinnedRef.current || !pinnedEntry) return;
-    if (gen !== pinnedEntry.gender) return;
-    const raf = window.requestAnimationFrame(() => {
-      const scrolled = listRef.current?.scrollToMatch(
-        (item) => matchesPlayerIdentity(item as PlayerProfile, pinnedPlayerKey),
-        "center",
-      );
-      if (scrolled) {
-        pendingScrollToPinnedRef.current = false;
-        pulsePinnedHighlight(pinnedEntry.player);
-      }
-    });
-    return () => window.cancelAnimationFrame(raf);
-  }, [gen, filteredAndSortedPlayers, pinnedEntry, pinnedPlayerKey, pulsePinnedHighlight]);
 
   const handlePlayerClick = React.useCallback(
     (p: PlayerProfile) => {
@@ -502,6 +442,7 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
             if (nextMode === "players") next.delete("mode");
             else next.set("mode", nextMode);
             if (nextMode !== "teams") next.delete("teamType");
+            next.delete("country");
             if (nextMode !== "hof") {
               next.delete("cat");
               next.delete("div");
@@ -556,41 +497,6 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
     },
     [setSearchParams, location.state],
   );
-
-  const handleJumpToPinnedRow = React.useCallback(() => {
-    if (!pinnedEntry) return;
-
-    if (pinnedEntry.gender !== gen) {
-      pendingScrollToPinnedRef.current = true;
-      setUiGen(pinnedEntry.gender);
-      React.startTransition(() => {
-        setGen(pinnedEntry.gender);
-      });
-      return;
-    }
-
-    const scrolled = listRef.current?.scrollToMatch(
-      (item) => matchesPlayerIdentity(item as PlayerProfile, pinnedPlayerKey),
-      "center",
-    );
-    if (scrolled) {
-      pulsePinnedHighlight(pinnedEntry.player);
-    } else {
-      navigateToEntity("player", pinnedEntry.player);
-    }
-  }, [
-    pinnedEntry,
-    gen,
-    setGen,
-    pinnedPlayerKey,
-    pulsePinnedHighlight,
-    navigateToEntity,
-  ]);
-
-  const handleOpenPinnedProfile = React.useCallback(() => {
-    if (!pinnedEntry) return;
-    navigateToEntity("player", pinnedEntry.player);
-  }, [pinnedEntry, navigateToEntity]);
 
   const playerSortMenu = useMemo(
     () => (
@@ -829,72 +735,17 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
           ? "GYM"
           : "TEAM";
 
-  const isDark = theme === "dark";
-
   const searchSubtext =
     contentMode === "players" ? (
-      <div className="flex flex-col gap-2 mt-1 mb-0.5 w-full">
-        {!pinnedPlayerKey && <HomePinPromptCard theme={theme} compact />}
-
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-[10px] sm:text-[11px] font-bold text-zinc-500/80 tracking-widest uppercase">
-            {playerSort === "rating"
-              ? "* SEND 3+ CHALLENGES TO GET RANKED"
-              : `* SORTED BY ${PLAYER_SORT_OPTIONS.find((o) => o.value === playerSort)?.label} · 3+ CHALLENGES TO RANK`}
-          </p>
-
-          {pinnedEntry && (
-            <div
-              className={cn(
-                "inline-flex items-center rounded-xl border overflow-hidden",
-                isDark
-                  ? "bg-purple-500/12 border-purple-500/30 text-purple-300"
-                  : "bg-purple-50 border-purple-500/25 text-purple-700",
-              )}
-            >
-              <button
-                type="button"
-                onClick={handleJumpToPinnedRow}
-                title="Scroll to pinned player in leaderboard"
-                className={cn(
-                  "inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[34px] px-2.5 py-1 text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
-                  isDark ? "hover:bg-purple-500/20" : "hover:bg-purple-100/80",
-                )}
-              >
-                <Pin size={10} className="fill-current shrink-0" />
-                <span className="truncate max-w-[135px]">
-                  {typeof pinnedEntry.player.currentRank === "number"
-                    ? `#${pinnedEntry.player.currentRank} `
-                    : ""}
-                  {pinnedEntry.player.name}
-                </span>
-                {pinnedEntry.gender !== uiGen && (
-                  <span className="opacity-70">
-                    ({pinnedEntry.gender === "M" ? "M" : "W"})
-                  </span>
-                )}
-                <Crosshair size={11} className="shrink-0 opacity-75" />
-              </button>
-              <button
-                type="button"
-                onClick={handleOpenPinnedProfile}
-                aria-label={`Open ${pinnedEntry.player.name} profile`}
-                title="Open player profile"
-                className={cn(
-                  "inline-flex items-center justify-center min-w-[44px] sm:min-w-[34px] min-h-[44px] sm:min-h-[34px] px-2 border-l transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
-                  isDark
-                    ? "border-purple-500/25 hover:bg-purple-500/25"
-                    : "border-purple-500/20 hover:bg-purple-100",
-                )}
-              >
-                <ArrowUpRight size={12} />
-              </button>
-            </div>
-          )}
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 mt-1 mb-0.5 w-full">
+        <p className="text-[10px] sm:text-[11px] font-bold text-zinc-500/80 tracking-widest uppercase">
+          {playerSort === "rating"
+            ? "* SEND 3+ CHALLENGES TO GET RANKED"
+            : `* SORTED BY ${PLAYER_SORT_OPTIONS.find((o) => o.value === playerSort)?.label} · 3+ CHALLENGES TO RANK`}
+        </p>
       </div>
     ) : contentMode === "setters" ? (
-      <div className="flex items-center justify-between gap-2 mt-1 mb-0.5 w-full">
+      <div className="flex flex-wrap items-center justify-between gap-2 mt-1 mb-0.5 w-full">
         <p className="text-[10px] sm:text-[11px] font-bold text-zinc-500/80 tracking-widest uppercase">
           * RANKED BY COMMUNITY IMPACT (TOTAL VERIFIED SENDS ON AUTHORED CHALLENGES)
         </p>
@@ -955,7 +806,6 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
       onItemClick={itemClick}
       middleLabel={middleLabel}
       columns={listColumns}
-      highlightItemKey={highlightedKey}
       categoryName={
         contentMode === "players"
           ? "Players"

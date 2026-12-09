@@ -8,14 +8,19 @@ import {
   ChevronLeft,
   ChevronRight,
   SlidersHorizontal,
+  Repeat,
+  Link2,
+  Check,
 } from "lucide-react";
-import { useLocation, useNavigate } from "react-router-dom";
 import { useAppStore } from "../../store/useAppStore";
 import {
+  buildTimestampedVideoUrl,
   cn,
+  copyTextWithFallback,
   formatMediaTimestamp,
   isSafeHttpUrl,
   resolveVideoEmbed,
+  shouldBypassVideoIframe,
 } from "../../lib/asr-utils";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
 import { useSwipeSheet } from "../../hooks/useSwipeSheet";
@@ -50,31 +55,31 @@ export const ASRVideoModal = () => {
   const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [playheadSec, setPlayheadSec] = useState<number>(0);
   const [hasYtTelemetry, setHasYtTelemetry] = useState(false);
+  const [loopA, setLoopA] = useState<number | null>(null);
+  const [loopB, setLoopB] = useState<number | null>(null);
+  const [copiedTimestamp, setCopiedTimestamp] = useState(false);
   const [isAuditOpen, setIsAuditOpen] = useState<boolean>(() =>
     typeof window !== "undefined" ? window.innerWidth >= 640 : true,
   );
 
-  const location = useLocation();
-  const navigate = useNavigate();
   const containerRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const ytTimeRef = useRef<number>(0);
   const ytDurationRef = useRef<number>(Infinity);
-  const closingExplicitlyRef = useRef(false);
-  const pushedHistoryRef = useRef(false);
-  const lastState = useRef(
-    Boolean((location.state as Record<string, unknown>)?.videoModal),
-  );
+  const copyTimerRef = useRef<number | null>(null);
 
   const isOpen = Boolean(playingVideoUrl);
   const safeExternalUrl = isSafeHttpUrl(playingVideoUrl) ? playingVideoUrl! : null;
   const embedSpec = resolveVideoEmbed(safeExternalUrl);
+  const bypassIframe = shouldBypassVideoIframe(embedSpec);
   const isYouTubeEmbed =
-    embedSpec?.kind === "iframe" && embedSpec.provider === "youtube";
+    !bypassIframe &&
+    embedSpec?.kind === "iframe" &&
+    embedSpec.provider === "youtube";
   const supportsFrameControls =
-    embedSpec?.kind === "video" || isYouTubeEmbed;
+    !bypassIframe && (embedSpec?.kind === "video" || isYouTubeEmbed);
 
   const sendYouTubeCommand = useCallback((func: string, args: unknown[] = []) => {
     const win = iframeRef.current?.contentWindow;
@@ -111,6 +116,14 @@ export const ASRVideoModal = () => {
   }, [sendYouTubeCommand]);
 
   useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     if (playingVideoUrl) {
       setIsLoading(true);
       setHasMediaError(false);
@@ -119,6 +132,9 @@ export const ASRVideoModal = () => {
       setPlaybackRate(1);
       setPlayheadSec(0);
       setHasYtTelemetry(false);
+      setLoopA(null);
+      setLoopB(null);
+      setCopiedTimestamp(false);
       setIsAuditOpen(
         typeof window !== "undefined" ? window.innerWidth >= 640 : true,
       );
@@ -127,7 +143,7 @@ export const ASRVideoModal = () => {
     }
   }, [playingVideoUrl]);
 
-  // Listen for YouTube IFrame API infoDelivery telemetry
+  // Listen for YouTube IFrame API infoDelivery telemetry & enforce A/B loop on YouTube
   useEffect(() => {
     if (!isOpen || !isYouTubeEmbed) return;
     const onMessage = (e: MessageEvent) => {
@@ -164,9 +180,21 @@ export const ASRVideoModal = () => {
             typeof payload.info.currentTime === "number" &&
             Number.isFinite(payload.info.currentTime)
           ) {
-            ytTimeRef.current = payload.info.currentTime;
-            setPlayheadSec(payload.info.currentTime);
+            const t = payload.info.currentTime;
+            ytTimeRef.current = t;
+            setPlayheadSec(t);
             setHasYtTelemetry(true);
+            if (
+              loopA !== null &&
+              loopB !== null &&
+              loopB > loopA + 0.08 &&
+              t >= loopB
+            ) {
+              ytTimeRef.current = loopA;
+              setPlayheadSec(loopA);
+              sendYouTubeCommand("seekTo", [loopA, true]);
+              sendYouTubeCommand("playVideo");
+            }
           }
           if (
             typeof payload.info.playbackRate === "number" &&
@@ -181,7 +209,7 @@ export const ASRVideoModal = () => {
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [isOpen, isYouTubeEmbed]);
+  }, [isOpen, isYouTubeEmbed, loopA, loopB, sendYouTubeCommand]);
 
   const handleReplayFromTimestamp = useCallback(() => {
     if (!embedSpec || embedSpec.startSeconds === undefined) return;
@@ -252,6 +280,60 @@ export const ASRVideoModal = () => {
     [isYouTubeEmbed, sendYouTubeCommand],
   );
 
+  const handleCycleAbLoop = useCallback(() => {
+    const current =
+      embedSpec?.kind === "video"
+        ? videoRef.current?.currentTime ?? playheadSec
+        : ytTimeRef.current || playheadSec;
+
+    if (loopA === null) {
+      setLoopA(current);
+      setLoopB(null);
+      return;
+    }
+    if (loopB === null) {
+      if (current > loopA + 0.1) {
+        setLoopB(current);
+        if (embedSpec?.kind === "video" && videoRef.current) {
+          videoRef.current.currentTime = loopA;
+          videoRef.current.play()?.catch(() => {});
+        } else if (isYouTubeEmbed) {
+          ytTimeRef.current = loopA;
+          sendYouTubeCommand("seekTo", [loopA, true]);
+          sendYouTubeCommand("playVideo");
+        }
+      } else {
+        setLoopA(current);
+      }
+      return;
+    }
+    setLoopA(null);
+    setLoopB(null);
+  }, [embedSpec?.kind, isYouTubeEmbed, loopA, loopB, playheadSec, sendYouTubeCommand]);
+
+  const handleCopyTimestampLink = useCallback(async () => {
+    if (!safeExternalUrl) return;
+    const current =
+      embedSpec?.kind === "video"
+        ? videoRef.current?.currentTime ?? playheadSec
+        : hasYtTelemetry
+          ? ytTimeRef.current || playheadSec
+          : embedSpec?.startSeconds ?? 0;
+    const targetUrl =
+      buildTimestampedVideoUrl(safeExternalUrl, current) || safeExternalUrl;
+    const ok = await copyTextWithFallback(targetUrl);
+    if (ok) {
+      setCopiedTimestamp(true);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedTimestamp(false);
+        copyTimerRef.current = null;
+      }, 2000);
+    }
+  }, [safeExternalUrl, embedSpec, playheadSec, hasYtTelemetry]);
+
   useEffect(() => {
     if (!isOpen || !supportsFrameControls) return;
     const onKey = (e: KeyboardEvent) => {
@@ -279,72 +361,28 @@ export const ASRVideoModal = () => {
 
   // 7-second iframe timeout recovery (prevents stuck black spinner if host blocks framing)
   useEffect(() => {
-    if (!isOpen || !embedSpec || embedSpec.kind !== "iframe" || !isLoading) return;
+    if (
+      !isOpen ||
+      !embedSpec ||
+      bypassIframe ||
+      embedSpec.kind !== "iframe" ||
+      !isLoading
+    ) {
+      return;
+    }
     const timer = window.setTimeout(() => {
       setTimedOut(true);
     }, IFRAME_LOAD_TIMEOUT_MS);
     return () => window.clearTimeout(timer);
-  }, [isOpen, embedSpec, isLoading, replayNonce]);
-
-  useEffect(() => {
-    if (!isOpen) {
-      closingExplicitlyRef.current = false;
-      pushedHistoryRef.current = false;
-    }
-  }, [isOpen]);
-
-  useEffect(() => {
-    const isVideoModalInHistory = Boolean(
-      (location.state as Record<string, unknown>)?.videoModal,
-    );
-
-    if (isOpen && !isVideoModalInHistory && !closingExplicitlyRef.current) {
-      if (lastState.current) {
-        pushedHistoryRef.current = false;
-        closeVideo();
-      } else {
-        pushedHistoryRef.current = true;
-        navigate(location.pathname + location.search, {
-          state: {
-            ...((location.state as Record<string, unknown>) || {}),
-            videoModal: true,
-          },
-          replace: false,
-        });
-      }
-    }
-
-    lastState.current = isVideoModalInHistory;
-  }, [
-    isOpen,
-    location.state,
-    location.pathname,
-    location.search,
-    navigate,
-    closeVideo,
-  ]);
+  }, [isOpen, embedSpec, bypassIframe, isLoading, replayNonce]);
 
   const handleClose = useCallback(() => {
-    closingExplicitlyRef.current = true;
     closeVideo();
+  }, [closeVideo]);
 
-    const stateObj = (location.state as Record<string, unknown>) || {};
-    if (stateObj.videoModal) {
-      if (pushedHistoryRef.current) {
-        pushedHistoryRef.current = false;
-        navigate(-1);
-      } else {
-        const restState = { ...stateObj };
-        delete restState.videoModal;
-        navigate(location.pathname + location.search, {
-          state: restState,
-          replace: true,
-        });
-      }
-    }
-  }, [location.pathname, location.search, location.state, navigate, closeVideo]);
-
-  useModalBehavior(isOpen, handleClose, containerRef);
+  useModalBehavior(isOpen, handleClose, containerRef, {
+    enableBackClose: true,
+  });
 
   const { handleProps } = useSwipeSheet({
     sheetRef: containerRef,
@@ -356,13 +394,17 @@ export const ASRVideoModal = () => {
 
   if (!isOpen) return null;
 
-  const showEmbed = Boolean(embedSpec) && !hasMediaError;
+  const showEmbed = Boolean(embedSpec) && !hasMediaError && !bypassIframe;
   const layout = embedSpec?.layout || "landscape";
   const providerLabel = embedSpec
     ? PROVIDER_LABELS[embedSpec.provider] || embedSpec.provider
     : null;
   const hasStartTimestamp =
-    Boolean(embedSpec) && embedSpec?.startSeconds !== undefined && embedSpec.startSeconds > 0;
+    showEmbed &&
+    Boolean(embedSpec) &&
+    embedSpec?.startSeconds !== undefined &&
+    embedSpec.startSeconds > 0;
+  const canTrackTimestamp = embedSpec?.kind === "video" || hasYtTelemetry;
 
   const frameSizeClass =
     !showEmbed
@@ -498,7 +540,18 @@ export const ASRVideoModal = () => {
                   }}
                   onCanPlay={() => setIsLoading(false)}
                   onTimeUpdate={(e) => {
-                    setPlayheadSec(e.currentTarget.currentTime);
+                    const t = e.currentTarget.currentTime;
+                    if (
+                      loopA !== null &&
+                      loopB !== null &&
+                      loopB > loopA + 0.08 &&
+                      t >= loopB
+                    ) {
+                      e.currentTarget.currentTime = loopA;
+                      setPlayheadSec(loopA);
+                      return;
+                    }
+                    setPlayheadSec(t);
                   }}
                   onError={() => {
                     setIsLoading(false);
@@ -540,7 +593,7 @@ export const ASRVideoModal = () => {
 
             {supportsFrameControls && isAuditOpen && (
               <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-t border-white/[0.08] bg-zinc-950/95">
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => stepFrame(-1)}
@@ -561,10 +614,64 @@ export const ASRVideoModal = () => {
                     <span>1F</span>
                     <ChevronRight size={14} />
                   </button>
-                  {(embedSpec.kind === "video" || hasYtTelemetry) && (
-                    <span className="ml-1.5 text-[11px] font-mono font-bold tabular-nums text-zinc-400 whitespace-nowrap">
-                      {playheadSec.toFixed(2)}s
-                    </span>
+                  {canTrackTimestamp && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={handleCycleAbLoop}
+                        title={
+                          loopA === null
+                            ? "Set A/B loop start point"
+                            : loopB === null
+                              ? "Set A/B loop end point"
+                              : "Clear A/B loop"
+                        }
+                        className={cn(
+                          "min-h-[44px] sm:min-h-[38px] px-2.5 rounded-lg border text-[11px] font-mono font-bold inline-flex items-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer whitespace-nowrap",
+                          loopA !== null && loopB !== null
+                            ? "bg-purple-600 text-white border-purple-500"
+                            : loopA !== null
+                              ? "bg-purple-500/20 text-purple-200 border-purple-500/45"
+                              : "bg-white/5 hover:bg-white/15 text-zinc-200 border-white/10",
+                        )}
+                      >
+                        <Repeat size={12} />
+                        <span>
+                          {loopA === null
+                            ? "Set A"
+                            : loopB === null
+                              ? `A ${loopA.toFixed(1)}s → B`
+                              : `${loopA.toFixed(1)}–${loopB.toFixed(1)}s`}
+                        </span>
+                      </button>
+                      {safeExternalUrl && (
+                        <button
+                          type="button"
+                          onClick={handleCopyTimestampLink}
+                          title={`Copy video link at ${formatMediaTimestamp(playheadSec)}`}
+                          className={cn(
+                            "min-h-[44px] sm:min-h-[38px] px-2.5 rounded-lg border text-[11px] font-mono font-bold inline-flex items-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer whitespace-nowrap",
+                            copiedTimestamp
+                              ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+                              : "bg-white/5 hover:bg-white/15 text-zinc-200 border-white/10",
+                          )}
+                        >
+                          {copiedTimestamp ? (
+                            <Check size={12} className="text-emerald-400" />
+                          ) : (
+                            <Link2 size={12} />
+                          )}
+                          <span>
+                            {copiedTimestamp
+                              ? "Copied"
+                              : `@ ${formatMediaTimestamp(playheadSec)}`}
+                          </span>
+                        </button>
+                      )}
+                      <span className="ml-1 text-[11px] font-mono font-bold tabular-nums text-zinc-400 whitespace-nowrap">
+                        {playheadSec.toFixed(2)}s
+                      </span>
+                    </>
                   )}
                 </div>
                 <div className="flex items-center gap-1">
@@ -592,15 +699,21 @@ export const ASRVideoModal = () => {
           </>
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center text-center p-8 sm:p-10 bg-zinc-950">
-            <div className="w-14 h-14 rounded-2xl bg-zinc-900 border border-white/10 flex items-center justify-center text-zinc-300 mb-5">
+            <div className="w-14 h-14 rounded-2xl bg-purple-500/15 border border-purple-500/30 flex items-center justify-center text-purple-300 mb-5">
               {safeExternalUrl ? <ExternalLink size={24} /> : <AlertTriangle size={24} />}
             </div>
             <h3 className="font-display text-lg font-black uppercase tracking-wide text-white mb-2">
-              {safeExternalUrl ? "Open Video Externally" : "Invalid Video Link"}
+              {safeExternalUrl
+                ? providerLabel
+                  ? `Watch on ${providerLabel}`
+                  : "Open Video Externally"
+                : "Invalid Video Link"}
             </h3>
             <p className="text-sm text-zinc-400 mb-6 max-w-xs leading-relaxed">
               {safeExternalUrl
-                ? "This host cannot be embedded inline. Open the original clip in a new tab."
+                ? bypassIframe && providerLabel
+                  ? `${providerLabel} restricts inline playback here. Open the verified clip directly.`
+                  : "This host cannot be embedded inline. Open the original clip in a new tab."
                 : "This video URL is malformed or uses an unsupported protocol."}
             </p>
             {safeExternalUrl && (
@@ -609,9 +722,12 @@ export const ASRVideoModal = () => {
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={handleClose}
-                className="px-6 py-3 bg-white text-black font-black uppercase tracking-wider text-xs rounded-xl hover:bg-zinc-200 transition-colors inline-flex items-center gap-2"
+                className="min-h-[44px] px-6 py-3 bg-purple-600 hover:bg-purple-500 text-white font-display font-black uppercase tracking-wider text-xs rounded-xl transition-colors inline-flex items-center gap-2 shadow-lg"
               >
-                Open in Browser <ExternalLink size={14} />
+                <span>
+                  {providerLabel ? `Open on ${providerLabel}` : "Open in Browser"}
+                </span>
+                <ExternalLink size={14} />
               </a>
             )}
           </div>

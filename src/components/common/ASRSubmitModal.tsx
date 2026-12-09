@@ -101,7 +101,7 @@ export function ASRSubmitModal() {
     ? "bg-white/[0.03] border-white/[0.09]"
     : "bg-black/[0.02] border-black/[0.09]";
   const inputCls = cn(
-    "w-full min-h-[44px] rounded-xl border px-3 py-2 text-[16px] sm:text-sm font-medium outline-none transition-colors focus:border-purple-500",
+    "w-full min-h-[44px] rounded-xl border px-3 py-2 text-[16px] font-medium outline-none transition-colors focus:border-purple-500",
     isDark
       ? "bg-zinc-950/80 border-white/[0.1] text-white placeholder:text-zinc-500"
       : "bg-white border-black/[0.12] text-zinc-900 placeholder:text-zinc-400",

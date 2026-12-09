@@ -451,6 +451,17 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     expect(withMeta).toContain('http-equiv="Content-Security-Policy"');
     expect(withMeta).toContain(hashes[0].slice(1, -1));
     expect(withMeta).not.toContain("frame-ancestors");
+    expect(withMeta.indexOf('http-equiv="Content-Security-Policy"')).toBeLessThan(
+      withMeta.indexOf("<title>"),
+    );
+
+    const htmlWithCharsetAndPreload = `<!doctype html><html><head><meta charset="UTF-8"><link rel="preload" href="/fonts/inter.woff2" as="font"><title>ASR</title></head><body></body></html>`;
+    const withEarlyCsp = injectStaticCspMetaTag(htmlWithCharsetAndPreload);
+    const charsetIdx = withEarlyCsp.indexOf('<meta charset="UTF-8">');
+    const cspIdx = withEarlyCsp.indexOf('http-equiv="Content-Security-Policy"');
+    const preloadIdx = withEarlyCsp.indexOf('<link rel="preload"');
+    expect(cspIdx).toBeGreaterThan(charsetIdx);
+    expect(cspIdx).toBeLessThan(preloadIdx);
   });
 
   it("allowlists configured VITE_API_ORIGIN and Apps Script webhook redirect origins in static CSP connect-src", () => {

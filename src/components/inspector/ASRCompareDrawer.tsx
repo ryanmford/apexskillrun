@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useCallback, useEffect } from "react";
+import React, { useMemo, useState, useCallback, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Search,
@@ -24,13 +24,14 @@ import {
   formatLocation,
   getCombinedFlags,
   getSkillTierConfig,
+  matchesPlayerIdentity,
   normalizeForSearch,
   normalizeName,
   slugify,
 } from "../../lib/asr-utils";
 import { PlayerProfile, ASRDataContext } from "../../types";
 import { shareOrDownloadCompareStoryCard } from "../../lib/asr-story-card";
-
+import { ModalStoryActionContext } from "../common/ASRBaseModal";
 import { InspectorSegmentedControl } from "../common/ASRPrimitives";
 
 interface ASRCompareDrawerProps {
@@ -39,6 +40,8 @@ interface ASRCompareDrawerProps {
   onSelectOpponent: (slug: string | null) => void;
   onEntityClick: (type: string, data: Record<string, unknown>) => void;
   dataContext: ASRDataContext;
+  division?: "all-time" | "2026";
+  onDivisionChange?: (next: "all-time" | "2026") => void;
   theme: "light" | "dark";
 }
 
@@ -56,14 +59,21 @@ export const ASRCompareDrawer = React.memo(
     onSelectOpponent,
     onEntityClick,
     dataContext,
+    division = "all-time",
+    onDivisionChange,
     theme,
   }: ASRCompareDrawerProps) => {
     const navigate = useNavigate();
+    const registerStoryAction = React.useContext(ModalStoryActionContext);
     const openSubmitModal = useAppStore((s) => s.openSubmitModal);
     const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
     const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
+    const playerList_M_2026 = useDataStore((s) => s.playerList_M_2026);
+    const playerList_F_2026 = useDataStore((s) => s.playerList_F_2026);
     const atPerfs = useDataStore((s) => s.atPerfs);
+    const season26Perfs = useDataStore((s) => s.season26Perfs);
     const lbAT = useDataStore((s) => s.lbAT);
+    const lbSeason26 = useDataStore((s) => s.lbSeason26);
     const setterMet = useDataStore((s) => s.setterMet);
     const cMet = useDataStore((s) => s.cMet);
     const snapshotKind = useDataStore((s) => s.snapshotKind);
@@ -73,8 +83,8 @@ export const ASRCompareDrawer = React.memo(
     const [matrixTab, setMatrixTab] = useState<MatrixTab>("shared");
     const [copiedLink, setCopiedLink] = useState(false);
     const [storyStatus, setStoryStatus] = useState<"idle" | "busy" | "done">("idle");
-    const copyTimerRef = React.useRef<number | null>(null);
-    const storyTimerRef = React.useRef<number | null>(null);
+    const copyTimerRef = useRef<number | null>(null);
+    const storyTimerRef = useRef<number | null>(null);
 
     useEffect(() => {
       setMatrixTab("shared");
@@ -92,8 +102,11 @@ export const ASRCompareDrawer = React.memo(
     }, []);
 
     const isDark = theme === "dark";
+    const is2026 = division === "2026";
+    const activePerfs = is2026 ? season26Perfs : atPerfs;
+    const activeLb = is2026 ? lbSeason26 : lbAT;
 
-    const allPlayers = useMemo<PlayerProfile[]>(() => {
+    const allTimePlayers = useMemo<PlayerProfile[]>(() => {
       const seen = new Set<string>();
       const out: PlayerProfile[] = [];
       for (const p of [...(playerList_M_AT || []), ...(playerList_F_AT || [])]) {
@@ -107,29 +120,59 @@ export const ASRCompareDrawer = React.memo(
       return out;
     }, [playerList_M_AT, playerList_F_AT]);
 
-    const baseKey = basePlayer.pKey || basePlayer.name;
-    const baseRecord = useMemo<PlayerProfile>(() => {
-      return (
-        allPlayers.find(
-          (p) =>
-            p.pKey === baseKey ||
-            normalizeForSearch(p.name) === normalizeForSearch(basePlayer.name),
-        ) || basePlayer
-      );
-    }, [allPlayers, baseKey, basePlayer]);
+    const divisionPlayers = useMemo<PlayerProfile[]>(() => {
+      if (!is2026) return allTimePlayers;
+      const seen = new Set<string>();
+      const out: PlayerProfile[] = [];
+      for (const p of [...(playerList_M_2026 || []), ...(playerList_F_2026 || [])]) {
+        if (!p || p.isDivider) continue;
+        const key = p.pKey || p.name;
+        if (key && !seen.has(key)) {
+          seen.add(key);
+          out.push(p);
+        }
+      }
+      return out;
+    }, [is2026, allTimePlayers, playerList_M_2026, playerList_F_2026]);
+
+    const resolvePlayerInDivision = useCallback(
+      (identity: PlayerProfile): PlayerProfile => {
+        const key = identity.pKey || identity.name;
+        const inDiv = divisionPlayers.find((p) => matchesPlayerIdentity(p, key));
+        if (inDiv) return inDiv;
+        const inAllTime =
+          allTimePlayers.find((p) => matchesPlayerIdentity(p, key)) || identity;
+        if (!is2026) return inAllTime;
+        return {
+          ...inAllTime,
+          currentRank: "UR",
+          rank: "UR",
+          rating: 0,
+          pts: 0,
+          sends: 0,
+          challenges: 0,
+          firstSends: 0,
+        };
+      },
+      [divisionPlayers, allTimePlayers, is2026],
+    );
+
+    const baseRecord = useMemo<PlayerProfile>(
+      () => resolvePlayerInDivision(basePlayer),
+      [resolvePlayerInDivision, basePlayer],
+    );
 
     const opponent = useMemo<PlayerProfile | null>(() => {
       if (!opponentSlug || opponentSlug === "open") return null;
       const target = opponentSlug.toLowerCase();
-      return (
-        allPlayers.find(
-          (p) =>
-            slugify(p.name) === target ||
-            normalizeForSearch(p.name) === normalizeForSearch(target) ||
-            String(p.pKey || "").toLowerCase() === target,
-        ) || null
-      );
-    }, [allPlayers, opponentSlug]);
+      const matchFn = (p: PlayerProfile) =>
+        slugify(p.name) === target ||
+        normalizeForSearch(p.name) === normalizeForSearch(target) ||
+        String(p.pKey || "").toLowerCase() === target;
+      const found =
+        divisionPlayers.find(matchFn) || allTimePlayers.find(matchFn) || null;
+      return found ? resolvePlayerInDivision(found) : null;
+    }, [divisionPlayers, allTimePlayers, opponentSlug, resolvePlayerInDivision]);
 
     useEffect(() => {
       if (snapshotKind !== "directory") return;
@@ -154,11 +197,11 @@ export const ASRCompareDrawer = React.memo(
       (p: PlayerProfile): Map<string, number> =>
         extractPlayerChallengeScores(
           String(p.pKey || p.name || ""),
-          atPerfs,
-          lbAT,
+          activePerfs,
+          activeLb,
           effectiveCMet,
         ),
-      [atPerfs, lbAT, effectiveCMet],
+      [activePerfs, activeLb, effectiveCMet],
     );
 
     const baseChallengeKeys = useMemo(() => {
@@ -167,8 +210,10 @@ export const ASRCompareDrawer = React.memo(
     }, [getPlayerChallengeMap, baseRecord]);
 
     const candidates = useMemo<SuggestedCandidate[]>(() => {
-      const pool = allPlayers.filter(
-        (p) => p.pKey !== baseRecord.pKey && p.name !== baseRecord.name,
+      const sourcePool =
+        divisionPlayers.length > 0 ? divisionPlayers : allTimePlayers;
+      const pool = sourcePool.filter(
+        (p) => !matchesPlayerIdentity(p, baseRecord.pKey || baseRecord.name),
       );
 
       const countShared = (p: PlayerProfile): number => {
@@ -183,8 +228,17 @@ export const ASRCompareDrawer = React.memo(
 
       const q = normalizeForSearch(searchQuery);
       if (q.length >= 1) {
-        return pool
-          .filter((p) => normalizeForSearch(`${p.name} ${p.location || ""}`).includes(q))
+        const searchSource =
+          allTimePlayers.length > divisionPlayers.length
+            ? allTimePlayers.filter(
+                (p) => !matchesPlayerIdentity(p, baseRecord.pKey || baseRecord.name),
+              )
+            : pool;
+        return searchSource
+          .filter((p) =>
+            normalizeForSearch(`${p.name} ${p.location || ""}`).includes(q),
+          )
+          .map((p) => resolvePlayerInDivision(p))
           .sort((a, b) => (b.rating || 0) - (a.rating || 0))
           .slice(0, 10)
           .map((player) => ({ player, sharedCount: countShared(player) }));
@@ -192,9 +246,10 @@ export const ASRCompareDrawer = React.memo(
 
       const baseRating = Number(baseRecord.rating || 0);
       const baseGender = baseRecord.gender;
+      const qualifiedPool = pool.filter((p) => (p.challenges || 0) >= 3);
+      const effectivePool = qualifiedPool.length >= 3 ? qualifiedPool : pool;
 
-      return pool
-        .filter((p) => (p.challenges || 0) >= 3)
+      return effectivePool
         .map((player) => {
           const sharedCount = countShared(player);
           const ratingDiff = Math.abs(Number(player.rating || 0) - baseRating);
@@ -207,7 +262,15 @@ export const ASRCompareDrawer = React.memo(
         .sort((a, b) => a.score - b.score)
         .slice(0, 6)
         .map(({ player, sharedCount }) => ({ player, sharedCount }));
-    }, [allPlayers, baseChallengeKeys, baseRecord, getPlayerChallengeMap, searchQuery]);
+    }, [
+      divisionPlayers,
+      allTimePlayers,
+      baseChallengeKeys,
+      baseRecord,
+      getPlayerChallengeMap,
+      resolvePlayerInDivision,
+      searchQuery,
+    ]);
 
     const comparison = useMemo(() => {
       if (!opponent) return null;
@@ -226,15 +289,19 @@ export const ASRCompareDrawer = React.memo(
       const baseMaxLvl = baseScores.length > 0 ? Math.max(...baseScores) : 0;
       const oppMaxLvl = oppScores.length > 0 ? Math.max(...oppScores) : 0;
 
-      const baseSetter = setterMet?.[baseRecord.pKey] || { impact: 0, sets: 0 };
-      const oppSetter = setterMet?.[opponent.pKey] || { impact: 0, sets: 0 };
+      const baseSetter =
+        setterMet?.[normalizeName(baseRecord.pKey || baseRecord.name || "")] ||
+        setterMet?.[baseRecord.pKey] || { impact: 0, sets: 0 };
+      const oppSetter =
+        setterMet?.[normalizeName(opponent.pKey || opponent.name || "")] ||
+        setterMet?.[opponent.pKey] || { impact: 0, sets: 0 };
 
       const shared: Array<{ name: string; lvl: number; hasCoords: boolean }> = [];
       const onlyBase: Array<{ name: string; lvl: number; hasCoords: boolean }> = [];
       const onlyOpp: Array<{ name: string; lvl: number; hasCoords: boolean }> = [];
 
       const hasCoordsFor = (name: string) => {
-        const meta = cMet?.[name];
+        const meta = effectiveCMet?.[name];
         return Boolean(meta?.parsedCoords && meta.parsedCoords.length === 2);
       };
 
@@ -293,8 +360,8 @@ export const ASRCompareDrawer = React.memo(
         },
         {
           label: "Challenges",
-          a: Number(baseRecord.challenges || baseMap.size),
-          b: Number(opponent.challenges || oppMap.size),
+          a: Number(baseRecord.challenges ?? baseMap.size),
+          b: Number(opponent.challenges ?? oppMap.size),
           fmt: (v: number) => String(Math.round(v)),
         },
         {
@@ -336,7 +403,7 @@ export const ASRCompareDrawer = React.memo(
         baseRating,
         oppRating,
       };
-    }, [opponent, baseRecord, getPlayerChallengeMap, setterMet, cMet]);
+    }, [opponent, baseRecord, getPlayerChallengeMap, setterMet, effectiveCMet]);
 
     const handleCopyMatchup = async () => {
       const ok = await copyTextWithFallback(window.location.href);
@@ -354,8 +421,13 @@ export const ASRCompareDrawer = React.memo(
 
     const handleSwapPlayers = () => {
       if (!opponent) return;
+      const params = new URLSearchParams();
+      params.set("compare", slugify(baseRecord.name));
+      if (division === "2026") {
+        params.set("mode", "2026");
+      }
       navigate(
-        `/players/${encodeURIComponent(slugify(opponent.name))}?compare=${encodeURIComponent(slugify(baseRecord.name))}`,
+        `/players/${encodeURIComponent(slugify(opponent.name))}?${params.toString()}`,
         { replace: true },
       );
     };
@@ -363,54 +435,71 @@ export const ASRCompareDrawer = React.memo(
     const handleExportStoryCard = async () => {
       if (!opponent || !comparison || storyStatus === "busy") return;
       setStoryStatus("busy");
-      const outcome = await shareOrDownloadCompareStoryCard({
-        division: "all-time",
-        playerA: {
-          name: baseRecord.name,
-          slug: slugify(baseRecord.name),
-          flags: getCombinedFlags(baseRecord).trim(),
-          rank: baseRecord.rank,
-          rating: comparison.baseRating,
-          pts: Number(baseRecord.pts || 0),
-          challenges: Number(baseRecord.challenges || 0),
-          sends: Number(baseRecord.sends || 0),
-          firstSends: Number(baseRecord.firstSends || 0),
-          maxLvl: comparison.baseMaxLvl,
-        },
-        playerB: {
-          name: opponent.name,
-          slug: slugify(opponent.name),
-          flags: getCombinedFlags(opponent).trim(),
-          rank: opponent.rank,
-          rating: comparison.oppRating,
-          pts: Number(opponent.pts || 0),
-          challenges: Number(opponent.challenges || 0),
-          sends: Number(opponent.sends || 0),
-          firstSends: Number(opponent.firstSends || 0),
-          maxLvl: comparison.oppMaxLvl,
-        },
-        sharedChallenges: comparison.shared.map((r) => ({
-          name: r.name,
-          lvl: r.lvl,
-        })),
-        totalShared: comparison.shared.length,
-        onlyACount: comparison.onlyBase.length,
-        onlyBCount: comparison.onlyOpp.length,
-        oneSendTargetLvl: comparison.oneSendTargetLvl,
-      });
-      if (outcome === "shared" || outcome === "downloaded") {
-        setStoryStatus("done");
-        if (storyTimerRef.current !== null) {
-          window.clearTimeout(storyTimerRef.current);
-        }
-        storyTimerRef.current = window.setTimeout(() => {
+      try {
+        const outcome = await shareOrDownloadCompareStoryCard({
+          division,
+          playerA: {
+            name: baseRecord.name,
+            slug: slugify(baseRecord.name),
+            flags: getCombinedFlags(baseRecord).trim(),
+            rank: baseRecord.currentRank ?? baseRecord.rank,
+            rating: comparison.baseRating,
+            pts: Number(baseRecord.pts || 0),
+            challenges: Number(baseRecord.challenges || 0),
+            sends: Number(baseRecord.sends || 0),
+            firstSends: Number(baseRecord.firstSends || 0),
+            maxLvl: comparison.baseMaxLvl,
+          },
+          playerB: {
+            name: opponent.name,
+            slug: slugify(opponent.name),
+            flags: getCombinedFlags(opponent).trim(),
+            rank: opponent.currentRank ?? opponent.rank,
+            rating: comparison.oppRating,
+            pts: Number(opponent.pts || 0),
+            challenges: Number(opponent.challenges || 0),
+            sends: Number(opponent.sends || 0),
+            firstSends: Number(opponent.firstSends || 0),
+            maxLvl: comparison.oppMaxLvl,
+          },
+          sharedChallenges: comparison.shared.map((r) => ({
+            name: r.name,
+            lvl: r.lvl,
+          })),
+          totalShared: comparison.shared.length,
+          onlyACount: comparison.onlyBase.length,
+          onlyBCount: comparison.onlyOpp.length,
+          oneSendTargetLvl: comparison.oneSendTargetLvl,
+        });
+        if (outcome === "shared" || outcome === "downloaded") {
+          setStoryStatus("done");
+          if (storyTimerRef.current !== null) {
+            window.clearTimeout(storyTimerRef.current);
+          }
+          storyTimerRef.current = window.setTimeout(() => {
+            setStoryStatus("idle");
+            storyTimerRef.current = null;
+          }, 2000);
+        } else {
           setStoryStatus("idle");
-          storyTimerRef.current = null;
-        }, 2000);
-      } else {
+        }
+      } catch {
         setStoryStatus("idle");
       }
     };
+
+    const exportH2HStoryRef = useRef(handleExportStoryCard);
+    exportH2HStoryRef.current = handleExportStoryCard;
+
+    useEffect(() => {
+      if (!opponent || !comparison) return;
+      registerStoryAction({
+        label: "Save 9:16 H2H Story",
+        onExportStory: () => exportH2HStoryRef.current(),
+        isBusy: storyStatus === "busy",
+      });
+      return () => registerStoryAction(null);
+    }, [opponent, comparison, registerStoryAction, storyStatus]);
 
     const firstNameA = useMemo(() => {
       const token = String(baseRecord.name || "").trim().split(/\s+/)[0] || "Subject";
@@ -438,14 +527,29 @@ export const ASRCompareDrawer = React.memo(
         )}
       >
         {/* Action Strip */}
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <ArrowLeftRight size={15} className="text-purple-500 shrink-0" />
             <span className="font-display text-xs font-black uppercase tracking-widest truncate">
               Head-to-Head
             </span>
+            {onDivisionChange && (
+              <InspectorSegmentedControl
+                ariaLabel="Compare division"
+                theme={theme}
+                tone="subtle"
+                size="sm"
+                className="shrink-0 ml-1"
+                value={division}
+                onChange={(v) => onDivisionChange(v as "all-time" | "2026")}
+                options={[
+                  { value: "all-time", label: "ALL-TIME" },
+                  { value: "2026", label: "2026" },
+                ]}
+              />
+            )}
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0 ml-auto">
             {opponent && (
               <>
                 <button
@@ -791,7 +895,7 @@ export const ASRCompareDrawer = React.memo(
                   >
                     {activeMatrixRows.map((row) => {
                       const tier = getSkillTierConfig(row.lvl);
-                      const meta = cMet?.[row.name];
+                      const meta = effectiveCMet?.[row.name];
                       const skillObj = (meta || {
                         name: row.name,
                       }) as unknown as Record<string, unknown>;
@@ -851,7 +955,7 @@ export const ASRCompareDrawer = React.memo(
                             <button
                               type="button"
                               onClick={() =>
-                                navigate(`/challenges/${slugify(row.name)}`)
+                                navigate(`/challenges?q=${encodeURIComponent(row.name)}`)
                               }
                               title={`View ${row.name} on map`}
                               aria-label={`View ${row.name} on map`}

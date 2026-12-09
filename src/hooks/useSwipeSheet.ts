@@ -259,11 +259,11 @@ export function useSwipeSheet({
     };
   }, [enabled, scrollRef, isViewportEligible, clearSnapBackTimer, slop, applyDragTransform, finishDrag]);
 
-  // Drag-handle / header Pointer Events handlers (works for both touch and pointer drag)
+  // Drag-handle / header Pointer Events handlers (touch/pen only so desktop mouse clicks never drag-dismiss)
   const onHandlePointerDown = useCallback(
     (e: ReactPointerEvent<HTMLElement>) => {
       if (!isViewportEligible()) return;
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (e.pointerType === 'mouse') return;
 
       clearSnapBackTimer();
       dragRef.current = {
@@ -284,6 +284,7 @@ export function useSwipeSheet({
 
   const onHandlePointerMove = useCallback(
     (e: ReactPointerEvent<HTMLElement>) => {
+      if (!enabled) return;
       const state = dragRef.current;
       if (!state.active || state.source !== 'handle' || state.pointerId !== e.pointerId) return;
 
@@ -320,7 +321,7 @@ export function useSwipeSheet({
 
       applyDragTransform(state.offsetY);
     },
-    [slop, applyDragTransform]
+    [enabled, slop, applyDragTransform]
   );
 
   const onHandlePointerEnd = useCallback(

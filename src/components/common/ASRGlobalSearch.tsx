@@ -14,6 +14,7 @@ import {
   X,
   Home,
   Trophy,
+  Award,
   Plus,
   Compass,
 } from "lucide-react";
@@ -365,7 +366,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
           section: "Quick Jumps",
           label: "Hall of Fame",
           meta: "All-time milestones & records",
-          icon: <Trophy size={15} className="opacity-65" />,
+          icon: <Award size={15} className="opacity-65" />,
           onSelect: () => {
             handleClose();
             navigate("/rankings?mode=hof");

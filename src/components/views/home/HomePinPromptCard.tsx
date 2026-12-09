@@ -227,7 +227,7 @@ export const HomePinPromptCard = React.memo(
                 autoCorrect="off"
                 spellCheck={false}
                 className={cn(
-                  "flex-1 min-w-0 bg-transparent outline-none text-[16px] sm:text-xs font-medium placeholder:opacity-50",
+                  "flex-1 min-w-0 bg-transparent outline-none text-[16px] font-medium placeholder:opacity-50",
                   isDark ? "text-white" : "text-zinc-900",
                 )}
               />
@@ -311,7 +311,7 @@ export const HomePinPromptCard = React.memo(
                 autoCorrect="off"
                 spellCheck={false}
                 className={cn(
-                  "flex-1 min-w-0 bg-transparent outline-none text-[16px] sm:text-sm font-medium placeholder:opacity-50",
+                  "flex-1 min-w-0 bg-transparent outline-none text-[16px] font-medium placeholder:opacity-50",
                   isDark ? "text-white" : "text-zinc-900",
                 )}
               />

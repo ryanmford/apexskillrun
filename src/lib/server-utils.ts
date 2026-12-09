@@ -170,6 +170,18 @@ export function injectStaticCspMetaTag(
     includeFrameAncestors: false,
   });
   const metaTag = `<meta http-equiv="Content-Security-Policy" content="${escapeHtml(policy)}">`;
+  if (/<meta\s+charset=["'][^"']+["']\s*\/?>/i.test(stripped)) {
+    return stripped.replace(
+      /<meta\s+charset=["'][^"']+["']\s*\/?>/i,
+      (match) => `${match}\n    ${metaTag}`,
+    );
+  }
+  if (/<head(?:\s[^>]*)?>/i.test(stripped)) {
+    return stripped.replace(
+      /<head(?:\s[^>]*)?>/i,
+      (match) => `${match}\n    ${metaTag}`,
+    );
+  }
   return stripped.replace(/<\/head>/i, () => `    ${metaTag}\n  </head>`);
 }
 
