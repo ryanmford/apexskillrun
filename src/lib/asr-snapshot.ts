@@ -11,6 +11,7 @@ import type {
   TeamsAggregatedMap,
 } from "../types.ts";
 import {
+  UNRANKED_DIVIDER_LABEL,
   getSkillRating,
   isPlaceholderPlayer,
   isQualifiedAthlete,
@@ -220,7 +221,7 @@ export function buildPlayerList(
     shouldFade: true,
   }));
 
-  const dividerLabel = "SEND 3+ CHALLENGES TO GET RANKED";
+  const dividerLabel = UNRANKED_DIVIDER_LABEL;
   const dividerRow: PlayerProfile = {
     pKey: "__divider__",
     name: dividerLabel,

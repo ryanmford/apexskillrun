@@ -12,10 +12,12 @@ import { fetchPlayerDetail, prefetchChallengeDetail } from "../../hooks/useASRDa
 import { useAppStore } from "../../store/useAppStore";
 import {
   MAX_SESSION_QUEUE_ITEMS,
+  parseShareableCircuitParams,
   useQueueCapToast,
   useSessionQueueStore,
 } from "../../store/useSessionQueueStore";
 import {
+  QUALIFICATION_CHALLENGES_REQUIRED,
   cn,
   SKILL_RATING_TIERS,
   SkillRatingTierId,
@@ -108,8 +110,10 @@ export const MapSkillsView = React.memo(
   const setIsSearchOpen = useAppStore((s) => s.setIsSearchOpen);
   const openVideo = useAppStore((s) => s.openVideo);
   const queuedNames = useSessionQueueStore((s) => s.queuedNames);
+  const circuitOnlyFilter = useSessionQueueStore((s) => s.circuitOnlyFilter);
+  const setCircuitOnlyFilter = useSessionQueueStore((s) => s.setCircuitOnlyFilter);
   const toggleQueueChallenge = useSessionQueueStore((s) => s.toggleChallenge);
-  const setSessionQueue = useSessionQueueStore((s) => s.setQueue);
+  const loadCircuit = useSessionQueueStore((s) => s.loadCircuit);
   const isQueueCapToastVisible = useQueueCapToast();
   const queuedSet = useMemo(() => new Set(queuedNames), [queuedNames]);
   const handleToggleQueueItem = React.useCallback(
@@ -147,7 +151,12 @@ export const MapSkillsView = React.memo(
   const setterParam = activeSearchParams.get("setter") || "";
   const countryParam = activeSearchParams.get("country") || "";
   const cityParam = activeSearchParams.get("city") || "";
-  const sessionParam = activeSearchParams.get("session") || "";
+  const circuitParamKey = useMemo(() => {
+    const c = activeSearchParams.get("circuit") || "";
+    const s = activeSearchParams.get("session") || "";
+    const t = activeSearchParams.get("title") || "";
+    return c || s ? `${c}|${s}|${t}` : "";
+  }, [activeSearchParams]);
   const hydratedSessionRef = useRef<string>("");
 
   const [isSidebarOpen, setIsSidebarOpen] = React.useState(true);
@@ -404,7 +413,7 @@ export const MapSkillsView = React.memo(
       clearedSet: cleared,
       upgradeDeltaMap: deltaMap,
       pinnedUniqueCount: uniqueCount,
-      remainingToQualify: Math.max(0, 3 - uniqueCount),
+      remainingToQualify: Math.max(0, QUALIFICATION_CHALLENGES_REQUIRED - uniqueCount),
     };
   }, [
     pinnedPlayerKey,
@@ -476,17 +485,14 @@ export const MapSkillsView = React.memo(
     [skillList]
   );
 
-  // Hydrate shareable /challenges?session=slug1,slug2 links into Session Queue
+  // Hydrate shareable /challenges?circuit=slug1,slug2&title=... (and legacy ?session=) links into Session Circuit
   React.useEffect(() => {
-    if (!isActive || !sessionParam || validSkillList.length === 0) return;
-    if (hydratedSessionRef.current === sessionParam) return;
-    hydratedSessionRef.current = sessionParam;
+    if (!isActive || !circuitParamKey || validSkillList.length === 0) return;
+    if (hydratedSessionRef.current === circuitParamKey) return;
+    hydratedSessionRef.current = circuitParamKey;
 
-    const tokens = sessionParam
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (tokens.length === 0) return;
+    const parsedCircuit = parseShareableCircuitParams(activeSearchParams);
+    if (!parsedCircuit || parsedCircuit.tokens.length === 0) return;
 
     const bySlug = new Map<string, string>();
     const byNorm = new Map<string, string>();
@@ -500,7 +506,7 @@ export const MapSkillsView = React.memo(
     }
 
     const matched: string[] = [];
-    for (const raw of tokens) {
+    for (const raw of parsedCircuit.tokens) {
       const slug = createSlug(raw);
       const norm = normalizeName(raw);
       const hit = (slug && bySlug.get(slug)) || (norm && byNorm.get(norm));
@@ -508,14 +514,19 @@ export const MapSkillsView = React.memo(
     }
 
     if (matched.length > 0) {
-      setSessionQueue(matched);
+      loadCircuit(matched, parsedCircuit.title);
+      if (parsedCircuit.isExplicitCircuit) {
+        setCircuitOnlyFilter(true);
+      }
     }
 
     startTransition(() => {
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
+          next.delete("circuit");
           next.delete("session");
+          next.delete("title");
           return next;
         },
         { replace: true, state: location.state },
@@ -523,9 +534,11 @@ export const MapSkillsView = React.memo(
     });
   }, [
     isActive,
-    sessionParam,
+    circuitParamKey,
+    activeSearchParams,
     validSkillList,
-    setSessionQueue,
+    loadCircuit,
+    setCircuitOnlyFilter,
     setSearchParams,
     location.state,
   ]);
@@ -651,6 +664,7 @@ export const MapSkillsView = React.memo(
     setActiveSkillId(null);
     setSelectedPinChallenge(null);
     setMapFilterMode("all");
+    setCircuitOnlyFilter(false);
     startTransition(() => {
       setSearchParams(prev => {
         const next = new URLSearchParams(prev);
@@ -666,7 +680,7 @@ export const MapSkillsView = React.memo(
         return next;
       }, { replace: true, state: location.state });
     });
-  }, [setActiveSkillId, setMapFilterMode, setSearchParams, location.state, searchKey]);
+  }, [setActiveSkillId, setMapFilterMode, setCircuitOnlyFilter, setSearchParams, location.state, searchKey]);
 
   const columns = React.useMemo(() => {
     const isLvlSort = sortMode === "easiest" || sortMode === "hardest";
@@ -734,6 +748,7 @@ export const MapSkillsView = React.memo(
       }
       setSkillSortMode("runs");
       setMapFilterMode("all");
+      setCircuitOnlyFilter(false);
       startTransition(() => {
         setSearchParams(prev => {
           const next = new URLSearchParams(prev);
@@ -765,7 +780,7 @@ export const MapSkillsView = React.memo(
         scrollToTopSmooth(scrollContainerRefMobile.current);
       }
     }
-  }, [mapResetTrigger, setActiveSkillId, setIsNavCompact, setSearchParams, location.state, searchKey, setSkillSortMode, setMapFilterMode]);
+  }, [mapResetTrigger, setActiveSkillId, setIsNavCompact, setSearchParams, location.state, searchKey, setSkillSortMode, setMapFilterMode, setCircuitOnlyFilter]);
 
   const debouncedSearch = useDebounce(search, 300);
   const effectiveSearch = search === "" ? "" : debouncedSearch;
@@ -870,8 +885,14 @@ export const MapSkillsView = React.memo(
         return true;
       });
     }
+    if (circuitOnlyFilter && queuedSet.size > 0) {
+      base = base.filter((item: SkillData) => {
+        if (!item || item.isDivider) return false;
+        return queuedSet.has((item.name || "").toUpperCase());
+      });
+    }
     return base;
-  }, [textFilteredData, minLvlParam, activeRatingRanges, pinnedPlayerName, mapFilterMode, clearedSet, upgradeDeltaMap]);
+  }, [textFilteredData, minLvlParam, activeRatingRanges, pinnedPlayerName, mapFilterMode, clearedSet, upgradeDeltaMap, circuitOnlyFilter, queuedSet]);
 
   const nearestOverallSkill = useMemo(() => {
     if (!userLocation) return null;
@@ -882,6 +903,7 @@ export const MapSkillsView = React.memo(
       setterParam ||
       countryParam ||
       cityParam ||
+      (circuitOnlyFilter && queuedSet.size > 0) ||
       (pinnedPlayerName && mapFilterMode !== "all"),
     );
     type SkillWithDist = SkillData & { distanceKm: number };
@@ -908,6 +930,8 @@ export const MapSkillsView = React.memo(
     setterParam,
     countryParam,
     cityParam,
+    circuitOnlyFilter,
+    queuedSet.size,
     pinnedPlayerName,
     mapFilterMode,
   ]);
@@ -978,8 +1002,9 @@ export const MapSkillsView = React.memo(
   const lastFittedUrlScopeRef = useRef("");
   React.useEffect(() => {
     if (!isActive) return;
-    const scopeKey = `${setterParam}|${countryParam}|${cityParam}`;
-    if (!setterParam && !countryParam && !cityParam) {
+    const circuitScope = circuitOnlyFilter && queuedNames.length > 0 ? `circuit:${queuedNames.join(",")}` : "";
+    const scopeKey = `${setterParam}|${countryParam}|${cityParam}|${circuitScope}`;
+    if (!setterParam && !countryParam && !cityParam && !circuitScope) {
       lastFittedUrlScopeRef.current = "";
       return;
     }
@@ -990,7 +1015,7 @@ export const MapSkillsView = React.memo(
       mapRef.current?.fitToChallenges?.();
     }, 120);
     return () => window.clearTimeout(timer);
-  }, [isActive, setterParam, countryParam, cityParam, isMapReady, searchedData.length]);
+  }, [isActive, setterParam, countryParam, cityParam, circuitOnlyFilter, queuedNames, isMapReady, searchedData.length]);
 
   const visibleData = useMemo(() => {
     const inBounds = !visibleBounds
@@ -1177,6 +1202,7 @@ export const MapSkillsView = React.memo(
       !!setterParam ||
       !!countryParam ||
       !!cityParam ||
+      (circuitOnlyFilter && queuedSet.size > 0) ||
       (!!pinnedPlayerName && mapFilterMode !== "all");
 
     const activeTierFilterCount =
@@ -1356,7 +1382,7 @@ export const MapSkillsView = React.memo(
                 </span>
                 {remainingToQualify > 0 && (
                   <span className="text-[10px] font-mono font-black tabular-nums uppercase tracking-wider text-blue-500 shrink-0">
-                    · QUALIFY {pinnedUniqueCount}/3
+                    · QUALIFY {pinnedUniqueCount}/{QUALIFICATION_CHALLENGES_REQUIRED}
                   </span>
                 )}
                 <ArrowUpRight size={12} className="opacity-45 group-hover:opacity-100 group-hover:text-blue-500 shrink-0" />
@@ -1395,7 +1421,7 @@ export const MapSkillsView = React.memo(
                 <div
                   className="h-full bg-blue-500 transition-all duration-300"
                   style={{
-                    width: `${Math.min(100, Math.max(10, (pinnedUniqueCount / 3) * 100))}%`,
+                    width: `${Math.min(100, Math.max(10, (pinnedUniqueCount / QUALIFICATION_CHALLENGES_REQUIRED) * 100))}%`,
                   }}
                 />
               </div>
@@ -1489,7 +1515,7 @@ export const MapSkillsView = React.memo(
             <button
               type="button"
               onClick={() => mapRef.current?.fitToChallenges?.()}
-              className="min-h-[36px] px-2.5 rounded-xl border border-blue-500/35 bg-blue-500/12 text-blue-500 text-[10px] font-mono font-black uppercase tracking-wider tabular-nums hover:bg-blue-500/20 transition-colors cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] sm:min-h-[36px] px-2.5 rounded-xl border border-blue-500/35 bg-blue-500/12 text-blue-500 text-[10px] font-mono font-black uppercase tracking-wider tabular-nums hover:bg-blue-500/20 transition-colors cursor-pointer whitespace-nowrap"
             >
               0 IN VIEW · FIT {searchedData.length}
             </button>
@@ -1535,7 +1561,7 @@ export const MapSkillsView = React.memo(
                   : "Sort by nearest challenges"
               }
               className={cn(
-                "min-h-[36px] flex items-center gap-1 px-2.5 rounded-xl border text-[10px] font-display font-black uppercase tracking-wider transition-all active:scale-95 outline-none cursor-pointer whitespace-nowrap",
+                "min-h-[44px] sm:min-h-[36px] flex items-center gap-1 px-2.5 rounded-xl border text-[10px] font-display font-black uppercase tracking-wider transition-all active:scale-95 outline-none cursor-pointer whitespace-nowrap",
                 userLocation && sortMode === "nearest"
                   ? "bg-blue-600 border-blue-400 text-white shadow-[0_0_12px_rgba(59,130,246,0.4)]"
                   : isDark
@@ -1572,7 +1598,7 @@ export const MapSkillsView = React.memo(
               }}
               aria-label="Add a new challenge spot"
               className={cn(
-                "min-h-[36px] flex items-center gap-1 px-2.5 rounded-xl border text-[10px] font-display font-black uppercase tracking-wider transition-all active:scale-95 outline-none cursor-pointer whitespace-nowrap",
+                "min-h-[44px] sm:min-h-[36px] flex items-center gap-1 px-2.5 rounded-xl border text-[10px] font-display font-black uppercase tracking-wider transition-all active:scale-95 outline-none cursor-pointer whitespace-nowrap",
                 isDark
                   ? "bg-blue-500/15 border-blue-500/35 text-blue-200 hover:bg-blue-500/25"
                   : "bg-blue-50 border-blue-500/35 text-blue-700 hover:bg-blue-100"
@@ -1851,6 +1877,19 @@ export const MapSkillsView = React.memo(
             clearedSet={clearedSet}
             upgradeDeltaMap={upgradeDeltaMap}
             isSidebarOpen={isSidebarOpen}
+            mobileAttributionLift={
+              !isMobile
+                ? "none"
+                : snap <= 0.05
+                  ? selectedPinChallenge && stackedChallenges.length === 0
+                    ? "pin"
+                    : "none"
+                  : selectedPinChallenge &&
+                      stackedChallenges.length === 0 &&
+                      snap <= 0.36
+                    ? "peek-pin"
+                    : "peek"
+            }
             className="w-full h-full rounded-none border-none"
           />
         </React.Suspense>
@@ -1947,7 +1986,7 @@ export const MapSkillsView = React.memo(
                     }}
                     aria-label="Close challenge preview"
                     className={cn(
-                      "min-w-[44px] min-h-[44px] -mt-1.5 -mr-1.5 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer",
+                      "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer",
                       isDarkTheme
                         ? "text-zinc-400 hover:text-white hover:bg-white/10"
                         : "text-zinc-500 hover:text-zinc-950 hover:bg-black/5",

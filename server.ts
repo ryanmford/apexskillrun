@@ -18,7 +18,14 @@ import {
   buildSitemapXml,
   normalizeOrigin,
 } from "./src/lib/asr-seo.ts";
-import { CONFIG, createSlug, fixCountryEntity, isPlaceholderPlayer, normalizeName } from "./src/lib/asr-utils.ts";
+import {
+  CONFIG,
+  createSlug,
+  fixCountryEntity,
+  isPlaceholderPlayer,
+  normalizeName,
+  sanitizeFeltLvl,
+} from "./src/lib/asr-utils.ts";
 import {
   buildPlayerDetailPayload,
   buildChallengeDetailPayload,
@@ -955,6 +962,8 @@ async function startServer() {
     const resolvedCountry = geo && geo.name !== "Unknown" ? geo.name : countryRaw;
     const resolvedFlag = geo && geo.flag !== "🏳️" ? geo.flag : "";
 
+    const validFeltLvl = sanitizeFeltLvl(body.feltLvl);
+
     const relay = await forwardToAppsScript({
       submissionType: "send",
       sendId: rawSendId,
@@ -969,6 +978,7 @@ async function startServer() {
       shoes: sanitizeSheetCell(body.shoes, 60),
       country: resolvedCountry,
       flag: resolvedFlag,
+      feltLvl: validFeltLvl !== null ? String(validFeltLvl) : "",
     });
 
     if (relay.ok === false) {

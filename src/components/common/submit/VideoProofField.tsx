@@ -13,7 +13,7 @@ import {
   Video,
   X,
 } from "lucide-react";
-import { cn, CONFIG } from "../../../lib/asr-utils";
+import { cn, CONFIG, resolveVideoThumbnailUrl } from "../../../lib/asr-utils";
 import {
   createTimeoutSignal,
   extractFirstUrlFromText,
@@ -866,10 +866,10 @@ export function VideoProofField({
     }
   };
 
-  const ytThumbUrl =
-    validation?.ok && validation.platform === "youtube" && validation.youtubeId
-      ? `https://i.ytimg.com/vi/${validation.youtubeId}/hqdefault.jpg`
-      : null;
+  const [failedThumbUrl, setFailedThumbUrl] = useState<string | null>(null);
+  const previewThumbUrl = validation?.ok
+    ? resolveVideoThumbnailUrl(validation.normalizedUrl || value, "sm")
+    : null;
 
   const isRestoredDirectUpload = Boolean(
     uploadedClipMeta && value && uploadedClipMeta.url === value,
@@ -1202,7 +1202,7 @@ export function VideoProofField({
                         onChange("");
                       }}
                       aria-label="Clear video link"
-                      className="min-w-[40px] min-h-[44px] flex items-center justify-center opacity-65 hover:opacity-100 cursor-pointer"
+                      className="min-w-[44px] min-h-[44px] flex items-center justify-center opacity-65 hover:opacity-100 cursor-pointer"
                     >
                       <X size={16} />
                     </button>
@@ -1211,7 +1211,7 @@ export function VideoProofField({
                     type="button"
                     onClick={() => void handlePaste()}
                     className={cn(
-                      "min-h-[40px] px-3 rounded-lg font-mono text-xs font-black uppercase inline-flex items-center gap-1 cursor-pointer transition-colors",
+                      "min-h-[44px] px-3 rounded-lg font-mono text-xs font-black uppercase inline-flex items-center gap-1 cursor-pointer transition-colors",
                       isDark
                         ? "bg-white/[0.1] text-zinc-100 hover:bg-white/[0.16]"
                         : "bg-black/[0.07] text-zinc-800 hover:bg-black/[0.12]",
@@ -1248,11 +1248,12 @@ export function VideoProofField({
                 )}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  {ytThumbUrl && (
+                  {previewThumbUrl && failedThumbUrl !== previewThumbUrl && (
                     <img
-                      src={ytThumbUrl}
-                      alt="YouTube video thumbnail"
+                      src={previewThumbUrl}
+                      alt="Video proof thumbnail"
                       referrerPolicy="no-referrer"
+                      onError={() => setFailedThumbUrl(previewThumbUrl)}
                       className="w-16 h-10 rounded-lg object-cover shrink-0 border border-black/20"
                     />
                   )}

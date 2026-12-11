@@ -1,11 +1,24 @@
 import type { PlayerProfile, SkillData, SetterProfile, TeamProfile, SkillSendRecord } from "../types.ts";
-import { CONFIG, fixCountryEntity, getContinentData, isPlaceholderPlayer, normalizeName, isQualifiedAthlete, normalizeCountryKey, normalizeForSearch } from "./asr-utils.ts";
+import {
+  CHALLENGE_CONFIRM_PLAYERS_REQUIRED,
+  CONFIG,
+  computeConsensusChallengeLvl,
+  fixCountryEntity,
+  getContinentData,
+  isPlaceholderPlayer,
+  normalizeName,
+  isQualifiedAthlete,
+  normalizeCountryKey,
+  normalizeForSearch,
+  sanitizeFeltLvl,
+} from "./asr-utils.ts";
 import {
   processRankingData,
   processLiveFeedData,
   processSetListData,
   processSettersData,
   parseSafeDate,
+  compareChronologicalSends,
 } from "./asr-data.ts";
 import {
   sortAthletesWithTiebreakers,
@@ -164,9 +177,11 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
     const runsForSkill = (skillRunsHistory?.[normName] || []) as Array<{
       videoUrl?: string;
       date?: string | null;
+      feedOrder?: number;
       isInterim?: boolean;
       pKey?: string;
       name?: string;
+      feltLvl?: number | null;
     }>;
     const datedRunsWithVideo = runsForSkill
       .filter(
@@ -177,16 +192,37 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
           !r.isInterim &&
           !isPlaceholderPlayer(String(r.name || r.pKey || "")),
       )
-      .sort((a, b) => {
-        const dA = parseSafeDate(a.date)?.getTime() ?? Infinity;
-        const dB = parseSafeDate(b.date)?.getTime() ?? Infinity;
-        return dA - dB;
-      });
+      .sort(compareChronologicalSends);
     const firstRunVideoUrl = datedRunsWithVideo[0]?.videoUrl || null;
 
     const season26Runs =
       Object.keys(lbSeason26?.M?.[normName] || {}).length +
       Object.keys(lbSeason26?.F?.[normName] || {}).length;
+
+    const totalUniquePlayers = filteredM.length + filteredF.length;
+    const isConfirmed = totalUniquePlayers >= CHALLENGE_CONFIRM_PLAYERS_REQUIRED;
+
+    // Deduplicate repeater grade votes to 1 vote per unique verified player
+    const voteByPlayer = new Map<string, number>();
+    runsForSkill.forEach((r) => {
+      if (!r || r.isInterim) return;
+      const playerKey = String(r.pKey || normalizeName(r.name || ""));
+      if (!playerKey || isPlaceholderPlayer(String(r.name || playerKey))) return;
+      const vote = sanitizeFeltLvl(r.feltLvl);
+      if (vote !== null) {
+        voteByPlayer.set(playerKey, vote);
+      }
+    });
+    const { consensusLvl, gradeVotesCount } = computeConsensusChallengeLvl(
+      Number(meta.points) || 0,
+      Array.from(voteByPlayer.values()),
+    );
+
+    if (cMet && cMet[name as string]) {
+      cMet[name as string].isConfirmed = isConfirmed;
+      cMet[name as string].consensusLvl = consensusLvl;
+      cMet[name as string].gradeVotesCount = gradeVotesCount;
+    }
 
     return {
       ...meta,
@@ -200,17 +236,20 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
       continentFlag: contData.flag,
       mRecord: mRecs.length ? Math.min(...mRecs) : null,
       fRecord: fRecs.length ? Math.min(...fRecs) : null,
-      totalAthletes: filteredM.length + filteredF.length,
-      totalRuns: (skillRunsHistory?.[normName] || []).length || (filteredM.length + filteredF.length),
+      totalAthletes: totalUniquePlayers,
+      totalRuns: (skillRunsHistory?.[normName] || []).length || totalUniquePlayers,
       allTimeMRecord: mRecs.length ? Math.min(...mRecs) : null,
       allTimeFRecord: fRecs.length ? Math.min(...fRecs) : null,
       allTimeAthletesM: athletesMAll,
       allTimeAthletesF: athletesFAll,
       athletesMAll,
       athletesFAll,
-      totalAllTimeAthletes: filteredM.length + filteredF.length,
-      totalAllTimeRuns: (skillRunsHistory?.[normName] || []).length || (filteredM.length + filteredF.length),
+      totalAllTimeAthletes: totalUniquePlayers,
+      totalAllTimeRuns: (skillRunsHistory?.[normName] || []).length || totalUniquePlayers,
       season26Runs,
+      isConfirmed,
+      consensusLvl,
+      gradeVotesCount,
       parsedCoords: coordsMatch
         ? ([parseFloat(coordsMatch[1]), parseFloat(coordsMatch[2])] as [number, number])
         : null,
@@ -645,42 +684,78 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
         const num = typeof time === "number" ? time : parseFloat(time as string) || 0;
         const isInterim = isPlaceholderPlayer(pKey);
 
-        const rawEntry = (rawBestSector?.[pKey] as Record<string, { videoUrl?: string; date?: string | null }>)?.[normC] ||
-          (rawBestSector?.[pKey] as Record<string, { videoUrl?: string; date?: string | null }>)?.[cName];
-        const send = runsForSkill.find(r => r.pKey === pKey && Math.abs((r.time as number) - num) < 0.001) ||
-          runsForSkill.find(r => r.pKey === pKey);
+        const rawEntry =
+          (
+            rawBestSector?.[pKey] as Record<
+              string,
+              { videoUrl?: string; date?: string | null; feedOrder?: number }
+            >
+          )?.[normC] ||
+          (
+            rawBestSector?.[pKey] as Record<
+              string,
+              { videoUrl?: string; date?: string | null; feedOrder?: number }
+            >
+          )?.[cName];
+
+        const matchingRuns = runsForSkill.filter((r) => r.pKey === pKey);
+        matchingRuns.sort((a, b) =>
+          compareChronologicalSends(
+            {
+              date: (a.date as string | null) ?? null,
+              feedOrder: a.feedOrder as number | undefined,
+              pKey,
+            },
+            {
+              date: (b.date as string | null) ?? null,
+              feedOrder: b.feedOrder as number | undefined,
+              pKey,
+            },
+          ),
+        );
+        const send =
+          matchingRuns.find(
+            (r) => Math.abs(Number(r.time ?? 0) - num) < 0.001,
+          ) || matchingRuns[0];
+
+        const resolvedFeedOrder =
+          typeof rawEntry?.feedOrder === "number"
+            ? rawEntry.feedOrder
+            : typeof send?.feedOrder === "number"
+              ? (send.feedOrder as number)
+              : undefined;
 
         return {
           pKey,
           time: num,
           pts: skillPoints,
-          videoUrl: rawEntry?.videoUrl,
+          videoUrl: rawEntry?.videoUrl || (send?.videoUrl as string | undefined),
           date: (rawEntry?.date ?? send?.date ?? null) as string | null,
+          ...(typeof resolvedFeedOrder === "number"
+            ? { feedOrder: resolvedFeedOrder }
+            : {}),
           isInterim,
-          name: isInterim ? "INTERIM TOP TIME" : undefined
+          name: isInterim ? "INTERIM TOP TIME" : undefined,
         };
       })
-      .sort((a, b) => {
-        if (a.isInterim && !b.isInterim) return -1;
-        if (!a.isInterim && b.isInterim) return 1;
-        const aDate = a.date ? (parseSafeDate(a.date as string)?.getTime() ?? Infinity) : Infinity;
-        const bDate = b.date ? (parseSafeDate(b.date as string)?.getTime() ?? Infinity) : Infinity;
-        if (aDate !== bDate) return aDate - bDate;
-        const aName = String(atMet?.[a.pKey]?.name || dnMap?.[a.pKey] || a.pKey || "").toUpperCase();
-        const bName = String(atMet?.[b.pKey]?.name || dnMap?.[b.pKey] || b.pKey || "").toUpperCase();
-        return aName.localeCompare(bName);
-      });
+      .sort((a, b) =>
+        compareChronologicalSends(
+          {
+            ...a,
+            name: String(
+              atMet?.[a.pKey]?.name || dnMap?.[a.pKey] || a.pKey || "",
+            ).toUpperCase(),
+          },
+          {
+            ...b,
+            name: String(
+              atMet?.[b.pKey]?.name || dnMap?.[b.pKey] || b.pKey || "",
+            ).toUpperCase(),
+          },
+        ),
+      );
 
-    let currentRank = 1;
-    let prevDate = -1;
-    return sorted.map((r, i) => {
-      const rDate = r.date ? (parseSafeDate(r.date as string)?.getTime() ?? Infinity) : Infinity;
-      if (i === 0 || rDate !== prevDate) {
-        currentRank = i + 1;
-        prevDate = rDate;
-      }
-      return { ...r, rank: currentRank };
-    });
+    return sorted.map((r, i) => ({ ...r, rank: i + 1 }));
   };
 
   masterSkillList.forEach((c) => {

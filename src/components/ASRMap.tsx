@@ -70,6 +70,7 @@ interface ASRMapProps {
   clearedSet?: Set<string>;
   upgradeDeltaMap?: Map<string, number>;
   isSidebarOpen?: boolean;
+  mobileAttributionLift?: "none" | "peek" | "pin" | "peek-pin";
   isActive?: boolean;
   className?: string;
 }
@@ -147,6 +148,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       clearedSet,
       upgradeDeltaMap,
       isSidebarOpen,
+      mobileAttributionLift = "none",
       isActive = true,
       className,
     },
@@ -1345,6 +1347,9 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             "asr-mapbox-map asr-mapbox-fullscreen w-full h-full",
             isSidebarOpen && "asr-map-sidebar-open",
             mapLayerMode === "satellite" && "asr-map-satellite",
+            mobileAttributionLift === "pin" && "asr-map-attrib-pin",
+            mobileAttributionLift === "peek" && "asr-map-attrib-peek",
+            mobileAttributionLift === "peek-pin" && "asr-map-attrib-peek-pin",
           )}
         />
 

@@ -32,6 +32,7 @@ import {
   normalizeName,
   normalizeSocialUrl,
   parseCalendarDate,
+  resolveVideoThumbnailUrl,
   slugify,
   fixCountryEntity,
   scrollToTopSmooth,
@@ -58,6 +59,43 @@ import {
   InspectorTabContainer,
 } from "./InspectorComponents";
 import { ASRRankList } from "../list/ASRRankList";
+
+const BestVerifiedSendThumb = React.memo(({ videoUrl }: { videoUrl: string }) => {
+  const thumbUrl = resolveVideoThumbnailUrl(videoUrl, "sm");
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+
+  if (thumbUrl && failedUrl !== thumbUrl) {
+    return (
+      <span className="relative w-14 h-9 rounded-lg overflow-hidden bg-zinc-950 border border-black/10 dark:border-white/15 flex items-center justify-center shrink-0">
+        <img
+          src={thumbUrl}
+          alt=""
+          aria-hidden="true"
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => setFailedUrl(thumbUrl)}
+          className="absolute inset-0 w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
+        />
+        <span
+          aria-hidden="true"
+          className="absolute inset-0 bg-black/25 group-hover:bg-black/15 transition-colors"
+        />
+        <span
+          aria-hidden="true"
+          className="relative z-10 w-5 h-5 rounded-full bg-black/75 group-hover:bg-blue-600 border border-white/30 text-white flex items-center justify-center shadow-sm transition-colors"
+        >
+          <Play size={10} className="fill-current ml-0.5" />
+        </span>
+      </span>
+    );
+  }
+
+  return (
+    <span className="w-8 h-8 rounded-full bg-blue-600 group-hover:bg-blue-500 text-white flex items-center justify-center shrink-0 transition-colors">
+      <Play size={13} className="fill-current ml-0.5" />
+    </span>
+  );
+});
 import { ASREmptyState } from "../common/ASREmptyState";
 import { ListSkeleton } from "../common/Skeletons";
 import {
@@ -739,12 +777,12 @@ export const PlayerDetails = React.memo(
             {
               label: "RANK",
               value: stats.rank === "UR" ? "UR" : `#${stats.rank}`,
-              hint: "Requires 3+ unique challenges sent in this division to qualify.",
+              hint: "Requires 10+ unique challenges sent in this division to qualify.",
             },
             {
               label: "RATING",
               value: stats.rating.toFixed(2),
-              hint: "Mean level of the player's Top 10 highest-rated unique challenges.",
+              hint: "10-slot scorecard average (sum of Top 10 unique challenge levels ÷ 10).",
             },
             {
               label: "POINTS",
@@ -901,9 +939,7 @@ export const PlayerDetails = React.memo(
                       )}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="w-8 h-8 rounded-full bg-blue-600 group-hover:bg-blue-500 text-white flex items-center justify-center shrink-0 transition-colors">
-                          <Play size={13} className="fill-current ml-0.5" />
-                        </span>
+                        <BestVerifiedSendThumb videoUrl={bestVideoSend.videoUrl} />
                         <div className="min-w-0">
                           <div className="text-[9px] font-mono font-black uppercase tracking-widest text-blue-500 leading-none">
                             BEST VERIFIED SEND
@@ -1248,6 +1284,10 @@ export const PlayerDetails = React.memo(
                         {
                           label: "1st Sends",
                           value: String(meta.firstSends || 0),
+                        },
+                        {
+                          label: "Confirm Sends",
+                          value: String(meta.confirmSends || 0),
                         },
                         {
                           label: "Sets",

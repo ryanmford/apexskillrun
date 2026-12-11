@@ -27,6 +27,7 @@ interface ActivityChartProps {
 interface WeekBucket {
   count: number;
   dateStr: string;
+  shortDateStr: string;
   tierCounts: Record<string, number>;
 }
 
@@ -83,12 +84,14 @@ export const ASRWeeklyActivityChart = ({
         const diffWeeks = finalTotalWeeks - 1 - i;
         const wStart = new Date(today);
         wStart.setDate(today.getDate() - today.getDay() - diffWeeks * 7);
+        const shortDateStr = wStart.toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+        });
         return {
           count: 0,
-          dateStr: `week of ${wStart.toLocaleDateString("en-US", {
-            month: "short",
-            day: "numeric",
-          })}`,
+          dateStr: `week of ${shortDateStr}`,
+          shortDateStr,
           tierCounts: {},
         };
       });
@@ -238,8 +241,8 @@ export const ASRWeeklyActivityChart = ({
             : "bg-white border-black/[0.08]",
         )}
       >
-        <div className="flex justify-between items-center">
-          <span className="text-[10px] font-black text-zinc-500 uppercase tracking-widest">
+        <div className="flex justify-between items-center h-5">
+          <span className="text-[10px] font-black text-zinc-500 uppercase tracking-wider">
             52-WEEK ACTIVITY
           </span>
           <div className="w-16 h-3 bg-black/10 dark:bg-white/10 rounded animate-pulse" />
@@ -280,9 +283,9 @@ export const ASRWeeklyActivityChart = ({
           : "bg-white border-black/[0.08]",
       )}
     >
-      <div className="flex flex-wrap justify-between items-center gap-2 min-h-[20px]">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="text-[10px] font-black text-zinc-500 uppercase tracking-widest shrink-0">
+      <div className="flex flex-nowrap justify-between items-center gap-2 h-5 overflow-hidden">
+        <div className="flex items-center gap-1.5 min-w-0 whitespace-nowrap overflow-hidden">
+          <span className="text-[10px] font-black text-zinc-500 uppercase tracking-wider shrink-0">
             52-WEEK ACTIVITY
           </span>
           {activeWeek && (
@@ -295,27 +298,29 @@ export const ASRWeeklyActivityChart = ({
               <span className={currentColors.text}>
                 {activeWeek.count} {activeWeek.count === 1 ? unit : unitPlural}
               </span>
-              <span className="opacity-55"> · {activeWeek.dateStr}</span>
+              <span className="opacity-55"> · {activeWeek.shortDateStr}</span>
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          {activeTierBreakdown.length > 0 ? (
-            <div className="flex items-center gap-1.5">
-              {activeTierBreakdown.map((tm) => (
-                <span
-                  key={tm.id}
-                  className="inline-flex items-center gap-1 text-[10px] font-mono tabular-nums font-black uppercase"
-                  title={`${tm.label}: ${activeWeek!.tierCounts[tm.id]}`}
-                >
-                  <span className={cn("w-1.5 h-1.5 rounded-full", tm.dot)} />
-                  <span className={tm.color}>{activeWeek!.tierCounts[tm.id]}</span>
-                </span>
-              ))}
-            </div>
+        <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+          {activeWeek ? (
+            activeTierBreakdown.length > 0 ? (
+              <div className="flex items-center gap-1">
+                {activeTierBreakdown.map((tm) => (
+                  <span
+                    key={tm.id}
+                    className="inline-flex items-center gap-0.5 text-[10px] font-mono tabular-nums font-black uppercase"
+                    title={`${tm.label}: ${activeWeek.tierCounts[tm.id]}`}
+                  >
+                    <span className={cn("w-1.5 h-1.5 rounded-full shrink-0", tm.dot)} />
+                    <span className={tm.color}>{activeWeek.tierCounts[tm.id]}</span>
+                  </span>
+                ))}
+              </div>
+            ) : null
           ) : (
-            <span className="text-[10px] font-mono tabular-nums text-zinc-500">
+            <span className="text-[10px] font-mono tabular-nums uppercase text-zinc-500">
               {totalRuns} {totalRuns === 1 ? unit : unitPlural}
             </span>
           )}

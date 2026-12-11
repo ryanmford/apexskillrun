@@ -91,13 +91,22 @@ describe("OgImageCache LRU & Byte-Cap Eviction", () => {
 });
 
 describe("Top-10 Rating & Rank Simulator Math", () => {
-  it("simulates multi-send Top-10 rating upgrades, qualification gate, and displaced scores", () => {
-    // 2 sends -> unranked; adding 1 send qualifies
-    const unrankedSim = simulateMultiSendRating([50, 60], [70]);
-    expect(unrankedSim.isQualifiedNow).toBe(false);
-    expect(unrankedSim.isQualifiedAfter).toBe(true);
-    expect(unrankedSim.projectedRating).toBeCloseTo(60, 4);
-    expect(unrankedSim.ratingDelta).toBeCloseTo(5, 4);
+  it("simulates multi-send Pure 10-Slot rating upgrades, 10-challenge qualification gate, and displaced scores", () => {
+    // 2 sends -> unranked; adding 1 send strictly raises 10-slot rating (+7.0) without diluting, still < 10 challenges
+    const preTenSim = simulateMultiSendRating([50, 60], [70]);
+    expect(preTenSim.isQualifiedNow).toBe(false);
+    expect(preTenSim.isQualifiedAfter).toBe(false);
+    expect(preTenSim.currentRating).toBeCloseTo(11.0, 4);
+    expect(preTenSim.projectedRating).toBeCloseTo(18.0, 4);
+    expect(preTenSim.ratingDelta).toBeCloseTo(7.0, 4);
+
+    // 9 sends -> unranked; adding 10th send (even an easier LVL 45) strictly raises rating (+4.5) AND qualifies!
+    const qualifySim = simulateMultiSendRating([90, 85, 80, 75, 70, 65, 60, 55, 50], [45]);
+    expect(qualifySim.isQualifiedNow).toBe(false);
+    expect(qualifySim.isQualifiedAfter).toBe(true);
+    expect(qualifySim.currentRating).toBeCloseTo(63.0, 4);
+    expect(qualifySim.projectedRating).toBeCloseTo(67.5, 4);
+    expect(qualifySim.ratingDelta).toBeCloseTo(4.5, 4);
 
     // Full Top-10: [80, 75, 70, 65, 60, 55, 50, 45, 40, 35] -> avg = 57.5
     const fullTop10 = [80, 75, 70, 65, 60, 55, 50, 45, 40, 35];

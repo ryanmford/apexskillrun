@@ -13,7 +13,7 @@ import {
   Sparkles,
   Video,
 } from "lucide-react";
-import { cn, CONFIG, getSkillTierConfig } from "../../../lib/asr-utils";
+import { appendStoredUtms, cn, CONFIG, getSkillTierConfig } from "../../../lib/asr-utils";
 import {
   formatLocalIsoDate,
   formatLocalYesterdayIsoDate,
@@ -825,7 +825,7 @@ export function SubmitChallengeForm({
               <span>{copiedSkool ? "COPIED" : "COPY DETAILS"}</span>
             </button>
             <a
-              href={CONFIG.LINKS.SKOOL_AUDIT}
+              href={appendStoredUtms(CONFIG.LINKS.SKOOL_AUDIT)}
               target="_blank"
               rel="noopener noreferrer"
               onClick={onCopySkoolPost}

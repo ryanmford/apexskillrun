@@ -712,7 +712,7 @@ export const RegionDetails = React.memo(
                   {
                     label: "PLAYERS",
                     value: allRegionalPlayers.length,
-                    hint: `${rankedRegionalCount} ranked (3+ unique challenges sent) · ${allRegionalPlayers.length - rankedRegionalCount} unranked active in this region.`,
+                    hint: `${rankedRegionalCount} ranked (10+ unique challenges sent) · ${allRegionalPlayers.length - rankedRegionalCount} unranked active in this region.`,
                   },
                   {
                     label: "CHALLENGES",

@@ -19,8 +19,10 @@ import {
   Globe,
 } from "lucide-react";
 import {
+  CHALLENGE_CONFIRM_PLAYERS_REQUIRED,
   cn,
   CONFIG,
+  computeConsensusChallengeLvl,
   formatLocation,
   getCombinedFlags,
   getSkillRating,
@@ -28,8 +30,10 @@ import {
   isPlaceholderPlayer,
   computeRatingUpgradeMetrics,
   copyTextWithFallback,
+  formatIsoCalendarDate,
   parseCalendarDate,
-  resolveVideoPosterUrl,
+  resolveVideoThumbnailUrl,
+  sanitizeFeltLvl,
   scrollToTopSmooth,
   slugify,
   buildApwEntityPath,
@@ -123,7 +127,7 @@ const ChallengeVideoStage = React.memo(
     ariaLabel: string;
     onPlay: () => void;
   }) => {
-    const posterUrl = resolveVideoPosterUrl(videoUrl);
+    const posterUrl = resolveVideoThumbnailUrl(videoUrl, "lg");
     const [failedUrl, setFailedUrl] = useState<string | null>(null);
     const imgFailed = failedUrl === posterUrl;
 
@@ -416,6 +420,7 @@ export const SkillDetails = React.memo(
         country?: string;
         flag?: string;
         date?: string | null;
+        feedOrder?: number;
         videoUrl?: string;
         isInterim?: boolean;
         challenge?: string;
@@ -525,6 +530,20 @@ export const SkillDetails = React.memo(
             return sortDirection === "desc" ? -primary : primary;
           }
 
+          const aOrder = typeof a.feedOrder === "number" ? a.feedOrder : -1;
+          const bOrder = typeof b.feedOrder === "number" ? b.feedOrder : -1;
+          if (aOrder !== bOrder) {
+            const feedCmp = bOrder - aOrder;
+            return sortDirection === "desc" ? -feedCmp : feedCmp;
+          }
+
+          const aRank = typeof a.rank === "number" ? a.rank : Infinity;
+          const bRank = typeof b.rank === "number" ? b.rank : Infinity;
+          if (aRank !== bRank) {
+            const rankCmp = aRank - bRank;
+            return sortDirection === "desc" ? -rankCmp : rankCmp;
+          }
+
           return aName.localeCompare(bName);
         });
         return sorted;
@@ -569,7 +588,41 @@ export const SkillDetails = React.memo(
     const elevInt = hasElev ? Math.round(elevNum) : 0;
 
     const divisionSendCount = sortedRecordsM.length + sortedRecordsF.length;
-    const totalAllTimePlayers = atRecordsM.length + atRecordsF.length;
+    const totalAllTimePlayers = Math.max(
+      atRecordsM.length + atRecordsF.length,
+      Number(meta.totalAllTimeAthletes ?? challenge?.totalAllTimeAthletes ?? 0) || 0,
+    );
+    const isConfirmedChallenge =
+      totalAllTimePlayers >= CHALLENGE_CONFIRM_PLAYERS_REQUIRED ||
+      Boolean(meta.isConfirmed ?? challenge?.isConfirmed);
+
+    const consensusGrade = useMemo(() => {
+      const voteByPlayer = new Map<string, number>();
+      allSkillRuns.forEach((r) => {
+        const playerKey = String(r.pKey || normalizeName(String(r.athlete || "")));
+        if (!playerKey || isPlaceholderPlayer(playerKey)) return;
+        const vote = sanitizeFeltLvl((r as { feltLvl?: unknown }).feltLvl);
+        if (vote !== null) {
+          voteByPlayer.set(playerKey, vote);
+        }
+      });
+      if (voteByPlayer.size > 0) {
+        return computeConsensusChallengeLvl(ratingInt, Array.from(voteByPlayer.values()));
+      }
+      const fallbackVotes = Number(meta.gradeVotesCount ?? challenge?.gradeVotesCount ?? 0) || 0;
+      const fallbackConsensus = sanitizeFeltLvl(meta.consensusLvl ?? challenge?.consensusLvl);
+      return {
+        consensusLvl: fallbackVotes > 0 ? fallbackConsensus : null,
+        gradeVotesCount: fallbackVotes,
+      };
+    }, [
+      allSkillRuns,
+      ratingInt,
+      meta.gradeVotesCount,
+      meta.consensusLvl,
+      challenge?.gradeVotesCount,
+      challenge?.consensusLvl,
+    ]);
 
     const resolvedCoords: [number, number] | null = useMemo(() => {
       if (Array.isArray(meta.parsedCoords) && meta.parsedCoords.length === 2) {
@@ -621,7 +674,10 @@ export const SkillDetails = React.memo(
         .sort((a, b) => {
           const dateA = parseCalendarDate(String(a.date || ""))?.getTime() ?? Infinity;
           const dateB = parseCalendarDate(String(b.date || ""))?.getTime() ?? Infinity;
-          return dateA - dateB;
+          if (dateA !== dateB) return dateA - dateB;
+          const orderA = typeof a.feedOrder === "number" ? a.feedOrder : -1;
+          const orderB = typeof b.feedOrder === "number" ? b.feedOrder : -1;
+          return orderB - orderA;
         });
 
       const firstVidEntry = datedWithVideo[0] || null;
@@ -644,7 +700,7 @@ export const SkillDetails = React.memo(
       if (firstVid && firstVidEntry) {
         const label = hasLegacyUndated ? "EARLIEST VIDEO" : "1ST SEND";
         const athleteLabel = String(firstVidEntry.athlete || "").trim();
-        const dateLabel = firstVidEntry.date ? String(firstVidEntry.date) : "";
+        const dateLabel = formatIsoCalendarDate(firstVidEntry.date);
         sources.push({
           id: "first",
           label,
@@ -656,7 +712,7 @@ export const SkillDetails = React.memo(
       const topMen = menCandidates[0];
       if (topMen?.videoUrl && !sources.some((s) => s.url === topMen.videoUrl)) {
         const athleteLabel = String(topMen.athlete || "").trim();
-        const dateLabel = topMen.date ? String(topMen.date) : "";
+        const dateLabel = formatIsoCalendarDate(topMen.date);
         sources.push({
           id: "men",
           label: "MEN'S",
@@ -668,7 +724,7 @@ export const SkillDetails = React.memo(
       const topWomen = womenCandidates[0];
       if (topWomen?.videoUrl && !sources.some((s) => s.url === topWomen.videoUrl)) {
         const athleteLabel = String(topWomen.athlete || "").trim();
-        const dateLabel = topWomen.date ? String(topWomen.date) : "";
+        const dateLabel = formatIsoCalendarDate(topWomen.date);
         sources.push({
           id: "women",
           label: "WOMEN'S",
@@ -945,6 +1001,20 @@ export const SkillDetails = React.memo(
               : meta.difficulty || "UNRATED",
         },
         {
+          label: "Status",
+          value: isConfirmedChallenge
+            ? "CONFIRMED (2+ PLAYERS)"
+            : `PROVISIONAL (${totalAllTimePlayers}/${CHALLENGE_CONFIRM_PLAYERS_REQUIRED} PLAYERS)`,
+        },
+        ...(consensusGrade.gradeVotesCount > 0 && consensusGrade.consensusLvl !== null
+          ? [
+              {
+                label: "Community Vote",
+                value: `LVL ${consensusGrade.consensusLvl} (${consensusGrade.gradeVotesCount} vote${consensusGrade.gradeVotesCount === 1 ? "" : "s"})`,
+              },
+            ]
+          : []),
+        {
           label: "All-Time Players",
           value: String(totalAllTimePlayers),
         },
@@ -1049,6 +1119,8 @@ export const SkillDetails = React.memo(
       meta.textures,
       meta.dateSet,
       totalAllTimePlayers,
+      isConfirmedChallenge,
+      consensusGrade,
       allSkillRuns.length,
       hasLength,
       lengthInt,
@@ -1349,6 +1421,40 @@ export const SkillDetails = React.memo(
           <ASRPatronPill challenge={meta} theme={theme} isBanner={true} />
         )}
 
+        {!isConfirmedChallenge && !isAwaitingDirectoryDetail && (
+          <div
+            className={cn(
+              "px-4 py-2.5 border-b text-xs flex items-center justify-between gap-2.5",
+              isDark
+                ? "bg-amber-500/10 border-amber-500/25 text-amber-200"
+                : "bg-amber-50 border-amber-500/25 text-amber-900",
+            )}
+          >
+            <div className="min-w-0">
+              <div className="font-display text-[11px] font-black uppercase tracking-wider">
+                PROVISIONAL CHALLENGE · {totalAllTimePlayers}/{CHALLENGE_CONFIRM_PLAYERS_REQUIRED} PLAYERS
+              </div>
+              <div className="text-[11px] opacity-85 truncate">
+                {totalAllTimePlayers === 1
+                  ? `Needs 1 more player to confirm${ratingInt > 0 ? ` LVL ${ratingInt}` : ""}.`
+                  : `Needs ${CHALLENGE_CONFIRM_PLAYERS_REQUIRED} players to confirm${ratingInt > 0 ? ` LVL ${ratingInt}` : ""}.`}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleOpenSubmit}
+              className={cn(
+                "shrink-0 min-h-[44px] px-3 rounded-lg border font-display text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer",
+                isDark
+                  ? "bg-amber-500/20 border-amber-400/40 text-amber-100 hover:bg-amber-500/30"
+                  : "bg-amber-500/15 border-amber-600/35 text-amber-950 hover:bg-amber-500/25",
+              )}
+            >
+              CONFIRM SEND
+            </button>
+          </div>
+        )}
+
         {pinnedStatus && (
           <div
             className={cn(
@@ -1545,7 +1651,7 @@ export const SkillDetails = React.memo(
                         type="button"
                         onClick={() => setLocalReceipts(removeLocalReceipt(receipt.sendId))}
                         aria-label={`Dismiss ${receipt.sendId}`}
-                        className="min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center opacity-70 hover:opacity-100 cursor-pointer shrink-0"
+                        className="min-w-[44px] min-h-[44px] -mr-1.5 rounded-lg flex items-center justify-center opacity-70 hover:opacity-100 cursor-pointer shrink-0"
                       >
                         <X size={14} />
                       </button>

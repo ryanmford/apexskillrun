@@ -21,6 +21,10 @@ import { sortPlayersWithQualificationGate } from "../../components/views/Ranking
 import {
   useSessionQueueStore,
   MAX_SESSION_QUEUE_ITEMS,
+  MAX_CIRCUIT_TITLE_LENGTH,
+  sanitizeCircuitTitle,
+  buildShareableCircuitUrl,
+  parseShareableCircuitParams,
 } from "../../store/useSessionQueueStore";
 import type { ASRDataContext, PlayerProfile, SkillData } from "../../types";
 
@@ -173,24 +177,45 @@ describe("Split-Snapshot Serialization & Lazy Payloads", () => {
     const setsCsv = [
       "Challenge,Rating,Length,Elev,City,Country,Coordinates,Lead Setter,Assistant Setter,All-Time?,2026?,Open?",
       'ALPHA LINE,80,15,2,Boulder,USA,"40.0150, -105.2705",Ryan Ford,Alex Pro,TRUE,TRUE,TRUE',
-      'BETA LINE,60,12,1,Boulder,USA,"40.0150, -105.2705",Ryan Ford,,TRUE,TRUE,FALSE',
-      'GAMMA LINE,40,10,0,Denver,USA,"39.7392, -104.9903",Alex Pro,,TRUE,FALSE,TRUE',
+      'BETA LINE,75,12,1,Boulder,USA,"40.0150, -105.2705",Ryan Ford,,TRUE,TRUE,FALSE',
+      'GAMMA LINE,70,10,0,Denver,USA,"39.7392, -104.9903",Alex Pro,,TRUE,FALSE,TRUE',
+      'LINE 04,65,10,0,Denver,USA,"39.7392, -104.9903",Ryan Ford,,TRUE,TRUE,TRUE',
+      'LINE 05,60,10,0,Denver,USA,"39.7392, -104.9903",Ryan Ford,,TRUE,TRUE,TRUE',
+      'LINE 06,55,10,0,Denver,USA,"39.7392, -104.9903",Alex Pro,,TRUE,TRUE,TRUE',
+      'LINE 07,50,10,0,Denver,USA,"39.7392, -104.9903",Ryan Ford,,TRUE,TRUE,TRUE',
+      'LINE 08,45,10,0,Denver,USA,"39.7392, -104.9903",Alex Pro,,TRUE,TRUE,TRUE',
+      'LINE 09,40,10,0,Denver,USA,"39.7392, -104.9903",Ryan Ford,,TRUE,TRUE,TRUE',
+      'LINE 10,35,10,0,Denver,USA,"39.7392, -104.9903",Alex Pro,,TRUE,TRUE,TRUE',
     ].join("\n");
     const mensCsv = [
       "Athlete,Country,Home Gym,Team,Shoe,Sets",
       "Alice Fast,USA,Apex School of Movement,Apex Squad,Strike MVMNT,0",
       "Bob Runner,USA,Apex School of Movement,Apex Squad,Strike MVMNT,0",
-      "Ryan Ford,USA,Apex School of Movement,Apex Squad,Strike MVMNT,2",
-      "Alex Pro,USA,Apex School of Movement,Apex Squad,Strike MVMNT,2",
+      "Ryan Ford,USA,Apex School of Movement,Apex Squad,Strike MVMNT,6",
+      "Alex Pro,USA,Apex School of Movement,Apex Squad,Strike MVMNT,5",
     ].join("\n");
+    const challengeRows = [
+      ["ALPHA LINE", 80],
+      ["BETA LINE", 75],
+      ["GAMMA LINE", 70],
+      ["LINE 04", 65],
+      ["LINE 05", 60],
+      ["LINE 06", 55],
+      ["LINE 07", 50],
+      ["LINE 08", 45],
+      ["LINE 09", 40],
+      ["LINE 10", 35],
+    ] as const;
     const liveCsv = [
       "Athlete,Gender,Challenge,Result,Date,Video,Filmer",
-      "Alice Fast,M,ALPHA LINE,80,2026-01-01,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
-      "Alice Fast,M,BETA LINE,60,2026-01-02,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
-      "Alice Fast,M,GAMMA LINE,40,2026-01-03,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
-      "Bob Runner,M,ALPHA LINE,80,2026-02-01,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
-      "Bob Runner,M,BETA LINE,60,2026-02-02,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
-      "Bob Runner,M,GAMMA LINE,40,2026-02-03,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
+      ...challengeRows.map(
+        ([c, pts], idx) =>
+          `Alice Fast,M,${c},${pts},2026-01-${String(idx + 1).padStart(2, "0")},https://youtu.be/dQw4w9WgXcQ,Ryan Ford`,
+      ),
+      ...challengeRows.map(
+        ([c, pts], idx) =>
+          `Bob Runner,M,${c},${pts},2026-02-${String(idx + 1).padStart(2, "0")},https://youtu.be/dQw4w9WgXcQ,Ryan Ford`,
+      ),
     ].join("\n");
 
     const computed = computeAllState({
@@ -226,14 +251,15 @@ describe("Split-Snapshot Serialization & Lazy Payloads", () => {
     const hydrated = hydrateSnapshot(parsedWire);
 
     expect(hydrated.cMet["ALPHA LINE"]?.points).toBe(80);
+    expect(hydrated.cMet["ALPHA LINE"]?.isConfirmed).toBe(true);
     expect(hydrated.dnMap["alicefast"]).toBe("Alice Fast");
-    // Exact tiebreaker preserved: Alice Fast sent earlier than Bob Runner -> Rank 1
+    // Exact tiebreaker preserved at 10+ qualified challenges: Alice Fast sent earlier than Bob Runner -> Rank 1
     const hydratedAlice = hydrated.playerList_M_AT.find((p) => p.name === "Alice Fast");
     const hydratedBob = hydrated.playerList_M_AT.find((p) => p.name === "Bob Runner");
     expect(hydratedAlice?.currentRank).toBe(1);
     expect(hydratedBob?.currentRank).toBe(2);
-    expect(hydrated.skillList_AT.length).toBe(3);
-    expect(hydrated.skillList_2026.length).toBe(2);
+    expect(hydrated.skillList_AT.length).toBe(10);
+    expect(hydrated.skillList_2026.length).toBe(9);
     expect(hydrated.teamList_gyms_AT.length).toBe(1);
     expect(hydrated.teamList_teams_AT.length).toBe(1);
     expect(hydrated.settersList.length).toBe(2);
@@ -441,16 +467,16 @@ describe("extractPlayerClearedSkills & Location/Setter Filtering", () => {
   });
 });
 
-describe("Rankings Qualification Gate & Session Queue Route Optimizer", () => {
-  it("preserves the 3+ unique Challenge qualification gate across pts, sends, and firstSends sorts", () => {
+describe("Rankings 10+ Qualification Gate, Shareable URL Circuits & Route Optimizer", () => {
+  it("preserves the 10+ unique Challenge qualification gate across pts, sends, and firstSends sorts", () => {
     const roster: PlayerProfile[] = [
       {
         pKey: "qualA",
         name: "Qual Alpha",
         gender: "M",
-        challenges: 3,
-        sends: 3,
-        pts: 150,
+        challenges: 10,
+        sends: 10,
+        pts: 500,
         rating: 50,
         firstSends: 1,
         currentRank: 2,
@@ -459,9 +485,9 @@ describe("Rankings Qualification Gate & Session Queue Route Optimizer", () => {
         pKey: "qualB",
         name: "Qual Beta",
         gender: "M",
-        challenges: 4,
-        sends: 4,
-        pts: 150,
+        challenges: 12,
+        sends: 12,
+        pts: 500,
         rating: 60,
         firstSends: 0,
         currentRank: 1,
@@ -470,9 +496,9 @@ describe("Rankings Qualification Gate & Session Queue Route Optimizer", () => {
         pKey: "qualC",
         name: "Qual Gamma",
         gender: "M",
-        challenges: 3,
-        sends: 3,
-        pts: 120,
+        challenges: 10,
+        sends: 10,
+        pts: 400,
         rating: 40,
         firstSends: 2,
         currentRank: 3,
@@ -480,7 +506,7 @@ describe("Rankings Qualification Gate & Session Queue Route Optimizer", () => {
       {
         id: "divider-unranked",
         pKey: "__divider__",
-        name: "SEND 3+ CHALLENGES TO GET RANKED",
+        name: "SEND 10+ CHALLENGES TO GET RANKED",
         gender: "M",
         isDivider: true,
         pts: 0,
@@ -489,13 +515,13 @@ describe("Rankings Qualification Gate & Session Queue Route Optimizer", () => {
       },
       {
         pKey: "unrankedHighPts",
-        name: "UnrankedTwoApex",
+        name: "UnrankedNineApex",
         gender: "M",
-        challenges: 2,
-        sends: 2,
-        pts: 190, // Higher raw pts than all qualified players, yet < 3 challenges!
-        rating: 95,
-        firstSends: 2,
+        challenges: 9,
+        sends: 9,
+        pts: 855, // Higher raw pts & rating than all qualified players, yet 9 < 10 challenges!
+        rating: 85.5,
+        firstSends: 4,
         currentRank: "UR",
       },
       {
@@ -505,7 +531,7 @@ describe("Rankings Qualification Gate & Session Queue Route Optimizer", () => {
         challenges: 1,
         sends: 1,
         pts: 80,
-        rating: 80,
+        rating: 8.0,
         firstSends: 0,
         currentRank: "UR",
       },
@@ -522,7 +548,7 @@ describe("Rankings Qualification Gate & Session Queue Route Optimizer", () => {
       ["qualC", 3],
     ]);
 
-    // Unranked (< 3 challenges) players stay below the divider sorted by pts with currentRank: "UR"
+    // Unranked (< 10 challenges) players stay below the divider sorted by pts with currentRank: "UR"
     expect(byPts.slice(divIdx + 1).map((p) => [p.pKey, p.currentRank])).toEqual([
       ["unrankedHighPts", "UR"],
       ["unrankedOne", "UR"],
@@ -551,7 +577,7 @@ describe("Rankings Qualification Gate & Session Queue Route Optimizer", () => {
       { ...roster[0], currentRank: 14 }, // global #14, rating 50
       { ...roster[2], currentRank: 29 }, // global #29, rating 40
       roster[3], // divider
-      roster[4], // UR (< 3 challenges)
+      roster[4], // UR (< 10 challenges)
     ];
     const reRankedCountry = sortPlayersWithQualificationGate(
       countrySubset,
@@ -591,6 +617,73 @@ describe("Rankings Qualification Gate & Session Queue Route Optimizer", () => {
     expect(useSessionQueueStore.getState().toggleChallenge("SPOT 1")).toBe(false);
     expect(useSessionQueueStore.getState().queuedNames).toHaveLength(MAX_SESSION_QUEUE_ITEMS - 1);
     expect(useSessionQueueStore.getState().lastCapRejectedAt).toBe(0);
+
+    useSessionQueueStore.getState().clearQueue();
+  });
+
+  it("builds, sanitizes, parses, and reorders Shareable URL Circuits (?circuit=&title= and legacy ?session=)", () => {
+    useSessionQueueStore.getState().clearQueue();
+
+    // Title sanitization strips control characters, collapses whitespace, and caps at 48 chars
+    expect(sanitizeCircuitTitle("  Boulder\n\tTech   Circuit  ")).toBe("Boulder Tech Circuit");
+    const overlong = "A".repeat(80);
+    expect(sanitizeCircuitTitle(overlong)).toHaveLength(MAX_CIRCUIT_TITLE_LENGTH);
+
+    // Build & round-trip shareable ?circuit= URL with custom title
+    const shareUrl = buildShareableCircuitUrl("https://apexskillrun.com", [
+      "BOULDER WALL",
+      "ÉVRY 1",
+      "DENVER RAIL",
+    ], "Boulder Warmup");
+    expect(shareUrl).toBe(
+      "https://apexskillrun.com/challenges?circuit=boulder-wall,evry-1,denver-rail&title=Boulder%20Warmup",
+    );
+
+    const parsedCircuit = parseShareableCircuitParams(
+      new URL(shareUrl).searchParams,
+    );
+    expect(parsedCircuit).toEqual({
+      tokens: ["boulder-wall", "evry-1", "denver-rail"],
+      title: "Boulder Warmup",
+      isExplicitCircuit: true,
+    });
+
+    // Backwards compatibility with legacy ?session= links (isExplicitCircuit: false)
+    const legacyParams = new URLSearchParams("session=boulder-wall,denver-rail");
+    expect(parseShareableCircuitParams(legacyParams)).toEqual({
+      tokens: ["boulder-wall", "denver-rail"],
+      title: "",
+      isExplicitCircuit: false,
+    });
+
+    // Hydration via loadCircuit + manual ↑/↓ stop reordering + automatic circuitOnlyFilter reset on empty queue
+    useSessionQueueStore
+      .getState()
+      .loadCircuit(["BOULDER WALL", "DENVER RAIL", "LONDON GAP"], "Euro-US Tour", true);
+    expect(useSessionQueueStore.getState().queuedNames).toEqual([
+      "BOULDER WALL",
+      "DENVER RAIL",
+      "LONDON GAP",
+    ]);
+    expect(useSessionQueueStore.getState().circuitTitle).toBe("Euro-US Tour");
+    expect(useSessionQueueStore.getState().circuitOnlyFilter).toBe(true);
+
+    // Move LONDON GAP up 1 stop, and guard out-of-bounds moves cleanly
+    useSessionQueueStore.getState().moveChallenge("LONDON GAP", -1);
+    expect(useSessionQueueStore.getState().queuedNames).toEqual([
+      "BOULDER WALL",
+      "LONDON GAP",
+      "DENVER RAIL",
+    ]);
+    useSessionQueueStore.getState().moveChallenge("BOULDER WALL", -1);
+    expect(useSessionQueueStore.getState().queuedNames[0]).toBe("BOULDER WALL");
+
+    // Removing all items automatically resets circuitOnlyFilter to false so user never stares at an empty map
+    useSessionQueueStore.getState().removeChallenge("BOULDER WALL");
+    useSessionQueueStore.getState().removeChallenge("LONDON GAP");
+    useSessionQueueStore.getState().removeChallenge("DENVER RAIL");
+    expect(useSessionQueueStore.getState().queuedNames).toEqual([]);
+    expect(useSessionQueueStore.getState().circuitOnlyFilter).toBe(false);
 
     useSessionQueueStore.getState().clearQueue();
   });
@@ -639,7 +732,7 @@ describe("Rankings Qualification Gate & Session Queue Route Optimizer", () => {
     ]);
     expect(urlNoOrigin!).not.toContain("origin=");
     expect(urlNoOrigin!).toContain("waypoints=40.017600%2C-105.279700");
-    expect(urlNoOrigin!).toContain("destination=40.007600%2C-105.265900");
+    expect(urlNoOrigin!).toContain("destination=40.007600%2C-104.990300".replace("-104.990300", "-105.265900"));
     expect(buildMultiStopWalkingUrl(null, [null, undefined])).toBeNull();
 
     // GPS-free multi-start optimizer: if middle stop ("CU CAMPUS") is listed first between two endpoints

@@ -65,6 +65,7 @@ export const ASRModalShell = ({
     allowGlobalSearch,
     enableBackClose: true,
     preventDismiss,
+    onPreventedDismiss: onBlockedDismiss,
   });
 
   if (!isOpen) return null;

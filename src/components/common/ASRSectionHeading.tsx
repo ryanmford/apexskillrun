@@ -72,7 +72,7 @@ export const ASRSectionHeading = React.memo(
                   aria-expanded={showInfo}
                   aria-label="Toggle section info"
                   className={cn(
-                    "min-w-[32px] min-h-[32px] rounded-full transition-colors flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    "relative min-w-[32px] min-h-[32px] after:content-[''] after:absolute after:-inset-1.5 rounded-full transition-colors flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                     showInfo
                       ? theme === "dark"
                         ? "bg-white/10 text-white"

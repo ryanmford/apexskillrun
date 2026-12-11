@@ -9,7 +9,7 @@ import {
   Plus,
 } from "lucide-react";
 import { ThemeContext } from "../../theme-context";
-import { CONFIG, trackEvent, cn } from "../../lib/asr-utils";
+import { appendStoredUtms, CONFIG, trackEvent, cn } from "../../lib/asr-utils";
 import { useAppStore } from "../../store/useAppStore";
 import { ASRModalShell } from "./ASRModalShell";
 
@@ -34,6 +34,8 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
     }
   }, [isOpen]);
 
+  const skoolHref = appendStoredUtms(CONFIG.SKOOL_LINK);
+
   const steps = useMemo(
     () => [
       {
@@ -50,13 +52,13 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
             Use the ASR map to locate a challenge near you. Read the textures
             and interfaces. Join{" "}
             <a
-              href={CONFIG.SKOOL_LINK}
+              href={skoolHref}
               target="_blank"
               rel="noopener noreferrer"
               className="underline text-inherit hover:text-blue-500 transition-colors"
               onClick={() =>
                 trackEvent("outbound_click", {
-                  link_url: CONFIG.SKOOL_LINK,
+                  link_url: skoolHref,
                   link_type: "onboarding_skool",
                 })
               }
@@ -76,13 +78,13 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
             Pass or fail. You versus the challenge. Complete it cleanly on raw,
             uncut video (4K, 24–60fps preferred) or it doesn&apos;t count. Check{" "}
             <a
-              href={CONFIG.SKOOL_LINK}
+              href={skoolHref}
               target="_blank"
               rel="noopener noreferrer"
               className="underline text-inherit hover:text-blue-500 transition-colors"
               onClick={() =>
                 trackEvent("outbound_click", {
-                  link_url: CONFIG.SKOOL_LINK,
+                  link_url: skoolHref,
                   link_type: "onboarding_skool",
                 })
               }
@@ -103,20 +105,20 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
             app. Upload your clip or paste a YouTube, Instagram, Vimeo, or
             Drive link. Join{" "}
             <a
-              href={CONFIG.SKOOL_LINK}
+              href={skoolHref}
               target="_blank"
               rel="noopener noreferrer"
               className="underline text-inherit hover:text-blue-500 transition-colors"
               onClick={() =>
                 trackEvent("outbound_click", {
-                  link_url: CONFIG.SKOOL_LINK,
+                  link_url: skoolHref,
                   link_type: "onboarding_skool",
                 })
               }
             >
               Apex Skool
             </a>{" "}
-            for community discussion. Send 3+ unique challenges to earn your
+            for community discussion. Send 10+ unique challenges to earn your
             official global rank.
           </>
         ),
@@ -124,7 +126,7 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
         action: "SUBMIT A SEND",
       },
     ],
-    [],
+    [skoolHref],
   );
 
   const isDark = theme === "dark";
@@ -301,7 +303,7 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
             onClose();
           }}
           className={cn(
-            "self-center min-h-[36px] px-3 text-[10px] font-black uppercase tracking-[0.25em] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-md",
+            "self-center min-h-[44px] px-4 text-[10px] font-black uppercase tracking-[0.25em] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg",
             isDark
               ? "text-zinc-500 hover:text-zinc-200"
               : "text-zinc-500 hover:text-zinc-900",

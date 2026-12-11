@@ -3,10 +3,21 @@ import path from "path";
 import { describe, it, expect } from "vitest";
 import {
   CONFIG,
+  CHALLENGE_CONFIRM_PLAYERS_REQUIRED,
+  QUALIFICATION_CHALLENGES_REQUIRED,
+  RATING_SCORECARD_SLOTS,
+  UNRANKED_DIVIDER_LABEL,
+  computeConsensusChallengeLvl,
+  computePlayerRatingFromScores,
   computeRatingUpgradeMetrics,
+  sanitizeFeltLvl,
   resolveVideoEmbed,
   resolveVideoPosterUrl,
+  resolveVideoThumbnailUrl,
   extractYouTubeId,
+  extractGoogleDriveFileId,
+  extractInstagramShortcode,
+  isInstagramUrl,
   shouldBypassVideoIframe,
   buildTimestampedVideoUrl,
   isSafeHttpUrl,
@@ -24,6 +35,7 @@ import {
   createSlug,
   normalizeName,
   parseCalendarDate,
+  formatIsoCalendarDate,
   normalizeSocialUrl,
   pruneOrphanedDividers,
   matchesPlayerIdentity,
@@ -45,15 +57,20 @@ import {
   resolveProtectedFirstSender,
 } from "../asr-story-card";
 
-describe("ASR Scoring, Rating & Upgrade Threshold Math", () => {
-  it("computes Top-10 rating mean and upgrade threshold when player has < 10 challenges", () => {
+describe("ASR Scoring, Pure 10-Slot Scorecard, 10+ Qualification & Repeater Consensus Math", () => {
+  it("computes Pure 10-Slot Scorecard rating and guarantees strict monotonicity when player has < 10 challenges", () => {
+    expect(RATING_SCORECARD_SLOTS).toBe(10);
+    expect(computePlayerRatingFromScores([60, 50, 40])).toBeCloseTo(15.0, 4);
+
     const metrics = computeRatingUpgradeMetrics([60, 50, 40]);
-    expect(metrics.currentRating).toBeCloseTo(50, 4);
+    expect(metrics.currentRating).toBeCloseTo(15.0, 4);
     expect(metrics.slotsRemainingInTop10).toBe(7);
     expect(metrics.lowestTop10Score).toBe(0);
-    expect(metrics.minLvlToRaiseRating).toBe(51);
-    expect(metrics.simulateNewSendDelta(70)).toBeCloseTo(5, 4); // (60+50+40+70)/4 = 55 => +5
-    expect(metrics.simulateNewSendDelta(40)).toBeLessThan(0);
+    // Any challenge LVL 1-100 fills an empty 0-pt slot and strictly increases Rating
+    expect(metrics.minLvlToRaiseRating).toBe(1);
+    expect(metrics.simulateNewSendDelta(70)).toBeCloseTo(7.0, 4); // (60+50+40+70)/10 = 22.0 => +7.0
+    expect(metrics.simulateNewSendDelta(20)).toBeCloseTo(2.0, 4); // Sending an easier challenge NEVER lowers rating!
+    expect(metrics.simulateNewSendDelta(1)).toBeCloseTo(0.1, 4);
   });
 
   it("computes Top-10 replacement threshold when player has >= 10 challenges", () => {
@@ -66,14 +83,70 @@ describe("ASR Scoring, Rating & Upgrade Threshold Math", () => {
     expect(metrics.minLvlToRaiseRating).toBe(46);
     // Replacing 45 with 55 adds +10 across 10 slots = +1.00 Rating
     expect(metrics.simulateNewSendDelta(55)).toBeCloseTo(1.0, 4);
-    // Sending a 40 does not enter Top 10
+    // Sending a 40 does not enter Top 10 (delta = 0, never negative)
     expect(metrics.simulateNewSendDelta(40)).toBe(0);
   });
 
-  it("enforces 3-challenge qualification gate", () => {
+  it("enforces 10-challenge qualification gate and 2-player confirmation threshold", () => {
+    expect(QUALIFICATION_CHALLENGES_REQUIRED).toBe(10);
+    expect(CHALLENGE_CONFIRM_PLAYERS_REQUIRED).toBe(2);
+    expect(UNRANKED_DIVIDER_LABEL).toBe("SEND 10+ CHALLENGES TO GET RANKED");
     expect(isQualifiedAthlete({ challenges: 2 })).toBe(false);
-    expect(isQualifiedAthlete({ challenges: 3 })).toBe(true);
-    expect(isQualifiedAthlete({ challenges: 12 })).toBe(true);
+    expect(isQualifiedAthlete({ challenges: 9 })).toBe(false);
+    expect(isQualifiedAthlete({ challenges: 10 })).toBe(true);
+    expect(isQualifiedAthlete({ challenges: 14 })).toBe(true);
+
+    // Unranked Player Story Card summary & canvas copy reflect 10+ qualification gate
+    const urStory = buildPlayerStoryCardSummary({
+      name: "Grassroots Rookie",
+      slug: "grassroots-rookie",
+      division: "all-time",
+      rank: "UR",
+      rating: 42.5,
+      pts: 425,
+      sends: 9,
+      challenges: 9,
+      firstSends: 0,
+      tierCounts: { apex: 0, hard: 2, solid: 7, core: 0, entry: 0 },
+    });
+    expect(urStory.badge).toBe("UNRANKED");
+    expect(urStory.heroSecondaryValue).toBe("UR");
+    const storySource = fs.readFileSync(
+      path.join(process.cwd(), "src", "lib", "asr-story-card.ts"),
+      "utf-8",
+    );
+    expect(storySource).toContain("10+ TO QUALIFY");
+  });
+
+  it("sanitizes repeater feltLvl votes strictly to 1..100 and computes ±15 clamped Bayesian consensus", () => {
+    expect(sanitizeFeltLvl(65)).toBe(65);
+    expect(sanitizeFeltLvl("72")).toBe(72);
+    expect(sanitizeFeltLvl("72.6")).toBe(73);
+    expect(sanitizeFeltLvl(0)).toBeNull();
+    expect(sanitizeFeltLvl(101)).toBeNull();
+    expect(sanitizeFeltLvl(-5)).toBeNull();
+    expect(sanitizeFeltLvl("")).toBeNull();
+    expect(sanitizeFeltLvl(null)).toBeNull();
+
+    // No valid votes -> null consensusLvl
+    expect(computeConsensusChallengeLvl(60, [])).toEqual({
+      consensusLvl: null,
+      gradeVotesCount: 0,
+    });
+
+    // Extreme brigading votes (LVL 1 and LVL 100 on a LVL 60 challenge) are clamped to [45, 75]
+    // Prior weight = 2 * 60 = 120; clamped votes = 45 + 75 = 120 -> (120 + 120) / 4 = 60
+    expect(computeConsensusChallengeLvl(60, [1, 100])).toEqual({
+      consensusLvl: 60,
+      gradeVotesCount: 2,
+    });
+
+    // Consistent +6 repeater consensus: 4 players vote 66 on a LVL 60 challenge
+    // (2*60 + 4*66) / 6 = (120 + 264) / 6 = 64
+    expect(computeConsensusChallengeLvl(60, [66, 66, 66, 66])).toEqual({
+      consensusLvl: 64,
+      gradeVotesCount: 4,
+    });
   });
 
   it("maps 5-tier Challenge LVL scale accurately at exact boundaries", () => {
@@ -111,10 +184,18 @@ describe("ASR Scoring, Rating & Upgrade Threshold Math", () => {
 describe("ASR End-to-End Pipeline (computeAllState)", () => {
   const setsCsv = [
     "Challenge,Rating,Length,Elev,City,Country,Coordinates,Lead Setter,Assistant Setter,All-Time?,2026?,Open?",
-    'ALPHA LINE,80,15,2,Boulder,USA,"40.0150, -105.2705",Ryan Ford,Alex Pro,TRUE,TRUE,TRUE',
-    'BETA LINE,60,12,1,Boulder,USA,"40.0150, -105.2705",Ryan Ford,,TRUE,TRUE,TRUE',
-    'GAMMA LINE,40,10,0,Denver,USA,"39.7392, -104.9903",Alex Pro,,TRUE,TRUE,TRUE',
+    'LINE 01,80,15,2,Boulder,USA,"40.0150, -105.2705",Ryan Ford,Alex Pro,TRUE,TRUE,TRUE',
+    'LINE 02,75,14,1,Boulder,USA,"40.0150, -105.2705",Ryan Ford,,TRUE,TRUE,TRUE',
+    'LINE 03,70,12,1,Boulder,USA,"40.0150, -105.2705",Ryan Ford,,TRUE,TRUE,TRUE',
+    'LINE 04,65,11,0,Boulder,USA,"40.0150, -105.2705",Ryan Ford,,TRUE,TRUE,TRUE',
+    'LINE 05,60,10,0,Denver,USA,"39.7392, -104.9903",Alex Pro,,TRUE,TRUE,TRUE',
+    'LINE 06,55,10,0,Denver,USA,"39.7392, -104.9903",Alex Pro,,TRUE,TRUE,TRUE',
+    'LINE 07,50,10,0,Denver,USA,"39.7392, -104.9903",Alex Pro,,TRUE,TRUE,TRUE',
+    'LINE 08,45,10,0,Denver,USA,"39.7392, -104.9903",Alex Pro,,TRUE,TRUE,TRUE',
+    'LINE 09,40,10,0,Denver,USA,"39.7392, -104.9903",Alex Pro,,TRUE,TRUE,TRUE',
+    'LINE 10 SOLO,35,10,0,Denver,USA,"39.7392, -104.9903",Alex Pro,,TRUE,TRUE,TRUE',
     'DELTA LINE,90,20,3,London,UK,"51.5072, -0.1276",Ryan Ford,,TRUE,TRUE,TRUE',
+    'SOLO PROVISIONAL,85,16,2,Paris,France,"48.8566, 2.3522",Ryan Ford,,TRUE,TRUE,TRUE',
   ].join("\n");
 
   const mensCsv = [
@@ -125,23 +206,39 @@ describe("ASR End-to-End Pipeline (computeAllState)", () => {
   ].join("\n");
 
   const liveCsv = [
-    "Athlete,Gender,Challenge,Result,Date,Video,Filmer",
-    // Alice Fast: 3 challenges (80, 60, 40) -> Rating 60.00, Pts 180, earlier latestRunDate
-    "Alice Fast,M,ALPHA LINE,80,2026-01-01,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
-    "Alice Fast,M,BETA LINE,60,2026-01-02,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
-    "Alice Fast,M,GAMMA LINE,40,2026-01-03,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
-    // Bob Runner: exact same 3 challenges (80, 60, 40) + DELTA LINE (90)
-    "Bob Runner,M,ALPHA LINE,80,2026-02-01,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
-    "Bob Runner,M,BETA LINE,60,2026-02-02,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
-    "Bob Runner,M,GAMMA LINE,40,2026-02-03,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
-    // Carl Rookie: only 2 challenges (90, 80) -> Unranked (UR)
-    "Carl Rookie,M,DELTA LINE,90,,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
-    "Carl Rookie,M,ALPHA LINE,80,2026-02-10,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
-    // Later dated send on DELTA LINE must NOT claim 1st Send because Carl Rookie has an undated legacy send
-    "Bob Runner,M,DELTA LINE,90,2026-03-01,https://youtu.be/dQw4w9WgXcQ,Ryan Ford",
+    "Athlete,Gender,Challenge,Result,Date,Video,Filmer,Felt LVL",
+    // Alice Fast: 10 challenges (LINE 01..LINE 10 SOLO: 80..35, sum=575) -> Rating 57.50 -> Qualified (#2)
+    "Alice Fast,M,LINE 01,80,2026-01-01,https://youtu.be/dQw4w9WgXcQ,Ryan Ford,84",
+    // Duplicate send by Alice on LINE 01 with a different Felt LVL must deduplicate to 1 vote per unique player!
+    "Alice Fast,M,LINE 01,80,2026-01-15,https://youtu.be/dQw4w9WgXcQ,Ryan Ford,86",
+    "Alice Fast,M,LINE 02,75,2026-01-02,https://youtu.be/dQw4w9WgXcQ,Ryan Ford,",
+    "Alice Fast,M,LINE 03,70,2026-01-03,https://youtu.be/dQw4w9WgXcQ,Ryan Ford,",
+    "Alice Fast,M,LINE 04,65,2026-01-04,https://youtu.be/dQw4w9WgXcQ,Ryan Ford,",
+    "Alice Fast,M,LINE 05,60,2026-01-05,https://youtu.be/dQw4w9WgXcQ,Ryan Ford,",
+    "Alice Fast,M,LINE 06,55,2026-01-06,https://youtu.be/dQw4w9WgXcQ,Ryan Ford,",
+    "Alice Fast,M,LINE 07,50,2026-01-07,https://youtu.be/dQw4w9WgXcQ,Ryan Ford,",
+    "Alice Fast,M,LINE 08,45,2026-01-08,https://youtu.be/dQw4w9WgXcQ,Ryan Ford,",
+    "Alice Fast,M,LINE 09,40,2026-01-09,https://youtu.be/dQw4w9WgXcQ,Ryan Ford,",
+    "Alice Fast,M,LINE 10 SOLO,35,2026-01-10,https://youtu.be/dQw4w9WgXcQ,Ryan Ford,",
+    // Bob Runner: 11 challenges (LINE 01..LINE 09 + DELTA LINE 90 + SOLO PROVISIONAL 85; Top-10 = 90,85,80,75,70,65,60,55,50,45 = 675 -> Rating 67.50 -> Rank #1)
+    "Bob Runner,M,LINE 01,80,2026-02-01,https://youtu.be/dQw4w9WgXcQ,Ryan Ford,86",
+    "Bob Runner,M,LINE 02,75,2026-02-02,https://youtu.be/dQw4w9WgXcQ,Ryan Ford,",
+    "Bob Runner,M,LINE 03,70,2026-02-03,https://youtu.be/dQw4w9WgXcQ,Ryan Ford,",
+    "Bob Runner,M,LINE 04,65,2026-02-04,https://youtu.be/dQw4w9WgXcQ,Ryan Ford,",
+    "Bob Runner,M,LINE 05,60,2026-02-05,https://youtu.be/dQw4w9WgXcQ,Ryan Ford,",
+    "Bob Runner,M,LINE 06,55,2026-02-06,https://youtu.be/dQw4w9WgXcQ,Ryan Ford,",
+    "Bob Runner,M,LINE 07,50,2026-02-07,https://youtu.be/dQw4w9WgXcQ,Ryan Ford,",
+    "Bob Runner,M,LINE 08,45,2026-02-08,https://youtu.be/dQw4w9WgXcQ,Ryan Ford,",
+    "Bob Runner,M,LINE 09,40,2026-02-09,https://youtu.be/dQw4w9WgXcQ,Ryan Ford,",
+    "Bob Runner,M,SOLO PROVISIONAL,85,2026-02-10,https://youtu.be/dQw4w9WgXcQ,Ryan Ford,",
+    // Carl Rookie: only 2 challenges (DELTA LINE undated + LINE 01) -> < 10 challenges -> Unranked (UR)
+    "Carl Rookie,M,DELTA LINE,90,,https://youtu.be/dQw4w9WgXcQ,Ryan Ford,",
+    "Carl Rookie,M,LINE 01,80,2026-02-15,https://youtu.be/dQw4w9WgXcQ,Ryan Ford,86",
+    // Later dated send on DELTA LINE must NOT claim 1st Send OR Confirm Send because Carl Rookie has an undated legacy send
+    "Bob Runner,M,DELTA LINE,90,2026-03-01,https://youtu.be/dQw4w9WgXcQ,Ryan Ford,",
   ].join("\n");
 
-  it("computes tiebreakers, qualification gate, legacy 1st-send protection, and footwear team exclusion", () => {
+  it("computes 10-slot ratings, 10+ qualification gate, 2-player confirmation, confirmSends, deduplicated feltLvl consensus, and footwear exclusion", () => {
     const state = computeAllState({
       rM: mensCsv,
       rF: "",
@@ -155,6 +252,9 @@ describe("ASR End-to-End Pipeline (computeAllState)", () => {
       (typeof state.playerList_M_AT)[number],
       { isDivider: boolean }
     >;
+    const divider = state.playerList_M_AT.find((p) => "isDivider" in p && p.isDivider);
+    expect(divider?.name).toBe("SEND 10+ CHALLENGES TO GET RANKED");
+
     const mensList = state.playerList_M_AT.filter(
       (p): p is RankedPlayerEntry => !("isDivider" in p),
     );
@@ -166,19 +266,42 @@ describe("ASR End-to-End Pipeline (computeAllState)", () => {
     expect(alice).toBeDefined();
     expect(carl).toBeDefined();
 
-    // Bob has 4 challenges (90, 80, 60, 40) -> Rating 67.50 -> Rank 1
+    // Bob has 11 challenges (Top 10: 90,85,80,75,70,65,60,55,50,45) -> Rating 67.50 -> Rank 1
     expect(bob!.currentRank).toBe(1);
     expect(bob!.rating).toBeCloseTo(67.5, 2);
-    // Alice has 3 challenges (80, 60, 40) -> Rating 60.00 -> Rank 2
+    // Alice has 10 challenges (80..35) -> Rating 57.50 -> Rank 2
     expect(alice!.currentRank).toBe(2);
-    expect(alice!.rating).toBeCloseTo(60, 2);
-    // Carl has only 2 challenges -> Unranked
+    expect(alice!.rating).toBeCloseTo(57.5, 2);
+    // Carl has only 2 challenges (< 10) -> Pure 10-Slot Rating = (90 + 80) / 10 = 17.00, Rank "UR"
     expect(carl!.currentRank).toBe("UR");
+    expect(carl!.rating).toBeCloseTo(17.0, 2);
 
-    // First-send protection: Bob sent DELTA LINE on 2026-03-01, but Carl has an undated legacy send on DELTA LINE
-    // so Bob should have 0 first sends (Alice has 3 on ALPHA, BETA, GAMMA).
-    expect(alice!.firstSends).toBe(3);
-    expect(bob!.firstSends).toBe(0);
+    // First-send & Confirm-send attribution + legacy undated protection:
+    // Alice opened LINE 01..LINE 10 SOLO (10 firstSends).
+    // Bob opened SOLO PROVISIONAL (1 firstSend), NOT DELTA LINE (blocked by Carl's undated legacy send).
+    // Bob was the 2nd dated sender confirming Alice's LINE 01..LINE 09 (9 confirmSends), NOT DELTA LINE (blocked by undated legacy send).
+    expect(alice!.firstSends).toBe(10);
+    expect(alice!.confirmSends).toBe(0);
+    expect(bob!.firstSends).toBe(1);
+    expect(bob!.confirmSends).toBe(9);
+    expect(carl!.confirmSends).toBe(0);
+
+    // 2-Player Challenge Confirmation (`CHALLENGE_CONFIRM_PLAYERS_REQUIRED = 2`):
+    // LINE 01 has 3 unique senders -> isConfirmed = true
+    // DELTA LINE has 2 unique senders (Carl + Bob) -> isConfirmed = true
+    // LINE 10 SOLO (only Alice) and SOLO PROVISIONAL (only Bob) have 1 sender -> isConfirmed = false
+    expect(state.cMet["LINE 01"]?.isConfirmed).toBe(true);
+    expect(state.cMet["DELTA LINE"]?.isConfirmed).toBe(true);
+    expect(state.cMet["LINE 10 SOLO"]?.isConfirmed).toBe(false);
+    expect(state.cMet["SOLO PROVISIONAL"]?.isConfirmed).toBe(false);
+
+    // Repeater feltLvl consensus on LINE 01 (official LVL 80):
+    // Alice sent twice (84, then 86 -> deduplicated to latest 86), Bob voted 86, Carl voted 86 -> 3 unique player votes of 86
+    // Bayesian consensus: (2*80 + 3*86) / 5 = (160 + 258) / 5 = 83.6 -> LVL 84
+    expect(state.cMet["LINE 01"]?.gradeVotesCount).toBe(3);
+    expect(state.cMet["LINE 01"]?.consensusLvl).toBe(84);
+    expect(state.cMet["LINE 02"]?.gradeVotesCount).toBe(0);
+    expect(state.cMet["LINE 02"]?.consensusLvl).toBeNull();
 
     // Footwear exclusion: "Vans" and "Strike MVMNT" must not appear in Teams leaderboard
     const teamNames = (state.teamsAggregated.teams.allTime || []).map((t) =>
@@ -191,8 +314,8 @@ describe("ASR End-to-End Pipeline (computeAllState)", () => {
     // Precomputed cities/countries survive directory snapshot stripping (empty atPerfs)
     expect(alice!.cities).toBe(2); // Boulder, Denver
     expect(alice!.countries).toBe(1); // USA
-    expect(bob!.cities).toBe(3); // Boulder, Denver, London
-    expect(bob!.countries).toBe(2); // USA, UK
+    expect(bob!.cities).toBe(4); // Boulder, Denver, London, Paris
+    expect(bob!.countries).toBe(3); // USA, UK, France
 
     const wofDirectory = calculateWofStats(
       state.data,
@@ -203,9 +326,75 @@ describe("ASR End-to-End Pipeline (computeAllState)", () => {
       state.cMet,
     );
     expect(wofDirectory?.topStats.cities[0]?.name).toBe("Bob Runner");
-    expect(wofDirectory?.topStats.cities[0]?.cities).toBe(3);
+    expect(wofDirectory?.topStats.cities[0]?.cities).toBe(4);
     expect(wofDirectory?.topStats.countries[0]?.name).toBe("Bob Runner");
-    expect(wofDirectory?.topStats.countries[0]?.countries).toBe(2);
+    expect(wofDirectory?.topStats.countries[0]?.countries).toBe(3);
+    // Carl Rookie (< 10 challenges) is excluded from HOF player leaderboards
+    expect(wofDirectory?.topStats.cities.some((p) => p.name === "Carl Rookie")).toBe(false);
+  });
+
+  it("orders same-day LIVE FEED sends sequentially by sheet log insertion order (no same-day ties) and strips ISO T00:00:00.000Z suffixes", () => {
+    const goldenSetsCsv = [
+      "Challenge,Rating,Length,Elev,City,Country,Coordinates,Lead Setter,Assistant Setter,All-Time?,2026?,Open?",
+      'GOLDEN 4,80,,,Golden,USA,"39.7555, -105.2211",Joey Jepsen,,TRUE,TRUE,TRUE',
+    ].join("\n");
+
+    const goldenMensCsv = [
+      "Athlete,Country,Flag",
+      "Joey Jepsen,USA,🇺🇸",
+      "Cosmo Palmer,Jamaica,🇯🇲",
+    ].join("\n");
+
+    // LIVE FEED inserts newest rows at the top (row 0 = Cosmo's follow-up send, row 1 = Joey's earlier opening send)
+    const goldenLiveCsv = [
+      "Date,Challenge,Player,✅,Gender,Video",
+      "2026-11-16,GOLDEN 4,Cosmo Palmer,✅,M,https://www.instagram.com/p/Df0ouDbPsb9/",
+      "2026-11-16,GOLDEN 4,Joey Jepsen,✅,M,https://youtube.com/shorts/aX-OSmkBz8E",
+    ].join("\n");
+
+    const state = computeAllState({
+      rM: goldenMensCsv,
+      rF: "",
+      rLive: goldenLiveCsv,
+      rSet: goldenSetsCsv,
+      hasTotalError: false,
+      hasPartialError: false,
+    });
+
+    const records = state.skillRecords_M_AT["GOLDEN 4"];
+    expect(records).toHaveLength(2);
+    expect(records[0].pKey).toBe("joeyjepsen");
+    expect(records[0].rank).toBe(1);
+    expect(records[1].pKey).toBe("cosmopalmer");
+    expect(records[1].rank).toBe(2);
+
+    // Per-player PerfRecord ranks match sequential send order
+    expect(state.atPerfs["joeyjepsen"]?.[0]?.rank).toBe(1);
+    expect(state.atPerfs["cosmopalmer"]?.[0]?.rank).toBe(2);
+
+    // First send video, story card opener, firstSends, and confirmSends all resolve to Joey (#1) then Cosmo (#2)
+    const goldenSkill = state.masterSkillList.find((s) => s.name === "GOLDEN 4");
+    expect(goldenSkill?.firstRunVideoUrl).toBe("https://youtube.com/shorts/aX-OSmkBz8E");
+    expect(resolveProtectedFirstSender(state.skillRunsHistory["GOLDEN 4"] || [])).toBe(
+      "Joey Jepsen",
+    );
+    expect(state.atMet["joeyjepsen"]?.firstSends).toBe(1);
+    expect(state.atMet["joeyjepsen"]?.confirmSends).toBe(0);
+    expect(state.atMet["cosmopalmer"]?.firstSends).toBe(0);
+    expect(state.atMet["cosmopalmer"]?.confirmSends).toBe(1);
+
+    // Recent Feed (newest-first) keeps Cosmo (entered later, higher in sheet) at index 0
+    expect(state.recentFeed[0]?.name).toBe("Cosmo Palmer");
+    expect(state.recentFeed[0]?.rank).toBe(2);
+    expect(state.recentFeed[0]?.isCR).toBe(false);
+    expect(state.recentFeed[1]?.name).toBe("Joey Jepsen");
+    expect(state.recentFeed[1]?.rank).toBe(1);
+    expect(state.recentFeed[1]?.isCR).toBe(true);
+
+    // Thumbnail caption date formatter strips UTC midnight ISO suffixes cleanly
+    expect(formatIsoCalendarDate("2026-11-16T00:00:00.000Z")).toBe("2026-11-16");
+    expect(formatIsoCalendarDate("2026-07-04")).toBe("2026-07-04");
+    expect(formatIsoCalendarDate(null)).toBe("");
   });
 });
 
@@ -273,10 +462,45 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
     expect(ig?.provider).toBe("instagram");
     expect(ig?.layout).toBe("card");
     expect(ig?.src).toBe("https://www.instagram.com/reel/Cx12345AbCd/embed/");
+    expect(isInstagramUrl("https://www.instagram.com/reel/Cx12345AbCd/")).toBe(true);
+    expect(isInstagramUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ")).toBe(false);
+    expect(extractInstagramShortcode("https://www.instagram.com/ryanmford/reels/Cx12345AbCd/?igsh=1")).toBe(
+      "Cx12345AbCd",
+    );
+    expect(
+      resolveVideoThumbnailUrl("https://www.instagram.com/reel/Cx12345AbCd/", "sm"),
+    ).toBe("https://www.instagram.com/p/Cx12345AbCd/media/?size=m");
+    expect(
+      resolveVideoThumbnailUrl("https://www.instagram.com/tv/Cx12345AbCd/", "lg"),
+    ).toBe("https://www.instagram.com/p/Cx12345AbCd/media/?size=l");
 
     const gd = resolveVideoEmbed("https://drive.google.com/file/d/1AbCdEfGhIj/view");
     expect(gd?.provider).toBe("gdrive-file");
     expect(gd?.src).toBe("https://drive.google.com/file/d/1AbCdEfGhIj/preview");
+    expect(
+      extractGoogleDriveFileId("https://drive.google.com/file/u/0/d/1AbCdEfGhIj/view?usp=sharing"),
+    ).toBe("1AbCdEfGhIj");
+    expect(extractGoogleDriveFileId("https://drive.google.com/uc?id=1AbCdEfGhIj&export=download")).toBe(
+      "1AbCdEfGhIj",
+    );
+    expect(extractGoogleDriveFileId("https://docs.google.com/file/d/1AbCdEfGhIj/edit")).toBe(
+      "1AbCdEfGhIj",
+    );
+    expect(
+      resolveVideoEmbed("https://drive.google.com/file/u/0/d/1AbCdEfGhIj/view")?.src,
+    ).toBe("https://drive.google.com/file/d/1AbCdEfGhIj/preview");
+    expect(
+      resolveVideoEmbed("https://drive.google.com/uc?id=1AbCdEfGhIj")?.src,
+    ).toBe("https://drive.google.com/file/d/1AbCdEfGhIj/preview");
+    expect(
+      resolveVideoThumbnailUrl("https://drive.google.com/file/d/1AbCdEfGhIj/view", "sm"),
+    ).toBe("https://lh3.googleusercontent.com/d/1AbCdEfGhIj=w400");
+    expect(
+      resolveVideoThumbnailUrl("https://drive.google.com/file/d/1AbCdEfGhIj/view", "lg"),
+    ).toBe("https://lh3.googleusercontent.com/d/1AbCdEfGhIj=w800");
+    expect(
+      resolveVideoThumbnailUrl("https://youtu.be/5jzrloWmMWg?t=121", "sm"),
+    ).toBe("https://i.ytimg.com/vi/5jzrloWmMWg/mqdefault.jpg");
 
     // Insecure HTTP direct mp4 is blocked to prevent mixed content
     expect(resolveVideoEmbed("http://example.com/clip.mp4")).toBeNull();
@@ -361,6 +585,25 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
     ).toBe(
       "https://apexmovement.co/coach?utm_source=apexskillrun&utm_medium=story&utm_campaign=spring26#apply",
     );
+    // Allowlisted Skool community destination receives stored UTMs while preserving existing query params
+    expect(
+      appendStoredUtms(
+        "https://www.skool.com/apexmovement/about?ref=6278b1f48f5a44ccad2f9c547b3f52fb",
+        extracted,
+      ),
+    ).toBe(
+      "https://www.skool.com/apexmovement/about?ref=6278b1f48f5a44ccad2f9c547b3f52fb&utm_source=instagram&utm_medium=story&utm_campaign=spring26",
+    );
+    // Non-allowlisted third-party links and orphan UTMs missing utm_source are never polluted
+    expect(appendStoredUtms("https://www.youtube.com/watch?v=dQw4w9WgXcQ", extracted)).toBe(
+      "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    );
+    expect(appendStoredUtms("https://example.com/sponsor", extracted)).toBe(
+      "https://example.com/sponsor",
+    );
+    expect(
+      appendStoredUtms("https://apexmovement.co/coach", { utm_medium: "story" }),
+    ).toBe("https://apexmovement.co/coach");
   });
 
   it("enforces repository hygiene against leaked AI Studio scratch screenshots", () => {
@@ -410,6 +653,7 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
     const viteConfig = fs.readFileSync(path.join(repoRoot, "vite.config.ts"), "utf-8");
     expect(heroSource).toContain('HERO_ASSET_REV = "?v=2"');
     expect(indexHtml).toContain('.webp?v=2"');
+    expect(indexHtml).toContain("fonts/space-grotesk-latin-wght-normal.woff2");
     expect(viteConfig).toContain("allowedHosts: true");
 
     for (const mp4Base of [
@@ -691,6 +935,7 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
 
   it("preloads paired background + inspector chunks and formats 9:16 story cards cleanly", () => {
     expect(resolveInitialRouteKeys("/")).toEqual(["home"]);
+    expect(resolveInitialRouteKeys("/submit")).toEqual(["home", "submit"]);
     expect(resolveInitialRouteKeys("/hof")).toEqual(["rankings"]);
     expect(resolveInitialRouteKeys("/challenges/evry-1")).toEqual([
       "challenges",

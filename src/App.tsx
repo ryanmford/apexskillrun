@@ -153,7 +153,12 @@ function SubmitRouteRedirect() {
         challengeName: matched?.name || fallbackName,
         challengeLvl: matched?.points ? Math.round(Number(matched.points)) : undefined,
       });
-    } else if (rawMode === "challenge" || rawMode === "spot") {
+    } else if (
+      rawMode === "challenge" ||
+      rawMode === "spot" ||
+      rawMode === "set-challenge" ||
+      rawMode === "set-spot"
+    ) {
       openSubmitModal({ mode: "challenge" });
     } else {
       openSubmitModal({ mode: "send" });

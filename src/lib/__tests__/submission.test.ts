@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildPostSubmitSkoolTemplate,
   extractCoordsFromMapsUrl,
   extractFirstUrlFromText,
   extractGoogleDriveFileId,
@@ -757,5 +758,36 @@ describe("CSV parser pending approval gates & snapshot sync", () => {
       status: "approved",
       challenge: "DENVER 1",
     });
+  });
+
+  it("parses optional Felt LVL repeater grade votes (1..100) on LIVE FEED sends and formats Skool fallback templates", () => {
+    const sets = processSetListData(
+      '"","#","Course","CHALLENGE STATS Points","City","Country","Flag","GAME MODE All-time?","2026?"\n"","1","DENVER 1","80","Denver","USA","🇺🇸","YES","YES"',
+    );
+    const liveCsv = [
+      '"","Date ","Challenge ","Player ","✅ / ❌ ","Division ","Event ","Video proof ","Filmer ","Camera ","Shoes ","Challenge ID ","Player ID ","Send ID ","Country ","🏴 ","Review Note","Felt LVL"',
+      '"","2026-12-06","DENVER 1","Olof Wood","✅","M","","https://youtube.com/shorts/LS8PR7rTSxk","","","","","","SND-VOTE01","USA","🇺🇸","","85"',
+      '"","2026-12-07","DENVER 1","Alex Rivera","✅","F","","https://youtube.com/shorts/VS84a7Bhui4","","","","","","SND-VOTE02","USA","🇺🇸","","999"',
+    ].join("\n");
+
+    const live = processLiveFeedData(liveCsv, {}, sets);
+    const runs = live.skillRunsHistory["DENVER 1"] || [];
+    expect(runs).toHaveLength(2);
+    expect(runs.find((r) => r.name === "Olof Wood")?.feltLvl).toBe(85);
+    // Out-of-range value (999) is cleanly rejected and omitted
+    expect(runs.find((r) => r.name === "Alex Rivera")?.feltLvl).toBeUndefined();
+
+    const skoolWithVote = buildPostSubmitSkoolTemplate({
+      kind: "send",
+      sendId: "SND-VOTE01",
+      playerName: "Olof Wood",
+      challengeName: "DENVER 1",
+      lvl: 80,
+      feltLvl: 85,
+      location: "Denver, USA",
+      date: "2026-12-06",
+      videoUrl: "https://youtube.com/shorts/LS8PR7rTSxk",
+    });
+    expect(skoolWithVote).toContain("Repeater LVL Vote: LVL 85");
   });
 });

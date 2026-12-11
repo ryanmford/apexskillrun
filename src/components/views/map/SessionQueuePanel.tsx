@@ -4,6 +4,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Filter,
   Link2,
   Navigation,
   Plus,
@@ -12,7 +13,9 @@ import {
   X,
 } from "lucide-react";
 import {
+  MAX_CIRCUIT_TITLE_LENGTH,
   MAX_SESSION_QUEUE_ITEMS,
+  buildShareableCircuitUrl,
   useQueueCapToast,
   useSessionQueueStore,
 } from "../../../store/useSessionQueueStore";
@@ -26,9 +29,9 @@ import {
   optimizeNearestNeighborCircuit,
 } from "../../../lib/geo-utils";
 import {
+  QUALIFICATION_CHALLENGES_REQUIRED,
   cn,
   copyTextWithFallback,
-  createSlug,
   formatLocation,
   getSkillRating,
   getSkillTierConfig,
@@ -59,7 +62,12 @@ export const SessionQueuePanel = React.memo(
     onSelectChallenge,
   }: SessionQueuePanelProps) => {
     const queuedNames = useSessionQueueStore((s) => s.queuedNames);
+    const circuitTitle = useSessionQueueStore((s) => s.circuitTitle);
+    const setCircuitTitle = useSessionQueueStore((s) => s.setCircuitTitle);
+    const circuitOnlyFilter = useSessionQueueStore((s) => s.circuitOnlyFilter);
+    const setCircuitOnlyFilter = useSessionQueueStore((s) => s.setCircuitOnlyFilter);
     const removeChallenge = useSessionQueueStore((s) => s.removeChallenge);
+    const moveChallenge = useSessionQueueStore((s) => s.moveChallenge);
     const reorderQueue = useSessionQueueStore((s) => s.reorderQueue);
     const clearQueue = useSessionQueueStore((s) => s.clearQueue);
     const showCapToast = useQueueCapToast();
@@ -111,6 +119,10 @@ export const SessionQueuePanel = React.memo(
 
     const summary = useMemo(() => {
       const totalMeters = queuedItems.reduce((acc, it) => acc + it.lengthMeters, 0);
+      const ratedItems = queuedItems.filter((it) => it.lvl > 0);
+      const totalCircuitPts = ratedItems.reduce((acc, it) => acc + it.lvl, 0);
+      const avgCircuitLvl =
+        ratedItems.length > 0 ? Math.round(totalCircuitPts / ratedItems.length) : 0;
       const unsentLvls = queuedItems
         .filter((it) => !it.isCleared && it.lvl > 0)
         .map((it) => it.lvl);
@@ -119,6 +131,8 @@ export const SessionQueuePanel = React.memo(
       if (!pinnedPlayer || !pinnedScores) {
         return {
           totalMeters,
+          totalCircuitPts,
+          avgCircuitLvl,
           clearedCount,
           simulation: null,
           currentRank: null as number | "UR" | null,
@@ -138,7 +152,7 @@ export const SessionQueuePanel = React.memo(
         for (const rival of divisionLeaderboard) {
           if (!rival || rival.isDivider) continue;
           if (matchesPlayerIdentity(rival, pinnedPlayer.pKey || pinnedPlayer.name)) continue;
-          if ((rival.challenges || 0) < 3) continue;
+          if ((rival.challenges || 0) < QUALIFICATION_CHALLENGES_REQUIRED) continue;
           const rRating = Number(rival.rating || 0);
           const rPts = Number(rival.pts || 0);
           const rSends = Number(rival.sends || 0);
@@ -157,6 +171,8 @@ export const SessionQueuePanel = React.memo(
 
       return {
         totalMeters,
+        totalCircuitPts,
+        avgCircuitLvl,
         clearedCount,
         simulation: sim,
         currentRank,
@@ -189,11 +205,12 @@ export const SessionQueuePanel = React.memo(
 
     const handleCopyShareUrl = async () => {
       if (typeof window === "undefined" || queuedItems.length === 0) return;
-      const slugs = queuedItems
-        .map((it) => createSlug(it.upperName))
-        .filter(Boolean);
-      if (slugs.length === 0) return;
-      const url = `${window.location.origin}/challenges?session=${slugs.join(",")}`;
+      const url = buildShareableCircuitUrl(
+        window.location.origin,
+        queuedItems.map((it) => it.upperName),
+        circuitTitle,
+      );
+      if (!url) return;
       const ok = await copyTextWithFallback(url);
       if (ok) {
         setCopiedShareUrl(true);
@@ -203,7 +220,7 @@ export const SessionQueuePanel = React.memo(
         copyTimerRef.current = window.setTimeout(() => {
           setCopiedShareUrl(false);
           copyTimerRef.current = null;
-        }, 2000);
+        }, 2200);
       }
     };
 
@@ -216,6 +233,13 @@ export const SessionQueuePanel = React.memo(
       summary.projectedRank !== "UR" &&
       (summary.currentRank === "UR" ||
         (typeof summary.currentRank === "number" && summary.projectedRank < summary.currentRank));
+    const displayTitle = circuitTitle.trim()
+      ? circuitTitle.trim().toUpperCase()
+      : "SESSION CIRCUIT";
+    const progressPct = Math.min(
+      100,
+      Math.round((summary.clearedCount / queuedItems.length) * 100),
+    );
 
     return (
       <div
@@ -236,19 +260,22 @@ export const SessionQueuePanel = React.memo(
             <Bookmark size={13} className="text-blue-500 fill-blue-500 shrink-0" />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider truncate">
-                <span>SESSION QUEUE ({queuedItems.length})</span>
+                <span className="truncate">{displayTitle}</span>
+                <span className="font-mono text-[10px] opacity-75 shrink-0">
+                  ({queuedItems.length})
+                </span>
+                {summary.avgCircuitLvl > 0 && (
+                  <span className="font-mono text-[10px] opacity-75 shrink-0">
+                    · AVG LVL {summary.avgCircuitLvl}
+                  </span>
+                )}
                 {summary.clearedCount > 0 && (
-                  <span className="font-mono text-[10px] text-emerald-500">
+                  <span className="font-mono text-[10px] text-emerald-500 shrink-0">
                     · {summary.clearedCount}/{queuedItems.length} SENT
                   </span>
                 )}
-                {summary.totalMeters > 0 && (
-                  <span className="font-mono text-[10px] opacity-65">
-                    · {summary.totalMeters}m
-                  </span>
-                )}
                 {routeMeta.circuitKm > 0 && (
-                  <span className="font-mono text-[10px] opacity-75">
+                  <span className="font-mono text-[10px] opacity-75 shrink-0">
                     · {routeMeta.circuitKm.toFixed(2)} KM
                   </span>
                 )}
@@ -267,9 +294,23 @@ export const SessionQueuePanel = React.memo(
           </div>
 
           <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold uppercase opacity-70 shrink-0">
+            {circuitOnlyFilter && (
+              <span className="px-1.5 py-0.5 rounded bg-blue-600 text-white text-[9px] font-display font-black">
+                FOCUSED
+              </span>
+            )}
             {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
           </span>
         </button>
+
+        {summary.clearedCount > 0 && (
+          <div className={cn("w-full h-1", isDark ? "bg-white/10" : "bg-black/10")}>
+            <div
+              className="h-full bg-emerald-500 transition-all duration-300"
+              style={{ width: `${Math.max(8, progressPct)}%` }}
+            />
+          </div>
+        )}
 
         {showCapToast && (
           <div
@@ -281,7 +322,7 @@ export const SessionQueuePanel = React.memo(
                 : "bg-amber-50 border-amber-500/25 text-amber-800",
             )}
           >
-            Queue full ({MAX_SESSION_QUEUE_ITEMS}/{MAX_SESSION_QUEUE_ITEMS}) — remove a stop first
+            Circuit full ({MAX_SESSION_QUEUE_ITEMS}/{MAX_SESSION_QUEUE_ITEMS}) — remove a stop first
           </div>
         )}
 
@@ -292,6 +333,55 @@ export const SessionQueuePanel = React.memo(
               isDark ? "border-white/10 divide-white/[0.06]" : "border-black/10 divide-black/[0.06]",
             )}
           >
+            {/* Circuit Title + CIRCUIT ONLY Map Focus Toggle + Stats */}
+            <div className="px-2.5 py-2 space-y-2">
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={circuitTitle}
+                  onChange={(e) => setCircuitTitle(e.target.value)}
+                  maxLength={MAX_CIRCUIT_TITLE_LENGTH}
+                  placeholder="Name this circuit..."
+                  aria-label="Circuit title"
+                  className={cn(
+                    "flex-1 min-w-0 min-h-[44px] px-2.5 rounded-lg border text-[16px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    isDark
+                      ? "bg-zinc-950/80 border-white/12 text-zinc-100 placeholder:text-zinc-500"
+                      : "bg-white border-black/12 text-zinc-900 placeholder:text-zinc-400",
+                  )}
+                />
+                <button
+                  type="button"
+                  aria-pressed={circuitOnlyFilter}
+                  onClick={() => setCircuitOnlyFilter(!circuitOnlyFilter)}
+                  title="Isolate map and challenge list to stops in this circuit"
+                  className={cn(
+                    "shrink-0 min-h-[44px] px-2.5 rounded-lg border text-[10px] font-display font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    circuitOnlyFilter
+                      ? "bg-blue-600 border-blue-500 text-white"
+                      : isDark
+                        ? "bg-white/[0.04] border-white/12 text-zinc-200 hover:bg-white/[0.08]"
+                        : "bg-white border-black/12 text-zinc-800 hover:bg-black/[0.04]",
+                  )}
+                >
+                  <Filter size={11} />
+                  <span>CIRCUIT ONLY</span>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] font-mono font-bold uppercase opacity-75 px-0.5 tabular-nums">
+                <span>
+                  {queuedItems.length} {queuedItems.length === 1 ? "STOP" : "STOPS"}
+                  {summary.avgCircuitLvl > 0 ? ` · AVG LVL ${summary.avgCircuitLvl}` : ""}
+                  {summary.totalCircuitPts > 0 ? ` · ${summary.totalCircuitPts.toFixed(2)} PTS` : ""}
+                </span>
+                <span>
+                  {summary.clearedCount}/{queuedItems.length} SENT
+                  {summary.totalMeters > 0 ? ` · ${summary.totalMeters}m` : ""}
+                </span>
+              </div>
+            </div>
+
             {(routeMeta.coordinatedCount >= 2 || routeMeta.walkingUrl) && (
               <div className="px-2.5 py-2 flex flex-wrap items-center gap-1.5">
                 {routeMeta.coordinatedCount >= 2 && (
@@ -376,6 +466,30 @@ export const SessionQueuePanel = React.memo(
                     </button>
 
                     <div className="flex items-center gap-0.5 shrink-0">
+                      {queuedItems.length > 1 && (
+                        <div className="flex flex-col items-center justify-center mr-0.5">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => moveChallenge(upperName, -1)}
+                            aria-label={`Move ${upperName} up`}
+                            title="Move stop up"
+                            className="w-7 h-5 rounded flex items-center justify-center opacity-65 hover:opacity-100 disabled:opacity-25 cursor-pointer disabled:cursor-default outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                          >
+                            <ChevronUp size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === queuedItems.length - 1}
+                            onClick={() => moveChallenge(upperName, 1)}
+                            aria-label={`Move ${upperName} down`}
+                            title="Move stop down"
+                            className="w-7 h-5 rounded flex items-center justify-center opacity-65 hover:opacity-100 disabled:opacity-25 cursor-pointer disabled:cursor-default outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                          >
+                            <ChevronDown size={13} />
+                          </button>
+                        </div>
+                      )}
                       {!isCleared ? (
                         <button
                           type="button"
@@ -389,7 +503,7 @@ export const SessionQueuePanel = React.memo(
                           aria-label={`Submit send for ${upperName}`}
                           title="Submit a send"
                           className={cn(
-                            "min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                            "min-w-[40px] min-h-[44px] rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                             isDark
                               ? "text-blue-300 hover:bg-blue-500/20"
                               : "text-blue-700 hover:bg-blue-500/15",
@@ -399,7 +513,7 @@ export const SessionQueuePanel = React.memo(
                         </button>
                       ) : (
                         <span
-                          className="min-w-[44px] min-h-[44px] flex items-center justify-center text-emerald-500"
+                          className="min-w-[40px] min-h-[44px] flex items-center justify-center text-emerald-500"
                           title="Cleared"
                         >
                           <Check size={15} strokeWidth={2.8} />
@@ -408,10 +522,10 @@ export const SessionQueuePanel = React.memo(
                       <button
                         type="button"
                         onClick={() => removeChallenge(upperName)}
-                        aria-label={`Remove ${upperName} from session`}
-                        title="Remove from session"
+                        aria-label={`Remove ${upperName} from circuit`}
+                        title="Remove from circuit"
                         className={cn(
-                          "min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center opacity-65 hover:opacity-100 transition-opacity cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                          "min-w-[40px] min-h-[44px] rounded-lg flex items-center justify-center opacity-65 hover:opacity-100 transition-opacity cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                           isDark ? "hover:bg-white/10" : "hover:bg-black/5",
                         )}
                       >
@@ -441,7 +555,7 @@ export const SessionQueuePanel = React.memo(
                 ) : (
                   <Link2 size={12} />
                 )}
-                <span>{copiedShareUrl ? "LINK COPIED" : "SHARE SESSION"}</span>
+                <span>{copiedShareUrl ? "CIRCUIT LINK COPIED" : "SHARE CIRCUIT"}</span>
               </button>
               <button
                 type="button"

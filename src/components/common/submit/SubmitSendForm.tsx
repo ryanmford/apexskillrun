@@ -11,12 +11,14 @@ import {
   Film,
   Loader2,
   MapPin,
+  Minus,
+  Plus,
   Search,
   Sparkles,
   User,
   X,
 } from "lucide-react";
-import { cn, CONFIG, getSkillRating } from "../../../lib/asr-utils";
+import { appendStoredUtms, cn, CONFIG, getSkillRating } from "../../../lib/asr-utils";
 import {
   formatLocalIsoDate,
   formatLocalYesterdayIsoDate,
@@ -33,6 +35,8 @@ interface SubmitSendFormProps {
   onHoneypotChange: (v: string) => void;
   selectedChallenge: { name: string; lvl?: number; location?: string } | null;
   onSelectChallenge: (c: { name: string; lvl?: number; location?: string } | null) => void;
+  feltLvl: number | null;
+  onFeltLvlChange: (v: number | null) => void;
   challengeQuery: string;
   onChallengeQueryChange: (v: string) => void;
   onAutoMatchChallengeQuery: () => void;
@@ -97,6 +101,8 @@ export function SubmitSendForm({
   onHoneypotChange,
   selectedChallenge,
   onSelectChallenge,
+  feltLvl,
+  onFeltLvlChange,
   challengeQuery,
   onChallengeQueryChange,
   onAutoMatchChallengeQuery,
@@ -286,42 +292,158 @@ export function SubmitSendForm({
           <span className={cn(labelCls, "mb-0")}>Which Challenge?</span>
         </div>
         {selectedChallenge ? (
-          <div
-            className={cn(
-              "rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2",
-              isDark
-                ? "bg-blue-500/10 border-blue-500/30 text-blue-100"
-                : "bg-blue-50 border-blue-500/30 text-blue-950",
-            )}
-          >
-            <div className="min-w-0">
-              <div className="font-display text-xs font-black uppercase truncate">
-                {selectedChallenge.name}
-              </div>
-              {selectedChallenge.location && (
-                <div className="text-[11px] opacity-70 truncate">
-                  {selectedChallenge.location}
+          <div className="space-y-2">
+            <div
+              className={cn(
+                "rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2",
+                isDark
+                  ? "bg-blue-500/10 border-blue-500/30 text-blue-100"
+                  : "bg-blue-50 border-blue-500/30 text-blue-950",
+              )}
+            >
+              <div className="min-w-0">
+                <div className="font-display text-xs font-black uppercase truncate">
+                  {selectedChallenge.name}
                 </div>
-              )}
+                {selectedChallenge.location && (
+                  <div className="text-[11px] opacity-70 truncate">
+                    {selectedChallenge.location}
+                  </div>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {typeof selectedChallenge.lvl === "number" && selectedChallenge.lvl > 0 && (
+                  <span className="font-mono text-[11px] font-black tabular-nums text-blue-500">
+                    LVL {Math.round(selectedChallenge.lvl)}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelectChallenge(null);
+                    onFeltLvlChange(null);
+                    onChallengeQueryChange("");
+                  }}
+                  aria-label="Change challenge"
+                  className="min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center hover:bg-blue-500/15 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                >
+                  <X size={16} />
+                </button>
+              </div>
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              {typeof selectedChallenge.lvl === "number" && selectedChallenge.lvl > 0 && (
-                <span className="font-mono text-[11px] font-black tabular-nums text-blue-500">
-                  LVL {Math.round(selectedChallenge.lvl)}
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  onSelectChallenge(null);
-                  onChallengeQueryChange("");
-                }}
-                aria-label="Change challenge"
-                className="min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center hover:bg-blue-500/15 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-              >
-                <X size={16} />
-              </button>
-            </div>
+
+            {typeof selectedChallenge.lvl === "number" && selectedChallenge.lvl > 0 && (() => {
+              const assignedLvl = Math.max(1, Math.min(100, Math.round(selectedChallenge.lvl)));
+              const softerVal = Math.max(1, assignedLvl - 5);
+              const harderVal = Math.min(100, assignedLvl + 5);
+              const presets = [
+                { key: "softer", label: "SOFTER", val: softerVal },
+                { key: "spot", label: "SPOT ON", val: assignedLvl },
+                { key: "harder", label: "HARDER", val: harderVal },
+              ] as const;
+
+              return (
+                <div
+                  className={cn(
+                    "rounded-xl border px-3 py-2.5 space-y-2",
+                    surfaceCls,
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-display font-black uppercase tracking-wider opacity-75">
+                      How did LVL {assignedLvl} feel?{" "}
+                      <span className="font-mono font-normal opacity-75">(optional)</span>
+                    </span>
+                    {feltLvl !== null && (
+                      <button
+                        type="button"
+                        onClick={() => onFeltLvlChange(null)}
+                        className="text-[10px] font-mono font-black uppercase tracking-wider text-blue-500 hover:underline cursor-pointer"
+                      >
+                        CLEAR
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {presets.map((preset) => {
+                      const isActive =
+                        feltLvl !== null &&
+                        ((preset.key === "spot" && feltLvl === assignedLvl) ||
+                          (preset.key === "softer" && feltLvl < assignedLvl) ||
+                          (preset.key === "harder" && feltLvl > assignedLvl));
+                      return (
+                        <button
+                          key={preset.key}
+                          type="button"
+                          onClick={() =>
+                            onFeltLvlChange(feltLvl === preset.val ? null : preset.val)
+                          }
+                          className={cn(
+                            "min-h-[44px] px-2 rounded-lg border flex flex-col items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                            isActive
+                              ? "bg-blue-600 border-blue-500 text-white"
+                              : isDark
+                                ? "bg-zinc-900 border-white/[0.1] text-zinc-300 hover:border-blue-500/40"
+                                : "bg-white border-black/[0.1] text-zinc-800 hover:border-blue-500/40",
+                          )}
+                        >
+                          <span className="font-display text-[11px] font-black uppercase leading-tight">
+                            {preset.label}
+                          </span>
+                          <span
+                            className={cn(
+                              "font-mono text-[10px] tabular-nums leading-tight",
+                              isActive ? "text-blue-100" : "opacity-65",
+                            )}
+                          >
+                            LVL {preset.val}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {feltLvl !== null && (
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        aria-label="Decrease felt level by 1"
+                        disabled={feltLvl <= 1}
+                        onClick={() => onFeltLvlChange(Math.max(1, feltLvl - 1))}
+                        className={cn(
+                          "min-h-[44px] px-3 rounded-lg border font-mono text-xs font-black inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed",
+                          isDark
+                            ? "bg-zinc-900 border-white/[0.12] text-zinc-200 hover:bg-zinc-800"
+                            : "bg-white border-black/[0.12] text-zinc-800 hover:bg-zinc-100",
+                        )}
+                      >
+                        <Minus size={13} />
+                        <span>1</span>
+                      </button>
+                      <div className="font-mono text-xs font-black tabular-nums text-blue-500">
+                        YOUR VOTE: LVL {feltLvl}
+                      </div>
+                      <button
+                        type="button"
+                        aria-label="Increase felt level by 1"
+                        disabled={feltLvl >= 100}
+                        onClick={() => onFeltLvlChange(Math.min(100, feltLvl + 1))}
+                        className={cn(
+                          "min-h-[44px] px-3 rounded-lg border font-mono text-xs font-black inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed",
+                          isDark
+                            ? "bg-zinc-900 border-white/[0.12] text-zinc-200 hover:bg-zinc-800"
+                            : "bg-white border-black/[0.12] text-zinc-800 hover:bg-zinc-100",
+                        )}
+                      >
+                        <Plus size={13} />
+                        <span>1</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         ) : (
           <div className="space-y-2">
@@ -966,7 +1088,7 @@ export function SubmitSendForm({
               <span>{copiedSkool ? "COPIED" : "COPY DETAILS"}</span>
             </button>
             <a
-              href={CONFIG.LINKS.SKOOL_AUDIT}
+              href={appendStoredUtms(CONFIG.LINKS.SKOOL_AUDIT)}
               target="_blank"
               rel="noopener noreferrer"
               onClick={onCopySkoolPost}

@@ -10,6 +10,8 @@ import type {
   SkillRecordMap,
 } from "../types.ts";
 import {
+  QUALIFICATION_CHALLENGES_REQUIRED,
+  RATING_SCORECARD_SLOTS,
   normalizeName,
   fixCountryEntity,
   cleanNumeric,
@@ -21,6 +23,7 @@ import {
   normalizeCountryKey,
   normalizeForSearch,
   resolveCountryEntities,
+  sanitizeFeltLvl,
 } from "./asr-utils.ts";
 
 export const parseSafeDate = (dStr: string | null | undefined): Date | null => {
@@ -35,6 +38,61 @@ export const parseSafeDate = (dStr: string | null | undefined): Date | null => {
   }
   const d = new Date(s);
   return isNaN(d.getTime()) ? null : d;
+};
+
+/**
+ * Chronological comparator for Challenge sends.
+ * `LIVE FEED` inserts new submissions at the top below the header row, so for
+ * sends sharing the same calendar date (`aMs === bMs`), a larger `feedOrder`
+ * (further down the sheet) occurred chronologically earlier in the session.
+ */
+export const compareChronologicalSends = (
+  a: {
+    date?: string | null;
+    feedOrder?: number;
+    name?: string;
+    pKey?: string;
+    isInterim?: boolean;
+  },
+  b: {
+    date?: string | null;
+    feedOrder?: number;
+    name?: string;
+    pKey?: string;
+    isInterim?: boolean;
+  },
+): number => {
+  if (a.isInterim && !b.isInterim) return -1;
+  if (!a.isInterim && b.isInterim) return 1;
+  const aMs = a.date ? (parseSafeDate(a.date)?.getTime() ?? Infinity) : Infinity;
+  const bMs = b.date ? (parseSafeDate(b.date)?.getTime() ?? Infinity) : Infinity;
+  if (aMs !== bMs) return aMs - bMs;
+  const aOrder = typeof a.feedOrder === "number" ? a.feedOrder : -1;
+  const bOrder = typeof b.feedOrder === "number" ? b.feedOrder : -1;
+  if (aOrder !== bOrder) return bOrder - aOrder;
+  const aLabel = String(a.name || a.pKey || "").toUpperCase();
+  const bLabel = String(b.name || b.pKey || "").toUpperCase();
+  return aLabel.localeCompare(bLabel);
+};
+
+const shouldSelectCanonicalSend = (
+  existing: RawBestEntry | undefined,
+  nextNum: number,
+  nextDate: string | null,
+  nextFeedOrder: number,
+): boolean => {
+  if (!existing) return true;
+  const existMs = existing.date
+    ? (parseSafeDate(existing.date)?.getTime() ?? Infinity)
+    : Infinity;
+  const nextMs = nextDate
+    ? (parseSafeDate(nextDate)?.getTime() ?? Infinity)
+    : Infinity;
+  if (nextMs !== existMs) return nextMs < existMs;
+  if (Number.isFinite(nextMs)) {
+    return nextFeedOrder > (existing.feedOrder ?? -1);
+  }
+  return nextNum < existing.num || nextFeedOrder > (existing.feedOrder ?? -1);
 };
 
 const isFootwearTeam = (tName: string, shoeField?: string): boolean => {
@@ -170,6 +228,7 @@ const LIVE_FEED_MAPPING = {
   country: ["country"],
   flag: ["🏴", "flag"],
   reviewNote: ["review note", "admin note", "rejection note"],
+  feltLvl: ["felt lvl", "felt level", "grade vote", "lvl vote"],
 };
 
 export const processRankingData = (csv: string, gender: string) => {
@@ -458,7 +517,7 @@ export const processLiveFeedData = (
   > = {};
   const hasPublishedSkillCatalog = Object.keys(skillSetMap).length > 0;
 
-  dataRows.forEach((vals) => {
+  dataRows.forEach((vals, feedOrder) => {
     const pName = (vals.athlete || "").trim();
     const rawSkill = (vals.challenge || "").trim();
     const normSkillUpper = rawSkill.toUpperCase();
@@ -514,8 +573,14 @@ export const processLiveFeedData = (
 
     const isPlaceholder = isPlaceholderPlayer(pName);
 
+    const isoDate = vals.date
+      ? parseSafeDate(vals.date)?.toISOString() || null
+      : null;
+    const proofUrl = vals.proof || (vals.__raw && vals.__raw[7]) || "";
+
     if (!isPlaceholder) {
       if (!skillRunsHistory[normC]) skillRunsHistory[normC] = [];
+      const parsedFeltLvl = sanitizeFeltLvl(vals.feltLvl);
       skillRunsHistory[normC].push({
         pKey,
         name: pName,
@@ -523,8 +588,10 @@ export const processLiveFeedData = (
         challenge: rawSkill,
         num: numericValue,
         time: numericValue,
-        videoUrl: vals.proof || (vals.__raw && vals.__raw[7]) || "",
-        date: vals.date ? parseSafeDate(vals.date)?.toISOString() || null : null,
+        videoUrl: proofUrl,
+        date: isoDate,
+        feedOrder,
+        ...(parsedFeltLvl !== null ? { feltLvl: parsedFeltLvl } : {}),
       });
 
       if (!athleteDisplayNameMap[pKey]) athleteDisplayNameMap[pKey] = pName;
@@ -585,16 +652,15 @@ export const processLiveFeedData = (
       }
 
       if (!allTimeAthleteBestTimes[pKey]) allTimeAthleteBestTimes[pKey] = {};
-      if (
-        !allTimeAthleteBestTimes[pKey][normC] ||
-        numericValue < allTimeAthleteBestTimes[pKey][normC].num
-      ) {
+      const prevAtEntry = allTimeAthleteBestTimes[pKey][normC];
+      if (shouldSelectCanonicalSend(prevAtEntry, numericValue, isoDate, feedOrder)) {
         allTimeAthleteBestTimes[pKey][normC] = {
           label: rawSkill,
           value: vals.result,
           num: numericValue,
-          videoUrl: vals.proof || (vals.__raw && vals.__raw[7]) || "",
-          date: vals.date ? parseSafeDate(vals.date)?.toISOString() || null : null,
+          videoUrl: proofUrl || prevAtEntry?.videoUrl || "",
+          date: isoDate,
+          feedOrder,
         };
       }
     }
@@ -619,19 +685,19 @@ export const processLiveFeedData = (
         if (!openRunsHistory[normC]) openRunsHistory[normC] = [];
         openRunsHistory[normC].push({
           pKey,
-          date: vals.date ? parseSafeDate(vals.date)?.toISOString() || null : null,
+          date: isoDate,
+          feedOrder,
         });
         if (!openAthleteBestTimes[pKey]) openAthleteBestTimes[pKey] = {};
-        if (
-          !openAthleteBestTimes[pKey][normC] ||
-          numericValue < openAthleteBestTimes[pKey][normC].num
-        ) {
+        const prevOpenEntry = openAthleteBestTimes[pKey][normC];
+        if (shouldSelectCanonicalSend(prevOpenEntry, numericValue, isoDate, feedOrder)) {
           openAthleteBestTimes[pKey][normC] = {
             label: rawSkill,
             value: vals.result,
             num: numericValue,
-            videoUrl: vals.proof || (vals.__raw && vals.__raw[7]) || "",
-            date: vals.date ? parseSafeDate(vals.date)?.toISOString() || null : null,
+            videoUrl: proofUrl || prevOpenEntry?.videoUrl || "",
+            date: isoDate,
+            feedOrder,
           };
         }
         openAthleteTotalSubmissions[pKey] =
@@ -665,19 +731,19 @@ export const processLiveFeedData = (
         if (!season26RunsHistory[normC]) season26RunsHistory[normC] = [];
         season26RunsHistory[normC].push({
           pKey,
-          date: vals.date ? parseSafeDate(vals.date)?.toISOString() || null : null,
+          date: isoDate,
+          feedOrder,
         });
         if (!season26AthleteBestTimes[pKey]) season26AthleteBestTimes[pKey] = {};
-        if (
-          !season26AthleteBestTimes[pKey][normC] ||
-          numericValue < season26AthleteBestTimes[pKey][normC].num
-        ) {
+        const prevS26Entry = season26AthleteBestTimes[pKey][normC];
+        if (shouldSelectCanonicalSend(prevS26Entry, numericValue, isoDate, feedOrder)) {
           season26AthleteBestTimes[pKey][normC] = {
             label: rawSkill,
             value: vals.result,
             num: numericValue,
-            videoUrl: vals.proof || (vals.__raw && vals.__raw[7]) || "",
-            date: vals.date ? parseSafeDate(vals.date)?.toISOString() || null : null,
+            videoUrl: proofUrl || prevS26Entry?.videoUrl || "",
+            date: isoDate,
+            feedOrder,
           };
         }
         season26AthleteTotalSubmissions[pKey] = (season26AthleteTotalSubmissions[pKey] || 0) + 1;
@@ -716,31 +782,28 @@ export const processLiveFeedData = (
               : mode === "open"
               ? (openAthleteLeaderboards[pGender] || {})[normL] || {}
               : allTimeBoard;
-            const getEntryDateMs = (athleteKey: string) => {
-              const dStr = source[athleteKey]?.[normL]?.date || allTimeAthleteBestTimes[athleteKey]?.[normL]?.date;
-              return dStr ? (parseSafeDate(dStr)?.getTime() ?? Infinity) : Infinity;
+            const resolveEntryMeta = (athleteKey: string) => {
+              const entry =
+                source[athleteKey]?.[normL] ||
+                allTimeAthleteBestTimes[athleteKey]?.[normL];
+              return {
+                pKey: athleteKey,
+                name: athleteMetadata[athleteKey]?.name || athleteKey,
+                isInterim: isPlaceholderPlayer(athleteKey),
+                date: entry?.date ?? null,
+                feedOrder: entry?.feedOrder,
+              };
             };
             const sorted = Object.entries(contextBoard).sort(
-              (a: [string, number], b: [string, number]) => {
-                const aInterim = isPlaceholderPlayer(a[0]);
-                const bInterim = isPlaceholderPlayer(b[0]);
-                if (aInterim && !bInterim) return -1;
-                if (!aInterim && bInterim) return 1;
-                const dDiff = getEntryDateMs(a[0]) - getEntryDateMs(b[0]);
-                if (dDiff !== 0) return dDiff;
-                return a[0].localeCompare(b[0]);
-              },
+              (a: [string, number], b: [string, number]) =>
+                compareChronologicalSends(
+                  resolveEntryMeta(a[0]),
+                  resolveEntryMeta(b[0]),
+                ),
             );
-            let currentRank = 1;
-            let prevDateMs = -1;
             const rankMap = new Map<string, number>();
             sorted.forEach((e, idx) => {
-              const dateMs = getEntryDateMs(e[0]);
-              if (idx === 0 || dateMs !== prevDateMs) {
-                currentRank = idx + 1;
-                prevDateMs = dateMs;
-              }
-              rankMap.set(e[0], currentRank);
+              rankMap.set(e[0], idx + 1);
             });
 
             memoizedBoards[boardKey] = { rankMap };
@@ -758,6 +821,7 @@ export const processLiveFeedData = (
             skillPoints: skillMeta.points || 0,
             videoUrl: data.videoUrl,
             date: data.date,
+            feedOrder: data.feedOrder,
             city: skillMeta.city,
             country: skillMeta.country,
             location: skillMeta.city || skillMeta.country,
@@ -786,7 +850,13 @@ export const processLiveFeedData = (
   result.opRawBest = openAthleteBestTimes;
   result.filmerCredits = filmerCreditsCount;
 
-  const chronologicalRuns = [...dataRows]
+  const chronologicalRuns: Record<string, unknown>[] = dataRows
+    .map(
+      (row, feedOrder): Record<string, unknown> => ({
+        ...(row as Record<string, unknown>),
+        __feedOrder: feedOrder,
+      }),
+    )
     .filter((send: Record<string, unknown>) => {
       const pName = String(send.athlete || "").trim();
       const cName = String(send.challenge || "").trim();
@@ -803,46 +873,37 @@ export const processLiveFeedData = (
     .sort((a: Record<string, unknown>, b: Record<string, unknown>) => {
       const dateA = a.date ? parseSafeDate(a.date as string)?.getTime() || 0 : 0;
       const dateB = b.date ? parseSafeDate(b.date as string)?.getTime() || 0 : 0;
-      return dateB - dateA;
+      if (dateB !== dateA) return dateB - dateA;
+      return ((a.__feedOrder as number) ?? 0) - ((b.__feedOrder as number) ?? 0);
     })
     .slice(0, 100);
 
-  const recentFeedMemoBoards: Record<string, [string, unknown][]> = {};
   result.recentFeed = chronologicalRuns.map((send, i) => {
-    const pName = (send.athlete || "").trim();
-    const normC = (send.challenge || "").trim().toUpperCase();
-    const numericValue = cleanNumeric(send.result);
+    const pName = String(send.athlete || "").trim();
+    const challengeRaw = String(send.challenge || "").trim();
+    const normC = challengeRaw.toUpperCase();
+    const numericValue = cleanNumeric(send.result as string | number);
     const pKey = normalizeName(pName);
     const athleteMeta = athleteMetadata[pKey];
-    const pGender = athleteMeta?.gender || "M";
-
-    const boardKey = `${pGender}-${normC}`;
-    let sortedathletes = recentFeedMemoBoards[boardKey];
-    if (!sortedathletes) {
-      const skillRecords =
-        (allTimeAthleteLeaderboards[pGender] || {})[normC] || {};
-      sortedathletes = Object.entries(skillRecords).sort(
-        (a: [string, unknown], b: [string, unknown]) => (a[1] as number) - (b[1] as number),
-      );
-      recentFeedMemoBoards[boardKey] = sortedathletes;
-    }
-
-    const runRank =
-      sortedathletes.findIndex((entry) => entry[1] === numericValue) + 1;
+    const perfMatch = (result.allTimePerformances[pKey] || []).find(
+      (p) => String(p.label || "").toUpperCase() === normC,
+    );
+    const runRank = perfMatch?.rank || 1;
+    const rawProof = send.proof || ((send.__raw as string[] | undefined)?.[7]) || "";
 
     return {
       id: `feed-${i}`,
       name: pName,
       athlete: athleteMeta,
       athleteMeta: athleteMeta,
-      skillName: send.challenge,
-      challenge: { name: send.challenge, ...(skillSetMap[normC] || {}) },
-      result: send.result,
+      skillName: challengeRaw,
+      challenge: { name: challengeRaw, ...(skillSetMap[normC] || {}) },
+      result: String(send.result ?? ""),
       time: numericValue,
-      videoUrl: send.proof || (send.__raw && send.__raw[7]) || "",
+      videoUrl: String(rawProof),
       isCR: runRank === 1 && !isPlaceholderPlayer(pName),
       rank: runRank,
-      timeString: send.date || "LATEST",
+      timeString: send.date ? String(send.date) : "LATEST",
     };
   });
 
@@ -854,25 +915,36 @@ export const processLiveFeedData = (
       // If a challenge has undated legacy sends, do not let a later dated send steal "First Send"
       const hasUndated = allRunsForSkill.some((r) => !parseSafeDate(r.date));
       if (hasUndated) return;
-      const runs = allRunsForSkill.filter((r) => parseSafeDate(r.date));
+      const runs = allRunsForSkill.filter((r) => parseSafeDate(r.date) && r.pKey);
       if (runs.length > 0) {
-        runs.sort(
-          (a, b) =>
-            (parseSafeDate(a.date)?.getTime() || 0) -
-            (parseSafeDate(b.date)?.getTime() || 0),
-        );
-        const firstDate = parseSafeDate(runs[0].date)?.getTime() || 0;
-        const firstRunners = Array.from(
-          new Set(
-            runs
-              .filter((r) => (parseSafeDate(r.date)?.getTime() || 0) === firstDate)
-              .map((r) => r.pKey)
-              .filter((k): k is string => Boolean(k)),
-          ),
-        );
-        firstRunners.forEach((pKey) => {
-          map[pKey] = (map[pKey] || 0) + 1;
-        });
+        runs.sort(compareChronologicalSends);
+        const openerKey = runs[0]?.pKey;
+        if (openerKey) {
+          map[openerKey] = (map[openerKey] || 0) + 1;
+        }
+      }
+    });
+    return map;
+  };
+
+  const buildConfirmSendsMap = (historyMap: Record<string, RunHistoryEntry[]>) => {
+    const map: Record<string, number> = {};
+    Object.keys(historyMap).forEach((normC) => {
+      const allRunsForSkill = historyMap[normC] || [];
+      if (allRunsForSkill.length === 0) return;
+      // Protect against undated legacy sends claiming chronological 2nd-send credit
+      const hasUndated = allRunsForSkill.some((r) => !parseSafeDate(r.date));
+      if (hasUndated) return;
+      const runs = allRunsForSkill.filter((r) => parseSafeDate(r.date) && r.pKey);
+      if (runs.length < 2) return;
+      runs.sort(compareChronologicalSends);
+      const openerKey = runs[0]?.pKey;
+      if (!openerKey) return;
+      const firstFollowUp = runs.find(
+        (r) => r.pKey && r.pKey !== openerKey,
+      );
+      if (firstFollowUp?.pKey) {
+        map[firstFollowUp.pKey] = (map[firstFollowUp.pKey] || 0) + 1;
       }
     });
     return map;
@@ -881,6 +953,15 @@ export const processLiveFeedData = (
   const athleteFirstSendsMap = buildFirstSendsMap(skillRunsHistory);
   const season26FirstSendsMap = buildFirstSendsMap(season26RunsHistory);
   const openFirstSendsMap = buildFirstSendsMap(openRunsHistory);
+
+  const athleteConfirmSendsMap = buildConfirmSendsMap(skillRunsHistory);
+  const season26ConfirmSendsMap = buildConfirmSendsMap(season26RunsHistory);
+  const openConfirmSendsMap = buildConfirmSendsMap(openRunsHistory);
+
+  Object.keys(athleteMetadata).forEach((pKey) => {
+    athleteMetadata[pKey].firstSends = athleteFirstSendsMap[pKey] || 0;
+    athleteMetadata[pKey].confirmSends = athleteConfirmSendsMap[pKey] || 0;
+  });
 
   result.season26Rankings = Object.keys(athleteMetadata)
     .filter((k) => {
@@ -891,7 +972,9 @@ export const processLiveFeedData = (
     .map((pKey) => {
       const meta = athleteMetadata[pKey];
       const perfs = result.season26Performances[pKey] || [];
-      const top10Perfs = [...perfs].sort((a, b) => (b.skillPoints || 0) - (a.skillPoints || 0)).slice(0, 10);
+      const top10Perfs = [...perfs]
+        .sort((a, b) => (b.skillPoints || 0) - (a.skillPoints || 0))
+        .slice(0, RATING_SCORECARD_SLOTS);
       const top10TotalPts = top10Perfs.reduce((sum: number, p: { skillPoints?: number }) => sum + (p.skillPoints || 0), 0);
       const totalskillPoints = perfs.reduce((sum: number, p: { skillPoints?: number }) => sum + (p.skillPoints || 0), 0);
       const latestRunDate = perfs.reduce((latest: Date, p: { date?: string | null }) => {
@@ -903,11 +986,12 @@ export const processLiveFeedData = (
       return {
         ...meta,
         id: `season26-${pKey}`,
-        rating: top10Perfs.length > 0 ? top10TotalPts / top10Perfs.length : 0,
+        rating: top10Perfs.length > 0 ? top10TotalPts / RATING_SCORECARD_SLOTS : 0,
         athletes: perfs.length,
         challenges: perfs.length,
         sends: Math.max(season26AthleteTotalSubmissions[pKey] || 0, perfs.length),
         firstSends: season26FirstSendsMap[pKey] || 0,
+        confirmSends: season26ConfirmSendsMap[pKey] || 0,
         latestRunDate,
         pts: totalskillPoints,
         sets: meta.sets || 0,
@@ -936,7 +1020,9 @@ export const processLiveFeedData = (
     .map((pKey) => {
       const meta = athleteMetadata[pKey];
       const perfs = result.openPerformances[pKey] || [];
-      const top10Perfs = [...perfs].sort((a, b) => (b.skillPoints || 0) - (a.skillPoints || 0)).slice(0, 10);
+      const top10Perfs = [...perfs]
+        .sort((a, b) => (b.skillPoints || 0) - (a.skillPoints || 0))
+        .slice(0, RATING_SCORECARD_SLOTS);
       const top10TotalPts = top10Perfs.reduce((sum: number, p: { skillPoints?: number }) => sum + (p.skillPoints || 0), 0);
       const totalskillPoints = perfs.reduce((sum: number, p: { skillPoints?: number }) => sum + (p.skillPoints || 0), 0);
       const latestRunDate = perfs.reduce((latest: Date, p: { date?: string | null }) => {
@@ -948,11 +1034,12 @@ export const processLiveFeedData = (
       return {
         ...meta,
         id: `open-${pKey}`,
-        rating: top10Perfs.length > 0 ? top10TotalPts / top10Perfs.length : 0,
+        rating: top10Perfs.length > 0 ? top10TotalPts / RATING_SCORECARD_SLOTS : 0,
         athletes: perfs.length,
         challenges: perfs.length,
         sends: Math.max(openAthleteTotalSubmissions[pKey] || 0, perfs.length),
         firstSends: openFirstSendsMap[pKey] || 0,
+        confirmSends: openConfirmSendsMap[pKey] || 0,
         latestRunDate,
         pts: totalskillPoints,
         sets: meta.sets || 0,
@@ -981,7 +1068,9 @@ export const processLiveFeedData = (
     .map((pKey) => {
       const meta = athleteMetadata[pKey];
       const perfs = result.allTimePerformances[pKey] || [];
-      const top10Perfs = [...perfs].sort((a, b) => (b.skillPoints || 0) - (a.skillPoints || 0)).slice(0, 10);
+      const top10Perfs = [...perfs]
+        .sort((a, b) => (b.skillPoints || 0) - (a.skillPoints || 0))
+        .slice(0, RATING_SCORECARD_SLOTS);
       const top10TotalPts = top10Perfs.reduce((sum: number, p: { skillPoints?: number }) => sum + (p.skillPoints || 0), 0);
       const totalskillPoints = perfs.reduce((sum: number, p: { skillPoints?: number }) => sum + (p.skillPoints || 0), 0);
       const latestRunDate = perfs.reduce((latest: Date, p: { date?: string | null }) => {
@@ -993,11 +1082,12 @@ export const processLiveFeedData = (
       return {
         ...meta,
         id: `at-${pKey}`,
-        rating: top10Perfs.length > 0 ? top10TotalPts / top10Perfs.length : 0,
+        rating: top10Perfs.length > 0 ? top10TotalPts / RATING_SCORECARD_SLOTS : 0,
         athletes: perfs.length,
         challenges: perfs.length,
         sends: Math.max(allTimeAthleteTotalSubmissions[pKey] || 0, perfs.length),
         firstSends: athleteFirstSendsMap[pKey] || 0,
+        confirmSends: athleteConfirmSendsMap[pKey] || 0,
         latestRunDate,
         pts: totalskillPoints,
         // Using their sets from metadata (which came from CSV columns)
@@ -1032,7 +1122,11 @@ export const calculateWofStats = (
   try {
     if (!data || !data.length) return null;
     const qualifiedAthletes = data
-      .filter((p) => !isPlaceholderPlayer(p.name) && (p.challenges || 0) >= 3)
+      .filter(
+        (p) =>
+          !isPlaceholderPlayer(p.name) &&
+          (p.challenges || 0) >= QUALIFICATION_CHALLENGES_REQUIRED,
+      )
       .map((p) => {
         const performances = atPerfs[p.pKey] || [];
         const uniqueCities = new Set<string>();

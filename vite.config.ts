@@ -56,6 +56,12 @@ export default defineConfig(({ mode }) => {
             'gyms/**',
             'teams/**',
             'regions/**',
+            'home/**',
+            'map/**',
+            'rankings/**',
+            'stats/**',
+            'hof/**',
+            'submit/**',
           ],
           navigateFallbackDenylist: [
             /^\/api\//,

@@ -17,6 +17,7 @@ import { useDataStore } from "../../store/useDataStore";
 import { ThemeContext } from "../../theme-context";
 import { ASRModalShell } from "./ASRModalShell";
 import {
+  appendStoredUtms,
   cn,
   CONFIG,
   copyTextWithFallback,
@@ -25,6 +26,7 @@ import {
   normalizeForSearch,
   normalizeName,
   parseMediaTimestampSeconds,
+  sanitizeFeltLvl,
 } from "../../lib/asr-utils";
 import {
   buildPostSubmitSkoolTemplate,
@@ -159,6 +161,7 @@ export function ASRSubmitModal() {
   const [filmer, setFilmer] = useState("");
   const [shoes, setShoes] = useState("");
   const [camera, setCamera] = useState("");
+  const [feltLvl, setFeltLvl] = useState<number | null>(null);
 
   // Mode 2: SET CHALLENGE state (Video-first: 1 = Video, 2 = Spot, 3 = Line)
   const [challengeStep, setChallengeStep] = useState<ChallengeStep>(1);
@@ -418,6 +421,7 @@ export function ASRSubmitModal() {
     setChallengeFilmer("");
     setShoes(id.shoe);
     setCamera("");
+    setFeltLvl(null);
     setChallengeStep(1);
     setChallengeStepHint(null);
     setChallengeUploadError(null);
@@ -542,6 +546,7 @@ export function ASRSubmitModal() {
       setFilmer(savedDraft.filmer || "");
       setShoes(savedDraft.shoes ?? id.shoe);
       setCamera(savedDraft.camera || "");
+      setFeltLvl(sanitizeFeltLvl(savedDraft.feltLvl));
       setCoordsInput(savedDraft.coordsInput || "");
       setCoordsFromVideoMeta(false);
       setGeoMessage(null);
@@ -615,6 +620,7 @@ export function ASRSubmitModal() {
     setChallengeFilmer("");
     setShoes(id.shoe);
     setCamera("");
+    setFeltLvl(null);
     hydratedOpenRef.current = true;
 
     // Auto-reverse-geocode when opened from Map "+ SET" or shared Maps pin with coordinates
@@ -709,6 +715,7 @@ export function ASRSubmitModal() {
       filmer,
       shoes,
       camera,
+      feltLvl,
       coordsInput,
       city,
       stateProv,
@@ -743,6 +750,7 @@ export function ASRSubmitModal() {
     filmer,
     shoes,
     camera,
+    feltLvl,
     coordsInput,
     city,
     stateProv,
@@ -1064,6 +1072,7 @@ export function ASRSubmitModal() {
       videoUrl: sendVideoCheck?.ok ? sendVideoCheck.normalizedUrl : videoUrl || "[VIDEO LINK]",
       date: sendDate,
       lvl: selectedChallenge?.lvl,
+      feltLvl,
       location: selectedChallenge?.location,
     });
   }, [
@@ -1086,6 +1095,7 @@ export function ASRSubmitModal() {
     sendVideoCheck,
     videoUrl,
     sendDate,
+    feltLvl,
   ]);
 
   const handleCopySkoolPost = async (action: "open" | "copy" = "copy") => {
@@ -1406,6 +1416,7 @@ export function ASRSubmitModal() {
               shoes: sanitizeSheetCell(shoes.trim(), 60),
               country: resolvedCountry,
               flag: resolvedFlag,
+              feltLvl: sanitizeFeltLvl(feltLvl) ?? undefined,
               website: honeypot,
             }),
           });
@@ -1449,6 +1460,7 @@ export function ASRSubmitModal() {
           camera: camera.trim(),
           shoes: shoes.trim(),
           country: exactMatchedPlayer?.countryName || playerCountry.trim(),
+          feltLvl: sanitizeFeltLvl(feltLvl),
           website: honeypot,
         });
         const postSendOnce = () =>
@@ -1511,6 +1523,7 @@ export function ASRSubmitModal() {
         filmer: filmer.trim().slice(0, 80) || undefined,
         shoes: shoes.trim().slice(0, 60) || undefined,
         camera: camera.trim().slice(0, 60) || undefined,
+        feltLvl: sanitizeFeltLvl(feltLvl) ?? undefined,
       });
       setReceipts(nextReceipts);
       pendingSendIdRef.current = null;
@@ -1524,6 +1537,7 @@ export function ASRSubmitModal() {
         date: sendDate,
         videoUrl: finalUrl,
         lvl: resolvedChallenge?.lvl,
+        feltLvl: sanitizeFeltLvl(feltLvl),
         location: resolvedChallenge?.location,
       });
     } catch {
@@ -1548,6 +1562,7 @@ export function ASRSubmitModal() {
     filmer,
     camera,
     shoes,
+    feltLvl,
     alreadySentChallenge,
   ]);
 
@@ -1925,6 +1940,7 @@ export function ASRSubmitModal() {
     } else {
       setSelectedChallenge(null);
       setChallengeQuery("");
+      setFeltLvl(null);
       setVideoUrl("");
       setSendUploadedMeta(null);
       setStartAtText("");
@@ -1987,6 +2003,7 @@ export function ASRSubmitModal() {
       if (receipt.filmer) setFilmer(receipt.filmer);
       if (receipt.shoes) setShoes(receipt.shoes);
       if (receipt.camera) setCamera(receipt.camera);
+      setFeltLvl(sanitizeFeltLvl(receipt.feltLvl));
       setVideoUrl("");
       setSendUploadedMeta(null);
       setStartAtText("");
@@ -2331,7 +2348,7 @@ export function ASRSubmitModal() {
             </div>
             <div className="flex items-center gap-2">
               <a
-                href={CONFIG.LINKS.SKOOL_AUDIT}
+                href={appendStoredUtms(CONFIG.LINKS.SKOOL_AUDIT)}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => void handleCopySkoolPost("open")}
@@ -2490,7 +2507,14 @@ export function ASRSubmitModal() {
               honeypot={honeypot}
               onHoneypotChange={setHoneypot}
               selectedChallenge={selectedChallenge}
-              onSelectChallenge={setSelectedChallenge}
+              onSelectChallenge={(next) => {
+                if (next?.name !== selectedChallenge?.name) {
+                  setFeltLvl(null);
+                }
+                setSelectedChallenge(next);
+              }}
+              feltLvl={feltLvl}
+              onFeltLvlChange={setFeltLvl}
               challengeQuery={challengeQuery}
               onChallengeQueryChange={setChallengeQuery}
               onAutoMatchChallengeQuery={handleAutoMatchChallengeQuery}

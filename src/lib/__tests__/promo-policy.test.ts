@@ -169,4 +169,42 @@ describe("promo-policy (Apex Skill Run)", () => {
     const second = pickRandomPromo(ctx, { rng: () => 0 });
     expect(second.id).not.toBe(first.id);
   });
+
+  it("preserves internal apexskillrun promo UTMs on apex-co even when incoming session UTMs exist", () => {
+    const mockStorage = new Map<string, string>();
+    mockStorage.set(
+      "asr_session_utms_v1",
+      JSON.stringify({
+        utm_source: "instagram",
+        utm_medium: "story",
+        utm_campaign: "external_bio",
+      }),
+    );
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = {
+      sessionStorage: {
+        getItem: (k: string) => mockStorage.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          mockStorage.set(k, v);
+        },
+      },
+    };
+    try {
+      const eligible = getEligiblePromos({
+        scope: "page",
+        theme: "dark",
+      });
+      const apexCo = eligible.find((p) => p.id === "apex-co");
+      expect(apexCo?.href).toContain("utm_source=apexskillrun");
+      expect(apexCo?.href).toContain("utm_medium=promo_footer");
+      expect(apexCo?.href).toContain("utm_campaign=apex-co");
+      expect(apexCo?.href).not.toContain("utm_source=instagram");
+    } finally {
+      if (prevWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = prevWindow;
+      }
+    }
+  });
 });

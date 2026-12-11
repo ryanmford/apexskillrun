@@ -656,7 +656,13 @@ function doPost(e) {
       );
     }
 
-    // 2. Insert Send row at the very top of LIVE FEED (Cols A–Q)
+    // 2. Insert Send row at the very top of LIVE FEED (Cols A–R)
+    var parsedFeltLvl = parseInt(String(payload.feltLvl || "").trim(), 10);
+    var cleanFeltLvl =
+      !isNaN(parsedFeltLvl) && parsedFeltLvl >= 1 && parsedFeltLvl <= 100
+        ? String(parsedFeltLvl)
+        : "";
+
     var liveRow = [
       "",                                            // A: blank spacer
       sanitizeCell_(payload.date, 20),               // B: Date (YYYY-MM-DD)
@@ -675,6 +681,7 @@ function doPost(e) {
       normLoc.country || sanitizeCell_(payload.country, 60), // O: Country
       sanitizeCell_(payload.flag, 12),               // P: 🏴
       "",                                            // Q: Review Note (optional admin rejection reason)
+      cleanFeltLvl,                                  // R: Felt LVL (optional repeater grade vote 1–100)
     ];
     insertAtTopOfLiveFeed_(feed, liveRow);
 
@@ -713,6 +720,7 @@ function doPost(e) {
         "ID: " + sendId +
           newPlayerFlag +
           "\nDate: " + sanitizeCell_(payload.date, 20) +
+          (cleanFeltLvl ? "\nRepeater LVL Vote: LVL " + cleanFeltLvl : "") +
           "\nVideo: " + String(payload.videoUrl || "") +
           "\nSheet: " + sheetUrl
       );

@@ -523,13 +523,15 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
       expect(prerenderSrc).toContain(`"${alias}"`);
     }
 
-    // Single-lockfile repository hygiene (package-lock.json only; no stale bun.lock)
+    // Single-lockfile repository hygiene (package-lock.json tracked; bun.lock gitignored against container builds)
     await expect(
       fs.access(path.join(process.cwd(), "package-lock.json")),
     ).resolves.toBeUndefined();
-    await expect(
-      fs.access(path.join(process.cwd(), "bun.lock")),
-    ).rejects.toThrow();
+    const gitignoreSrc = await fs.readFile(
+      path.join(process.cwd(), ".gitignore"),
+      "utf-8",
+    );
+    expect(gitignoreSrc).toContain("bun.lock");
   });
 });
 

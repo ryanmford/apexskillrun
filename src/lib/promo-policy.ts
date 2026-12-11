@@ -337,7 +337,7 @@ export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
       title: "Apex Movement CO",
       subtitle: "Coaching mentorship & the full Apex ecosystem",
       href: appendPromoUtm(
-        buildSisterAppUrl(CONFIG.LINKS.HQ, { theme }),
+        buildSisterAppUrl(CONFIG.LINKS.HQ, { theme, forwardUtms: false }),
         "apex-co",
         scope,
       ),

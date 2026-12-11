@@ -532,12 +532,26 @@ video::-webkit-media-controls-start-playback-button {
   align-items: center;
   gap: 4px;
   z-index: 15;
-  transition: left 200ms ease;
+  transition: left 200ms ease, bottom 200ms ease;
 }
 
 .asr-mapbox-map.asr-mapbox-fullscreen .mapboxgl-ctrl-bottom-left {
   bottom: calc(5rem + var(--safe-bottom));
   left: 10px;
+}
+
+@media (max-width: 767px) {
+  .asr-mapbox-map.asr-mapbox-fullscreen.asr-map-attrib-pin .mapboxgl-ctrl-bottom-left {
+    bottom: calc(13.25rem + var(--safe-bottom));
+  }
+
+  .asr-mapbox-map.asr-mapbox-fullscreen.asr-map-attrib-peek .mapboxgl-ctrl-bottom-left {
+    bottom: calc(32dvh + 10px);
+  }
+
+  .asr-mapbox-map.asr-mapbox-fullscreen.asr-map-attrib-peek-pin .mapboxgl-ctrl-bottom-left {
+    bottom: calc(32dvh + 8.75rem);
+  }
 }
 
 @media (min-width: 768px) {

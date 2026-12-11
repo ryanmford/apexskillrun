@@ -72,6 +72,49 @@ const FOCUSABLE_SELECTOR =
 
 let modalTokenSeq = 0;
 
+type ModalHistoryKind = "shell" | "video";
+type ModalHistoryKey = "__asrModalShell" | "__asrVideoModal";
+
+const pendingReleasedTokenByKind: Record<ModalHistoryKind, string | null> = {
+  shell: null,
+  video: null,
+};
+
+function getHistoryStateKey(kind: ModalHistoryKind): ModalHistoryKey {
+  return kind === "video" ? "__asrVideoModal" : "__asrModalShell";
+}
+
+function readHistoryToken(key: ModalHistoryKey): string | undefined {
+  if (typeof window === "undefined") return undefined;
+  const st = window.history?.state;
+  if (!st || typeof st !== "object") return undefined;
+  const val = (st as Record<string, unknown>)[key];
+  return typeof val === "string" ? val : undefined;
+}
+
+function buildModalHistoryState(
+  rawState: unknown,
+  stateKey: ModalHistoryKey,
+  token: string,
+): Record<string, unknown> {
+  const next =
+    rawState && typeof rawState === "object"
+      ? { ...(rawState as Record<string, unknown>) }
+      : {};
+  // Strip React Router's location key so temporary modal entries never impersonate a router entry
+  delete next.key;
+  next[stateKey] = token;
+  return next;
+}
+
+export function hasActiveModalHistorySlot(): boolean {
+  if (typeof window === "undefined") return false;
+  const st = window.history?.state;
+  if (!st || typeof st !== "object") return false;
+  const rec = st as Record<string, unknown>;
+  return Boolean(rec.__asrModalShell || rec.__asrVideoModal || rec.__asrModalToken);
+}
+
 export function useModalBehavior(
   isOpen: boolean,
   onClose: () => void,
@@ -80,6 +123,8 @@ export function useModalBehavior(
     allowGlobalSearch?: boolean;
     enableBackClose?: boolean;
     preventDismiss?: boolean;
+    onPreventedDismiss?: () => void;
+    kind?: ModalHistoryKind;
   },
 ) {
   const id = useId();
@@ -87,9 +132,12 @@ export function useModalBehavior(
   onCloseRef.current = onClose;
   const preventDismissRef = useRef(Boolean(options?.preventDismiss));
   preventDismissRef.current = Boolean(options?.preventDismiss);
+  const onPreventedDismissRef = useRef(options?.onPreventedDismiss);
+  onPreventedDismissRef.current = options?.onPreventedDismiss;
 
   const allowGlobalSearch = Boolean(options?.allowGlobalSearch);
   const enableBackClose = Boolean(options?.enableBackClose);
+  const historyKind: ModalHistoryKind = options?.kind === "video" ? "video" : "shell";
 
   useEffect(() => {
     if (!isOpen) return;
@@ -99,6 +147,7 @@ export function useModalBehavior(
 
     pushModal(id, allowGlobalSearch);
 
+    const stateKey = getHistoryStateKey(historyKind);
     let stateToken: string | null = null;
     let closedViaPopState = false;
 
@@ -107,16 +156,27 @@ export function useModalBehavior(
       typeof window !== "undefined" &&
       typeof window.history?.pushState === "function"
     ) {
-      stateToken = `asr-modal-${++modalTokenSeq}`;
+      stateToken = `asr-modal-${historyKind}-${++modalTokenSeq}`;
       try {
-        const currentState =
-          window.history.state && typeof window.history.state === "object"
-            ? (window.history.state as Record<string, unknown>)
-            : {};
-        window.history.pushState(
-          { ...currentState, __asrModalToken: stateToken },
-          "",
+        const nextState = buildModalHistoryState(
+          window.history.state,
+          stateKey,
+          stateToken,
         );
+        const releasedToken = pendingReleasedTokenByKind[historyKind];
+        if (
+          releasedToken &&
+          readHistoryToken(stateKey) === releasedToken &&
+          typeof window.history?.replaceState === "function"
+        ) {
+          // Same-tick modal-to-modal handoff (e.g. Onboarding -> Submit or Search -> Submit):
+          // claim the released slot in-place instead of pushing a second entry or racing history.back()
+          pendingReleasedTokenByKind[historyKind] = null;
+          window.history.replaceState(nextState, "");
+        } else {
+          pendingReleasedTokenByKind[historyKind] = null;
+          window.history.pushState(nextState, "");
+        }
       } catch {
         stateToken = null;
       }
@@ -124,24 +184,22 @@ export function useModalBehavior(
 
     const handlePopState = () => {
       if (!stateToken) return;
-      const activeToken = (
-        window.history.state as { __asrModalToken?: string } | null
-      )?.__asrModalToken;
+      const activeToken = readHistoryToken(stateKey);
       if (activeToken !== stateToken && isTopModal(id)) {
         if (preventDismissRef.current) {
           try {
-            const currentState =
-              window.history.state && typeof window.history.state === "object"
-                ? (window.history.state as Record<string, unknown>)
-                : {};
             window.history.pushState(
-              { ...currentState, __asrModalToken: stateToken },
+              buildModalHistoryState(window.history.state, stateKey, stateToken),
               "",
             );
           } catch {
             // ignore pushState errors
           }
-          onCloseRef.current();
+          if (onPreventedDismissRef.current) {
+            onPreventedDismissRef.current();
+          } else {
+            onCloseRef.current();
+          }
           return;
         }
         closedViaPopState = true;
@@ -173,6 +231,14 @@ export function useModalBehavior(
       if (e.key === "Escape") {
         if (e.defaultPrevented) return;
         e.preventDefault();
+        if (preventDismissRef.current) {
+          if (onPreventedDismissRef.current) {
+            onPreventedDismissRef.current();
+          } else {
+            onCloseRef.current();
+          }
+          return;
+        }
         onCloseRef.current();
         return;
       }
@@ -211,14 +277,16 @@ export function useModalBehavior(
       popModal(id);
       if (stateToken && !closedViaPopState && typeof window !== "undefined") {
         const tokenToClean = stateToken;
-        window.setTimeout(() => {
-          const activeToken = (
-            window.history.state as { __asrModalToken?: string } | null
-          )?.__asrModalToken;
-          if (activeToken === tokenToClean) {
-            window.history.back();
-          }
-        }, 60);
+        if (readHistoryToken(stateKey) === tokenToClean) {
+          pendingReleasedTokenByKind[historyKind] = tokenToClean;
+          queueMicrotask(() => {
+            if (pendingReleasedTokenByKind[historyKind] !== tokenToClean) return;
+            pendingReleasedTokenByKind[historyKind] = null;
+            if (readHistoryToken(stateKey) === tokenToClean) {
+              window.history.back();
+            }
+          });
+        }
       }
       if (previouslyFocused && typeof previouslyFocused.focus === "function") {
         if (previouslyFocused.isConnected) {
@@ -226,5 +294,5 @@ export function useModalBehavior(
         }
       }
     };
-  }, [isOpen, id, containerRef, allowGlobalSearch, enableBackClose]);
+  }, [isOpen, id, containerRef, allowGlobalSearch, enableBackClose, historyKind]);
 }

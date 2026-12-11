@@ -24,6 +24,7 @@ export interface ConfirmationPayload {
   date: string;
   videoUrl: string;
   lvl?: number;
+  feltLvl?: number | null;
   location?: string;
   description?: string;
 }

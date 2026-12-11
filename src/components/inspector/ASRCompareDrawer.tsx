@@ -246,7 +246,7 @@ export const ASRCompareDrawer = React.memo(
 
       const baseRating = Number(baseRecord.rating || 0);
       const baseGender = baseRecord.gender;
-      const qualifiedPool = pool.filter((p) => (p.challenges || 0) >= 3);
+      const qualifiedPool = pool.filter((p) => (p.challenges || 0) >= 10);
       const effectivePool = qualifiedPool.length >= 3 ? qualifiedPool : pool;
 
       return effectivePool
@@ -646,7 +646,7 @@ export const ASRCompareDrawer = React.memo(
                   type="button"
                   onClick={() => setSearchQuery("")}
                   aria-label="Clear opponent search"
-                  className="min-w-[40px] min-h-[40px] -mr-1.5 flex items-center justify-center opacity-60 hover:opacity-100 cursor-pointer"
+                  className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center opacity-60 hover:opacity-100 cursor-pointer"
                 >
                   <X size={15} />
                 </button>

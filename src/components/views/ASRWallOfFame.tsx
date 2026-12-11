@@ -401,7 +401,7 @@ export const ASRWallOfFame = React.memo(
 
             <div className="flex items-center justify-between sm:justify-end gap-2">
               <p className="sm:hidden text-[10px] font-bold text-zinc-500/80 tracking-widest uppercase select-none">
-                * 3+ CHALLENGES TO QUALIFY
+                * 10+ CHALLENGES TO QUALIFY
               </p>
               <InspectorSegmentedControl
                 options={HOF_DIVISION_OPTIONS}
@@ -415,7 +415,7 @@ export const ASRWallOfFame = React.memo(
           </div>
 
           <p className="hidden sm:block text-[10px] sm:text-[11px] font-bold text-zinc-500/80 tracking-widest uppercase select-none">
-            * SEND 3+ CHALLENGES TO JOIN THE HOF
+            * SEND 10+ CHALLENGES TO JOIN THE HOF
           </p>
         </div>
 

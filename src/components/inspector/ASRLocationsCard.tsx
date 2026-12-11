@@ -188,7 +188,7 @@ export const ASRLocationsCard = React.memo(
               type="button"
               onClick={() => onSelectFilter(null, null)}
               className={cn(
-                "inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors active:scale-95 cursor-pointer shrink-0",
+                "relative inline-flex items-center gap-1 px-2.5 min-h-[32px] after:content-[''] after:absolute after:-inset-y-1.5 after:-inset-x-1 rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors active:scale-95 cursor-pointer shrink-0",
                 isDark
                   ? "border-white/[0.12] text-zinc-200 hover:bg-white/[0.08]"
                   : "border-black/[0.12] text-zinc-700 hover:bg-black/[0.05]",

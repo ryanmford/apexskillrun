@@ -41,6 +41,9 @@ export function resolveInitialRouteKeys(
   if (!first || first === "home") {
     return ["home"];
   }
+  if (first === "submit") {
+    return ["home", "submit"];
+  }
   if (first === "challenges" || first === "map") {
     return parts.length >= 2 ? ["challenges", "inspector"] : ["challenges"];
   }

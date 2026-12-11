@@ -376,6 +376,7 @@ export interface LocalSubmissionReceipt {
   filmer?: string;
   shoes?: string;
   camera?: string;
+  feltLvl?: number | null;
 }
 
 export interface SubmissionStatusEntry {
@@ -723,7 +724,8 @@ export function validateAndNormalizeVideoUrl(
         platform: "instagram",
         tier: "supported",
         normalizedUrl: `https://www.instagram.com/share/${shareKind}${igShareMatch[2]}/`,
-        notice: "Account must be Public so admins can verify your clip.",
+        notice:
+          "Account must be Public. Instagram blocks in-app frame stepping — YouTube, Drive, or phone upload audits fastest.",
         needsCanonicalExpand: true,
       };
     }
@@ -739,7 +741,8 @@ export function validateAndNormalizeVideoUrl(
         platform: "instagram",
         tier: "supported",
         normalizedUrl: `https://www.instagram.com/${kind}/${shortcode}/`,
-        notice: "Account must be Public so admins can verify your clip.",
+        notice:
+          "Account must be Public. Instagram blocks in-app frame stepping — YouTube, Drive, or phone upload audits fastest.",
       };
     }
 
@@ -1051,6 +1054,7 @@ export function buildPostSubmitSkoolTemplate(params: {
   videoUrl: string;
   date: string;
   lvl?: number;
+  feltLvl?: number | null;
   location?: string;
   description?: string;
 }): string {
@@ -1068,12 +1072,21 @@ export function buildPostSubmitSkoolTemplate(params: {
     return lines.filter(Boolean).join("\n");
   }
 
+  const validFelt =
+    typeof params.feltLvl === "number" &&
+    Number.isFinite(params.feltLvl) &&
+    params.feltLvl >= 1 &&
+    params.feltLvl <= 100
+      ? Math.round(params.feltLvl)
+      : null;
+
   const lines = [
     `SEND SUBMITTED — ${params.challengeName}${params.lvl ? ` (LVL ${Math.round(params.lvl)})` : ""}`,
     `Submission ID: ${params.sendId}`,
     `Player: ${params.playerName}`,
     `Date: ${params.date}`,
     params.location ? `Location: ${params.location}` : null,
+    validFelt !== null ? `Repeater LVL Vote: LVL ${validFelt}` : null,
     `Video Proof: ${params.videoUrl}`,
   ];
   return lines.filter(Boolean).join("\n");
@@ -1289,6 +1302,7 @@ export interface SubmitFormDraft {
   filmer?: string;
   shoes?: string;
   camera?: string;
+  feltLvl?: number | null;
   // Challenge fields
   coordsInput?: string;
   city?: string;

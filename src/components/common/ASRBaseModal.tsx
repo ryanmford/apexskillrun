@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useLayoutEffect, useCallback } from "react";
+import React, { useState, useEffect, useRef, useLayoutEffect, useCallback, useId } from "react";
 import {
   Share,
   CornerUpLeft,
@@ -87,6 +87,7 @@ export const ASRBaseModal = React.memo(
       useState<HTMLDivElement | null>(null);
     const [storyAction, setStoryAction] = useState<ModalStoryAction | null>(null);
     const [isShareMenuOpen, setIsShareMenuOpen] = useState(false);
+    const stickyTitleId = useId();
 
     const activeItem = history?.[historyIndex];
     const currentEntityId =
@@ -274,7 +275,8 @@ export const ASRBaseModal = React.memo(
         className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center pointer-events-auto p-0 sm:p-6 lg:p-10 overflow-hidden"
         role="dialog"
         aria-modal="true"
-        aria-label={title || "Inspector"}
+        aria-labelledby={isScrolled ? stickyTitleId : undefined}
+        aria-label={isScrolled ? undefined : String(currentLabel || title || "Inspector")}
       >
         <div
           ref={backdropRef}
@@ -376,7 +378,7 @@ export const ASRBaseModal = React.memo(
                         type="button"
                         onClick={() => onJump?.(idx)}
                         className={cn(
-                          "text-[10px] min-h-[36px] px-1.5 flex items-center font-black uppercase tracking-widest transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg shrink-0",
+                          "text-[10px] min-h-[44px] px-1.5 flex items-center font-black uppercase tracking-widest transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg shrink-0",
                           isDark
                             ? "text-zinc-500 hover:text-zinc-200"
                             : "text-zinc-400 hover:text-zinc-800",
@@ -397,6 +399,7 @@ export const ASRBaseModal = React.memo(
                   )}
                   {isScrolled && (
                     <span
+                      id={stickyTitleId}
                       className={cn(
                         "text-[11px] font-black uppercase tracking-wider truncate px-1",
                         isDark ? "text-white" : "text-zinc-950",

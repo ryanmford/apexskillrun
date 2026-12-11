@@ -1,6 +1,6 @@
 import { useMemo } from "react";
-import { normalizeName } from "../lib/asr-utils";
-import { parseSafeDate } from "../lib/asr-data";
+import { formatIsoCalendarDate, normalizeName } from "../lib/asr-utils";
+import { compareChronologicalSends, parseSafeDate } from "../lib/asr-data";
 import { Zap, Waypoints } from "lucide-react";
 import { PlayerProfile, TeamProfile, ASRDataContext, SetterProfile, SkillData, RunHistoryEntry, PerfRecord } from "../types";
 
@@ -119,11 +119,7 @@ export const usePlayerDetailsData = (
 
         const datedRuns = historyRuns
           .filter((r) => !r?.isInterim && r?.date && parseSafeDate(String(r.date)))
-          .sort(
-            (a, b) =>
-              (parseSafeDate(String(a.date))?.getTime() ?? Infinity) -
-              (parseSafeDate(String(b.date))?.getTime() ?? Infinity),
-          );
+          .sort(compareChronologicalSends);
 
         const datedRunsWithVideo = datedRuns.filter((r) => Boolean(r.videoUrl));
         const anyRunWithVideo = historyRuns.find((r) => !r?.isInterim && Boolean(r?.videoUrl));
@@ -135,8 +131,13 @@ export const usePlayerDetailsData = (
           anyRunWithVideo?.videoUrl ||
           "";
 
-        const parsedDateSet = c.dateSet && parseSafeDate(String(c.dateSet)) ? String(c.dateSet) : null;
-        const resolvedDate = parsedDateSet || (datedRuns[0]?.date ? String(datedRuns[0].date) : null);
+        const parsedDateSet =
+          c.dateSet && parseSafeDate(String(c.dateSet))
+            ? formatIsoCalendarDate(String(c.dateSet))
+            : null;
+        const resolvedDate =
+          parsedDateSet ||
+          (datedRuns[0]?.date ? formatIsoCalendarDate(String(datedRuns[0].date)) : null);
         const ptsVal = Number(c.points ?? 0);
 
         return {

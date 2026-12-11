@@ -146,7 +146,13 @@ export function computeTierBreakdownFromScores(scores: number[]): StoryTierBreak
  * If a Challenge has ANY undated legacy send, no later dated send may claim "1st Send".
  */
 export function resolveProtectedFirstSender(
-  runs: Array<{ date?: string | null; athlete?: string; name?: string; pKey?: string }>,
+  runs: Array<{
+    date?: string | null;
+    feedOrder?: number;
+    athlete?: string;
+    name?: string;
+    pKey?: string;
+  }>,
 ): string | null {
   if (!Array.isArray(runs) || runs.length === 0) return null;
   const hasUndated = runs.some((r) => !parseCalendarDate(String(r?.date || "")));
@@ -156,16 +162,30 @@ export function resolveProtectedFirstSender(
     .map((r) => ({
       rec: r,
       ts: parseCalendarDate(String(r?.date || ""))?.getTime() ?? NaN,
+      feedOrder: typeof r?.feedOrder === "number" ? r.feedOrder : null,
     }))
     .filter((x) => Number.isFinite(x.ts))
-    .sort((a, b) => a.ts - b.ts);
+    .sort((a, b) => {
+      if (a.ts !== b.ts) return a.ts - b.ts;
+      if (a.feedOrder !== null && b.feedOrder !== null && a.feedOrder !== b.feedOrder) {
+        return b.feedOrder - a.feedOrder;
+      }
+      return 0;
+    });
 
   if (dated.length === 0) return null;
   const earliestTs = dated[0].ts;
+  const sameDay = dated.filter((x) => x.ts === earliestTs);
+  if (sameDay.every((x) => x.feedOrder !== null)) {
+    const opener = String(
+      dated[0].rec.athlete || dated[0].rec.name || dated[0].rec.pKey || "",
+    ).trim();
+    return opener || null;
+  }
+
   const names = Array.from(
     new Set(
-      dated
-        .filter((x) => x.ts === earliestTs)
+      sameDay
         .map((x) => String(x.rec.athlete || x.rec.name || x.rec.pKey || "").trim())
         .filter(Boolean),
     ),
@@ -536,7 +556,7 @@ export async function renderPlayerStoryCardBlob(
         ? `LEVEL ${payload.setterLevel} SETTER`
         : "COURSE ARCHITECT"
       : summary.heroSecondaryValue === "UR"
-        ? "3+ TO QUALIFY"
+        ? "10+ TO QUALIFY"
         : "QUALIFIED",
     rightX + 32,
     heroY + 216,

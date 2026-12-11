@@ -10,6 +10,7 @@ export interface PerfRecord {
   skillPoints?: number;
   videoUrl?: string;
   date?: string | null;
+  feedOrder?: number;
   city?: string;
   country?: string;
   location?: string;
@@ -21,6 +22,7 @@ export interface RawBestEntry {
   num: number;
   videoUrl: string;
   date: string | null;
+  feedOrder?: number;
 }
 
 export interface RunHistoryEntry {
@@ -33,7 +35,9 @@ export interface RunHistoryEntry {
   time?: number;
   videoUrl?: string;
   date?: string | null;
+  feedOrder?: number;
   isInterim?: boolean;
+  feltLvl?: number | null;
 }
 
 export interface FeedItem {
@@ -74,6 +78,7 @@ export interface PlayerLeaderboardEntry {
   sends?: number;
   challenges?: number;
   firstSends?: number;
+  confirmSends?: number;
 }
 
 export interface PlayerProfile {
@@ -106,6 +111,7 @@ export interface PlayerProfile {
   challenges?: number;
   sends: number;
   firstSends?: number;
+  confirmSends?: number;
   films?: number;
   latestRunDate?: Date;
   homeGym?: string;
@@ -139,6 +145,7 @@ export interface SkillSendRecord {
   pts?: number;
   videoUrl?: string;
   date?: string | null;
+  feedOrder?: number;
   isInterim?: boolean;
   name?: string;
   athlete?: string;
@@ -159,6 +166,9 @@ export interface SkillData {
   continentFlag?: string;
   difficulty?: string;
   points?: number;
+  isConfirmed?: boolean;
+  consensusLvl?: number | null;
+  gradeVotesCount?: number;
   length?: string;
   elevation?: string;
   type?: string;

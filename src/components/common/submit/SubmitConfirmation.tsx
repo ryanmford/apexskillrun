@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, CheckCircle2, Copy, ExternalLink, MessageSquare } from "lucide-react";
-import { cn, CONFIG, copyTextWithFallback } from "../../../lib/asr-utils";
+import { appendStoredUtms, cn, CONFIG, copyTextWithFallback } from "../../../lib/asr-utils";
 import type { ConfirmationPayload } from "./types";
 
 interface SubmitConfirmationProps {
@@ -164,7 +164,7 @@ export function SubmitConfirmation({
 
         <div className="flex flex-wrap items-center gap-2">
           <a
-            href={CONFIG.LINKS.SKOOL_AUDIT}
+            href={appendStoredUtms(CONFIG.LINKS.SKOOL_AUDIT)}
             target="_blank"
             rel="noopener noreferrer"
             onClick={() => onCopySkoolPost("open")}

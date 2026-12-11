@@ -16,7 +16,7 @@ import {
   getSkillRating,
   getSkillTierConfig,
   parseCalendarDate,
-  resolveVideoPosterUrl,
+  resolveVideoThumbnailUrl,
 } from "../../../lib/asr-utils";
 import { PlayerProfile, SkillData } from "../../../types";
 import { ASRWeeklyActivityChart } from "../../inspector/ASRWeeklyActivityChart";
@@ -64,8 +64,9 @@ const FeedVideoThumbButton = React.memo(
     accent: "blue" | "emerald";
     onPlay: () => void;
   }) => {
-    const posterUrl = resolveVideoPosterUrl(videoUrl);
-    const [imgFailed, setImgFailed] = useState(false);
+    const posterUrl = resolveVideoThumbnailUrl(videoUrl, "sm");
+    const [failedUrl, setFailedUrl] = useState<string | null>(null);
+    const imgFailed = failedUrl === posterUrl;
 
     if (posterUrl && !imgFailed) {
       return (
@@ -85,7 +86,7 @@ const FeedVideoThumbButton = React.memo(
             aria-hidden="true"
             loading="lazy"
             referrerPolicy="no-referrer"
-            onError={() => setImgFailed(true)}
+            onError={() => setFailedUrl(posterUrl)}
             className="absolute inset-0 w-full h-full object-cover transition-transform duration-200 group-hover/thumb:scale-105"
           />
           <span
@@ -333,7 +334,7 @@ export const HomeRecentFeeds = React.memo(() => {
                       <span className="truncate">{playerName}</span>
                     </span>
 
-                    <div className="challenge-target flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0 max-w-full text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                    <div className="challenge-target flex items-center gap-1.5 min-w-0 max-w-full text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
                       {lvl > 0 && (
                         <span
                           className={cn(
@@ -363,30 +364,6 @@ export const HomeRecentFeeds = React.memo(() => {
                         <MapPin className="w-3 h-3 shrink-0" />
                         <span className="truncate">{skillName}</span>
                       </span>
-                      {item.challenge?.city && (
-                        <span
-                          className="truncate uppercase tracking-wider text-[10px] sm:text-[11px] text-zinc-500 hover:!text-blue-500 transition-colors cursor-pointer"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            const locStr = [
-                              item.challenge?.city,
-                              item.challenge?.stateProv,
-                              item.challenge?.country,
-                            ]
-                              .filter(
-                                (v) => v && v.toUpperCase() !== "UNKNOWN",
-                              )
-                              .join(", ");
-                            navigateToEntity("region", {
-                              name: locStr || item.challenge?.city,
-                              city: item.challenge?.city,
-                              country: item.challenge?.country,
-                            });
-                          }}
-                        >
-                          · {item.challenge.city}
-                        </span>
-                      )}
                     </div>
                   </div>
 

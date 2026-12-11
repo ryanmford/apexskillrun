@@ -18,6 +18,8 @@ import {
   useURLState,
 } from "../../hooks/useDerivedData";
 import {
+  QUALIFICATION_CHALLENGES_REQUIRED,
+  UNRANKED_DIVIDER_LABEL,
   getCombinedFlags,
   getSetterLevel,
   normalizeForSearch,
@@ -76,7 +78,7 @@ const TEAM_SORT_OPTIONS: ReadonlyArray<InspectorSortOption<TeamSortKey>> = [
 
 const UNRANKED_DIVIDER_FALLBACK: PlayerProfile = {
   id: "divider-unranked",
-  name: "SEND 3+ CHALLENGES TO GET RANKED",
+  name: UNRANKED_DIVIDER_LABEL,
   pKey: "__divider__",
   gender: "M",
   isDivider: true,
@@ -120,9 +122,9 @@ function resolveModeAndTeamType(
 }
 
 /**
- * Sorts players by the selected metric while strictly preserving the 3+ unique
+ * Sorts players by the selected metric while strictly preserving the 10+ unique
  * Challenge qualification gate (`isQualifiedAthlete`): qualified players earn
- * tie-aware `#1, #2, ...` ranks above the divider, while `< 3` challenge (`UR`)
+ * tie-aware `#1, #2, ...` ranks above the divider, while `< 10` challenge (`UR`)
  * players sort by the metric below the divider and retain `currentRank: "UR"`.
  * When `reRankRating` is true (e.g. country-scoped view), qualified players are
  * re-numbered `#1..#N` within the filtered subset on Rating sort as well.
@@ -137,7 +139,8 @@ export function sortPlayersWithQualificationGate(
   const realPlayers = base.filter((p) => p && !p.isDivider);
 
   const isQualified = (p: PlayerProfile): boolean =>
-    Number(p.challenges ?? p.sends ?? 0) >= 3 && p.currentRank !== "UR";
+    Number(p.challenges ?? p.sends ?? 0) >= QUALIFICATION_CHALLENGES_REQUIRED &&
+    p.currentRank !== "UR";
 
   let rankedQual: PlayerProfile[];
   let sortedUnranked: PlayerProfile[];
@@ -744,8 +747,8 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
       <div className="flex flex-wrap items-center justify-between gap-2 mt-1 mb-0.5 w-full">
         <p className="text-[10px] sm:text-[11px] font-bold text-zinc-500/80 tracking-widest uppercase">
           {playerSort === "rating"
-            ? "* SEND 3+ CHALLENGES TO GET RANKED"
-            : `* SORTED BY ${PLAYER_SORT_OPTIONS.find((o) => o.value === playerSort)?.label} · 3+ CHALLENGES TO RANK`}
+            ? `* ${UNRANKED_DIVIDER_LABEL}`
+            : `* SORTED BY ${PLAYER_SORT_OPTIONS.find((o) => o.value === playerSort)?.label} · 10+ CHALLENGES TO RANK`}
         </p>
       </div>
     ) : contentMode === "setters" ? (

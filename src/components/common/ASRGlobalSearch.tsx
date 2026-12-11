@@ -21,7 +21,11 @@ import {
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore, RecentSearchItem } from "../../store/useAppStore";
 import { useAppNavigation, useURLState } from "../../hooks/useDerivedData";
-import { useModalBehavior, hasBlockingModalForSearch } from "../../hooks/useModalBehavior";
+import {
+  useModalBehavior,
+  hasBlockingModalForSearch,
+  hasActiveModalHistorySlot,
+} from "../../hooks/useModalBehavior";
 import {
   prefetchPlayerDetail,
   cancelPrefetchPlayerDetail,
@@ -122,6 +126,19 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
     setQuery("");
     setActiveIndex(0);
   }, [setIsOpen]);
+
+  const navigateFromSearch = useCallback(
+    (to: string, navOptions?: { state?: Record<string, unknown>; replace?: boolean }) => {
+      const replaceModalSlot = Boolean(navOptions?.replace) || hasActiveModalHistorySlot();
+      handleClose();
+      const currentFull = `${location.pathname}${location.search}`;
+      if (!navOptions?.state && to === currentFull) {
+        return;
+      }
+      navigate(to, { ...navOptions, replace: replaceModalSlot });
+    },
+    [handleClose, location.pathname, location.search, navigate],
+  );
 
   useModalBehavior(isOpen, handleClose, dialogRef, { enableBackClose: true });
 
@@ -283,8 +300,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
           meta: `Filter map to ${pinnedPlayer.name}'s unsent challenges`,
           icon: <Compass size={15} className="text-blue-500" />,
           onSelect: () => {
-            handleClose();
-            navigate("/challenges?unsent=1");
+            navigateFromSearch("/challenges?unsent=1");
           },
         });
       }
@@ -349,8 +365,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
           meta: "Daily spotlight & live ticker",
           icon: <Home size={15} className="opacity-65" />,
           onSelect: () => {
-            handleClose();
-            navigate("/");
+            navigateFromSearch("/");
           },
         },
         {
@@ -360,8 +375,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
           meta: `${masterSkillList.filter((c) => !c.isDivider).length} outdoor challenges`,
           icon: <MapPin size={15} className="opacity-65" />,
           onSelect: () => {
-            handleClose();
-            navigate(eventSuffix ? `/challenges?${eventSuffix}` : "/challenges");
+            navigateFromSearch(eventSuffix ? `/challenges?${eventSuffix}` : "/challenges");
           },
         },
         {
@@ -371,8 +385,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
           meta: "Players, setters, teams & Hall of Fame",
           icon: <Trophy size={15} className="opacity-65" />,
           onSelect: () => {
-            handleClose();
-            navigate(eventSuffix ? `/rankings?${eventSuffix}` : "/rankings");
+            navigateFromSearch(eventSuffix ? `/rankings?${eventSuffix}` : "/rankings");
           },
         },
         {
@@ -382,8 +395,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
           meta: `${(settersList || []).filter((s) => !s.isDivider).length} credited setters by impact`,
           icon: <Wrench size={15} className="opacity-65" />,
           onSelect: () => {
-            handleClose();
-            navigate("/rankings?mode=setters");
+            navigateFromSearch("/rankings?mode=setters");
           },
         },
         {
@@ -393,8 +405,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
           meta: "All-time milestones & records",
           icon: <Award size={15} className="opacity-65" />,
           onSelect: () => {
-            handleClose();
-            navigate("/rankings?mode=hof");
+            navigateFromSearch("/rankings?mode=hof");
           },
         },
         {
@@ -463,8 +474,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         meta: `Filter map by "${trimmed}"`,
         icon: <Compass size={15} className="text-blue-500" />,
         onSelect: () => {
-          handleClose();
-          navigate(`/challenges?q=${encodeURIComponent(trimmed)}`);
+          navigateFromSearch(`/challenges?q=${encodeURIComponent(trimmed)}`);
         },
       });
     }
@@ -539,6 +549,8 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
                 pKey: p.pKey,
                 flag: p.flag,
               });
+              const replaceSlot =
+                Boolean(location.state?.backgroundLocation) || hasActiveModalHistorySlot();
               handleClose();
               let rootBg = location;
               while (
@@ -548,7 +560,6 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
                 rootBg = (rootBg.state as { backgroundLocation: typeof location })
                   .backgroundLocation;
               }
-              const isAlreadyInModal = Boolean(location.state?.backgroundLocation);
               const evSuffix = eventType === "2026" ? "&eventType=2026" : "";
               const targetSlug = encodeURIComponent(createSlug(p.name));
               if (pinnedPlayer && !isRowPinned) {
@@ -560,7 +571,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
                     backgroundLocation: rootBg,
                     customIdx: (location.state?.customIdx || 0) + 1,
                   },
-                  replace: isAlreadyInModal,
+                  replace: replaceSlot,
                 });
               } else {
                 navigate(`/players/${targetSlug}?compare=open${evSuffix}`, {
@@ -568,7 +579,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
                     backgroundLocation: rootBg,
                     customIdx: (location.state?.customIdx || 0) + 1,
                   },
-                  replace: isAlreadyInModal,
+                  replace: replaceSlot,
                 });
               }
             },
@@ -592,8 +603,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         meta: `Filter rankings by "${trimmed}"`,
         icon: <Users size={15} className="text-blue-500" />,
         onSelect: () => {
-          handleClose();
-          navigate(`/rankings?q=${encodeURIComponent(trimmed)}`);
+          navigateFromSearch(`/rankings?q=${encodeURIComponent(trimmed)}`);
         },
       });
     }
@@ -736,8 +746,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
           icon: <span className="text-sm leading-none">{l.flag}</span>,
           mapJumpLabel: `View ${l.name} on map`,
           onMapJump: () => {
-            handleClose();
-            navigate(`/challenges?${mapParams.toString()}`);
+            navigateFromSearch(`/challenges?${mapParams.toString()}`);
           },
           onSelect: () =>
             selectEntity("region", l as unknown as Record<string, unknown>, {
@@ -767,6 +776,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
     locationsList,
     selectEntity,
     handleClose,
+    navigateFromSearch,
     navigate,
     location,
     openSubmitModal,

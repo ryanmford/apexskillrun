@@ -1,5 +1,5 @@
 export const CONFIG = {
-  SNAPSHOT_KEY: "asr_data_vault_v1_integrated_v65_skill_run",
+  SNAPSHOT_KEY: "asr_data_vault_v1_integrated_v66_skill_run",
   PREFS_KEY: "asr_user_prefs_v1",
   REFRESH_INTERVAL: 300000, // 5 mins
   SKOOL_LINK:
@@ -1115,10 +1115,60 @@ export const robustSort = (a: Record<string, unknown>, b: Record<string, unknown
   return (aStr === bStr ? 0 : aStr < bStr ? -1 : 1) * dir; // Much faster than localeCompare
 };
 
+export const QUALIFICATION_CHALLENGES_REQUIRED = 10;
+export const RATING_SCORECARD_SLOTS = 10;
+export const CHALLENGE_CONFIRM_PLAYERS_REQUIRED = 2;
+export const UNRANKED_DIVIDER_LABEL = "SEND 10+ CHALLENGES TO GET RANKED";
+
+export const computePlayerRatingFromScores = (scores: number[]): number => {
+  const top10 = [...scores]
+    .filter((v) => Number.isFinite(v) && v > 0)
+    .sort((a, b) => b - a)
+    .slice(0, RATING_SCORECARD_SLOTS);
+  return top10.length > 0
+    ? top10.reduce((sum, v) => sum + v, 0) / RATING_SCORECARD_SLOTS
+    : 0;
+};
+
+export const sanitizeFeltLvl = (raw: unknown): number | null => {
+  if (raw === null || raw === undefined || raw === "") return null;
+  if (typeof raw === "boolean") return null;
+  const num = typeof raw === "number" ? raw : Number(String(raw).trim());
+  if (!Number.isFinite(num)) return null;
+  const rounded = Math.round(num);
+  if (rounded < 1 || rounded > 100) return null;
+  return rounded;
+};
+
+export const computeConsensusChallengeLvl = (
+  assignedLvl: number,
+  votes: Array<number | null | undefined>,
+): { consensusLvl: number | null; gradeVotesCount: number } => {
+  const validVotes = votes
+    .map((v) => sanitizeFeltLvl(v))
+    .filter((v): v is number => v !== null);
+  const gradeVotesCount = validVotes.length;
+  const base = Math.round(Number(assignedLvl) || 0);
+  if (gradeVotesCount === 0 || base < 1 || base > 100) {
+    return { consensusLvl: null, gradeVotesCount };
+  }
+  const minClamp = Math.max(1, base - 15);
+  const maxClamp = Math.min(100, base + 15);
+  const clampedSum = validVotes.reduce(
+    (sum, v) => sum + Math.max(minClamp, Math.min(maxClamp, v)),
+    0,
+  );
+  const consensusLvl = Math.max(
+    1,
+    Math.min(100, Math.round((2 * base + clampedSum) / (2 + gradeVotesCount))),
+  );
+  return { consensusLvl, gradeVotesCount };
+};
+
 export const isQualifiedAthlete = (p: { sends?: number, challenges?: number, gender?: string, name?: string }, _mode?: string | boolean) => {
   if (!p || isPlaceholderPlayer(p.name || "")) return false;
   const challenges = p.challenges || 0;
-  return challenges >= 3;
+  return challenges >= QUALIFICATION_CHALLENGES_REQUIRED;
 };
 
 export const getNormalizedNameList = (listStr: string) => {
@@ -1559,6 +1609,7 @@ const YOUTUBE_THUMB_HOSTS = new Set([
 ]);
 
 const INSTAGRAM_HOSTS = new Set(["instagram.com", "www.instagram.com", "m.instagram.com"]);
+const GDRIVE_HOSTS = new Set(["drive.google.com", "docs.google.com"]);
 const VIMEO_HOSTS = new Set(["vimeo.com", "www.vimeo.com", "player.vimeo.com"]);
 const TIKTOK_HOSTS = new Set(["tiktok.com", "www.tiktok.com", "m.tiktok.com"]);
 
@@ -1584,6 +1635,46 @@ export const extractYouTubeId = (raw?: string | null): string | null => {
 
   const pathMatch = parsed.pathname.match(/^\/(?:embed|shorts|live|v)\/([a-zA-Z0-9_-]{11})(?:\/|$)/i);
   return pathMatch?.[1] || null;
+};
+
+export const extractGoogleDriveFileId = (raw?: string | null): string | null => {
+  const parsed = parseSafeHttpUrl(raw);
+  if (!parsed) return null;
+  const host = parsed.hostname.toLowerCase();
+  if (!GDRIVE_HOSTS.has(host)) return null;
+
+  const pathname = parsed.pathname;
+  if (/\/folders\//i.test(pathname) || /^\/embeddedfolderview(?:\/|$)/i.test(pathname)) {
+    return null;
+  }
+
+  const fileMatch = pathname.match(/^\/file\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]+)(?:\/|$)/i);
+  if (fileMatch?.[1]) return fileMatch[1];
+
+  if (/^\/(?:open|uc|thumbnail)(?:\/|$)/i.test(pathname)) {
+    const idParam = parsed.searchParams.get("id");
+    if (idParam && /^[A-Za-z0-9_-]+$/.test(idParam)) {
+      return idParam;
+    }
+  }
+
+  return null;
+};
+
+export const isInstagramUrl = (raw?: string | null): boolean => {
+  const parsed = parseSafeHttpUrl(raw);
+  if (!parsed) return false;
+  return INSTAGRAM_HOSTS.has(parsed.hostname.toLowerCase());
+};
+
+export const extractInstagramShortcode = (raw?: string | null): string | null => {
+  const parsed = parseSafeHttpUrl(raw);
+  if (!parsed) return null;
+  if (!INSTAGRAM_HOSTS.has(parsed.hostname.toLowerCase())) return null;
+  const igMatch = parsed.pathname.match(
+    /^\/(?:[^/]+\/)?(?:p|reel|reels|tv)\/([A-Za-z0-9_-]+)(?:\/|$)/i,
+  );
+  return igMatch?.[1] || null;
 };
 
 export const parseMediaTimestampSeconds = (raw?: string | null): number | null => {
@@ -1661,10 +1752,31 @@ export interface VideoEmbedSpec {
   endSeconds?: number;
 }
 
-export const resolveVideoPosterUrl = (url?: string | null): string | null => {
+export const resolveVideoThumbnailUrl = (
+  url?: string | null,
+  size: "sm" | "lg" = "lg",
+): string | null => {
   const ytId = extractYouTubeId(url);
-  return ytId ? `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg` : null;
+  if (ytId) {
+    return `https://i.ytimg.com/vi/${ytId}/${size === "sm" ? "mqdefault" : "hqdefault"}.jpg`;
+  }
+
+  const gdId = extractGoogleDriveFileId(url);
+  if (gdId) {
+    return `https://lh3.googleusercontent.com/d/${gdId}=${size === "sm" ? "w400" : "w800"}`;
+  }
+
+  const igCode = extractInstagramShortcode(url);
+  if (igCode) {
+    // Normalize /reel/, /reels/, /tv/, and /p/ to /p/<code>/media/ so Meta's endpoint resolves reliably
+    return `https://www.instagram.com/p/${igCode}/media/?size=${size === "sm" ? "m" : "l"}`;
+  }
+
+  return null;
 };
+
+export const resolveVideoPosterUrl = (url?: string | null): string | null =>
+  resolveVideoThumbnailUrl(url, "lg");
 
 export const resolveVideoEmbed = (url?: string | null): VideoEmbedSpec | null => {
   const parsed = parseSafeHttpUrl(url);
@@ -1732,33 +1844,28 @@ export const resolveVideoEmbed = (url?: string | null): VideoEmbedSpec | null =>
   }
 
   // 3. Google Drive file preview & folder grid
-  if (host === "drive.google.com") {
-    const gdFileMatch = pathname.match(/^\/file\/d\/([A-Za-z0-9_-]+)(?:\/|$)/i);
-    if (gdFileMatch?.[1]) {
+  if (GDRIVE_HOSTS.has(host)) {
+    const gdFileId = extractGoogleDriveFileId(parsed.href);
+    if (gdFileId) {
       return {
         kind: "iframe",
-        src: `https://drive.google.com/file/d/${gdFileMatch[1]}/preview`,
+        src: `https://drive.google.com/file/d/${gdFileId}/preview`,
         provider: "gdrive-file",
         layout: "landscape",
       };
     }
-    const openId = parsed.searchParams.get("id");
-    if (pathname === "/open" && openId && /^[A-Za-z0-9_-]+$/.test(openId)) {
-      return {
-        kind: "iframe",
-        src: `https://drive.google.com/file/d/${openId}/preview`,
-        provider: "gdrive-file",
-        layout: "landscape",
-      };
-    }
-    const gdFolderMatch = pathname.match(/^\/drive\/(?:u\/\d+\/)?folders\/([A-Za-z0-9_-]+)(?:\/|$)/i);
-    if (gdFolderMatch?.[1]) {
-      return {
-        kind: "iframe",
-        src: `https://drive.google.com/embeddedfolderview?id=${gdFolderMatch[1]}#grid`,
-        provider: "gdrive-folder",
-        layout: "card",
-      };
+    if (host === "drive.google.com") {
+      const gdFolderMatch = pathname.match(
+        /^\/drive\/(?:u\/\d+\/)?folders\/([A-Za-z0-9_-]+)(?:\/|$)/i,
+      );
+      if (gdFolderMatch?.[1]) {
+        return {
+          kind: "iframe",
+          src: `https://drive.google.com/embeddedfolderview?id=${gdFolderMatch[1]}#grid`,
+          provider: "gdrive-folder",
+          layout: "card",
+        };
+      }
     }
   }
 
@@ -1948,9 +2055,32 @@ export const captureSessionUtms = (explicitSearch?: string): UtmParams => {
   return stored;
 };
 
+const UTM_FORWARD_HOSTS = new Set([
+  "apexmovement.co",
+  "apexmovement.com",
+  "shop.apexmovement.com",
+  "apexdenver.com",
+  "apexspeedrun.com",
+  "apexskillrun.com",
+  "apexparkourworld.com",
+  "ryanmford.github.io",
+  "skool.com",
+  "calendly.com",
+]);
+
+const isUtmForwardHost = (rawUrl: string): boolean => {
+  const parsed = parseSafeHttpUrl(rawUrl);
+  if (!parsed) return false;
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+  return UTM_FORWARD_HOSTS.has(host);
+};
+
 export const appendStoredUtms = (rawUrl: string, storedOverride?: UtmParams): string => {
   if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) return rawUrl;
   const stored = storedOverride ?? getStoredSessionUtms();
+  // Require utm_source so partial orphan params never stamp malformed attribution,
+  // and restrict forwarding strictly to Apex ecosystem & conversion destinations.
+  if (!stored.utm_source || !isUtmForwardHost(rawUrl)) return rawUrl;
   const entries = UTM_PARAM_KEYS.filter((k) => Boolean(stored[k]));
   if (entries.length === 0) return rawUrl;
 
@@ -2059,22 +2189,29 @@ export const computeRatingUpgradeMetrics = (
   const sorted = [...uniqueSkillScores]
     .filter((v) => Number.isFinite(v) && v > 0)
     .sort((a, b) => b - a);
-  const top10 = sorted.slice(0, 10);
+  const top10 = sorted.slice(0, RATING_SCORECARD_SLOTS);
   const currentRating =
-    top10.length > 0 ? top10.reduce((sum, v) => sum + v, 0) / top10.length : 0;
-  const slotsRemaining = Math.max(0, 10 - top10.length);
-  const lowestTop10Score = top10.length >= 10 ? top10[9] : 0;
+    top10.length > 0
+      ? top10.reduce((sum, v) => sum + v, 0) / RATING_SCORECARD_SLOTS
+      : 0;
+  const slotsRemaining = Math.max(0, RATING_SCORECARD_SLOTS - top10.length);
+  const lowestTop10Score =
+    top10.length >= RATING_SCORECARD_SLOTS
+      ? top10[RATING_SCORECARD_SLOTS - 1]
+      : 0;
   const minLvlToRaiseRating =
-    top10.length < 10
-      ? Math.max(1, Math.floor(currentRating) + 1)
+    top10.length < RATING_SCORECARD_SLOTS
+      ? 1
       : Math.min(100, Math.floor(lowestTop10Score) + 1);
 
   const simulateNewSendDelta = (challengeLvl: number): number => {
     const lvl = Number(challengeLvl);
     if (!Number.isFinite(lvl) || lvl <= 0) return 0;
-    const nextTop10 = [...top10, lvl].sort((a, b) => b - a).slice(0, 10);
+    const nextTop10 = [...top10, lvl]
+      .sort((a, b) => b - a)
+      .slice(0, RATING_SCORECARD_SLOTS);
     const nextRating =
-      nextTop10.reduce((sum, v) => sum + v, 0) / nextTop10.length;
+      nextTop10.reduce((sum, v) => sum + v, 0) / RATING_SCORECARD_SLOTS;
     return Number((nextRating - currentRating).toFixed(4));
   };
 
@@ -2290,6 +2427,22 @@ export const parseCalendarDate = (
 
   const fallback = new Date(s);
   return Number.isNaN(fallback.getTime()) ? null : fallback;
+};
+
+export const formatIsoCalendarDate = (
+  raw: string | number | Date | null | undefined,
+): string => {
+  if (raw === null || raw === undefined || raw === "") return "";
+  const parsed = parseCalendarDate(raw);
+  if (parsed && !Number.isNaN(parsed.getTime())) {
+    const y = parsed.getFullYear();
+    const m = String(parsed.getMonth() + 1).padStart(2, "0");
+    const d = String(parsed.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+  return String(raw)
+    .trim()
+    .replace(/T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?$/i, "");
 };
 
 export const normalizeSocialUrl = (

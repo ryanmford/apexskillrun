@@ -15,7 +15,7 @@ import {
   getCombinedFlags,
   getSkillTierConfig,
   isPlaceholderPlayer,
-  resolveVideoPosterUrl,
+  resolveVideoThumbnailUrl,
 } from "../../../lib/asr-utils";
 import { InspectorSegmentedControl } from "../../common/ASRPrimitives";
 import { PlayerProfile, SkillData } from "../../../types";
@@ -60,8 +60,9 @@ const VideoPreviewStage = React.memo(
     ariaLabel: string;
     onPlay: () => void;
   }) => {
-    const posterUrl = resolveVideoPosterUrl(videoUrl);
-    const [imgFailed, setImgFailed] = useState(false);
+    const posterUrl = resolveVideoThumbnailUrl(videoUrl, "lg");
+    const [failedUrl, setFailedUrl] = useState<string | null>(null);
+    const imgFailed = failedUrl === posterUrl;
 
     return (
       <button
@@ -76,7 +77,7 @@ const VideoPreviewStage = React.memo(
             alt={ariaLabel}
             referrerPolicy="no-referrer"
             loading="lazy"
-            onError={() => setImgFailed(true)}
+            onError={() => setFailedUrl(posterUrl)}
             className="absolute inset-0 w-full h-full object-cover transition-transform duration-300 group-hover/vid:scale-[1.02]"
           />
         ) : (

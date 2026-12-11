@@ -15,6 +15,7 @@ import {
   normalizeName,
 } from "../lib/asr-utils";
 import { buildSearchLocations } from "../lib/asr-snapshot";
+import { hasActiveModalHistorySlot } from "./useModalBehavior";
 import {
   SkillData,
   SetterProfile,
@@ -283,7 +284,7 @@ export const useAppNavigation = () => {
               state: {
                 customIdx: (location.state?.customIdx || 0) + 1,
               },
-              replace: false,
+              replace: hasActiveModalHistorySlot(),
             });
             return;
           }
@@ -291,7 +292,8 @@ export const useAppNavigation = () => {
           // Preserve only global view context (eventType); strip entity-scoped params
           const search = stripEntityScopedParams(location.search);
 
-          // Replace when drilling modal-to-modal so browser Back never accumulates ghost modal stacks;
+          // Replace when drilling modal-to-modal or consuming a temporary modal history slot
+          // so browser Back never accumulates ghost modal stacks;
           // in-modal breadcrumb history remains intact via location.state.backgroundLocation chain.
           const isAlreadyInModal = Boolean(location.state?.backgroundLocation);
 
@@ -301,7 +303,7 @@ export const useAppNavigation = () => {
               customIdx: (location.state?.customIdx || 0) + 1,
               ...(resolvedRegionMeta ? { regionMeta: resolvedRegionMeta } : {}),
             },
-            replace: isAlreadyInModal,
+            replace: isAlreadyInModal || hasActiveModalHistorySlot(),
           });
         }
       } catch (e) {

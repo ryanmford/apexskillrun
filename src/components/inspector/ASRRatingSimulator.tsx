@@ -16,6 +16,8 @@ import { useAppStore } from "../../store/useAppStore";
 import { useSessionQueueStore } from "../../store/useSessionQueueStore";
 import { extractPlayerClearedSkills } from "../../lib/asr-snapshot";
 import {
+  QUALIFICATION_CHALLENGES_REQUIRED,
+  RATING_SCORECARD_SLOTS,
   cn,
   computeRatingUpgradeMetrics,
   formatLocation,
@@ -40,8 +42,8 @@ export interface MultiSendSimulationResult {
 }
 
 /**
- * Pure simulation helper: computes projected Top-10 Rating, delta, qualification
- * gate (3+ unique challenges), and displaced Top-10 scores after adding 1..N new sends.
+ * Pure simulation helper: computes projected 10-slot Rating, delta, qualification
+ * gate (10+ unique challenges), and displaced Top-10 scores after adding 1..N new sends.
  */
 export function simulateMultiSendRating(
   existingUniqueScores: number[],
@@ -50,10 +52,10 @@ export function simulateMultiSendRating(
   const cleanExisting = existingUniqueScores
     .filter((v) => Number.isFinite(v) && v > 0)
     .sort((a, b) => b - a);
-  const currentTop10 = cleanExisting.slice(0, 10);
+  const currentTop10 = cleanExisting.slice(0, RATING_SCORECARD_SLOTS);
   const currentRating =
     currentTop10.length > 0
-      ? currentTop10.reduce((sum, v) => sum + v, 0) / currentTop10.length
+      ? currentTop10.reduce((sum, v) => sum + v, 0) / RATING_SCORECARD_SLOTS
       : 0;
 
   const cleanAdded = addedLvls
@@ -61,10 +63,10 @@ export function simulateMultiSendRating(
     .filter((v) => Number.isFinite(v) && v > 0);
 
   const combined = [...cleanExisting, ...cleanAdded].sort((a, b) => b - a);
-  const projectedTop10 = combined.slice(0, 10);
+  const projectedTop10 = combined.slice(0, RATING_SCORECARD_SLOTS);
   const projectedRating =
     projectedTop10.length > 0
-      ? projectedTop10.reduce((sum, v) => sum + v, 0) / projectedTop10.length
+      ? projectedTop10.reduce((sum, v) => sum + v, 0) / RATING_SCORECARD_SLOTS
       : 0;
 
   // Identify scores from currentTop10 that were pushed outside the new Top 10
@@ -91,8 +93,10 @@ export function simulateMultiSendRating(
     ratingDelta: Number((projectedRating - currentRating).toFixed(4)),
     currentUniqueCount: cleanExisting.length,
     projectedUniqueCount: cleanExisting.length + cleanAdded.length,
-    isQualifiedNow: cleanExisting.length >= 3,
-    isQualifiedAfter: cleanExisting.length + cleanAdded.length >= 3,
+    isQualifiedNow: cleanExisting.length >= QUALIFICATION_CHALLENGES_REQUIRED,
+    isQualifiedAfter:
+      cleanExisting.length + cleanAdded.length >=
+      QUALIFICATION_CHALLENGES_REQUIRED,
     projectedTop10,
     displacedScores,
     addedPointsTotal: cleanAdded.reduce((sum, v) => sum + v, 0),
@@ -350,7 +354,11 @@ export const ASRRatingSimulator = React.memo(
 
     const divisionRoster = useMemo(() => {
       return (activePlayerPool || []).filter(
-        (p) => p && !p.isDivider && p.currentRank !== "UR" && (p.challenges || 0) >= 3,
+        (p) =>
+          p &&
+          !p.isDivider &&
+          p.currentRank !== "UR" &&
+          (p.challenges || 0) >= QUALIFICATION_CHALLENGES_REQUIRED,
       );
     }, [activePlayerPool]);
 
@@ -591,7 +599,7 @@ export const ASRRatingSimulator = React.memo(
                       </div>
                       <div className="text-[10px] font-mono opacity-60">
                         {projectedRank === "UR"
-                          ? `NEED ${Math.max(0, 3 - simulation.projectedUniqueCount)} MORE`
+                          ? `NEED ${Math.max(0, QUALIFICATION_CHALLENGES_REQUIRED - simulation.projectedUniqueCount)} MORE`
                           : currentNumericRank !== null
                             ? currentNumericRank - projectedRank > 0
                               ? `▲ ${currentNumericRank - projectedRank} SPOTS`

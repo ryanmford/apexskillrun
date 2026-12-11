@@ -41,17 +41,19 @@ All ranking and stat math lives in `src/lib/asr-data.ts`, `src/lib/asr-data-comp
   * `60–79`: **HARD** (Rose `#f43f5e`)
   * `80–100`: **APEX** (Purple `#a855f7`)
   * `0 / Unset`: **UNRATED** (Zinc `#a1a1aa`)
-* **Qualification Gate (`isQualifiedAthlete`):** A player must send **3+ unique Challenges** (`challenges >= 3`) in a division to earn a numerical rank. Players with `< 3` unique challenges receive `"UR"` (Unranked) and appear below the `"SEND 3+ CHALLENGES TO GET RANKED"` divider.
+* **Qualification Gate (`isQualifiedAthlete`):** A player must send **10+ unique Challenges** (`challenges >= 10`) in a division to earn a numerical rank. Players with `< 10` unique challenges receive `"UR"` (Unranked) and appear below the `"SEND 10+ CHALLENGES TO GET RANKED"` divider.
 * **Player Points (`pts`):** Sum of `skillPoints` (`1–100`) across all unique Challenges sent by the player in that division.
-* **Player Rating (`rating`):** Mean `skillPoints` of the player's **Top 10 highest-rated unique Challenges** sent in that division (`top10TotalPts / top10Perfs.length`).
+* **Player Rating (`rating` — Pure 10-Slot Scorecard):** Sum of `skillPoints` across the player's **Top 10 highest-rated unique Challenges** sent in that division divided by `10` (`top10TotalPts / 10`; unfilled scorecard slots count as `0`, guaranteeing strict monotonicity so sending a new challenge never lowers a player's rating).
 * **Player Leaderboard Tiebreaker Hierarchy (`sortAthletesWithTiebreakers`):**
-  1. Higher `rating` (Top-10 average, `1e-6` epsilon)
+  1. Higher `rating` (Top-10 scorecard average, `1e-6` epsilon)
   2. Higher total `pts`
   3. Higher total `sends`
   4. Earlier `latestRunDate` (chronological priority)
-* **Challenge Send Ordering (`computeRecords` & `SkillDetails.tsx`):**
+* **Challenge Send Ordering, Confirmation & Repeater Consensus (`computeRecords`, `asr-data.ts`, `SkillDetails.tsx`):**
   * Verified sends on a Challenge are ordered by Date (`dateA - dateB`), with undated legacy sends placed below dated sends, and alphabetical name tiebreaker.
-  * **First Send Protection (`buildFirstSendsMap`):** If a Challenge contains undated legacy sends, a later dated send must never claim `"1st Send"` credit.
+  * **First Send & Confirm Send Protection (`buildFirstSendsMap`, `buildConfirmSendsMap`):** If a Challenge contains undated legacy sends, a later dated send must never claim `"1st Send"` or `"Confirm Send"` (`2nd` distinct player) credit.
+  * **Provisional vs. Confirmed Challenges (`CHALLENGE_CONFIRM_PLAYERS_REQUIRED = 2`):** Challenges with `< 2` unique verified players (`0` or `1` sender) are marked **PROVISIONAL**; challenges become **CONFIRMED** once `2+` unique verified players have completed them.
+  * **Repeater Grade Consensus (`computeConsensusChallengeLvl`):** Optional repeater `feltLvl` (`1–100`) votes are deduplicated to 1 vote per unique verified player per challenge, clamped within `±15` LVL of the official assigned `points`, and aggregated via Bayesian shrinkage (prior weight `2` on the official LVL) into `consensusLvl` and `gradeVotesCount`.
 * **Setter Impact & Certification Levels (`getSetterLevel`):**
   * **Impact:** Total verified community sends across all Challenges where the setter is credited as Lead or Assist.
   * **Level 1 Badge:** `impact >= 10` AND `sets >= 3`
@@ -61,7 +63,7 @@ All ranking and stat math lives in `src/lib/asr-data.ts`, `src/lib/asr-data-comp
   * Real-time formula: `(sends * 0.1) + (leads * 0.2) + (assists * 0.1)`.
 * **Decimal Precision Rules:**
   * Format continuous and composite metrics (`rating`, `pts`, `contributionScore`, and user distance in `KM`) to **EXACTLY 2 decimal places** (`.toFixed(2)`). (The stat simulator tool is the sole exception and may use 3 decimal places).
-  * Format discrete counts (`sends`, `1st sends`, `challenges`, `sets`, `leads`, `assists`, `impact`, `films`, Challenge `LVL 1–100`, and Challenge `length`/`elevation` in meters) as **integers**.
+  * Format discrete counts (`sends`, `1st sends`, `confirm sends`, `challenges`, `sets`, `leads`, `assists`, `impact`, `films`, Challenge `LVL 1–100`, and Challenge `length`/`elevation` in meters) as **integers**.
 
 ## 5. Ecosystem Flywheels, Attribution & Verification
 * **Verification & Video Proof:** Self-officiated and community-audited via the **Apex Skool** community (`CONFIG.SKOOL_LINK`). High-quality raw video proof (4K, 24–60fps preferred) is mandatory; obstructed angles or poor quality are rejected.

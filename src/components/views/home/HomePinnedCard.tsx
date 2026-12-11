@@ -67,7 +67,7 @@ export const HomePinnedCard = React.memo(
 
       const upgrade = computeRatingUpgradeMetrics(uniqueScores);
       const uniqueCount = Math.max(player.challenges || 0, cleared.size);
-      const remainingToQualify = Math.max(0, 3 - uniqueCount);
+      const remainingToQualify = Math.max(0, 10 - uniqueCount);
       const playerPerfs = atPerfs?.[player.pKey]
         ? (Object.values(atPerfs[player.pKey]) as Array<{
             date?: string | null;
