@@ -406,6 +406,12 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
       expect(fs.existsSync(path.join(repoRoot, "public", iconFile))).toBe(true);
     }
 
+    const indexHtml = fs.readFileSync(path.join(repoRoot, "index.html"), "utf-8");
+    const viteConfig = fs.readFileSync(path.join(repoRoot, "vite.config.ts"), "utf-8");
+    expect(heroSource).toContain('HERO_ASSET_REV = "?v=2"');
+    expect(indexHtml).toContain('.webp?v=2"');
+    expect(viteConfig).toContain("allowedHosts: true");
+
     for (const mp4Base of [
       "hero-clip-0060",
       "hero-clip-2066",
@@ -415,7 +421,10 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
     ]) {
       const mp4Path = path.join(repoRoot, "public", `${mp4Base}.mp4`);
       expect(fs.existsSync(mp4Path)).toBe(true);
-      expect(fs.statSync(mp4Path).size).toBeLessThan(1_200_000);
+      const mp4Bytes = fs.statSync(mp4Path).size;
+      // Guard against both over-compressed <1.2MB mush and bloated >3.5MB raw exports
+      expect(mp4Bytes).toBeGreaterThan(1_200_000);
+      expect(mp4Bytes).toBeLessThan(3_500_000);
     }
 
     for (const fontFile of [

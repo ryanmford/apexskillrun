@@ -186,7 +186,7 @@
               }
             }
           } catch (e) {}
-          var href = "/posters/" + slugs[idx] + ".webp";
+          var href = "/posters/" + slugs[idx] + ".webp?v=2";
           var existing = document.querySelector("link[data-asr-hero-preload]");
           if (existing) {
             if (existing.getAttribute("href") !== href) {
@@ -227,13 +227,13 @@
         
         #root:empty::before {
             content: "APEX SKILL RUN";
-            color: #a855f7;
+            color: #3b82f6;
             font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
             font-weight: 900;
             letter-spacing: 0.4em;
             font-size: 12px;
             animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-            text-shadow: 0 0 20px rgba(168, 85, 247, 0.45);
+            text-shadow: 0 0 20px rgba(59, 130, 246, 0.45);
         }
         
         @keyframes pulse { 

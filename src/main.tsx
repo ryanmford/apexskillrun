@@ -52,7 +52,7 @@ if (typeof window !== "undefined") {
 
   // Un-waterfall initial lazy route chunks + snapshot network RTT before React mounts
   for (const key of resolveInitialRouteKeys(window.location.pathname, import.meta.env.BASE_URL)) {
-    preloadRouteChunk(key);
+    preloadRouteChunk(key, { force: true });
   }
   primeInitialSnapshotFetch();
 }

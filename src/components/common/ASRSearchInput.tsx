@@ -77,8 +77,8 @@ export const ASRSearchInput = React.memo(
           className={cn(
             `relative flex items-center h-12 ${radiusClass} border transition-colors overflow-hidden`,
             isDark
-              ? "bg-zinc-950/90 border-white/[0.08] focus-within:border-purple-500/50 focus-within:bg-zinc-950"
-              : "bg-white border-black/[0.08] focus-within:border-purple-500/50",
+              ? "bg-zinc-950/90 border-white/[0.08] focus-within:border-blue-500/50 focus-within:bg-zinc-950"
+              : "bg-white border-black/[0.08] focus-within:border-blue-500/50",
             variant === "docked" &&
               "border-x-0 border-t-0 bg-transparent dark:bg-transparent",
           )}
@@ -153,7 +153,7 @@ export const ASRSearchInput = React.memo(
                 }}
                 aria-label="Clear search"
                 className={cn(
-                  "min-w-[44px] min-h-[44px] flex flex-shrink-0 items-center justify-center rounded-xl opacity-55 hover:opacity-100 transition-opacity cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                  "min-w-[44px] min-h-[44px] flex flex-shrink-0 items-center justify-center rounded-xl opacity-55 hover:opacity-100 transition-opacity cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                   isDark
                     ? "text-white hover:bg-white/10"
                     : "text-zinc-900 hover:bg-black/5",

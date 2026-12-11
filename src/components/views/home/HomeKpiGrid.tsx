@@ -86,9 +86,9 @@ export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
         label: "PLAYERS",
         current: playersCount,
         target: MISSION_TARGETS.players,
-        barClass: "bg-purple-500",
-        textClass: "text-purple-500",
-        icon: <User className="w-3.5 h-3.5 text-purple-500" />,
+        barClass: "bg-blue-500",
+        textClass: "text-blue-500",
+        icon: <User className="w-3.5 h-3.5 text-blue-500" />,
         to: "/rankings",
       },
       {
@@ -202,7 +202,7 @@ export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Target className="w-4 h-4 text-purple-500 shrink-0" />
+            <Target className="w-4 h-4 text-blue-500 shrink-0" />
             <div className="flex flex-col">
               <span className="text-[11px] font-display font-black uppercase tracking-widest text-zinc-900 dark:text-white">
                 Global Network
@@ -232,7 +232,7 @@ export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
                   type="button"
                   onClick={() => navigate(m.to)}
                   className={cn(
-                    "min-h-[48px] flex flex-col justify-center gap-1.5 text-left rounded-xl p-2 -m-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    "min-h-[48px] flex flex-col justify-center gap-1.5 text-left rounded-xl p-2 -m-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                     isDark ? "hover:bg-white/[0.04]" : "hover:bg-black/[0.03]",
                   )}
                 >
@@ -301,7 +301,7 @@ export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
                     type="button"
                     onClick={link.onClick}
                     className={cn(
-                      "min-h-[44px] sm:min-h-[32px] px-2.5 rounded-lg border text-[10px] font-mono font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap",
+                      "min-h-[44px] sm:min-h-[32px] px-2.5 rounded-lg border text-[10px] font-mono font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
                       isDark
                         ? "border-white/[0.08] bg-white/[0.02] text-zinc-300 hover:text-white hover:bg-white/[0.06]"
                         : "border-black/[0.08] bg-zinc-50 text-zinc-700 hover:text-zinc-950 hover:bg-zinc-100",
@@ -322,17 +322,17 @@ export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
                 type="button"
                 onClick={cell.onClick}
                 className={cn(
-                  "min-h-[60px] px-3 py-2.5 rounded-xl border flex flex-col items-start justify-between text-left transition-colors cursor-pointer group outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                  "min-h-[60px] px-3 py-2.5 rounded-xl border flex flex-col items-start justify-between text-left transition-colors cursor-pointer group outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                   isDark
-                    ? "bg-white/[0.02] border-white/[0.07] hover:border-purple-500/40 hover:bg-white/[0.04]"
-                    : "bg-zinc-50/80 border-black/[0.07] hover:border-purple-500/40 hover:bg-zinc-100/80",
+                    ? "bg-white/[0.02] border-white/[0.07] hover:border-blue-500/40 hover:bg-white/[0.04]"
+                    : "bg-zinc-50/80 border-black/[0.07] hover:border-blue-500/40 hover:bg-zinc-100/80",
                 )}
               >
                 <div className="w-full flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-zinc-500">
                   <span>{cell.label}</span>
                   <ArrowUpRight
                     size={12}
-                    className="opacity-40 group-hover:opacity-100 group-hover:text-purple-500 transition-opacity"
+                    className="opacity-40 group-hover:opacity-100 group-hover:text-blue-500 transition-opacity"
                   />
                 </div>
                 <span className="mt-1 font-mono tabular-nums text-base sm:text-lg font-black text-zinc-900 dark:text-white">

@@ -18,13 +18,14 @@ export const PageHeader = ({ title, theme, children }: PageHeaderProps) => {
         </div>
       )}
       {children && (
-        <div className="mb-4 sm:sticky sm:top-[var(--asr-header-h,64px)] z-[50]">
+        <div className="mb-3 sm:mb-4 sm:-mt-px sm:sticky sm:top-[calc(var(--asr-header-h,60px)-1px)] z-[50]">
           <div
             className={cn(
-              "flex flex-col gap-2 border-y transition-colors px-4 py-3 sm:px-6 sm:py-3 sm:backdrop-blur-sm",
+              "flex flex-col gap-2 transition-colors px-4 py-3 sm:px-6 sm:pt-[calc(0.75rem+1px)] sm:pb-3",
+              title ? "border-y" : "border-b",
               theme === "dark"
-                ? "border-white/[0.08] bg-[#030303]/95 sm:bg-zinc-950/90"
-                : "border-black/[0.08] bg-[#FAFAFA]/95 sm:bg-white/90",
+                ? "border-white/[0.08] bg-[#030303] sm:bg-zinc-950"
+                : "border-black/[0.08] bg-[#FAFAFA] sm:bg-white",
             )}
           >
             <div className="w-full max-w-5xl mx-auto flex flex-col gap-2">

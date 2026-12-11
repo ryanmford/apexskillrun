@@ -222,18 +222,18 @@ export const SessionQueuePanel = React.memo(
         className={cn(
           "w-full rounded-xl border overflow-hidden transition-colors",
           isDark
-            ? "bg-zinc-900/90 border-purple-500/30 text-zinc-100"
-            : "bg-purple-50/70 border-purple-500/25 text-zinc-900",
+            ? "bg-zinc-900/90 border-blue-500/30 text-zinc-100"
+            : "bg-blue-50/70 border-blue-500/25 text-zinc-900",
         )}
       >
         <button
           type="button"
           onClick={() => setExpanded((prev) => !prev)}
           aria-expanded={expanded}
-          className="w-full min-h-[44px] px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+          className="w-full min-h-[44px] px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
         >
           <div className="flex items-center gap-2 min-w-0">
-            <Bookmark size={13} className="text-purple-500 fill-purple-500 shrink-0" />
+            <Bookmark size={13} className="text-blue-500 fill-blue-500 shrink-0" />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider truncate">
                 <span>SESSION QUEUE ({queuedItems.length})</span>
@@ -254,7 +254,7 @@ export const SessionQueuePanel = React.memo(
                 )}
               </div>
               {sim && (hasPositiveDelta || rankImproved) && (
-                <div className="text-[10px] font-mono font-bold tabular-nums text-purple-500 truncate mt-0.5">
+                <div className="text-[10px] font-mono font-bold tabular-nums text-blue-500 truncate mt-0.5">
                   {hasPositiveDelta
                     ? `PROJECTED ${sim.projectedRating.toFixed(2)} (+${sim.ratingDelta.toFixed(2)})`
                     : `PROJECTED ${sim.projectedRating.toFixed(2)}`}
@@ -299,13 +299,13 @@ export const SessionQueuePanel = React.memo(
                     type="button"
                     onClick={handleOptimizeRoute}
                     className={cn(
-                      "flex-1 min-h-[44px] px-3 rounded-xl border text-[10px] font-display font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                      "flex-1 min-h-[44px] px-3 rounded-xl border text-[10px] font-display font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                       isDark
                         ? "bg-white/[0.04] border-white/12 text-zinc-100 hover:bg-white/[0.08]"
                         : "bg-white border-black/12 text-zinc-900 hover:bg-black/[0.04]",
                     )}
                   >
-                    <Route size={13} className="text-purple-500 shrink-0" />
+                    <Route size={13} className="text-blue-500 shrink-0" />
                     <span>OPTIMIZE ROUTE</span>
                   </button>
                 )}
@@ -314,7 +314,7 @@ export const SessionQueuePanel = React.memo(
                     href={routeMeta.walkingUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex-1 min-h-[44px] px-3 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-[10px] font-display font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+                    className="flex-1 min-h-[44px] px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-display font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                   >
                     <Navigation size={12} className="fill-current shrink-0" />
                     <span>WALKING ROUTE</span>
@@ -339,7 +339,7 @@ export const SessionQueuePanel = React.memo(
                     <button
                       type="button"
                       onClick={() => onSelectChallenge(challenge)}
-                      className="flex-1 min-w-0 min-h-[44px] flex items-center gap-2 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-lg"
+                      className="flex-1 min-w-0 min-h-[44px] flex items-center gap-2 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg"
                     >
                       <span className="font-mono text-[10px] font-bold opacity-45 w-4 shrink-0 tabular-nums">
                         {idx + 1}.
@@ -389,10 +389,10 @@ export const SessionQueuePanel = React.memo(
                           aria-label={`Submit send for ${upperName}`}
                           title="Submit a send"
                           className={cn(
-                            "min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                            "min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                             isDark
-                              ? "text-purple-300 hover:bg-purple-500/20"
-                              : "text-purple-700 hover:bg-purple-500/15",
+                              ? "text-blue-300 hover:bg-blue-500/20"
+                              : "text-blue-700 hover:bg-blue-500/15",
                           )}
                         >
                           <Plus size={15} strokeWidth={2.6} />
@@ -411,7 +411,7 @@ export const SessionQueuePanel = React.memo(
                         aria-label={`Remove ${upperName} from session`}
                         title="Remove from session"
                         className={cn(
-                          "min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center opacity-65 hover:opacity-100 transition-opacity cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                          "min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center opacity-65 hover:opacity-100 transition-opacity cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                           isDark ? "hover:bg-white/10" : "hover:bg-black/5",
                         )}
                       >
@@ -428,12 +428,12 @@ export const SessionQueuePanel = React.memo(
                 type="button"
                 onClick={handleCopyShareUrl}
                 className={cn(
-                  "min-h-[44px] px-2.5 inline-flex items-center gap-1.5 text-[10px] font-mono font-black uppercase tracking-wider rounded-lg transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                  "min-h-[44px] px-2.5 inline-flex items-center gap-1.5 text-[10px] font-mono font-black uppercase tracking-wider rounded-lg transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                   copiedShareUrl
                     ? "text-emerald-500"
                     : isDark
-                      ? "text-purple-300 hover:bg-white/5"
-                      : "text-purple-700 hover:bg-black/5",
+                      ? "text-blue-300 hover:bg-white/5"
+                      : "text-blue-700 hover:bg-black/5",
                 )}
               >
                 {copiedShareUrl ? (

@@ -191,8 +191,8 @@ export function PersonAutocompleteInput({
                 "w-full min-h-[44px] px-3 py-1.5 flex items-center justify-between gap-2 text-left cursor-pointer",
                 idx === activeIndex
                   ? isDark
-                    ? "bg-purple-500/15"
-                    : "bg-purple-50"
+                    ? "bg-blue-500/15"
+                    : "bg-blue-50"
                   : isDark
                     ? "hover:bg-white/[0.05]"
                     : "hover:bg-black/[0.03]",

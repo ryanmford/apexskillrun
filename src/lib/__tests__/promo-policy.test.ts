@@ -27,6 +27,8 @@ describe("promo-policy (Apex Skill Run)", () => {
     const ids = new Set(eligible.map((p) => p.id));
     expect(ids.has("submit-send")).toBe(true);
     expect(ids.has("parkour-skool")).toBe(true);
+    expect(eligible.find((p) => p.id === "submit-send")?.accent).toBe("blue");
+    expect(eligible.find((p) => p.id === "parkour-skool")?.accent).toBe("blue");
     expect(ids.has("setter-cert")).toBe(true);
     expect(ids.has("speed-run")).toBe(false);
     expect(ids.has("apw")).toBe(false);
@@ -142,6 +144,7 @@ describe("promo-policy (Apex Skill Run)", () => {
     expect(mentorship?.href).toContain("utm_campaign=coach-mentorship");
 
     const apw = eligible.find((p) => p.id === "apw");
+    expect(apw?.accent).toBe("zinc");
     expect(apw?.href).toContain("track=skill");
     expect(apw?.href).toContain("theme=light");
     expect(apw?.href).toContain("utm_campaign=apw");

@@ -2,7 +2,8 @@ import React, { useContext, useState } from "react";
 import { cn, CONFIG, buildSisterAppUrl } from "../../lib/asr-utils";
 import { ThemeContext } from "../../theme-context";
 import { useDataStore } from "../../store/useDataStore";
-import { Instagram, Youtube, Link, RefreshCw, CheckCircle2, ArrowUpRight } from "lucide-react";
+import { Link, RefreshCw, CheckCircle2, ArrowUpRight } from "lucide-react";
+import { InstagramIcon, YoutubeIcon } from "./SocialIcons";
 import { ASRModalShell } from "./ASRModalShell";
 
 export const ASRFooter = React.memo(() => {
@@ -90,25 +91,25 @@ export const ASRFooter = React.memo(() => {
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Apex Skill Run Instagram"
-              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl hover:text-zinc-900 dark:hover:text-white transition-colors"
+              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
-              <Instagram className="w-5 h-5" />
+              <InstagramIcon className="w-5 h-5" />
             </a>
             <a
               href={CONFIG.LINKS.YOUTUBE}
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Apex Movement CO YouTube"
-              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl hover:text-zinc-900 dark:hover:text-white transition-colors"
+              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
-              <Youtube className="w-5 h-5" />
+              <YoutubeIcon className="w-5 h-5" />
             </a>
             <a
               href={CONFIG.LINKS.BEACONS}
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Apex Skill Run Links"
-              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl hover:text-zinc-900 dark:hover:text-white transition-colors"
+              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               <Link className="w-5 h-5" />
             </a>
@@ -142,25 +143,25 @@ export const ASRFooter = React.memo(() => {
             </a>
           </div>
 
-          <div className="flex items-center justify-center gap-4 sm:gap-6 text-[10px] sm:text-[11px] font-bold tracking-widest uppercase shrink-0 whitespace-nowrap">
+          <div className="flex items-center justify-center gap-3 sm:gap-5 text-[10px] sm:text-[11px] font-bold tracking-widest uppercase shrink-0 whitespace-nowrap">
             <button
               type="button"
               onClick={() => setActiveModal("about")}
-              className="hover:text-zinc-900 dark:hover:text-white transition-colors uppercase tracking-widest"
+              className="min-h-[44px] inline-flex items-center px-1 cursor-pointer rounded-lg hover:text-zinc-900 dark:hover:text-white transition-colors uppercase tracking-widest outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               About
             </button>
             <button
               type="button"
               onClick={() => setActiveModal("privacy")}
-              className="hover:text-zinc-900 dark:hover:text-white transition-colors uppercase tracking-widest"
+              className="min-h-[44px] inline-flex items-center px-1 cursor-pointer rounded-lg hover:text-zinc-900 dark:hover:text-white transition-colors uppercase tracking-widest outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               Privacy
             </button>
             <button
               type="button"
               onClick={() => setActiveModal("terms")}
-              className="hover:text-zinc-900 dark:hover:text-white transition-colors uppercase tracking-widest"
+              className="min-h-[44px] inline-flex items-center px-1 cursor-pointer rounded-lg hover:text-zinc-900 dark:hover:text-white transition-colors uppercase tracking-widest outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               Terms
             </button>

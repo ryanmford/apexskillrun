@@ -46,7 +46,7 @@ const TIER_META: ReadonlyArray<{
 export const ASRWeeklyActivityChart = ({
   sends,
   type = "send",
-  themeColor = "purple",
+  themeColor = "blue",
   isLoading = false,
   hideWhenEmpty = false,
 }: ActivityChartProps) => {
@@ -217,7 +217,7 @@ export const ASRWeeklyActivityChart = ({
     },
   };
 
-  const currentColors = cssColors[themeColor] || cssColors.purple;
+  const currentColors = cssColors[themeColor] || cssColors.blue;
   const activeColorSet =
     theme === "dark" ? currentColors.dark : currentColors.light;
   const isDark = theme === "dark";

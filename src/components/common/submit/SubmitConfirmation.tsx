@@ -129,7 +129,7 @@ export function SubmitConfirmation({
           type="button"
           onClick={onSubmitAnother}
           className={cn(
-            "min-h-[48px] rounded-xl border px-3 font-mono text-xs font-black uppercase tracking-wider cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+            "min-h-[48px] rounded-xl border px-3 font-mono text-xs font-black uppercase tracking-wider cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
             isDark
               ? "border-white/[0.14] text-zinc-200 hover:bg-white/[0.06]"
               : "border-black/[0.14] text-zinc-800 hover:bg-black/[0.04]",
@@ -140,7 +140,7 @@ export function SubmitConfirmation({
         <button
           type="button"
           onClick={onDone}
-          className="min-h-[48px] rounded-xl bg-purple-600 hover:bg-purple-500 text-white px-3 font-display text-xs font-black uppercase tracking-wider cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+          className="min-h-[48px] rounded-xl bg-blue-600 hover:bg-blue-500 text-white px-3 font-display text-xs font-black uppercase tracking-wider cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
         >
           DONE
         </button>
@@ -149,7 +149,7 @@ export function SubmitConfirmation({
       {/* Optional Community Share Card */}
       <div className={cn("rounded-2xl border p-3.5 space-y-3", surfaceCls)}>
         <div className="flex items-start gap-2.5">
-          <MessageSquare size={16} className="text-purple-500 shrink-0 mt-0.5" />
+          <MessageSquare size={16} className="text-blue-500 shrink-0 mt-0.5" />
           <div className="space-y-1">
             <div className="text-xs font-display font-black uppercase tracking-wider">
               Optional · Share in Apex Skool
@@ -171,8 +171,8 @@ export function SubmitConfirmation({
             className={cn(
               "flex-1 min-h-[44px] rounded-xl border px-3 font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors",
               isDark
-                ? "border-purple-500/35 bg-purple-500/10 text-purple-200 hover:bg-purple-500/20"
-                : "border-purple-500/35 bg-purple-50 text-purple-800 hover:bg-purple-100",
+                ? "border-blue-500/35 bg-blue-500/10 text-blue-200 hover:bg-blue-500/20"
+                : "border-blue-500/35 bg-blue-50 text-blue-800 hover:bg-blue-100",
             )}
           >
             {copiedAction === "open" ? <Check size={14} /> : <Copy size={14} />}

@@ -287,7 +287,8 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     );
     const serialized = JSON.stringify(nodeWithMap);
     expect(serialized).toContain("APEX SKILL RUN");
-    expect(serialized).toContain("#a855f7");
+    expect(serialized).toContain("#3b82f6");
+    expect(serialized).toContain("#60a5fa");
     expect(serialized).toContain("© Mapbox © OpenStreetMap");
 
     const nodeNoMap = buildOgSvgNode("APEX SKILL RUN", "GLOBAL");
@@ -514,7 +515,21 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
 
     // Pre-paint UTM script in index.html must write to the exact storage key read by captureSessionUtms / appendStoredUtms
     expect(indexHtml).toContain('"asr_session_utms_v1"');
+    expect(indexHtml).toContain("#3b82f6");
     expect(extractInlineScriptHashes(indexHtml).length).toBeGreaterThanOrEqual(2);
+
+    // Static directory index alias prerendering (/players, /setters, /teams, /gyms, /regions)
+    for (const alias of ["/players", "/setters", "/teams", "/gyms", "/regions"]) {
+      expect(prerenderSrc).toContain(`"${alias}"`);
+    }
+
+    // Single-lockfile repository hygiene (package-lock.json only; no stale bun.lock)
+    await expect(
+      fs.access(path.join(process.cwd(), "package-lock.json")),
+    ).resolves.toBeUndefined();
+    await expect(
+      fs.access(path.join(process.cwd(), "bun.lock")),
+    ).rejects.toThrow();
   });
 });
 

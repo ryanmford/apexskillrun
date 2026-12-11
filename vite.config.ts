@@ -38,6 +38,7 @@ export default defineConfig(({ mode }) => {
           type: 'module',
         },
         workbox: {
+          cleanupOutdatedCaches: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
           globIgnores: [
             '**/assets/aistudio/**',
@@ -90,7 +91,7 @@ export default defineConfig(({ mode }) => {
               urlPattern: ({ url }) => /\/posters\/[^/]+\.webp$/i.test(url.pathname),
               handler: 'CacheFirst',
               options: {
-                cacheName: 'asr-posters-cache',
+                cacheName: 'asr-posters-v2-cache',
                 expiration: { maxEntries: 20, maxAgeSeconds: 60 * 60 * 24 * 30 },
                 cacheableResponse: { statuses: [0, 200] },
               },
@@ -155,6 +156,7 @@ export default defineConfig(({ mode }) => {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: !hmrDisabled,
+      allowedHosts: true,
     },
     test: {
       isolate: false,

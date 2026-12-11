@@ -86,6 +86,10 @@ All ranking and stat math lives in `src/lib/asr-data.ts`, `src/lib/asr-data-comp
 * **Dual-Theme Discipline (`"light" | "dark"`):**
   * The app supports both Dark (`#030303` / `#050505`, white text, `border-white/5`) and Light (`#FFFFFF` / `#FAFAFA`, `text-zinc-900`, `border-black/5`) themes via `ThemeContext` and `THEME` in `src/lib/asr-utils.ts`.
   * Always support both themes when styling components; never hardcode dark-only backgrounds or text colors outside of full-bleed video overlays.
+* **Ecosystem Brand Accents (`APEX_ECOSYSTEM.md` `[HQ-015]`):**
+  * **Apex Skill Run** primary brand & UI chrome accent: **Electric Blue** (`#3b82f6`, dark highlight `#60a5fa`, light accessible `#1d4ed8`, Tailwind `blue-*`).
+  * Cross-app references use **Fire Orange** (`#fe732c`) for **Apex Speed Run** and **Monochrome Obsidian / Platinum** (`white` / `zinc`) for **Apex Parkour World** / **Apex Movement**.
+  * Strictly preserve **Purple** (`#a855f7` / `purple-*`) for the `80–100: APEX` tier in the 5-tier Challenge Rating Scale (§4) and `epic` collectible rarity.
 * **Typography & Motion:** Use `font-display font-black uppercase` for headings/labels and `font-mono tabular-nums` for all numbers, ranks, and metrics. Animations (`AnimatedListView`, `CountUp`) must be fast, punchy, and precise.
 * **States & Loading:** Never flash blank screens or raw unstyled text. Default to `Skeletons` during fetch cycles and `ASREmptyState` for empty/filtered-out results.
 * **UI Complexity Control:** Keep atomic components (`ASRStandardButton`, `ASRNeonToggle`, `ASRStatCard`, list rows) lean. Avoid excessive nested layers or heavy `backdrop-blur` inside virtualized/repeated list rows (`ASRRankList`, `ASRDataTable`) to prevent mobile GPU lag.

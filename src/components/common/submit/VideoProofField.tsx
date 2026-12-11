@@ -939,8 +939,8 @@ export function VideoProofField({
           className={cn(
             "rounded-xl border p-3.5 space-y-3",
             isDark
-              ? "bg-purple-500/[0.07] border-purple-500/30"
-              : "bg-purple-50/80 border-purple-500/30",
+              ? "bg-blue-500/[0.07] border-blue-500/30"
+              : "bg-blue-50/80 border-blue-500/30",
           )}
         >
           <div className="flex items-center gap-3">
@@ -956,7 +956,7 @@ export function VideoProofField({
             <div className="min-w-0 flex-1 space-y-2">
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="font-semibold truncate inline-flex items-center gap-1.5">
-                  <Loader2 size={14} className="animate-spin text-purple-500 shrink-0" />
+                  <Loader2 size={14} className="animate-spin text-blue-500 shrink-0" />
                   <span className="truncate">{progressHeadline}</span>
                 </span>
                 <span className="font-mono text-xs font-black tabular-nums shrink-0">
@@ -971,7 +971,7 @@ export function VideoProofField({
               >
                 <div
                   className={cn(
-                    "h-full bg-purple-600 transition-[width] duration-150",
+                    "h-full bg-blue-600 transition-[width] duration-150",
                     uploadPhase === "init" && "animate-pulse",
                   )}
                   style={{ width: `${Math.max(uploadPhase === "init" ? 8 : 2, uploadProgress)}%` }}
@@ -984,7 +984,7 @@ export function VideoProofField({
               className={cn(
                 "font-medium leading-snug",
                 isQueuedAutoSubmit
-                  ? "text-purple-500 font-semibold"
+                  ? "text-blue-500 font-semibold"
                   : isDark
                     ? "text-zinc-300"
                     : "text-zinc-700",
@@ -1009,8 +1009,8 @@ export function VideoProofField({
           className={cn(
             "rounded-xl border p-3.5 space-y-3",
             isDark
-              ? "bg-purple-500/[0.08] border-purple-500/35 text-purple-100"
-              : "bg-purple-50/85 border-purple-500/35 text-purple-950",
+              ? "bg-blue-500/[0.08] border-blue-500/35 text-blue-100"
+              : "bg-blue-50/85 border-blue-500/35 text-blue-950",
           )}
         >
           <div className="flex items-center justify-between gap-2.5">
@@ -1027,7 +1027,7 @@ export function VideoProofField({
                 <div
                   className={cn(
                     "w-11 h-11 rounded-lg flex items-center justify-center shrink-0",
-                    isDark ? "bg-purple-500/20 text-purple-300" : "bg-purple-500/15 text-purple-700",
+                    isDark ? "bg-blue-500/20 text-blue-300" : "bg-blue-500/15 text-blue-700",
                   )}
                 >
                   <Video size={18} />
@@ -1096,7 +1096,7 @@ export function VideoProofField({
                   : "border-black/[0.14] bg-black/[0.02] text-zinc-600",
               )}
             >
-              <Loader2 size={20} className="animate-spin text-purple-500" />
+              <Loader2 size={20} className="animate-spin text-blue-500" />
               <span className="font-display text-sm font-black uppercase tracking-wider">
                 GETTING UPLOAD READY...
               </span>
@@ -1109,13 +1109,13 @@ export function VideoProofField({
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 className={cn(
-                  "w-full min-h-[104px] rounded-xl border-2 border-dashed p-4 flex flex-col items-center justify-center gap-1.5 text-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                  "w-full min-h-[104px] rounded-xl border-2 border-dashed p-4 flex flex-col items-center justify-center gap-1.5 text-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                   isDark
-                    ? "border-purple-500/50 bg-purple-500/[0.1] hover:bg-purple-500/[0.16] text-white"
-                    : "border-purple-500/50 bg-purple-50/90 hover:bg-purple-100/80 text-zinc-900",
+                    ? "border-blue-500/50 bg-blue-500/[0.1] hover:bg-blue-500/[0.16] text-white"
+                    : "border-blue-500/50 bg-blue-50/90 hover:bg-blue-100/80 text-zinc-900",
                 )}
               >
-                <Video size={24} className="text-purple-500" />
+                <Video size={24} className="text-blue-500" />
                 <span className="font-display text-sm font-black uppercase tracking-wider">
                   PICK VIDEO FROM PHONE
                 </span>
@@ -1142,7 +1142,7 @@ export function VideoProofField({
                     : "text-zinc-700 hover:text-black hover:bg-black/[0.05]",
                 )}
               >
-                <Link2 size={14} className="text-purple-500" />
+                <Link2 size={14} className="text-blue-500" />
                 <span>Have a YouTube or Instagram link instead?</span>
               </button>
             </div>
@@ -1240,8 +1240,8 @@ export function VideoProofField({
                   "rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2.5 text-xs",
                   validation.tier === "recommended"
                     ? isDark
-                      ? "bg-purple-500/[0.08] border-purple-500/35 text-purple-100"
-                      : "bg-purple-50/85 border-purple-500/35 text-purple-950"
+                      ? "bg-blue-500/[0.08] border-blue-500/35 text-blue-100"
+                      : "bg-blue-50/85 border-blue-500/35 text-blue-950"
                     : isDark
                       ? "bg-amber-500/10 border-amber-500/30 text-amber-200"
                       : "bg-amber-50 border-amber-500/35 text-amber-900",
@@ -1294,7 +1294,7 @@ export function VideoProofField({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="min-h-[44px] text-xs font-semibold text-purple-500 hover:underline inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] text-xs font-semibold text-blue-500 hover:underline inline-flex items-center gap-1.5 cursor-pointer"
             >
               <UploadCloud size={14} />
               <span>Pick a video from your phone instead</span>
@@ -1355,7 +1355,7 @@ export function VideoProofField({
               <button
                 type="button"
                 onClick={() => setShowPhoneHelper((v) => !v)}
-                className="min-h-[44px] text-xs font-semibold text-purple-500 hover:underline inline-flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[44px] text-xs font-semibold text-blue-500 hover:underline inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <UploadCloud size={14} />
                 <span>Only have the video on your phone?</span>

@@ -71,11 +71,11 @@ export const THEME = {
     ),
   INPUT: (t: string) =>
     t === "dark"
-      ? "bg-black/40 text-white focus:bg-white/[0.03] border-white/10 focus:border-purple-500/60 shadow-inner"
-      : "bg-white/80 text-zinc-900 border-zinc-200 focus:border-purple-500 shadow-[inset_0_1px_3px_rgba(0,0,0,0.02)]",
+      ? "bg-black/40 text-white focus:bg-white/[0.03] border-white/10 focus:border-blue-500/60 shadow-inner"
+      : "bg-white/80 text-zinc-900 border-zinc-200 focus:border-blue-500 shadow-[inset_0_1px_3px_rgba(0,0,0,0.02)]",
   ICON_BUTTON: (t: string) =>
     cn(
-      "p-2 sm:p-3 transition-all active:scale-90 text-zinc-500 hover:text-purple-500 flex items-center justify-center",
+      "p-2 sm:p-3 transition-all active:scale-90 text-zinc-500 hover:text-blue-500 flex items-center justify-center",
       t === "dark" ? "" : "",
     ),
   PILL_BASE: (t: string) =>

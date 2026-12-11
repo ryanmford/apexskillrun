@@ -521,7 +521,7 @@ export function buildOgSvgNode(
                           width: 16,
                           height: 16,
                           borderRadius: 9999,
-                          backgroundColor: "#a855f7",
+                          backgroundColor: "#3b82f6",
                         },
                       },
                     },
@@ -654,7 +654,7 @@ export function buildOgSvgNode(
                                             ? 26
                                             : 24,
                                         fontWeight: 700,
-                                        color: "#c084fc",
+                                        color: "#60a5fa",
                                         textTransform: "uppercase",
                                         letterSpacing: "0.06em",
                                         marginTop: isGridStats ? "8px" : "12px",

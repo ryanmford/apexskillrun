@@ -204,6 +204,7 @@ export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
     buildSisterAppUrl(CONFIG.LINKS.SPEED_RUN, {
       path: speedRunPath,
       theme,
+      forwardUtms: false,
     }),
     "speed-run",
     scope,
@@ -219,6 +220,7 @@ export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
     buildSisterAppUrl(CONFIG.LINKS.APW, {
       path: apwPath,
       theme,
+      forwardUtms: false,
     }),
     "apw",
     scope,
@@ -237,7 +239,7 @@ export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
       subtitle: "Pass or fail. Log verified video proof.",
       action: "submit",
       icon: "upload",
-      accent: "purple",
+      accent: "blue",
       weight: scope === "player" ? 2 : 1,
       analyticsType: "promo_submit_send",
     },
@@ -248,7 +250,7 @@ export function getEligiblePromos(ctx: PromoContext): ResolvedPromoItem[] {
       subtitle: "Free community, training library & send audits",
       href: appendPromoUtm(CONFIG.SKOOL_LINK, "parkour-skool", scope),
       icon: "network",
-      accent: "purple",
+      accent: "blue",
       weight: scope === "player" ? 2 : 1,
       analyticsType: "promo_parkour_skool",
     },

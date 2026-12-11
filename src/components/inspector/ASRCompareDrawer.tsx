@@ -529,7 +529,7 @@ export const ASRCompareDrawer = React.memo(
         {/* Action Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <ArrowLeftRight size={15} className="text-purple-500 shrink-0" />
+            <ArrowLeftRight size={15} className="text-blue-500 shrink-0" />
             <span className="font-display text-xs font-black uppercase tracking-widest truncate">
               Head-to-Head
             </span>
@@ -557,7 +557,7 @@ export const ASRCompareDrawer = React.memo(
                   onClick={handleSwapPlayers}
                   title="Swap subject and rival"
                   className={cn(
-                    "min-h-[44px] px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap",
+                    "min-h-[44px] px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
                     isDark
                       ? "border-white/[0.1] text-zinc-200 hover:bg-white/[0.08]"
                       : "border-black/[0.1] text-zinc-700 hover:bg-black/[0.05]",
@@ -572,10 +572,10 @@ export const ASRCompareDrawer = React.memo(
                   disabled={storyStatus === "busy"}
                   title="Save 9:16 Head-to-Head Story Card"
                   className={cn(
-                    "min-h-[44px] px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap",
+                    "min-h-[44px] px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
                     isDark
-                      ? "border-purple-500/35 bg-purple-500/12 text-purple-300 hover:bg-purple-500/20"
-                      : "border-purple-500/30 bg-purple-500/10 text-purple-700 hover:bg-purple-500/15",
+                      ? "border-blue-500/35 bg-blue-500/12 text-blue-300 hover:bg-blue-500/20"
+                      : "border-blue-500/30 bg-blue-500/10 text-blue-700 hover:bg-blue-500/15",
                   )}
                 >
                   {storyStatus === "busy" ? (
@@ -591,7 +591,7 @@ export const ASRCompareDrawer = React.memo(
                   type="button"
                   onClick={handleCopyMatchup}
                   className={cn(
-                    "min-h-[44px] px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap",
+                    "min-h-[44px] px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
                     isDark
                       ? "border-white/[0.1] text-zinc-200 hover:bg-white/[0.08]"
                       : "border-black/[0.1] text-zinc-700 hover:bg-black/[0.05]",
@@ -611,7 +611,7 @@ export const ASRCompareDrawer = React.memo(
               onClick={() => onSelectOpponent(null)}
               aria-label="Close compare"
               className={cn(
-                "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                 isDark
                   ? "text-zinc-400 hover:text-white hover:bg-white/[0.08]"
                   : "text-zinc-500 hover:text-zinc-900 hover:bg-black/[0.05]",
@@ -674,7 +674,7 @@ export const ASRCompareDrawer = React.memo(
                       onSelectOpponent(slugify(cand.name));
                     }}
                     className={cn(
-                      "w-full min-h-[48px] px-3.5 py-2 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500",
+                      "w-full min-h-[48px] px-3.5 py-2 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500",
                       isDark ? "hover:bg-white/[0.04]" : "hover:bg-black/[0.03]",
                     )}
                   >
@@ -686,12 +686,12 @@ export const ASRCompareDrawer = React.memo(
                         {cand.name}
                       </span>
                       {sharedCount > 0 && (
-                        <span className="px-1.5 py-0.5 rounded-full bg-purple-500/15 text-purple-500 font-mono text-[10px] font-black uppercase shrink-0">
+                        <span className="px-1.5 py-0.5 rounded-full bg-blue-500/15 text-blue-500 font-mono text-[10px] font-black uppercase shrink-0">
                           {sharedCount} SHARED
                         </span>
                       )}
                     </div>
-                    <span className="font-mono tabular-nums text-xs font-black text-purple-500 shrink-0">
+                    <span className="font-mono tabular-nums text-xs font-black text-blue-500 shrink-0">
                       {Number(cand.rating || 0).toFixed(2)}
                     </span>
                   </button>
@@ -712,7 +712,7 @@ export const ASRCompareDrawer = React.memo(
                 )}
               >
                 <div className="min-w-0">
-                  <div className="text-[10px] font-black uppercase tracking-widest text-purple-500">
+                  <div className="text-[10px] font-black uppercase tracking-widest text-blue-500">
                     Subject
                   </div>
                   <div className="font-display text-xs font-black uppercase truncate mt-0.5">
@@ -726,7 +726,7 @@ export const ASRCompareDrawer = React.memo(
                   <button
                     type="button"
                     onClick={() => onSelectOpponent("open")}
-                    className="text-[10px] font-black uppercase tracking-widest text-zinc-500 hover:text-purple-500 transition-colors cursor-pointer"
+                    className="text-[10px] font-black uppercase tracking-widest text-zinc-500 hover:text-blue-500 transition-colors cursor-pointer"
                   >
                     Change
                   </button>
@@ -738,7 +738,7 @@ export const ASRCompareDrawer = React.memo(
                         opponent as unknown as Record<string, unknown>,
                       )
                     }
-                    className="block w-full text-right font-display text-xs font-black uppercase truncate mt-0.5 hover:text-purple-500 transition-colors cursor-pointer"
+                    className="block w-full text-right font-display text-xs font-black uppercase truncate mt-0.5 hover:text-blue-500 transition-colors cursor-pointer"
                   >
                     {opponent.name}
                   </button>
@@ -750,11 +750,11 @@ export const ASRCompareDrawer = React.memo(
                 className={cn(
                   "p-3 rounded-2xl border text-xs leading-relaxed flex items-start gap-2.5",
                   isDark
-                    ? "bg-purple-500/10 border-purple-500/25 text-zinc-200"
-                    : "bg-purple-50 border-purple-500/25 text-zinc-800",
+                    ? "bg-blue-500/10 border-blue-500/25 text-zinc-200"
+                    : "bg-blue-50 border-blue-500/25 text-zinc-800",
                 )}
               >
-                <Target size={15} className="text-purple-500 shrink-0 mt-0.5" />
+                <Target size={15} className="text-blue-500 shrink-0 mt-0.5" />
                 <div>
                   {comparison.ratingGap <= 0 ? (
                     <>
@@ -772,7 +772,7 @@ export const ASRCompareDrawer = React.memo(
                         -{comparison.ratingGap.toFixed(2)}
                       </span>{" "}
                       Rating. Sending one unsent{" "}
-                      <span className="font-mono font-black text-purple-500">
+                      <span className="font-mono font-black text-blue-500">
                         LVL {comparison.oneSendTargetLvl}+
                       </span>{" "}
                       challenge passes {opponent.name}.
@@ -784,7 +784,7 @@ export const ASRCompareDrawer = React.memo(
                         -{comparison.ratingGap.toFixed(2)}
                       </span>{" "}
                       Rating. One LVL 100 send adds{" "}
-                      <span className="font-mono font-black text-purple-500">
+                      <span className="font-mono font-black text-blue-500">
                         +{comparison.maxOneSendGain.toFixed(2)}
                       </span>{" "}
                       — multiple Top-10 upgrades needed to pass.
@@ -815,7 +815,7 @@ export const ASRCompareDrawer = React.memo(
                         <span
                           className={cn(
                             "font-black",
-                            aWins ? "text-purple-500" : "opacity-75",
+                            aWins ? "text-blue-500" : "opacity-75",
                           )}
                         >
                           {m.fmt(m.a)}
@@ -838,7 +838,7 @@ export const ASRCompareDrawer = React.memo(
                             className={cn(
                               "h-full rounded-full transition-all duration-300",
                               aWins
-                                ? "bg-purple-500"
+                                ? "bg-blue-500"
                                 : "bg-zinc-400 dark:bg-zinc-600",
                             )}
                             style={{ width: `${pctA}%` }}
@@ -910,7 +910,7 @@ export const ASRCompareDrawer = React.memo(
                           <button
                             type="button"
                             onClick={() => onEntityClick("challenge", skillObj)}
-                            className="flex-1 min-w-0 min-h-[44px] px-3 py-1.5 flex items-center justify-between gap-2 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500"
+                            className="flex-1 min-w-0 min-h-[44px] px-3 py-1.5 flex items-center justify-between gap-2 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
                           >
                             <div className="flex items-center gap-2 min-w-0">
                               <span
@@ -942,10 +942,10 @@ export const ASRCompareDrawer = React.memo(
                               title={`Submit send for ${row.name}`}
                               aria-label={`Submit send for ${row.name}`}
                               className={cn(
-                                "min-w-[44px] min-h-[44px] flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                                "min-w-[44px] min-h-[44px] flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                                 isDark
-                                  ? "text-purple-400 hover:text-white hover:bg-purple-600/25"
-                                  : "text-purple-600 hover:text-purple-800 hover:bg-purple-500/15",
+                                  ? "text-blue-400 hover:text-white hover:bg-blue-600/25"
+                                  : "text-blue-600 hover:text-blue-800 hover:bg-blue-500/15",
                               )}
                             >
                               <Plus size={15} strokeWidth={2.6} />
@@ -960,10 +960,10 @@ export const ASRCompareDrawer = React.memo(
                               title={`View ${row.name} on map`}
                               aria-label={`View ${row.name} on map`}
                               className={cn(
-                                "min-w-[44px] min-h-[44px] flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                                "min-w-[44px] min-h-[44px] flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                                 isDark
-                                  ? "text-zinc-400 hover:text-purple-400 hover:bg-purple-500/15"
-                                  : "text-zinc-500 hover:text-purple-600 hover:bg-purple-500/10",
+                                  ? "text-zinc-400 hover:text-blue-400 hover:bg-blue-500/15"
+                                  : "text-zinc-500 hover:text-blue-600 hover:bg-blue-500/10",
                               )}
                             >
                               <MapPin size={15} />

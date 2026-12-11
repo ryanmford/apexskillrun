@@ -680,10 +680,10 @@ export const RegionDetails = React.memo(
                   type="button"
                   onClick={handleViewOnMap}
                   className={cn(
-                    "inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    "inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                     isDark
-                      ? "bg-purple-500/12 border-purple-500/35 text-purple-300 hover:bg-purple-500/20"
-                      : "bg-purple-50 border-purple-500/35 text-purple-700 hover:bg-purple-100",
+                      ? "bg-blue-500/12 border-blue-500/35 text-blue-300 hover:bg-blue-500/20"
+                      : "bg-blue-50 border-blue-500/35 text-blue-700 hover:bg-blue-100",
                   )}
                 >
                   <MapPin size={11} strokeWidth={2.5} />
@@ -733,10 +733,10 @@ export const RegionDetails = React.memo(
         {/* Single sticky tab bar */}
         <div
           className={cn(
-            "sticky top-0 z-40 px-4 py-2.5 border-b transition-colors",
+            "sticky -top-px z-40 px-4 py-2.5 border-b transition-colors",
             isDark
-              ? "bg-[#030303]/95 border-white/[0.08]"
-              : "bg-white/95 border-black/[0.08]",
+              ? "bg-[#030303] border-white/[0.08]"
+              : "bg-white border-black/[0.08]",
           )}
         >
           <InspectorSegmentedControl

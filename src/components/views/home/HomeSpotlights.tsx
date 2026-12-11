@@ -68,7 +68,7 @@ const VideoPreviewStage = React.memo(
         type="button"
         onClick={onPlay}
         aria-label={ariaLabel}
-        className="group/vid relative w-full aspect-video rounded-xl overflow-hidden bg-zinc-950 border border-white/[0.08] flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+        className="group/vid relative w-full aspect-video rounded-xl overflow-hidden bg-zinc-950 border border-white/[0.08] flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
       >
         {posterUrl && !imgFailed ? (
           <img
@@ -82,7 +82,7 @@ const VideoPreviewStage = React.memo(
         ) : (
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(168,85,247,0.22),rgba(9,9,11,0.96))]"
+            className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(59,130,246,0.22),rgba(9,9,11,0.96))]"
           />
         )}
         <div
@@ -92,7 +92,7 @@ const VideoPreviewStage = React.memo(
         {/* Strictly centered play button only — zero text overlays over the video frame */}
         <span
           aria-hidden="true"
-          className="relative z-10 w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-black/70 group-hover/vid:bg-purple-600 border border-white/25 flex items-center justify-center text-white shadow-2xl transition-all duration-150 group-hover/vid:scale-105 group-active/vid:scale-95"
+          className="relative z-10 w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-black/70 group-hover/vid:bg-blue-600 border border-white/25 flex items-center justify-center text-white shadow-2xl transition-all duration-150 group-hover/vid:scale-105 group-active/vid:scale-95"
         >
           <Play size={24} className="fill-current ml-0.5" />
         </span>
@@ -420,7 +420,7 @@ export const HomeSpotlights = React.memo(
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-col">
-              <span className="text-[10px] font-black uppercase tracking-[0.16em] text-purple-500">
+              <span className="text-[10px] font-black uppercase tracking-[0.16em] text-blue-500">
                 Daily Spotlight
               </span>
               <span
@@ -478,7 +478,7 @@ export const HomeSpotlights = React.memo(
                       )
                     }
                     className={cn(
-                      "font-display text-lg sm:text-xl font-black uppercase tracking-tight text-left hover:text-purple-500 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded",
+                      "font-display text-lg sm:text-xl font-black uppercase tracking-tight text-left hover:text-blue-500 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded",
                       isDark ? "text-white" : "text-zinc-900",
                     )}
                   >
@@ -505,7 +505,7 @@ export const HomeSpotlights = React.memo(
                           dailyRecord.challenge as unknown as Record<string, unknown>,
                         )
                       }
-                      className="font-bold uppercase hover:text-purple-500 hover:underline cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded"
+                      className="font-bold uppercase hover:text-blue-500 hover:underline cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
                     >
                       {dailyRecord.skillName}
                     </button>
@@ -534,7 +534,7 @@ export const HomeSpotlights = React.memo(
                     )
                   }
                   className={cn(
-                    "min-h-[44px] sm:min-h-[36px] px-3 rounded-xl border text-[11px] font-display font-black uppercase tracking-wider inline-flex items-center justify-center gap-1 shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap",
+                    "min-h-[44px] sm:min-h-[36px] px-3 rounded-xl border text-[11px] font-display font-black uppercase tracking-wider inline-flex items-center justify-center gap-1 shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
                     isDark
                       ? "border-white/10 text-zinc-200 hover:bg-white/[0.06]"
                       : "border-black/10 text-zinc-800 hover:bg-black/[0.04]",
@@ -580,7 +580,7 @@ export const HomeSpotlights = React.memo(
                       )
                     }
                     className={cn(
-                      "font-display text-lg sm:text-xl font-black uppercase tracking-tight text-left hover:text-purple-500 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded",
+                      "font-display text-lg sm:text-xl font-black uppercase tracking-tight text-left hover:text-blue-500 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded",
                       isDark ? "text-white" : "text-zinc-900",
                     )}
                   >
@@ -600,7 +600,7 @@ export const HomeSpotlights = React.memo(
                         : "UR"}
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span className="text-purple-500 font-bold">
+                    <span className="text-blue-500 font-bold">
                       {Number(topPlayer.rating || 0).toFixed(2)} RTG
                     </span>
                     <span aria-hidden="true">·</span>
@@ -640,7 +640,7 @@ export const HomeSpotlights = React.memo(
                           })
                         }
                         className={cn(
-                          "relative font-bold uppercase hover:text-purple-500 hover:underline underline-offset-4 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded after:content-[''] after:absolute after:-inset-y-2.5 after:-inset-x-1",
+                          "relative font-bold uppercase hover:text-blue-500 hover:underline underline-offset-4 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded after:content-[''] after:absolute after:-inset-y-2.5 after:-inset-x-1",
                           isDark ? "text-zinc-200" : "text-zinc-800",
                         )}
                       >
@@ -676,7 +676,7 @@ export const HomeSpotlights = React.memo(
                     )
                   }
                   className={cn(
-                    "min-h-[44px] sm:min-h-[36px] px-3 rounded-xl border text-[11px] font-display font-black uppercase tracking-wider inline-flex items-center justify-center gap-1 shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap",
+                    "min-h-[44px] sm:min-h-[36px] px-3 rounded-xl border text-[11px] font-display font-black uppercase tracking-wider inline-flex items-center justify-center gap-1 shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
                     isDark
                       ? "border-white/10 text-zinc-200 hover:bg-white/[0.06]"
                       : "border-black/10 text-zinc-800 hover:bg-black/[0.04]",
@@ -720,7 +720,7 @@ export const HomeSpotlights = React.memo(
                       )
                     }
                     className={cn(
-                      "font-display text-lg sm:text-xl font-black uppercase tracking-tight text-left hover:text-purple-500 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded",
+                      "font-display text-lg sm:text-xl font-black uppercase tracking-tight text-left hover:text-blue-500 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded",
                       isDark ? "text-white" : "text-zinc-900",
                     )}
                   >
@@ -779,7 +779,7 @@ export const HomeSpotlights = React.memo(
                     )
                   }
                   className={cn(
-                    "min-h-[44px] sm:min-h-[36px] px-3 rounded-xl border text-[11px] font-display font-black uppercase tracking-wider inline-flex items-center justify-center gap-1 shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap",
+                    "min-h-[44px] sm:min-h-[36px] px-3 rounded-xl border text-[11px] font-display font-black uppercase tracking-wider inline-flex items-center justify-center gap-1 shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
                     isDark
                       ? "border-white/10 text-zinc-200 hover:bg-white/[0.06]"
                       : "border-black/10 text-zinc-800 hover:bg-black/[0.04]",

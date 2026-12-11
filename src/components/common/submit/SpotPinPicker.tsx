@@ -264,7 +264,7 @@ export function SpotPinPicker({
           "bottom-left",
         );
 
-        const marker = new mapboxgl.Marker({ color: "#a855f7", draggable: true })
+        const marker = new mapboxgl.Marker({ color: "#3b82f6", draggable: true })
           .setLngLat([activeLng, activeLat])
           .addTo(map);
 
@@ -440,7 +440,7 @@ export function SpotPinPicker({
           : "mapbox/light-v11";
     const lon = parsedCoords.lng.toFixed(5);
     const lat = parsedCoords.lat.toFixed(5);
-    return `https://api.mapbox.com/styles/v1/${style}/static/pin-s+a855f7(${lon},${lat})/${lon},${lat},17,0/640x220@2x?access_token=${encodeURIComponent(token)}`;
+    return `https://api.mapbox.com/styles/v1/${style}/static/pin-s+3b82f6(${lon},${lat})/${lon},${lat},17,0/640x220@2x?access_token=${encodeURIComponent(token)}`;
   }, [parsedCoords, isDark, mapStyleMode]);
 
   const verifyPinMapsUrl = parsedCoords
@@ -466,8 +466,8 @@ export function SpotPinPicker({
             className={cn(
               "min-h-[48px] px-3 rounded-xl border font-display text-xs font-black uppercase tracking-wide inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors",
               isDark
-                ? "bg-purple-500/15 border-purple-500/40 text-purple-100 hover:bg-purple-500/25"
-                : "bg-purple-50 border-purple-500/40 text-purple-900 hover:bg-purple-100",
+                ? "bg-blue-500/15 border-blue-500/40 text-blue-100 hover:bg-blue-500/25"
+                : "bg-blue-50 border-blue-500/40 text-blue-900 hover:bg-blue-100",
             )}
           >
             {isLocatingGps ? <Loader2 size={15} className="animate-spin" /> : <Crosshair size={15} />}
@@ -479,7 +479,7 @@ export function SpotPinPicker({
             className={cn(
               "min-h-[48px] px-3 rounded-xl border font-display text-xs font-black uppercase tracking-wide inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors",
               showInteractiveMap
-                ? "bg-purple-600 border-purple-500 text-white"
+                ? "bg-blue-600 border-blue-500 text-white"
                 : isDark
                   ? "border-white/[0.14] text-zinc-100 hover:bg-white/[0.06]"
                   : "border-black/[0.14] text-zinc-900 hover:bg-black/[0.04]",
@@ -532,7 +532,7 @@ export function SpotPinPicker({
           />
           <div className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center">
             {isResolvingLink || isSearchingPlaces ? (
-              <Loader2 size={16} className="animate-spin text-purple-500 mr-2.5" />
+              <Loader2 size={16} className="animate-spin text-blue-500 mr-2.5" />
             ) : searchOrLink ? (
               <button
                 type="button"
@@ -574,7 +574,7 @@ export function SpotPinPicker({
                   isDark ? "hover:bg-white/[0.06]" : "hover:bg-black/[0.04]",
                 )}
               >
-                <MapPin size={15} className="text-purple-500 shrink-0 mt-0.5" />
+                <MapPin size={15} className="text-blue-500 shrink-0 mt-0.5" />
                 <div className="min-w-0">
                   <div className="text-sm font-semibold truncate">{place.name}</div>
                   <div className="text-xs opacity-65 truncate">{place.placeName}</div>
@@ -587,7 +587,7 @@ export function SpotPinPicker({
         {geoMessage && (
           <p className={cn("text-[13px] leading-snug flex items-center gap-1.5", bodyTextCls)}>
             {isReverseGeocoding && (
-              <Loader2 size={13} className="animate-spin text-purple-500 shrink-0" />
+              <Loader2 size={13} className="animate-spin text-blue-500 shrink-0" />
             )}
             <span>{geoMessage}</span>
           </p>
@@ -648,7 +648,7 @@ export function SpotPinPicker({
               <div
                 ref={mapContainerRef}
                 className={cn(
-                  "asr-mapbox-map w-full h-56 rounded-xl overflow-hidden border border-purple-500/40",
+                  "asr-mapbox-map w-full h-56 rounded-xl overflow-hidden border border-blue-500/40",
                   mapStyleMode === "satellite" && "asr-map-satellite",
                 )}
               />
@@ -665,7 +665,7 @@ export function SpotPinPicker({
               </button>
             </div>
             <p className={cn("text-[13px] leading-snug", bodyTextCls)}>
-              Tap the map or drag the purple pin onto the exact spot.
+              Tap the map or drag the blue pin onto the exact spot.
               {nearbyChallenges.length > 0 ? " White dots show existing ASR spots nearby." : ""}
             </p>
           </div>
@@ -673,7 +673,7 @@ export function SpotPinPicker({
 
         {/* Static pin preview when interactive map is closed */}
         {!showInteractiveMap && staticPinPreviewUrl && (
-          <div className="relative overflow-hidden rounded-xl border border-purple-500/35">
+          <div className="relative overflow-hidden rounded-xl border border-blue-500/35">
             <img
               src={staticPinPreviewUrl}
               alt="Challenge location pin preview"
@@ -684,7 +684,7 @@ export function SpotPinPicker({
               <button
                 type="button"
                 onClick={() => setShowInteractiveMap(true)}
-                className="min-h-[44px] px-3 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-mono text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[44px] px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-mono text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <MapPin size={12} />
                 <span>ADJUST PIN</span>
@@ -714,7 +714,7 @@ export function SpotPinPicker({
           )}
         >
           <div className="flex items-center gap-2 min-w-0">
-            <MapPin size={15} className="text-purple-500 shrink-0" />
+            <MapPin size={15} className="text-blue-500 shrink-0" />
             <span className="font-semibold truncate">
               {[city, stateProv, country].filter(Boolean).join(", ")}
             </span>
@@ -722,7 +722,7 @@ export function SpotPinPicker({
           <button
             type="button"
             onClick={() => setShowManualCityFields(true)}
-            className="shrink-0 min-h-[44px] px-2.5 font-mono text-xs font-black uppercase text-purple-500 hover:underline inline-flex items-center gap-1 cursor-pointer"
+            className="shrink-0 min-h-[44px] px-2.5 font-mono text-xs font-black uppercase text-blue-500 hover:underline inline-flex items-center gap-1 cursor-pointer"
           >
             <Pencil size={12} />
             <span>EDIT</span>
@@ -799,11 +799,11 @@ export function SpotPinPicker({
             type="button"
             onClick={() => setShowManualLinkOrCoords(true)}
             className={cn(
-              "min-h-[44px] text-xs font-semibold hover:text-purple-500 inline-flex items-center gap-1.5 cursor-pointer",
+              "min-h-[44px] text-xs font-semibold hover:text-blue-500 inline-flex items-center gap-1.5 cursor-pointer",
               bodyTextCls,
             )}
           >
-            <ClipboardPaste size={14} className="text-purple-500" />
+            <ClipboardPaste size={14} className="text-blue-500" />
             <span>
               {parsedCoords
                 ? `GPS: ${parsedCoords.formatted} · Edit`

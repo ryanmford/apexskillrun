@@ -201,8 +201,8 @@ export const ASRNavDock = React.memo(
               className={cn(
                 "asr-nav-pill pointer-events-none absolute top-1 bottom-1 rounded-full z-10",
                 theme === "dark"
-                  ? "bg-purple-500/18 ring-1 ring-inset ring-purple-400/25"
-                  : "bg-purple-500/12 ring-1 ring-inset ring-purple-500/20",
+                  ? "bg-blue-500/18 ring-1 ring-inset ring-blue-400/25"
+                  : "bg-blue-500/12 ring-1 ring-inset ring-blue-500/20",
               )}
               style={{
                 width: "calc((100% - 8px) / 5)",
@@ -276,7 +276,7 @@ export const ASRNavDock = React.memo(
                   }}
                   style={{ WebkitTapHighlightColor: "transparent" }}
                   className={cn(
-                    "relative flex items-center justify-center flex-1 h-11 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500 cursor-pointer overflow-visible transition-transform duration-150 active:scale-[0.88]",
+                    "relative flex items-center justify-center flex-1 h-11 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 cursor-pointer overflow-visible transition-transform duration-150 active:scale-[0.88]",
                     isActive ? "z-20" : "z-10",
                   )}
                 >
@@ -284,7 +284,7 @@ export const ASRNavDock = React.memo(
                     className={cn(
                       "relative flex items-center justify-center z-10 w-full h-full pointer-events-none transition-colors duration-150",
                       isActive
-                        ? "text-purple-500"
+                        ? "text-blue-500"
                         : theme === "dark"
                           ? "text-zinc-400"
                           : "text-zinc-500",

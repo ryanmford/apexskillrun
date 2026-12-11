@@ -473,8 +473,8 @@ export const ASRWallOfFame = React.memo(
                           const flags = getCombinedFlags(a);
                           const hoverClass =
                             theme === "dark"
-                              ? "hover:bg-purple-500/10"
-                              : "hover:bg-purple-500/5";
+                              ? "hover:bg-blue-500/10"
+                              : "hover:bg-blue-500/5";
 
                           return (
                             <button
@@ -499,7 +499,7 @@ export const ASRWallOfFame = React.memo(
                                 )
                               }
                               className={cn(
-                                "min-h-[44px] flex items-center justify-between py-2 sm:py-3.5 px-3.5 sm:px-5 transition-colors duration-150 group relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-inset select-none cursor-pointer",
+                                "min-h-[44px] flex items-center justify-between py-2 sm:py-3.5 px-3.5 sm:px-5 transition-colors duration-150 group relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-inset select-none cursor-pointer",
                                 hoverClass,
                                 isFirst && (theme === "dark" ? "bg-white/[0.02]" : "bg-black/[0.02]"),
                               )}
@@ -514,8 +514,8 @@ export const ASRWallOfFame = React.memo(
                                         ? "text-zinc-100"
                                         : "text-zinc-900",
                                       isFirst
-                                        ? "text-zinc-900 dark:text-white group-hover:text-purple-500"
-                                        : "group-hover:text-purple-500",
+                                        ? "text-zinc-900 dark:text-white group-hover:text-blue-500"
+                                        : "group-hover:text-blue-500",
                                     )}
                                   >
                                     {flags} {a.name}
@@ -525,9 +525,9 @@ export const ASRWallOfFame = React.memo(
                               <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0 text-right z-10 relative">
                                 <span
                                   className={cn(
-                                    "text-[13px] sm:text-[19px] lg:text-[22px] font-mono font-black tracking-tight whitespace-nowrap transition-colors tabular-nums text-right group-hover:text-purple-500",
+                                    "text-[13px] sm:text-[19px] lg:text-[22px] font-mono font-black tracking-tight whitespace-nowrap transition-colors tabular-nums text-right group-hover:text-blue-500",
                                     theme === "dark" ? "text-white" : "text-zinc-900",
-                                    isTop3 ? "text-purple-500" : "",
+                                    isTop3 ? "text-blue-500" : "",
                                   )}
                                 >
                                   {displayVal}
@@ -540,7 +540,7 @@ export const ASRWallOfFame = React.memo(
                           <div className="flex justify-center p-2.5 sm:p-4">
                             <button
                               type="button"
-                              className="min-h-[44px] group flex flex-col items-center justify-center gap-0.5 px-6 py-1.5 sm:py-3 bg-transparent hover:bg-black/5 dark:hover:bg-white/5 active:bg-black/10 dark:active:bg-white/10 active:scale-[0.98] text-[9.5px] sm:text-[10px] font-black tracking-widest uppercase text-zinc-400 hover:text-purple-500 active:text-purple-500 transition-all duration-300 rounded-2xl cursor-pointer"
+                              className="min-h-[44px] group flex flex-col items-center justify-center gap-0.5 px-6 py-1.5 sm:py-3 bg-transparent hover:bg-black/5 dark:hover:bg-white/5 active:bg-black/10 dark:active:bg-white/10 active:scale-[0.98] text-[9.5px] sm:text-[10px] font-black tracking-widest uppercase text-zinc-400 hover:text-blue-500 active:text-blue-500 transition-all duration-300 rounded-2xl cursor-pointer"
                               onClick={() =>
                                 setVisibleCounts((prev) => ({
                                   ...prev,
@@ -641,17 +641,17 @@ export const ASRWallOfFame = React.memo(
                                 onEntityClick("player", a, { initialMode: "all-time" })
                               }
                               className={cn(
-                                "min-h-[44px] flex items-center justify-between py-2 sm:py-3.5 px-3.5 sm:px-5 transition-colors duration-150 group relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-inset select-none cursor-pointer",
+                                "min-h-[44px] flex items-center justify-between py-2 sm:py-3.5 px-3.5 sm:px-5 transition-colors duration-150 group relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-inset select-none cursor-pointer",
                                 theme === "dark"
-                                  ? "hover:bg-purple-500/10"
-                                  : "hover:bg-purple-500/5",
+                                  ? "hover:bg-blue-500/10"
+                                  : "hover:bg-blue-500/5",
                               )}
                             >
                               <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0 flex-1 pr-2">
                                 <ASRRankBadge rank={rank} />
                                 <span
                                   className={cn(
-                                    "text-[13px] sm:text-[16px] lg:text-[18px] font-black uppercase truncate leading-none transition-colors group-hover:text-purple-500",
+                                    "text-[13px] sm:text-[16px] lg:text-[18px] font-black uppercase truncate leading-none transition-colors group-hover:text-blue-500",
                                     theme === "dark" ? "text-zinc-100" : "text-zinc-900",
                                   )}
                                 >
@@ -660,9 +660,9 @@ export const ASRWallOfFame = React.memo(
                               </div>
                               <span
                                 className={cn(
-                                  "text-[13px] sm:text-[19px] lg:text-[22px] font-mono font-black tracking-tight tabular-nums whitespace-nowrap group-hover:text-purple-500",
+                                  "text-[13px] sm:text-[19px] lg:text-[22px] font-mono font-black tracking-tight tabular-nums whitespace-nowrap group-hover:text-blue-500",
                                   theme === "dark" ? "text-white" : "text-zinc-900",
-                                  isTop3 ? "text-purple-500" : "",
+                                  isTop3 ? "text-blue-500" : "",
                                 )}
                               >
                                 {Math.round(a.value)}
@@ -674,7 +674,7 @@ export const ASRWallOfFame = React.memo(
                           <div className="flex justify-center p-2.5 sm:p-4">
                             <button
                               type="button"
-                              className="min-h-[44px] group flex flex-col items-center justify-center gap-0.5 px-6 py-1.5 sm:py-3 bg-transparent hover:bg-black/5 dark:hover:bg-white/5 text-[9.5px] sm:text-[10px] font-black tracking-widest uppercase text-zinc-400 hover:text-purple-500 transition-all duration-300 rounded-2xl cursor-pointer"
+                              className="min-h-[44px] group flex flex-col items-center justify-center gap-0.5 px-6 py-1.5 sm:py-3 bg-transparent hover:bg-black/5 dark:hover:bg-white/5 text-[9.5px] sm:text-[10px] font-black tracking-widest uppercase text-zinc-400 hover:text-blue-500 transition-all duration-300 rounded-2xl cursor-pointer"
                               onClick={() =>
                                 setVisibleCounts((prev) => ({
                                   ...prev,
@@ -755,10 +755,10 @@ export const ASRWallOfFame = React.memo(
                                 onEntityClick("player", a, { initialMode: "all-time" })
                               }
                               className={cn(
-                                "min-h-[44px] flex items-center justify-between py-2 sm:py-3.5 px-3.5 sm:px-5 transition-colors duration-150 group relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-inset select-none cursor-pointer",
+                                "min-h-[44px] flex items-center justify-between py-2 sm:py-3.5 px-3.5 sm:px-5 transition-colors duration-150 group relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-inset select-none cursor-pointer",
                                 theme === "dark"
-                                  ? "hover:bg-purple-500/10"
-                                  : "hover:bg-purple-500/5",
+                                  ? "hover:bg-blue-500/10"
+                                  : "hover:bg-blue-500/5",
                               )}
                             >
                               <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0 flex-1 pr-2">
@@ -766,7 +766,7 @@ export const ASRWallOfFame = React.memo(
                                 <div className="flex flex-col text-left min-w-0">
                                   <span
                                     className={cn(
-                                      "text-[13px] sm:text-[16px] lg:text-[18px] font-black uppercase truncate leading-none transition-colors group-hover:text-purple-500",
+                                      "text-[13px] sm:text-[16px] lg:text-[18px] font-black uppercase truncate leading-none transition-colors group-hover:text-blue-500",
                                       theme === "dark" ? "text-zinc-100" : "text-zinc-900",
                                     )}
                                   >
@@ -782,9 +782,9 @@ export const ASRWallOfFame = React.memo(
                               </div>
                               <span
                                 className={cn(
-                                  "text-[13px] sm:text-[19px] lg:text-[22px] font-mono font-black tracking-tight tabular-nums whitespace-nowrap group-hover:text-purple-500",
+                                  "text-[13px] sm:text-[19px] lg:text-[22px] font-mono font-black tracking-tight tabular-nums whitespace-nowrap group-hover:text-blue-500",
                                   theme === "dark" ? "text-white" : "text-zinc-900",
-                                  isTop3 ? "text-purple-500" : "",
+                                  isTop3 ? "text-blue-500" : "",
                                 )}
                               >
                                 {Math.round(a.bestMonthStreak)} MO
@@ -796,7 +796,7 @@ export const ASRWallOfFame = React.memo(
                           <div className="flex justify-center p-2.5 sm:p-4">
                             <button
                               type="button"
-                              className="min-h-[44px] group flex flex-col items-center justify-center gap-0.5 px-6 py-1.5 sm:py-3 bg-transparent hover:bg-black/5 dark:hover:bg-white/5 text-[9.5px] sm:text-[10px] font-black tracking-widest uppercase text-zinc-400 hover:text-purple-500 transition-all duration-300 rounded-2xl cursor-pointer"
+                              className="min-h-[44px] group flex flex-col items-center justify-center gap-0.5 px-6 py-1.5 sm:py-3 bg-transparent hover:bg-black/5 dark:hover:bg-white/5 text-[9.5px] sm:text-[10px] font-black tracking-widest uppercase text-zinc-400 hover:text-blue-500 transition-all duration-300 rounded-2xl cursor-pointer"
                               onClick={() =>
                                 setVisibleCounts((prev) => ({
                                   ...prev,
@@ -824,7 +824,7 @@ export const ASRWallOfFame = React.memo(
               type="button"
               onClick={() => handleCategoryChange("all")}
               className={cn(
-                "min-h-[44px] px-4 rounded-xl border text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                "min-h-[44px] px-4 rounded-xl border text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                 theme === "dark"
                   ? "bg-white/[0.03] border-white/10 text-zinc-300 hover:text-white hover:bg-white/[0.07]"
                   : "bg-zinc-50 border-black/10 text-zinc-700 hover:text-zinc-950 hover:bg-zinc-100",

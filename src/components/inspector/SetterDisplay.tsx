@@ -67,7 +67,7 @@ export const SetterDisplay = React.memo(
                 onSetterClick?.("setter", { name });
               }}
               className={cn(
-                "group w-full min-h-[52px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500",
+                "group w-full min-h-[52px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500",
                 isDark ? "hover:bg-white/[0.04]" : "hover:bg-black/[0.03]",
               )}
             >
@@ -83,7 +83,7 @@ export const SetterDisplay = React.memo(
                   <FallbackAvatar name={name} sizeCls="w-full h-full text-xs" />
                 </div>
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="font-display font-black text-xs sm:text-sm uppercase tracking-tight truncate theme-text-base group-hover:text-purple-500 transition-colors">
+                  <span className="font-display font-black text-xs sm:text-sm uppercase tracking-tight truncate theme-text-base group-hover:text-blue-500 transition-colors">
                     {name}
                   </span>
                   {hasBadge && (

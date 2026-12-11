@@ -220,10 +220,10 @@ export const ASRLiveTicker = React.memo(
             );
           }}
           className={cn(
-            "transition-colors cursor-pointer inline-flex items-center gap-1 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded px-0.5 active:scale-95",
+            "transition-colors cursor-pointer inline-flex items-center gap-1 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded px-0.5 active:scale-95",
             theme === "dark"
-              ? "text-white hover:text-purple-400"
-              : "text-zinc-950 hover:text-purple-600",
+              ? "text-white hover:text-blue-400"
+              : "text-zinc-950 hover:text-blue-600",
           )}
         >
           {entry.athleteFlag && (
@@ -269,10 +269,10 @@ export const ASRLiveTicker = React.memo(
             );
           }}
           className={cn(
-            "transition-colors cursor-pointer inline-flex items-center gap-1.5 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded px-0.5 active:scale-95",
+            "transition-colors cursor-pointer inline-flex items-center gap-1.5 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded px-0.5 active:scale-95",
             theme === "dark"
-              ? "text-zinc-300 hover:text-purple-300"
-              : "text-zinc-700 hover:text-purple-600",
+              ? "text-zinc-300 hover:text-blue-300"
+              : "text-zinc-700 hover:text-blue-600",
           )}
         >
           {entry.skillFlag && (

@@ -21,7 +21,7 @@ export const HomeView = React.memo(() => {
   }, [setShowOnboarding]);
 
   return (
-    <div className="flex-1 flex flex-col w-full pb-24 asr-fade-in">
+    <div className="flex-1 flex flex-col w-full pb-24">
       {/* Full-bleed Hero (82dvh on mobile so Live Ticker peeks above the fold) + Live Ticker Seam */}
       <div className="flex flex-col w-full">
         <HomeHero theme={theme} onGetStarted={handleGetStarted} />

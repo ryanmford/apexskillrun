@@ -407,7 +407,7 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
           data-sheet-handle="true"
           onClick={handleCycleSnap}
           aria-label="Cycle sheet height"
-          className="w-full min-h-[36px] flex items-center justify-center py-2.5 shrink-0 touch-none cursor-grab active:cursor-grabbing outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+          className="w-full min-h-[36px] flex items-center justify-center py-2.5 shrink-0 touch-none cursor-grab active:cursor-grabbing outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
         >
           <span className="w-10 h-1 rounded-full bg-black/15 dark:bg-white/20" />
         </button>

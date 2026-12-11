@@ -101,7 +101,7 @@ export function ASRSubmitModal() {
     ? "bg-white/[0.03] border-white/[0.09]"
     : "bg-black/[0.02] border-black/[0.09]";
   const inputCls = cn(
-    "w-full min-h-[44px] rounded-xl border px-3 py-2 text-[16px] font-medium outline-none transition-colors focus:border-purple-500",
+    "w-full min-h-[44px] rounded-xl border px-3 py-2 text-[16px] font-medium outline-none transition-colors focus:border-blue-500",
     isDark
       ? "bg-zinc-950/80 border-white/[0.1] text-white placeholder:text-zinc-500"
       : "bg-white border-black/[0.12] text-zinc-900 placeholder:text-zinc-400",
@@ -2051,7 +2051,7 @@ export function ASRSubmitModal() {
           <button
             type="button"
             onClick={() => setShowUnsavedCloseGuard(false)}
-            className="min-h-[44px] rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-mono text-xs font-black uppercase tracking-wider cursor-pointer"
+            className="min-h-[44px] rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-mono text-xs font-black uppercase tracking-wider cursor-pointer"
           >
             KEEP EDITING
           </button>
@@ -2090,7 +2090,7 @@ export function ASRSubmitModal() {
             <button
               type="button"
               disabled
-              className="w-full min-h-[50px] rounded-xl bg-purple-600 opacity-75 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2"
+              className="w-full min-h-[50px] rounded-xl bg-blue-600 opacity-75 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2"
             >
               <Loader2 size={15} className="animate-spin" />
               <span>SUBMITTING SEND...</span>
@@ -2101,11 +2101,11 @@ export function ASRSubmitModal() {
                 className={cn(
                   "flex-1 min-h-[50px] rounded-xl border px-3 flex items-center justify-center gap-2 font-display text-xs font-black uppercase tracking-wider tabular-nums",
                   isDark
-                    ? "bg-purple-500/15 border-purple-500/40 text-purple-200"
-                    : "bg-purple-50 border-purple-500/40 text-purple-900",
+                    ? "bg-blue-500/15 border-blue-500/40 text-blue-200"
+                    : "bg-blue-50 border-blue-500/40 text-blue-900",
                 )}
               >
-                <Loader2 size={15} className="animate-spin text-purple-500 shrink-0" />
+                <Loader2 size={15} className="animate-spin text-blue-500 shrink-0" />
                 <span className="truncate">
                   AUTO-SUBMITTING AT 100% ({uploadProgress ?? 1}%)
                 </span>
@@ -2130,10 +2130,10 @@ export function ASRSubmitModal() {
                 scrollToGuidedStep(sendNextMissing.targetId, sendNextMissing.focusSelector)
               }
               className={cn(
-                "w-full min-h-[50px] rounded-xl border-2 font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                "w-full min-h-[50px] rounded-xl border-2 font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                 isDark
-                  ? "bg-purple-500/15 border-purple-500/50 text-purple-200 hover:bg-purple-500/25"
-                  : "bg-purple-50 border-purple-500/50 text-purple-900 hover:bg-purple-100",
+                  ? "bg-blue-500/15 border-blue-500/50 text-blue-200 hover:bg-blue-500/25"
+                  : "bg-blue-50 border-blue-500/50 text-blue-900 hover:bg-blue-100",
               )}
             >
               {isVideoUploading && <Loader2 size={15} className="animate-spin shrink-0" />}
@@ -2148,7 +2148,7 @@ export function ASRSubmitModal() {
             <button
               type="submit"
               form="asr-send-form"
-              className="w-full min-h-[50px] rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-transform active:scale-[0.99] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+              className="w-full min-h-[50px] rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-transform active:scale-[0.99] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               {isVideoUploading ? (
                 <>
@@ -2177,7 +2177,7 @@ export function ASRSubmitModal() {
           <button
             type="button"
             onClick={handleAdvanceChallengeStep1}
-            className="w-full min-h-[48px] rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+            className="w-full min-h-[48px] rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           >
             <span className="tabular-nums">
               {isVideoUploading
@@ -2212,7 +2212,7 @@ export function ASRSubmitModal() {
             <button
               type="button"
               onClick={handleAdvanceChallengeStep2}
-              className="min-h-[48px] rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1 cursor-pointer"
+              className="min-h-[48px] rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1 cursor-pointer"
             >
               <span>NEXT: LINE</span>
               <ChevronRight size={15} />
@@ -2232,11 +2232,11 @@ export function ASRSubmitModal() {
               className={cn(
                 "flex-1 min-h-[48px] rounded-xl border px-3 flex items-center justify-center gap-2 font-display text-[11px] sm:text-xs font-black uppercase tracking-wider tabular-nums",
                 isDark
-                  ? "bg-purple-500/15 border-purple-500/40 text-purple-200"
-                  : "bg-purple-50 border-purple-500/40 text-purple-900",
+                  ? "bg-blue-500/15 border-blue-500/40 text-blue-200"
+                  : "bg-blue-50 border-blue-500/40 text-blue-900",
               )}
             >
-              <Loader2 size={14} className="animate-spin text-purple-500 shrink-0" />
+              <Loader2 size={14} className="animate-spin text-blue-500 shrink-0" />
               <span className="truncate">
                 QUEUED · SUBMITTING AT 100% ({uploadProgress ?? 1}%)
               </span>
@@ -2275,7 +2275,7 @@ export function ASRSubmitModal() {
               type="submit"
               form="asr-challenge-form"
               disabled={isSubmitting}
-              className="col-span-2 min-h-[48px] rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-70 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer px-2"
+              className="col-span-2 min-h-[48px] rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-70 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer px-2"
             >
               {isSubmitting ? (
                 <>
@@ -2335,7 +2335,7 @@ export function ASRSubmitModal() {
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => void handleCopySkoolPost("open")}
-                className="min-h-[44px] px-3.5 rounded-lg bg-purple-600 text-white font-display text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5"
+                className="min-h-[44px] px-3.5 rounded-lg bg-blue-600 text-white font-display text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5"
               >
                 <Copy size={12} />
                 <span>
@@ -2372,9 +2372,9 @@ export function ASRSubmitModal() {
                   setShowUnsavedCloseGuard(false);
                 }}
                 className={cn(
-                  "min-h-[52px] rounded-lg px-2.5 py-1.5 flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                  "min-h-[52px] rounded-lg px-2.5 py-1.5 flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                   mode === "send"
-                    ? "bg-purple-600 text-white shadow-sm"
+                    ? "bg-blue-600 text-white shadow-sm"
                     : isDark
                       ? "text-zinc-300 hover:text-white"
                       : "text-zinc-700 hover:text-zinc-900",
@@ -2387,7 +2387,7 @@ export function ASRSubmitModal() {
                 <span
                   className={cn(
                     "text-xs font-medium leading-none",
-                    mode === "send" ? "text-purple-100" : "opacity-65",
+                    mode === "send" ? "text-blue-100" : "opacity-65",
                   )}
                 >
                   I completed a challenge
@@ -2407,9 +2407,9 @@ export function ASRSubmitModal() {
                   setShowUnsavedCloseGuard(false);
                 }}
                 className={cn(
-                  "min-h-[52px] rounded-lg px-2.5 py-1.5 flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                  "min-h-[52px] rounded-lg px-2.5 py-1.5 flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                   mode === "challenge"
-                    ? "bg-purple-600 text-white shadow-sm"
+                    ? "bg-blue-600 text-white shadow-sm"
                     : isDark
                       ? "text-zinc-300 hover:text-white"
                       : "text-zinc-700 hover:text-zinc-900",
@@ -2422,7 +2422,7 @@ export function ASRSubmitModal() {
                 <span
                   className={cn(
                     "text-xs font-medium leading-none",
-                    mode === "challenge" ? "text-purple-100" : "opacity-65",
+                    mode === "challenge" ? "text-blue-100" : "opacity-65",
                   )}
                 >
                   Create a new challenge
@@ -2444,7 +2444,7 @@ export function ASRSubmitModal() {
                     clearSubmitDraft();
                     applyFreshDefaults();
                   }}
-                  className="min-h-[44px] px-2 -mr-2 rounded-lg font-mono text-xs font-black uppercase text-purple-500 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  className="min-h-[44px] px-2 -mr-2 rounded-lg font-mono text-xs font-black uppercase text-blue-500 hover:underline inline-flex items-center gap-1 cursor-pointer"
                 >
                   <RotateCcw size={12} />
                   <span>RESET</span>
@@ -2575,7 +2575,7 @@ export function ASRSubmitModal() {
                     setAutoSubmitQueued(false);
                   }}
                   className={cn(
-                    "min-h-[44px] px-3 text-xs font-medium hover:text-purple-500 transition-colors cursor-pointer",
+                    "min-h-[44px] px-3 text-xs font-medium hover:text-blue-500 transition-colors cursor-pointer",
                     bodyTextCls,
                   )}
                 >

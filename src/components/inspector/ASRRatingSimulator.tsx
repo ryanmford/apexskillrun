@@ -480,10 +480,10 @@ export const ASRRatingSimulator = React.memo(
             type="button"
             onClick={() => setIsOpen((v) => !v)}
             aria-expanded={isOpen}
-            className="w-full min-h-[48px] px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors hover:bg-current/[0.03] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500"
+            className="w-full min-h-[48px] px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors hover:bg-current/[0.03] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-purple-500/15 text-purple-500 flex items-center justify-center shrink-0">
+              <div className="w-8 h-8 rounded-xl bg-blue-500/15 text-blue-500 flex items-center justify-center shrink-0">
                 <Sliders size={15} strokeWidth={2.5} />
               </div>
               <div className="min-w-0">
@@ -519,7 +519,7 @@ export const ASRRatingSimulator = React.memo(
                   type="button"
                   onClick={() => setTab("sandbox")}
                   className={cn(
-                    "min-h-[44px] sm:min-h-[38px] py-1 px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    "min-h-[44px] sm:min-h-[38px] py-1 px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                     tab === "sandbox"
                       ? isDark
                         ? "bg-white text-black"
@@ -534,7 +534,7 @@ export const ASRRatingSimulator = React.memo(
                   type="button"
                   onClick={() => setTab("goal")}
                   className={cn(
-                    "min-h-[44px] sm:min-h-[38px] py-1 px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    "min-h-[44px] sm:min-h-[38px] py-1 px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                     tab === "goal"
                       ? isDark
                         ? "bg-white text-black"
@@ -586,7 +586,7 @@ export const ASRRatingSimulator = React.memo(
                       <div className="text-[9px] font-black uppercase tracking-widest opacity-55">
                         PROJ. RANK
                       </div>
-                      <div className="text-lg sm:text-xl font-mono font-black mt-0.5 text-purple-500">
+                      <div className="text-lg sm:text-xl font-mono font-black mt-0.5 text-blue-500">
                         {projectedRank === "UR" ? "UR" : `#${projectedRank}`}
                       </div>
                       <div className="text-[10px] font-mono opacity-60">
@@ -640,7 +640,7 @@ export const ASRRatingSimulator = React.memo(
                                 },
                               ])
                             }
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-purple-600 text-white text-[9px] font-black uppercase tracking-wider hover:bg-purple-500 active:scale-95 transition-all"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-600 text-white text-[9px] font-black uppercase tracking-wider hover:bg-blue-500 active:scale-95 transition-all"
                           >
                             <Plus size={10} strokeWidth={3} />
                             <span>ADD SEND</span>
@@ -711,7 +711,7 @@ export const ASRRatingSimulator = React.memo(
                                 prev.map((x) => (x.id === item.id ? { ...x, lvl: nextLvl } : x)),
                               );
                             }}
-                            className="w-full accent-purple-500 cursor-pointer"
+                            className="w-full accent-blue-500 cursor-pointer"
                           />
                         </div>
                       );
@@ -733,7 +733,7 @@ export const ASRRatingSimulator = React.memo(
                       <span className="text-[10px] font-black uppercase tracking-widest opacity-60">
                         TARGET RATING
                       </span>
-                      <span className="font-mono font-black text-base text-purple-500 tabular-nums">
+                      <span className="font-mono font-black text-base text-blue-500 tabular-nums">
                         {targetRating.toFixed(2)}
                       </span>
                     </div>
@@ -744,7 +744,7 @@ export const ASRRatingSimulator = React.memo(
                       step={0.25}
                       value={targetRating}
                       onChange={(e) => setTargetRating(Number(e.target.value))}
-                      className="w-full accent-purple-500 cursor-pointer"
+                      className="w-full accent-blue-500 cursor-pointer"
                     />
                     {rankGoalPresets.length > 0 && (
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -759,7 +759,7 @@ export const ASRRatingSimulator = React.memo(
                             className={cn(
                               "px-2.5 py-1 rounded-full border text-[10px] font-mono font-black uppercase transition-colors",
                               Math.abs(targetRating - preset.rating) < 0.05
-                                ? "bg-purple-600 border-purple-500 text-white"
+                                ? "bg-blue-600 border-blue-500 text-white"
                                 : isDark
                                   ? "border-white/15 hover:bg-white/10"
                                   : "border-black/15 hover:bg-black/5",
@@ -777,8 +777,8 @@ export const ASRRatingSimulator = React.memo(
                     className={cn(
                       "p-3.5 rounded-xl border text-xs leading-relaxed",
                       isDark
-                        ? "bg-purple-500/10 border-purple-500/25 text-zinc-200"
-                        : "bg-purple-50 border-purple-500/25 text-zinc-800",
+                        ? "bg-blue-500/10 border-blue-500/25 text-zinc-200"
+                        : "bg-blue-50 border-blue-500/25 text-zinc-800",
                     )}
                   >
                     {goalPlan.gap <= 1e-6 ? (
@@ -792,7 +792,7 @@ export const ASRRatingSimulator = React.memo(
                     ) : goalPlan.achievableInOneSend && goalPlan.minSingleSendLvl !== null ? (
                       <span>
                         Send one unsent{" "}
-                        <strong className="font-mono text-purple-500">
+                        <strong className="font-mono text-blue-500">
                           LVL {goalPlan.minSingleSendLvl}+
                         </strong>{" "}
                         challenge to reach{" "}
@@ -801,7 +801,7 @@ export const ASRRatingSimulator = React.memo(
                     ) : goalPlan.minSendsAtMaxLvl !== null ? (
                       <span>
                         Requires at least{" "}
-                        <strong className="font-mono text-purple-500">
+                        <strong className="font-mono text-blue-500">
                           {goalPlan.minSendsAtMaxLvl}
                         </strong>{" "}
                         new LVL 100 sends to reach{" "}
@@ -839,7 +839,7 @@ export const ASRRatingSimulator = React.memo(
                         }
                         navigate(`/challenges?minLvl=${minLvl}`);
                       }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-purple-600 hover:bg-purple-500 text-white text-[9px] font-mono font-black uppercase tracking-wider transition-all active:scale-95 cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-600 hover:bg-blue-500 text-white text-[9px] font-mono font-black uppercase tracking-wider transition-all active:scale-95 cursor-pointer"
                     >
                       <MapPin size={10} strokeWidth={2.5} />
                       <span>
@@ -871,7 +871,7 @@ export const ASRRatingSimulator = React.memo(
                             onClick={() =>
                               onEntityClick("challenge", c as unknown as Record<string, unknown>)
                             }
-                            className="flex-1 min-w-0 min-h-[44px] px-3 py-1.5 flex items-center justify-between gap-2 text-left rounded-xl cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+                            className="flex-1 min-w-0 min-h-[44px] px-3 py-1.5 flex items-center justify-between gap-2 text-left rounded-xl cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                           >
                             <div className="flex items-center gap-2 min-w-0">
                               <span
@@ -909,9 +909,9 @@ export const ASRRatingSimulator = React.memo(
                                 : `Add ${c.name} to session queue`
                             }
                             className={cn(
-                              "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                              "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                               isQueued
-                                ? "text-purple-500 bg-purple-500/12"
+                                ? "text-blue-500 bg-blue-500/12"
                                 : isDark
                                   ? "text-zinc-400 hover:text-white hover:bg-white/10"
                                   : "text-zinc-500 hover:text-zinc-950 hover:bg-black/5",
@@ -935,10 +935,10 @@ export const ASRRatingSimulator = React.memo(
                             title={`Submit send for ${c.name}`}
                             aria-label={`Submit send for ${c.name}`}
                             className={cn(
-                              "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                              "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                               isDark
-                                ? "text-purple-400 hover:text-white hover:bg-purple-600/30"
-                                : "text-purple-600 hover:text-purple-800 hover:bg-purple-500/15",
+                                ? "text-blue-400 hover:text-white hover:bg-blue-600/30"
+                                : "text-blue-600 hover:text-blue-800 hover:bg-blue-500/15",
                             )}
                           >
                             <Plus size={15} strokeWidth={2.6} />

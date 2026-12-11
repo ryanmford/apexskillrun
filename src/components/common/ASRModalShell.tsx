@@ -147,7 +147,7 @@ export const ASRModalShell = ({
                 onClick={handleRequestClose}
                 aria-label="Close modal"
                 className={cn(
-                  "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer",
+                  "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
                   theme === "dark"
                     ? "text-zinc-400 hover:text-white hover:bg-white/10"
                     : "text-zinc-500 hover:text-zinc-900 hover:bg-black/5",

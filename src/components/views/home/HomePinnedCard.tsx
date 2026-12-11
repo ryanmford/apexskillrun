@@ -114,8 +114,8 @@ export const HomePinnedCard = React.memo(
               className={cn(
                 "min-h-[168px] rounded-2xl border p-4 sm:p-5 flex flex-col justify-between animate-pulse",
                 isDark
-                  ? "bg-zinc-950/70 border-purple-500/20"
-                  : "bg-white border-purple-500/20",
+                  ? "bg-zinc-950/70 border-blue-500/20"
+                  : "bg-white border-blue-500/20",
               )}
             >
               <div className="space-y-2">
@@ -193,15 +193,15 @@ export const HomePinnedCard = React.memo(
           className={cn(
             "relative group rounded-2xl border p-4 sm:p-5 transition-colors",
             isDark
-              ? "bg-zinc-950/70 border-purple-500/25 hover:border-purple-400/45"
-              : "bg-white border-purple-500/25 hover:border-purple-500/45",
+              ? "bg-zinc-950/70 border-blue-500/25 hover:border-blue-400/45"
+              : "bg-white border-blue-500/25 hover:border-blue-500/45",
           )}
         >
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] font-black uppercase tracking-widest text-purple-500">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] font-black uppercase tracking-widest text-blue-500">
                 <span className="inline-flex items-center gap-1.5">
-                  <Pin size={12} className="fill-purple-500 shrink-0" />
+                  <Pin size={12} className="fill-blue-500 shrink-0" />
                   <span>Pinned Record</span>
                 </span>
                 {streaks.currentMonthStreak > 0 ? (
@@ -218,10 +218,10 @@ export const HomePinnedCard = React.memo(
                 type="button"
                 onClick={handleOpenProfile}
                 onFocus={handlePrefetch}
-                className="mt-1 flex items-center gap-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-lg cursor-pointer after:content-[''] after:absolute after:inset-0 after:rounded-2xl"
+                className="mt-1 flex items-center gap-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg cursor-pointer after:content-[''] after:absolute after:inset-0 after:rounded-2xl"
               >
                 {flag && <span className="text-lg leading-none">{flag}</span>}
-                <h2 className="font-display text-xl sm:text-2xl font-black uppercase tracking-tight truncate group-hover:text-purple-500 transition-colors">
+                <h2 className="font-display text-xl sm:text-2xl font-black uppercase tracking-tight truncate group-hover:text-blue-500 transition-colors">
                   {player.name}
                 </h2>
               </button>
@@ -233,7 +233,7 @@ export const HomePinnedCard = React.memo(
               aria-label="Unpin record"
               title="Unpin"
               className={cn(
-                "relative z-10 min-w-[44px] min-h-[44px] -mt-1.5 -mr-1.5 rounded-xl flex items-center justify-center transition-colors shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                "relative z-10 min-w-[44px] min-h-[44px] -mt-1.5 -mr-1.5 rounded-xl flex items-center justify-center transition-colors shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                 isDark
                   ? "text-zinc-500 hover:text-white hover:bg-white/10"
                   : "text-zinc-400 hover:text-zinc-900 hover:bg-black/5",
@@ -253,7 +253,7 @@ export const HomePinnedCard = React.memo(
                 value: Number(
                   player.rating || upgrade.currentRating || 0,
                 ).toFixed(2),
-                accentClass: "text-purple-500",
+                accentClass: "text-blue-500",
               },
               { label: "CHALLENGES", value: uniqueCount },
               {
@@ -275,7 +275,7 @@ export const HomePinnedCard = React.memo(
               ) : remainingToQualify > 0 ? (
                 <>
                   Send{" "}
-                  <strong className="font-mono text-purple-500">
+                  <strong className="font-mono text-blue-500">
                     {remainingToQualify}
                   </strong>{" "}
                   more unique{" "}
@@ -290,7 +290,7 @@ export const HomePinnedCard = React.memo(
                   Top-10{" "}
                   {upgrade.slotsRemainingInTop10 === 1 ? "slot" : "slots"} open
                   · Send{" "}
-                  <strong className="font-mono text-purple-500">
+                  <strong className="font-mono text-blue-500">
                     LVL {upgrade.minLvlToRaiseRating}+
                   </strong>{" "}
                   to raise Rating.
@@ -302,7 +302,7 @@ export const HomePinnedCard = React.memo(
                     LVL {Math.round(upgrade.lowestTop10Score)}
                   </strong>{" "}
                   · Send{" "}
-                  <strong className="font-mono text-purple-500">
+                  <strong className="font-mono text-blue-500">
                     LVL {upgrade.minLvlToRaiseRating}+
                   </strong>{" "}
                   to raise Rating.
@@ -314,7 +314,7 @@ export const HomePinnedCard = React.memo(
               <button
                 type="button"
                 onClick={handleOpenUpgradeRadar}
-                className="min-h-[44px] px-3.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap"
+                className="min-h-[44px] px-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap"
               >
                 <Radar size={14} />
                 <span>Upgrade Radar</span>
@@ -323,7 +323,7 @@ export const HomePinnedCard = React.memo(
                 type="button"
                 onClick={handleOpenCompare}
                 className={cn(
-                  "min-h-[44px] px-3.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap",
+                  "min-h-[44px] px-3.5 rounded-xl border text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
                   isDark
                     ? "border-white/12 text-zinc-200 hover:bg-white/8"
                     : "border-black/12 text-zinc-800 hover:bg-black/5",

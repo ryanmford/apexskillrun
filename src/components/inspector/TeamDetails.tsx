@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
-import { Globe, Instagram, Youtube } from "lucide-react";
+import { Globe } from "lucide-react";
+import { InstagramIcon, YoutubeIcon } from "../common/SocialIcons";
 import {
   cn,
   formatLocation,
@@ -357,10 +358,10 @@ export const TeamDetails = React.memo(
         {/* Single sticky tab bar */}
         <div
           className={cn(
-            "sticky top-0 z-40 px-4 py-2 border-b transition-colors",
+            "sticky -top-px z-40 px-4 py-2 border-b transition-colors",
             isDark
-              ? "bg-[#030303]/95 border-white/[0.08]"
-              : "bg-white/95 border-black/[0.08]",
+              ? "bg-[#030303] border-white/[0.08]"
+              : "bg-white border-black/[0.08]",
           )}
         >
           <InspectorSegmentedControl
@@ -553,7 +554,7 @@ export const TeamDetails = React.memo(
                     {igHref && (
                       <BioRow
                         theme={theme}
-                        icon={<Instagram size={16} />}
+                        icon={<InstagramIcon size={16} />}
                         label="INSTAGRAM"
                         value={`@${igRaw.replace(/^@/, "")}`}
                         href={igHref}
@@ -562,7 +563,7 @@ export const TeamDetails = React.memo(
                     {ytHref && (
                       <BioRow
                         theme={theme}
-                        icon={<Youtube size={16} />}
+                        icon={<YoutubeIcon size={16} />}
                         label="YOUTUBE"
                         value={ytRaw}
                         href={ytHref}

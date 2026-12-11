@@ -27,7 +27,7 @@ export const BioRow = React.memo(
         <div className="flex items-center gap-3 px-3.5 py-3 min-h-[54px] h-full">
           <div
             className={cn(
-              "shrink-0 transition-colors group-hover:text-purple-500",
+              "shrink-0 transition-colors group-hover:text-blue-500",
               isDark ? "text-zinc-300" : "text-zinc-700",
             )}
           >
@@ -39,7 +39,7 @@ export const BioRow = React.memo(
                 {label}
               </span>
             )}
-            <span className="font-display text-xs sm:text-[13px] font-black uppercase tracking-tight break-words group-hover:text-purple-500 transition-colors theme-text-base leading-tight">
+            <span className="font-display text-xs sm:text-[13px] font-black uppercase tracking-tight break-words group-hover:text-blue-500 transition-colors theme-text-base leading-tight">
               {value}
             </span>
           </div>
@@ -53,7 +53,7 @@ export const BioRow = React.memo(
           href={safeHref}
           target="_blank"
           rel="noopener noreferrer"
-          className="block h-full transition-transform active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-2xl cursor-pointer"
+          className="block h-full transition-transform active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-2xl cursor-pointer"
         >
           {content}
         </a>
@@ -65,7 +65,7 @@ export const BioRow = React.memo(
         <button
           type="button"
           onClick={onClick}
-          className="block w-full text-left h-full transition-transform active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-2xl cursor-pointer"
+          className="block w-full text-left h-full transition-transform active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-2xl cursor-pointer"
         >
           {content}
         </button>

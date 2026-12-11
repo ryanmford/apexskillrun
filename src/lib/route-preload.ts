@@ -73,7 +73,24 @@ export function resolveInitialRouteKey(
   return resolveInitialRouteKeys(pathname, baseUrl)[0] ?? null;
 }
 
-export function preloadRouteChunk(routeId: string): void {
+function isSlowConnection(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const conn = (
+    navigator as Navigator & {
+      connection?: { saveData?: boolean; effectiveType?: string };
+    }
+  ).connection;
+  if (!conn) return false;
+  if (conn.saveData) return true;
+  return conn.effectiveType === "slow-2g" || conn.effectiveType === "2g";
+}
+
+export function preloadRouteChunk(
+  routeId: string,
+  options?: { force?: boolean },
+): void {
+  if (!options?.force && isSlowConnection()) return;
+
   const key = String(routeId || "").toLowerCase();
   const normalizedKey =
     key === "stats" ||

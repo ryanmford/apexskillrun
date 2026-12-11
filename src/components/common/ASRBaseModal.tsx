@@ -329,7 +329,7 @@ export const ASRBaseModal = React.memo(
                         else onClose();
                       }}
                       className={cn(
-                        "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                        "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                         isDark
                           ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
                           : "text-zinc-500 hover:text-zinc-950 hover:bg-black/[0.05]",
@@ -345,7 +345,7 @@ export const ASRBaseModal = React.memo(
                       type="button"
                       onClick={() => onForward?.()}
                       className={cn(
-                        "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                        "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                         isDark
                           ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
                           : "text-zinc-500 hover:text-zinc-950 hover:bg-black/[0.05]",
@@ -376,7 +376,7 @@ export const ASRBaseModal = React.memo(
                         type="button"
                         onClick={() => onJump?.(idx)}
                         className={cn(
-                          "text-[10px] min-h-[36px] px-1.5 flex items-center font-black uppercase tracking-widest transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-lg shrink-0",
+                          "text-[10px] min-h-[36px] px-1.5 flex items-center font-black uppercase tracking-widest transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg shrink-0",
                           isDark
                             ? "text-zinc-500 hover:text-zinc-200"
                             : "text-zinc-400 hover:text-zinc-800",
@@ -411,7 +411,7 @@ export const ASRBaseModal = React.memo(
               {/* Custom Actions + Unified Share/Story + Close */}
               <div className="flex items-center gap-0.5 shrink-0 relative">
                 {copied && (
-                  <div className="absolute -bottom-9 right-2 px-2.5 py-1 bg-purple-600 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-xl pointer-events-none whitespace-nowrap">
+                  <div className="absolute -bottom-9 right-2 px-2.5 py-1 bg-blue-600 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-xl pointer-events-none whitespace-nowrap">
                     Link Copied
                   </div>
                 )}
@@ -425,7 +425,7 @@ export const ASRBaseModal = React.memo(
                     aria-haspopup={storyAction ? "menu" : undefined}
                     aria-expanded={storyAction ? isShareMenuOpen : undefined}
                     className={cn(
-                      "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                      "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                       isShareMenuOpen
                         ? isDark
                           ? "bg-white/[0.1] text-white"
@@ -460,11 +460,11 @@ export const ASRBaseModal = React.memo(
                         role="menuitem"
                         onClick={() => void handleShareLink()}
                         className={cn(
-                          "w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-2.5 text-left text-xs font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                          "w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-2.5 text-left text-xs font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                           isDark ? "hover:bg-white/[0.07]" : "hover:bg-black/[0.05]",
                         )}
                       >
-                        <Link2 size={15} className="text-purple-500 shrink-0" />
+                        <Link2 size={15} className="text-blue-500 shrink-0" />
                         <span>Share / Copy Link</span>
                       </button>
 
@@ -474,11 +474,11 @@ export const ASRBaseModal = React.memo(
                         disabled={storyAction.isBusy}
                         onClick={() => void handleStoryExportClick()}
                         className={cn(
-                          "mt-0.5 w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-2.5 text-left text-xs font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 disabled:opacity-50",
+                          "mt-0.5 w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-2.5 text-left text-xs font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50",
                           isDark ? "hover:bg-white/[0.07]" : "hover:bg-black/[0.05]",
                         )}
                       >
-                        <ImageDown size={15} className="text-purple-500 shrink-0" />
+                        <ImageDown size={15} className="text-blue-500 shrink-0" />
                         <span>
                           {storyAction.isBusy
                             ? "Rendering Story..."
@@ -493,7 +493,7 @@ export const ASRBaseModal = React.memo(
                   type="button"
                   onClick={onClose}
                   className={cn(
-                    "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                     isDark
                       ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
                       : "text-zinc-500 hover:text-zinc-950 hover:bg-black/[0.05]",

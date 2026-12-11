@@ -61,7 +61,7 @@ const FeedVideoThumbButton = React.memo(
   }: {
     videoUrl: string;
     ariaLabel: string;
-    accent: "purple" | "emerald";
+    accent: "blue" | "emerald";
     onPlay: () => void;
   }) => {
     const posterUrl = resolveVideoPosterUrl(videoUrl);
@@ -77,7 +77,7 @@ const FeedVideoThumbButton = React.memo(
             e.stopPropagation();
             onPlay();
           }}
-          className="group/thumb relative w-16 sm:w-[72px] h-11 rounded-lg overflow-hidden bg-zinc-950 border border-black/10 dark:border-white/15 flex items-center justify-center shrink-0 cursor-pointer transition-transform active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+          className="group/thumb relative w-16 sm:w-[72px] h-11 rounded-lg overflow-hidden bg-zinc-950 border border-black/10 dark:border-white/15 flex items-center justify-center shrink-0 cursor-pointer transition-transform active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
         >
           <img
             src={posterUrl}
@@ -96,8 +96,8 @@ const FeedVideoThumbButton = React.memo(
             aria-hidden="true"
             className={cn(
               "relative z-10 w-6 h-6 rounded-full bg-black/75 border border-white/30 text-white flex items-center justify-center shadow-md transition-colors",
-              accent === "purple"
-                ? "group-hover/thumb:bg-purple-600"
+              accent === "blue"
+                ? "group-hover/thumb:bg-blue-600"
                 : "group-hover/thumb:bg-emerald-600",
             )}
           >
@@ -117,9 +117,9 @@ const FeedVideoThumbButton = React.memo(
           onPlay();
         }}
         className={cn(
-          "min-w-[44px] min-h-[44px] rounded-xl border transition-colors active:scale-95 flex items-center justify-center shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
-          accent === "purple"
-            ? "border-purple-500/20 bg-purple-500/[0.06] text-purple-500 hover:bg-purple-500/15"
+          "min-w-[44px] min-h-[44px] rounded-xl border transition-colors active:scale-95 flex items-center justify-center shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+          accent === "blue"
+            ? "border-blue-500/20 bg-blue-500/[0.06] text-blue-500 hover:bg-blue-500/15"
             : "border-emerald-500/20 bg-emerald-500/[0.06] text-emerald-500 hover:bg-emerald-500/15",
         )}
       >
@@ -319,12 +319,12 @@ export const HomeRecentFeeds = React.memo(() => {
                         </span>
                       </>
                     ) : (
-                      <Activity className="w-3.5 h-3.5 text-purple-500/70" />
+                      <Activity className="w-3.5 h-3.5 text-blue-500/70" />
                     )}
                   </div>
 
                   <div className="flex flex-col items-start text-left gap-0.5 flex-1 min-w-0">
-                    <span className="text-sm sm:text-[15px] font-display font-black text-zinc-900 dark:text-white uppercase transition-colors flex items-center gap-1.5 min-w-0 max-w-full group-hover/card:text-purple-500 group-has-[.challenge-target:hover]/card:!text-zinc-900 dark:group-has-[.challenge-target:hover]/card:!text-white">
+                    <span className="text-sm sm:text-[15px] font-display font-black text-zinc-900 dark:text-white uppercase transition-colors flex items-center gap-1.5 min-w-0 max-w-full group-hover/card:text-blue-500 group-has-[.challenge-target:hover]/card:!text-zinc-900 dark:group-has-[.challenge-target:hover]/card:!text-white">
                       {athleteFlag && (
                         <span className="text-[12px] opacity-90 shrink-0">
                           {athleteFlag}
@@ -345,7 +345,7 @@ export const HomeRecentFeeds = React.memo(() => {
                         </span>
                       )}
                       <span
-                        className="inline-flex items-center gap-1 min-w-0 truncate uppercase tracking-wider text-[10px] sm:text-[11px] hover:!text-purple-500 transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1 min-w-0 truncate uppercase tracking-wider text-[10px] sm:text-[11px] hover:!text-blue-500 transition-colors cursor-pointer"
                         onMouseEnter={() => prefetchChallengeDetail(skillName)}
                         onMouseLeave={() =>
                           cancelPrefetchChallengeDetail(skillName)
@@ -365,7 +365,7 @@ export const HomeRecentFeeds = React.memo(() => {
                       </span>
                       {item.challenge?.city && (
                         <span
-                          className="truncate uppercase tracking-wider text-[10px] sm:text-[11px] text-zinc-500 hover:!text-purple-500 transition-colors cursor-pointer"
+                          className="truncate uppercase tracking-wider text-[10px] sm:text-[11px] text-zinc-500 hover:!text-blue-500 transition-colors cursor-pointer"
                           onClick={(e) => {
                             e.stopPropagation();
                             const locStr = [
@@ -394,7 +394,7 @@ export const HomeRecentFeeds = React.memo(() => {
                     <FeedVideoThumbButton
                       videoUrl={sendVideoUrl}
                       ariaLabel={`Play send video for ${playerName} on ${skillName}`}
-                      accent="purple"
+                      accent="blue"
                       onPlay={() =>
                         openVideo(
                           sendVideoUrl,
@@ -412,7 +412,7 @@ export const HomeRecentFeeds = React.memo(() => {
           <div className="flex justify-center mt-1">
             <button
               type="button"
-              className="min-h-[44px] group inline-flex items-center gap-1.5 px-5 py-2 bg-transparent hover:bg-black/5 dark:hover:bg-white/5 text-[10px] font-black tracking-widest uppercase text-zinc-400 hover:text-purple-500 transition-colors rounded-xl cursor-pointer"
+              className="min-h-[44px] group inline-flex items-center gap-1.5 px-5 py-2 bg-transparent hover:bg-black/5 dark:hover:bg-white/5 text-[10px] font-black tracking-widest uppercase text-zinc-400 hover:text-blue-500 transition-colors rounded-xl cursor-pointer"
               onClick={() =>
                 setHomeVisibleRuns(
                   Math.min(homeVisibleRuns + 10, 100, recentFeed.length),
@@ -660,11 +660,11 @@ export const HomeRecentFeeds = React.memo(() => {
             <div
               className={cn(
                 "p-2 rounded-xl",
-                tab === "sends" ? "bg-purple-500/10" : "bg-emerald-500/10",
+                tab === "sends" ? "bg-blue-500/10" : "bg-emerald-500/10",
               )}
             >
               {tab === "sends" ? (
-                <Activity className="w-5 h-5 text-purple-500" />
+                <Activity className="w-5 h-5 text-blue-500" />
               ) : (
                 <MapPin className="w-5 h-5 text-emerald-500" />
               )}
@@ -704,7 +704,7 @@ export const HomeRecentFeeds = React.memo(() => {
           <ASRWeeklyActivityChart
             sends={tab === "sends" ? allRunsWithDates : allSetsWithDates}
             type={tab === "sends" ? "send" : "set"}
-            themeColor={tab === "sends" ? "purple" : "emerald"}
+            themeColor={tab === "sends" ? "blue" : "emerald"}
             isLoading={isLoading}
           />
         </div>

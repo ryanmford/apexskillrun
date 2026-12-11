@@ -166,9 +166,9 @@ export const ASRLocationsCard = React.memo(
             type="button"
             onClick={() => setIsExpanded((v) => !v)}
             aria-expanded={open}
-            className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-lg py-1"
+            className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg py-1"
           >
-            <Globe size={14} className="text-purple-500 shrink-0" />
+            <Globe size={14} className="text-blue-500 shrink-0" />
             <span className="font-display text-[11px] font-black uppercase tracking-widest shrink-0">
               {mode === "sets" ? "LOCATIONS" : "LOCATIONS"}
             </span>
@@ -226,7 +226,7 @@ export const ASRLocationsCard = React.memo(
                       className={cn(
                         "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-black uppercase tracking-tight transition-colors active:scale-95 cursor-pointer",
                         isSelected
-                          ? "bg-purple-600 border-purple-500 text-white"
+                          ? "bg-blue-600 border-blue-500 text-white"
                           : isDark
                             ? "bg-white/[0.03] border-white/[0.08] text-zinc-200 hover:border-white/20"
                             : "bg-black/[0.02] border-black/[0.08] text-zinc-800 hover:border-black/20",
@@ -237,7 +237,7 @@ export const ASRLocationsCard = React.memo(
                       <span
                         className={cn(
                           "font-mono tabular-nums text-[10px]",
-                          isSelected ? "text-purple-100" : "opacity-55",
+                          isSelected ? "text-blue-100" : "opacity-55",
                         )}
                       >
                         {c.count}
@@ -268,7 +268,7 @@ export const ASRLocationsCard = React.memo(
                       className={cn(
                         "flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-left transition-colors active:scale-[0.98] min-w-0 cursor-pointer",
                         isSelected
-                          ? "bg-purple-600/15 border-purple-500 text-purple-500"
+                          ? "bg-blue-600/15 border-blue-500 text-blue-500"
                           : isDark
                             ? "bg-white/[0.02] border-white/[0.06] hover:border-white/15 text-zinc-200"
                             : "bg-black/[0.02] border-black/[0.06] hover:border-black/15 text-zinc-800",
@@ -323,7 +323,7 @@ export const ASRLocationsCard = React.memo(
                 <button
                   type="button"
                   onClick={() => onOpenMap(selectedCountry, selectedCity)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-[10px] font-black uppercase tracking-wider transition-colors active:scale-95 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-black uppercase tracking-wider transition-colors active:scale-95 cursor-pointer"
                 >
                   <MapIcon size={11} strokeWidth={2.5} />
                   <span>VIEW ON MAP</span>

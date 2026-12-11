@@ -292,7 +292,7 @@ export function useSwipeSheet({
   const onHandlePointerDown = useCallback(
     (e: ReactPointerEvent<HTMLElement>) => {
       if (!isViewportEligible()) return;
-      if (e.pointerType === 'mouse') return;
+      if (e.pointerType === 'mouse' || !e.isPrimary || e.button > 0) return;
 
       clearSnapBackTimer();
       dragRef.current = {

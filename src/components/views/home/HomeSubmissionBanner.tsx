@@ -101,7 +101,7 @@ export const HomeSubmissionBanner = React.memo(
         <button
           type="button"
           onClick={() => openSubmitModal({ showReceipts: true })}
-          className="flex-1 min-w-0 min-h-[44px] flex items-center gap-3 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-xl"
+          className="flex-1 min-w-0 min-h-[44px] flex items-center gap-3 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-xl"
         >
           <div
             className={cn(
@@ -140,7 +140,7 @@ export const HomeSubmissionBanner = React.memo(
           onClick={handleDismiss}
           aria-label="Dismiss submission status banner"
           className={cn(
-            "w-11 h-11 -mr-1.5 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+            "w-11 h-11 -mr-1.5 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
             isDark
               ? "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]"
               : "text-zinc-400 hover:text-zinc-800 hover:bg-black/[0.05]",

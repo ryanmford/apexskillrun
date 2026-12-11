@@ -409,7 +409,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
               "line-join": "round",
             },
             paint: {
-              "line-color": "#a855f7",
+              "line-color": "#3b82f6",
               "line-opacity": 0.92,
               "line-width": 2.6,
               "line-dasharray": [2, 1.6],
@@ -456,7 +456,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
                   ],
                 ],
                 "#10b981",
-                "#a855f7",
+                "#3b82f6",
               ],
               "circle-stroke-width": 2,
               "circle-radius": [
@@ -495,7 +495,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
           });
         }
 
-        // Upgrade Radar outer violet ring (challenges that raise pinned player's Rating)
+        // Upgrade Radar outer electric-blue ring (challenges that raise pinned player's Rating)
         if (!map.getLayer(LAYER_UNCLUSTERED_UPGRADE_RING)) {
           map.addLayer({
             id: LAYER_UNCLUSTERED_UPGRADE_RING,
@@ -518,8 +518,8 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
                 17,
                 16,
               ],
-              "circle-color": "rgba(168, 85, 247, 0.25)",
-              "circle-stroke-color": "#a855f7",
+              "circle-color": "rgba(59, 130, 246, 0.25)",
+              "circle-stroke-color": "#3b82f6",
               "circle-stroke-width": 2,
             },
           });
@@ -666,7 +666,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
                 18,
                 20,
               ],
-              "circle-color": "rgba(168, 85, 247, 0.22)",
+              "circle-color": "rgba(59, 130, 246, 0.22)",
               "circle-stroke-color":
                 theme === "dark" || isSat ? "#ffffff" : "#18181b",
               "circle-stroke-width": 2.5,
@@ -702,7 +702,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             source: SOURCE_SESSION_QUEUE_STOPS,
             paint: {
               "circle-radius": 8.5,
-              "circle-color": "#9333ea",
+              "circle-color": "#2563eb",
               "circle-stroke-width": 1.8,
               "circle-stroke-color": theme === "dark" || isSat ? "#09090b" : "#ffffff",
               "circle-translate": [11, -11],
@@ -1381,7 +1381,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
                     {hoverTooltip.name}
                   </span>
                   {typeof hoverTooltip.ratingDelta === "number" && hoverTooltip.ratingDelta > 0 ? (
-                    <span className="px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-400 border border-purple-500/35 text-[9px] font-mono font-black tabular-nums shrink-0">
+                    <span className="px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-400 border border-blue-500/35 text-[9px] font-mono font-black tabular-nums shrink-0">
                       +{hoverTooltip.ratingDelta.toFixed(2)}
                     </span>
                   ) : hoverTooltip.hasPinnedPlayer ? (
@@ -1396,7 +1396,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
                     )
                   ) : null}
                   {hoverTooltip.stackCount > 1 && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-purple-600 text-white text-[9px] font-mono font-black shrink-0">
+                    <span className="px-1.5 py-0.5 rounded-full bg-blue-600 text-white text-[9px] font-mono font-black shrink-0">
                       +{hoverTooltip.stackCount - 1}
                     </span>
                   )}
@@ -1469,7 +1469,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
               type="button"
               onClick={clearGeoError}
               aria-label="Dismiss location message"
-              className="min-w-[44px] min-h-[44px] -mr-2 -my-1.5 rounded-xl flex items-center justify-center opacity-60 hover:opacity-100 transition-opacity shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+              className="min-w-[44px] min-h-[44px] -mr-2 -my-1.5 rounded-xl flex items-center justify-center opacity-60 hover:opacity-100 transition-opacity shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               <X size={15} />
             </button>
@@ -1484,17 +1484,17 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             aria-label={locateTitle}
             title={locateTitle}
             className={cn(
-              "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-md transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 sm:backdrop-blur-md",
+              "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-md transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:backdrop-blur-md",
               isLocating
-                ? "bg-purple-600 border-purple-400 text-white animate-pulse"
+                ? "bg-blue-600 border-blue-400 text-white animate-pulse"
                 : trackingMode === "compass"
-                  ? "bg-purple-600 border-purple-300 text-white ring-2 ring-purple-400/50"
+                  ? "bg-blue-600 border-blue-300 text-white ring-2 ring-blue-400/50"
                   : trackingMode === "follow"
-                    ? "bg-purple-600 border-purple-400 text-white"
+                    ? "bg-blue-600 border-blue-400 text-white"
                     : userLocation
                       ? isDarkControl
-                        ? "bg-zinc-950/95 border-purple-500/50 text-purple-400 hover:text-purple-300"
-                        : "bg-white/95 border-purple-500/50 text-purple-600 hover:text-purple-700"
+                        ? "bg-zinc-950/95 border-blue-500/50 text-blue-400 hover:text-blue-300"
+                        : "bg-white/95 border-blue-500/50 text-blue-600 hover:text-blue-700"
                       : isDarkControl
                         ? "bg-zinc-950/92 border-white/15 text-zinc-200 hover:text-white"
                         : "bg-white/95 border-black/10 text-zinc-800 hover:text-black",
@@ -1516,7 +1516,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
               aria-label="Reset map orientation to North"
               title="Reset to North"
               className={cn(
-                "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-md transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 sm:backdrop-blur-md",
+                "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-md transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:backdrop-blur-md",
                 isDarkControl
                   ? "bg-zinc-950/92 border-white/15 text-zinc-100 hover:text-white"
                   : "bg-white/95 border-black/10 text-zinc-900 hover:text-black",
@@ -1550,9 +1550,9 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             aria-label={`Switch to ${mapLayerMode === "satellite" ? "vector" : "satellite"} map`}
             title={mapLayerMode === "satellite" ? "Vector map" : "Satellite view"}
             className={cn(
-              "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-md transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 sm:backdrop-blur-md",
+              "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-md transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:backdrop-blur-md",
               mapLayerMode === "satellite"
-                ? "bg-purple-600 border-purple-400 text-white"
+                ? "bg-blue-600 border-blue-400 text-white"
                 : isDarkControl
                   ? "bg-zinc-950/92 border-white/15 text-zinc-200 hover:text-white"
                   : "bg-white/95 border-black/10 text-zinc-800 hover:text-black",
@@ -1567,7 +1567,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             aria-label="Reset globe view"
             title="Reset globe view"
             className={cn(
-              "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-md transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 sm:backdrop-blur-md",
+              "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-md transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:backdrop-blur-md",
               isDarkControl
                 ? "bg-zinc-950/92 border-white/15 text-zinc-200 hover:text-white"
                 : "bg-white/95 border-black/10 text-zinc-800 hover:text-black",
@@ -1583,7 +1583,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
               aria-label="Show challenge list"
               title="Show challenge list"
               className={cn(
-                "md:hidden w-11 h-11 rounded-2xl border flex items-center justify-center shadow-md transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                "md:hidden w-11 h-11 rounded-2xl border flex items-center justify-center shadow-md transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                 isDarkControl
                   ? "bg-zinc-950/92 border-white/15 text-zinc-200 hover:text-white"
                   : "bg-white/95 border-black/10 text-zinc-800 hover:text-black",

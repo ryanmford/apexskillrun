@@ -53,7 +53,7 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
               href={CONFIG.SKOOL_LINK}
               target="_blank"
               rel="noopener noreferrer"
-              className="underline text-inherit hover:text-purple-500 transition-colors"
+              className="underline text-inherit hover:text-blue-500 transition-colors"
               onClick={() =>
                 trackEvent("outbound_click", {
                   link_url: CONFIG.SKOOL_LINK,
@@ -79,7 +79,7 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
               href={CONFIG.SKOOL_LINK}
               target="_blank"
               rel="noopener noreferrer"
-              className="underline text-inherit hover:text-purple-500 transition-colors"
+              className="underline text-inherit hover:text-blue-500 transition-colors"
               onClick={() =>
                 trackEvent("outbound_click", {
                   link_url: CONFIG.SKOOL_LINK,
@@ -106,7 +106,7 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
               href={CONFIG.SKOOL_LINK}
               target="_blank"
               rel="noopener noreferrer"
-              className="underline text-inherit hover:text-purple-500 transition-colors"
+              className="underline text-inherit hover:text-blue-500 transition-colors"
               onClick={() =>
                 trackEvent("outbound_click", {
                   link_url: CONFIG.SKOOL_LINK,
@@ -190,7 +190,7 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
                 tabIndex={active ? 0 : -1}
                 onClick={() => goToStep(i)}
                 className={cn(
-                  "min-h-[44px] rounded-lg px-1.5 text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                  "min-h-[44px] rounded-lg px-1.5 text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                   active
                     ? isDark
                       ? "bg-white text-black"
@@ -220,8 +220,8 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
             className={cn(
               "w-12 h-12 rounded-xl flex items-center justify-center shrink-0 border",
               isDark
-                ? "bg-purple-500/15 border-purple-500/25 text-purple-400"
-                : "bg-purple-500/10 border-purple-500/20 text-purple-600",
+                ? "bg-blue-500/15 border-blue-500/25 text-blue-400"
+                : "bg-blue-500/10 border-blue-500/20 text-blue-600",
             )}
           >
             <current.Icon className="w-6 h-6" strokeWidth={2.25} />
@@ -249,7 +249,7 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
               type="button"
               onClick={() => goToStep(step - 1)}
               className={cn(
-                "min-h-[44px] px-4 rounded-xl border font-mono text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 active:scale-[0.98]",
+                "min-h-[44px] px-4 rounded-xl border font-mono text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 active:scale-[0.98]",
                 isDark
                   ? "border-white/[0.1] bg-white/[0.03] text-zinc-200 hover:bg-white/[0.08]"
                   : "border-black/[0.1] bg-black/[0.03] text-zinc-800 hover:bg-black/[0.07]",
@@ -271,7 +271,7 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
                 openSubmitModal({ mode: "send" });
               }}
               className={cn(
-                "flex-1 min-h-[44px] px-4 rounded-xl font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-transform active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 bg-purple-600 hover:bg-purple-500 text-white",
+                "flex-1 min-h-[44px] px-4 rounded-xl font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-transform active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 bg-blue-600 hover:bg-blue-500 text-white",
               )}
             >
               <Plus size={15} strokeWidth={2.75} />
@@ -282,7 +282,7 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
               type="button"
               onClick={() => goToStep(step + 1)}
               className={cn(
-                "flex-1 min-h-[44px] px-4 rounded-xl font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-transform active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                "flex-1 min-h-[44px] px-4 rounded-xl font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-transform active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                 isDark
                   ? "bg-white text-black hover:bg-zinc-200"
                   : "bg-zinc-900 text-white hover:bg-zinc-800",
@@ -301,7 +301,7 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
             onClose();
           }}
           className={cn(
-            "self-center min-h-[36px] px-3 text-[10px] font-black uppercase tracking-[0.25em] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-md",
+            "self-center min-h-[36px] px-3 text-[10px] font-black uppercase tracking-[0.25em] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-md",
             isDark
               ? "text-zinc-500 hover:text-zinc-200"
               : "text-zinc-500 hover:text-zinc-900",

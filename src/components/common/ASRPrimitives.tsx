@@ -81,7 +81,7 @@ export const CompactKpiStrip = React.memo(
                   className={cn(
                     "text-[10px] font-black uppercase tracking-[0.14em] leading-none truncate max-w-full transition-colors",
                     item.active
-                      ? "text-purple-500"
+                      ? "text-blue-500"
                       : hasAction
                         ? isDark
                           ? "text-zinc-400 group-hover:text-zinc-200 underline decoration-zinc-700 underline-offset-4"
@@ -107,7 +107,7 @@ export const CompactKpiStrip = React.memo(
                 {item.active && (
                   <span
                     aria-hidden="true"
-                    className="absolute bottom-0 inset-x-3 h-[2px] rounded-full bg-purple-500"
+                    className="absolute bottom-0 inset-x-3 h-[2px] rounded-full bg-blue-500"
                   />
                 )}
               </>
@@ -134,7 +134,7 @@ export const CompactKpiStrip = React.memo(
                     hasHintOnly ? activeHint === item.label : undefined
                   }
                   className={cn(
-                    "group relative flex flex-col items-center justify-center py-3 px-2 min-h-[58px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500 cursor-pointer",
+                    "group relative flex flex-col items-center justify-center py-3 px-2 min-h-[58px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 cursor-pointer",
                     isSelected
                       ? isDark
                         ? "bg-white/[0.04]"
@@ -178,7 +178,7 @@ export const CompactKpiStrip = React.memo(
             <button
               type="button"
               onClick={() => setActiveHint(null)}
-              className="min-h-[44px] min-w-[44px] -my-2 -mr-2 flex items-center justify-center text-[10px] font-black uppercase tracking-wider opacity-60 hover:opacity-100 shrink-0 cursor-pointer rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+              className="min-h-[44px] min-w-[44px] -my-2 -mr-2 flex items-center justify-center text-[10px] font-black uppercase tracking-wider opacity-60 hover:opacity-100 shrink-0 cursor-pointer rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               OK
             </button>
@@ -234,10 +234,10 @@ const PROMO_ACCENT_STYLES: Record<
     ctaText: "text-blue-500",
   },
   orange: {
-    badge: "bg-[#f4792f]/12 text-[#f4792f]",
-    hoverDark: "hover:border-[#f4792f]/35 hover:bg-[#f4792f]/[0.05]",
-    hoverLight: "hover:border-[#f4792f]/40 hover:bg-orange-50/60",
-    ctaText: "text-[#f4792f]",
+    badge: "bg-[#fe732c]/12 text-[#cf4108] dark:text-[#ff9840]",
+    hoverDark: "hover:border-[#fe732c]/35 hover:bg-[#fe732c]/[0.05]",
+    hoverLight: "hover:border-[#fe732c]/40 hover:bg-orange-50/60",
+    ctaText: "text-[#cf4108] dark:text-[#ff9840]",
   },
   emerald: {
     badge: "bg-emerald-500/12 text-emerald-500",
@@ -386,7 +386,7 @@ const CompactPromoFooterInner = React.memo(
 
     const accent = PROMO_ACCENT_STYLES[promo.accent];
     const baseClasses = cn(
-      "w-full min-h-[52px] px-3.5 py-3 rounded-xl border flex items-center justify-between gap-3 transition-colors group text-left outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+      "w-full min-h-[52px] px-3.5 py-3 rounded-xl border flex items-center justify-between gap-3 transition-colors group text-left outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
       isDark
         ? cn("bg-zinc-950/70 border-white/[0.08]", accent.hoverDark)
         : cn("bg-zinc-50 border-black/[0.08]", accent.hoverLight),
@@ -594,13 +594,13 @@ export function InspectorSegmentedControl<T extends string>({
               isSmall
                 ? "px-2 sm:px-2.5 min-h-[44px] sm:min-h-[30px] rounded-[9px]"
                 : "px-2 sm:px-3 min-h-[44px] sm:min-h-[36px] rounded-[10px]",
-              "text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-purple-500 truncate",
+              "text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-blue-500 truncate",
               fullWidth && "flex-1 min-w-0 flex items-center justify-center",
               isActive
                 ? isSubtle
                   ? isDark
-                    ? "bg-purple-500/20 text-purple-200 ring-1 ring-inset ring-purple-500/40"
-                    : "bg-purple-500/12 text-purple-800 ring-1 ring-inset ring-purple-500/30"
+                    ? "bg-blue-500/20 text-blue-200 ring-1 ring-inset ring-blue-500/40"
+                    : "bg-blue-500/12 text-blue-800 ring-1 ring-inset ring-blue-500/30"
                   : isDark
                     ? "bg-white text-black shadow-xs"
                     : "bg-zinc-900 text-white shadow-xs"
@@ -848,7 +848,7 @@ export function InspectorSortMenu<T extends string>({
             isSmall
               ? "pl-2 pr-1.5 min-h-[44px] sm:min-h-[28px]"
               : "pl-2.5 pr-2 min-h-[44px] sm:min-h-[36px]",
-            "inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500 whitespace-nowrap",
+            "inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 whitespace-nowrap",
             isDark
               ? "text-zinc-200 hover:bg-white/[0.06]"
               : "text-zinc-800 hover:bg-black/[0.05]",
@@ -872,7 +872,7 @@ export function InspectorSortMenu<T extends string>({
             isSmall
               ? "min-w-[34px] sm:min-w-[28px] min-h-[44px] sm:min-h-[28px]"
               : "min-w-[40px] sm:min-w-[34px] min-h-[44px] sm:min-h-[36px]",
-            "flex items-center justify-center border-l transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500",
+            "flex items-center justify-center border-l transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500",
             isDark
               ? "border-white/[0.08] text-zinc-300 hover:bg-white/[0.06]"
               : "border-black/[0.08] text-zinc-700 hover:bg-black/[0.05]",
@@ -918,7 +918,7 @@ export function InspectorSortMenu<T extends string>({
                   triggerRef.current?.focus();
                 }}
                 className={cn(
-                  "w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center justify-between gap-3 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                  "w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center justify-between gap-3 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                   isSelected
                     ? isDark
                       ? "bg-white text-black"

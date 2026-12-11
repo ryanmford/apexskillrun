@@ -22,20 +22,28 @@ export function RouteScrollRestoration() {
   const navType = useNavigationType();
   const prevActivePathRef = useRef<string | null>(null);
 
+  let rootLoc = location;
+  while (rootLoc.state?.backgroundLocation) {
+    rootLoc = rootLoc.state.backgroundLocation;
+  }
+  const activePath = rootLoc.pathname;
+  const activeKey = rootLoc.key;
+
   useLayoutEffect(() => {
-    let activeLoc = location;
-    while (activeLoc.state?.backgroundLocation) {
-      activeLoc = activeLoc.state.backgroundLocation;
+    // Query-only or modal-overlay POP/REPLACE transitions on the exact same root pathname
+    // must never yank or reset the underlying page scroll position.
+    if (prevActivePathRef.current === activePath) {
+      return;
     }
 
-    // Key strictly on pathname so filter/sort/tab query updates never jump the viewport to top
-    const activePath = activeLoc.pathname;
     let rafId = 0;
     let timeoutId = 0;
 
     if (navType === "POP") {
-      const savedScroll = safeGetScroll(`scroll-${activeLoc.key}`);
-      if (savedScroll) {
+      const savedScroll =
+        safeGetScroll(`scroll-${activeKey}`) ??
+        safeGetScroll(`scroll-path-${activePath}`);
+      if (savedScroll !== null) {
         const targetY = parseInt(savedScroll, 10);
         if (Number.isFinite(targetY)) {
           const attemptScroll = () => {
@@ -48,10 +56,7 @@ export function RouteScrollRestoration() {
           });
         }
       }
-    } else if (
-      prevActivePathRef.current !== null &&
-      activePath !== prevActivePathRef.current
-    ) {
+    } else if (prevActivePathRef.current !== null) {
       window.scrollTo({ top: 0, behavior: "instant" });
       rafId = requestAnimationFrame(() => {
         window.scrollTo({ top: 0, behavior: "instant" });
@@ -64,31 +69,32 @@ export function RouteScrollRestoration() {
       if (rafId) cancelAnimationFrame(rafId);
       if (timeoutId) window.clearTimeout(timeoutId);
     };
-  }, [location, navType]);
+  }, [activeKey, activePath, navType]);
 
   useEffect(() => {
-    let activeLoc = location;
-    while (activeLoc.state?.backgroundLocation) {
-      activeLoc = activeLoc.state.backgroundLocation;
-    }
-
-    const key = activeLoc.key;
     let isThrottled = false;
     let pendingTrailing = false;
-    let lastScrollY = window.scrollY;
+    let lastScrollY = typeof window !== "undefined" ? window.scrollY : 0;
     let throttleTimer = 0;
+
+    const persistScroll = (y: number) => {
+      const val = String(Math.round(y));
+      safeSetScroll(`scroll-${activeKey}`, val);
+      safeSetScroll(`scroll-path-${activePath}`, val);
+    };
 
     const handleScroll = () => {
       lastScrollY = window.scrollY;
       if (!isThrottled) {
-        safeSetScroll(`scroll-${key}`, lastScrollY.toString());
+        persistScroll(lastScrollY);
         isThrottled = true;
         pendingTrailing = false;
         throttleTimer = window.setTimeout(() => {
           isThrottled = false;
+          throttleTimer = 0;
           if (pendingTrailing) {
             pendingTrailing = false;
-            safeSetScroll(`scroll-${key}`, lastScrollY.toString());
+            persistScroll(lastScrollY);
           }
         }, 200);
       } else {
@@ -99,12 +105,15 @@ export function RouteScrollRestoration() {
     window.addEventListener("scroll", handleScroll, { passive: true });
     return () => {
       window.removeEventListener("scroll", handleScroll);
-      if (throttleTimer) window.clearTimeout(throttleTimer);
+      if (throttleTimer) {
+        window.clearTimeout(throttleTimer);
+        throttleTimer = 0;
+      }
       if (pendingTrailing) {
-        safeSetScroll(`scroll-${key}`, lastScrollY.toString());
+        persistScroll(lastScrollY);
       }
     };
-  }, [location]);
+  }, [activeKey, activePath]);
 
   return null;
 }

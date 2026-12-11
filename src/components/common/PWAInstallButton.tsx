@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { createPortal } from "react-dom";
 import { Download, Share, PlusSquare } from "lucide-react";
 import { cn } from "../../lib/asr-utils";
 import { usePWAInstall } from "../../hooks/usePWAInstall";
@@ -26,6 +27,47 @@ export const PWAInstallButton = React.memo(
       }
     };
 
+    const modalNode = showIOSGuide ? (
+      <ASRModalShell
+        isOpen={showIOSGuide}
+        onClose={() => setShowIOSGuide(false)}
+        title="Install Apex Skill Run"
+        subtitle="Add Apex Skill Run to your iPhone or iPad Home Screen"
+        theme={theme}
+        maxWidthClass="max-w-sm"
+      >
+        <div className="p-6 space-y-5 text-sm">
+          <p className={theme === "dark" ? "text-zinc-300" : "text-zinc-600"}>
+            Install Apex Skill Run for full-screen challenge maps, instant cold loads, and offline leaderboard access.
+          </p>
+          <ol className="space-y-4">
+            <li className="flex items-start gap-3">
+              <span className="w-7 h-7 rounded-lg bg-blue-500/15 text-blue-500 flex items-center justify-center shrink-0 mt-0.5">
+                <Share size={15} />
+              </span>
+              <div>
+                <div className="font-bold">1. Tap Share in Safari</div>
+                <p className={cn("text-xs mt-0.5", theme === "dark" ? "text-zinc-400" : "text-zinc-500")}>
+                  Open the Safari share sheet at the bottom of your screen.
+                </p>
+              </div>
+            </li>
+            <li className="flex items-start gap-3">
+              <span className="w-7 h-7 rounded-lg bg-blue-500/15 text-blue-500 flex items-center justify-center shrink-0 mt-0.5">
+                <PlusSquare size={15} />
+              </span>
+              <div>
+                <div className="font-bold">2. Select &ldquo;Add to Home Screen&rdquo;</div>
+                <p className={cn("text-xs mt-0.5", theme === "dark" ? "text-zinc-400" : "text-zinc-500")}>
+                  Scroll down the share sheet and tap Add to Home Screen, then confirm Add.
+                </p>
+              </div>
+            </li>
+          </ol>
+        </div>
+      </ASRModalShell>
+    ) : null;
+
     return (
       <>
         <button
@@ -34,55 +76,20 @@ export const PWAInstallButton = React.memo(
           aria-label="Install Apex Skill Run app"
           title="Install Apex Skill Run"
           className={cn(
-            "min-h-[44px] flex items-center justify-center gap-1.5 rounded-full border text-[11px] font-black uppercase tracking-wider transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+            "min-h-[44px] flex items-center justify-center gap-1.5 rounded-full border text-[11px] font-black uppercase tracking-wider transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
             compact ? "w-11 h-11 px-0" : "min-w-[44px] px-3.5",
             btnTheme === "dark"
-              ? "bg-black/40 border-white/20 text-zinc-100 hover:border-purple-400/70 hover:text-white"
-              : "bg-white border-zinc-200 text-zinc-700 hover:border-purple-500/50 hover:text-zinc-950 shadow-xs",
+              ? "bg-black/40 border-white/20 text-zinc-100 hover:border-blue-400/70 hover:text-white"
+              : "bg-white border-zinc-200 text-zinc-700 hover:border-blue-500/50 hover:text-zinc-950 shadow-xs",
           )}
         >
-          <Download size={14} strokeWidth={2.5} className="text-purple-400 shrink-0" />
+          <Download size={14} strokeWidth={2.5} className="text-blue-400 shrink-0" />
           {!compact && <span className="hidden lg:inline">Install</span>}
         </button>
 
-        <ASRModalShell
-          isOpen={showIOSGuide}
-          onClose={() => setShowIOSGuide(false)}
-          title="Install Apex Skill Run"
-          subtitle="Add Apex Skill Run to your iPhone or iPad Home Screen"
-          theme={theme}
-          maxWidthClass="max-w-sm"
-        >
-          <div className="p-6 space-y-5 text-sm">
-            <p className={theme === "dark" ? "text-zinc-300" : "text-zinc-600"}>
-              Install Apex Skill Run for full-screen challenge maps, instant cold loads, and offline leaderboard access.
-            </p>
-            <ol className="space-y-4">
-              <li className="flex items-start gap-3">
-                <span className="w-7 h-7 rounded-lg bg-purple-500/15 text-purple-500 flex items-center justify-center shrink-0 mt-0.5">
-                  <Share size={15} />
-                </span>
-                <div>
-                  <div className="font-bold">1. Tap Share in Safari</div>
-                  <p className={cn("text-xs mt-0.5", theme === "dark" ? "text-zinc-400" : "text-zinc-500")}>
-                    Open the Safari share sheet at the bottom of your screen.
-                  </p>
-                </div>
-              </li>
-              <li className="flex items-start gap-3">
-                <span className="w-7 h-7 rounded-lg bg-purple-500/15 text-purple-500 flex items-center justify-center shrink-0 mt-0.5">
-                  <PlusSquare size={15} />
-                </span>
-                <div>
-                  <div className="font-bold">2. Select &ldquo;Add to Home Screen&rdquo;</div>
-                  <p className={cn("text-xs mt-0.5", theme === "dark" ? "text-zinc-400" : "text-zinc-500")}>
-                    Scroll down the share sheet and tap Add to Home Screen, then confirm Add.
-                  </p>
-                </div>
-              </li>
-            </ol>
-          </div>
-        </ASRModalShell>
+        {modalNode && typeof document !== "undefined"
+          ? createPortal(modalNode, document.body)
+          : modalNode}
       </>
     );
   },

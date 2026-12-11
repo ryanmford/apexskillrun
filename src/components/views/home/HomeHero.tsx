@@ -11,30 +11,32 @@ interface HeroVideoAsset {
   poster: string;
 }
 
+const HERO_ASSET_REV = "?v=2";
+
 const ALL_HERO_VIDEOS: HeroVideoAsset[] = [
   {
-    src: "/hero-clip-0060.mp4",
-    poster: "/posters/hero-clip-0060.webp",
+    src: `/hero-clip-0060.mp4${HERO_ASSET_REV}`,
+    poster: `/posters/hero-clip-0060.webp${HERO_ASSET_REV}`,
   },
   {
-    src: "/hero-clip-2066.mp4",
-    poster: "/posters/hero-clip-2066.webp",
+    src: `/hero-clip-2066.mp4${HERO_ASSET_REV}`,
+    poster: `/posters/hero-clip-2066.webp${HERO_ASSET_REV}`,
   },
   {
-    src: "/hero-clip-7801.mp4",
-    poster: "/posters/hero-clip-7801.webp",
+    src: `/hero-clip-7801.mp4${HERO_ASSET_REV}`,
+    poster: `/posters/hero-clip-7801.webp${HERO_ASSET_REV}`,
   },
   {
-    src: "/jason-bergeron-UMC-1.mp4",
+    src: `/jason-bergeron-UMC-1.mp4${HERO_ASSET_REV}`,
     fallbackSrc:
       "https://raw.githubusercontent.com/ryanmford/apexskillrun-old/main/public/jason-bergeron-UMC-1.mp4",
-    poster: "/posters/jason-bergeron-UMC-1.webp",
+    poster: `/posters/jason-bergeron-UMC-1.webp${HERO_ASSET_REV}`,
   },
   {
-    src: "/olof-wood-tac-stride-plyo-stick.mp4",
+    src: `/olof-wood-tac-stride-plyo-stick.mp4${HERO_ASSET_REV}`,
     fallbackSrc:
       "https://raw.githubusercontent.com/ryanmford/apexskillrun-old/main/public/olof-wood-tac-stride-plyo-stick.mp4",
-    poster: "/posters/olof-wood-tac-stride-plyo-stick.webp",
+    poster: `/posters/olof-wood-tac-stride-plyo-stick.webp${HERO_ASSET_REV}`,
   },
 ];
 
@@ -87,9 +89,15 @@ function getNextWorkingIndex(
 function isSaveDataEnabled(): boolean {
   if (typeof navigator === "undefined") return false;
   const conn = (
-    navigator as Navigator & { connection?: { saveData?: boolean } }
+    navigator as Navigator & {
+      connection?: { saveData?: boolean; effectiveType?: string };
+    }
   ).connection;
-  return Boolean(conn?.saveData);
+  return Boolean(
+    conn?.saveData ||
+      conn?.effectiveType === "slow-2g" ||
+      conn?.effectiveType === "2g",
+  );
 }
 
 function pickInitialHeroIndex(): number {
@@ -593,7 +601,7 @@ export const HomeHero = React.memo(
               onFocus={() => preloadRouteChunk("challenges")}
               onTouchStart={() => preloadRouteChunk("challenges")}
               onClick={() => navigate("/challenges")}
-              className="w-full sm:w-auto min-h-[48px] px-7 py-3.5 rounded-full bg-purple-600 hover:bg-purple-500 border border-purple-300/25 text-white font-display text-xs sm:text-sm font-black uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 shadow-[0_10px_28px_rgba(147,51,234,0.42)] transition-all active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-purple-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black cursor-pointer whitespace-nowrap"
+              className="w-full sm:w-auto min-h-[48px] px-7 py-3.5 rounded-full bg-blue-600 hover:bg-blue-500 border border-blue-300/25 text-white font-display text-xs sm:text-sm font-black uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 shadow-[0_10px_28px_rgba(37,99,235,0.42)] transition-all active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black cursor-pointer whitespace-nowrap"
             >
               <MapPin size={16} strokeWidth={2.5} />
               <span>Explore Map</span>
@@ -605,7 +613,7 @@ export const HomeHero = React.memo(
               onFocus={() => preloadRouteChunk("rankings")}
               onTouchStart={() => preloadRouteChunk("rankings")}
               onClick={() => navigate("/rankings")}
-              className="w-full sm:w-auto min-h-[48px] px-7 py-3.5 rounded-full bg-black/70 hover:bg-black/85 border border-white/25 hover:border-white/40 text-white sm:backdrop-blur-sm font-display text-xs sm:text-sm font-black uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 shadow-xl transition-all active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-purple-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black cursor-pointer whitespace-nowrap"
+              className="w-full sm:w-auto min-h-[48px] px-7 py-3.5 rounded-full bg-black/70 hover:bg-black/85 border border-white/25 hover:border-white/40 text-white sm:backdrop-blur-sm font-display text-xs sm:text-sm font-black uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 shadow-xl transition-all active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black cursor-pointer whitespace-nowrap"
             >
               <Trophy size={16} strokeWidth={2.5} />
               <span>See Stats</span>
@@ -615,7 +623,7 @@ export const HomeHero = React.memo(
           <button
             type="button"
             onClick={onGetStarted}
-            className="pointer-events-auto min-h-[44px] sm:min-h-[36px] px-3 py-1 rounded-full text-[11px] font-mono font-bold uppercase tracking-[0.18em] text-zinc-200/80 hover:text-white transition-colors underline underline-offset-4 decoration-white/35 hover:decoration-purple-400 outline-none focus-visible:ring-2 focus-visible:ring-purple-400 cursor-pointer whitespace-nowrap"
+            className="pointer-events-auto min-h-[44px] sm:min-h-[36px] px-3 py-1 rounded-full text-[11px] font-mono font-bold uppercase tracking-[0.18em] text-zinc-200/80 hover:text-white transition-colors underline underline-offset-4 decoration-white/35 hover:decoration-blue-400 outline-none focus-visible:ring-2 focus-visible:ring-blue-400 cursor-pointer whitespace-nowrap"
           >
             How it works
           </button>

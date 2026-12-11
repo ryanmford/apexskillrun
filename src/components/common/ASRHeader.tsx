@@ -73,11 +73,22 @@ export const ASRHeader = React.memo(
 
     const shortcutLabel = getSearchShortcutLabel();
 
+    const prevViewRef = useRef(currentView);
+    const allowSurfaceTransition =
+      currentView === "home" && prevViewRef.current === "home";
+
     useEffect(() => {
+      prevViewRef.current = currentView;
+    }, [currentView]);
+
+    const useIsomorphicLayoutEffect =
+      typeof window !== "undefined" ? React.useLayoutEffect : useEffect;
+
+    useIsomorphicLayoutEffect(() => {
       const el = headerRef.current;
       if (!el || typeof window === "undefined") return;
       const syncHeight = () => {
-        const h = Math.round(el.getBoundingClientRect().height);
+        const h = Math.floor(el.getBoundingClientRect().height);
         if (h > 0) {
           document.documentElement.style.setProperty("--asr-header-h", `${h}px`);
         }
@@ -215,19 +226,35 @@ export const ASRHeader = React.memo(
       <header
         ref={headerRef}
         className={cn(
-          "z-[60] w-full px-2 min-[360px]:px-3 sm:px-5 pt-[max(0.375rem,var(--safe-top))] sm:pt-[max(0.5rem,var(--safe-top))] pb-1.5 sm:pb-2 flex flex-col pointer-events-auto transition-[background-color,border-color,box-shadow,color] duration-300 select-none",
+          "relative z-[60] w-full px-2 min-[360px]:px-3 sm:px-5 pt-[max(0.375rem,var(--safe-top))] sm:pt-[max(0.5rem,var(--safe-top))] pb-1.5 sm:pb-2 flex flex-col pointer-events-auto border-b select-none",
+          allowSurfaceTransition
+            ? "transition-[background-color,border-color,box-shadow,color] duration-200"
+            : "transition-none",
           isOverDarkHero
-            ? "bg-gradient-to-b from-black/75 via-black/35 to-transparent bg-no-repeat border-b-0 shadow-none text-white"
-            : cn(
-                "sm:backdrop-blur-md border-b",
+            ? cn(
+                "shadow-none text-white",
                 theme === "dark"
-                  ? "bg-zinc-950/95 sm:bg-zinc-950/90 border-white/[0.08] text-white"
-                  : "bg-white/95 sm:bg-white/90 border-black/[0.08] text-zinc-950 shadow-xs",
-              ),
+                  ? "bg-zinc-950/0 border-white/0"
+                  : "bg-white/0 border-black/0",
+              )
+            : theme === "dark"
+              ? "bg-zinc-950 border-white/[0.08] text-white"
+              : "bg-white border-black/[0.08] text-zinc-950 shadow-xs",
         )}
       >
+        <div
+          aria-hidden="true"
+          className={cn(
+            "pointer-events-none absolute inset-0 bg-gradient-to-b from-black/75 via-black/35 to-transparent bg-no-repeat",
+            allowSurfaceTransition
+              ? "transition-opacity duration-200"
+              : "transition-none",
+            isOverDarkHero ? "opacity-100" : "opacity-0",
+          )}
+        />
+
         {/* Primary Top Row */}
-        <div className="w-full max-w-6xl mx-auto flex items-center justify-between gap-1 sm:gap-2">
+        <div className="relative z-10 w-full max-w-6xl mx-auto flex items-center justify-between gap-1 sm:gap-2">
           {/* Left Zone: Brand + Apex Network Switcher */}
           <div
             className="relative flex items-center gap-0 sm:gap-1 min-w-0 shrink-0"
@@ -242,12 +269,12 @@ export const ASRHeader = React.memo(
                 onNavigateView("home");
               }}
               className={cn(
-                "flex items-center gap-1 min-[360px]:gap-1.5 sm:gap-2 min-h-[44px] px-1 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-purple-500 group transition-colors cursor-pointer",
+                "flex items-center gap-1 min-[360px]:gap-1.5 sm:gap-2 min-h-[44px] px-1 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-blue-500 group transition-colors cursor-pointer",
                 useDarkSurface ? "text-white" : "text-zinc-950",
               )}
               aria-label="Apex Skill Run Home"
             >
-              <span className="w-2.5 h-2.5 rounded-full bg-purple-500 shadow-[0_0_10px_rgba(168,85,247,0.75)] shrink-0" />
+              <span className="w-2.5 h-2.5 rounded-full bg-[#3b82f6] shadow-[0_0_10px_rgba(59,130,246,0.75)] shrink-0" />
               <span className="font-display text-[11.5px] min-[360px]:text-[13px] sm:text-base font-black uppercase tracking-tight whitespace-nowrap">
                 APEX SKILL RUN
               </span>
@@ -268,7 +295,7 @@ export const ASRHeader = React.memo(
               aria-haspopup="menu"
               aria-label="Switch Apex app"
               className={cn(
-                "min-w-[44px] min-h-[44px] rounded-xl inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                "min-w-[44px] min-h-[44px] rounded-xl inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                 isOverDarkHero
                   ? isNetworkOpen
                     ? "bg-white/15 text-white"
@@ -322,13 +349,13 @@ export const ASRHeader = React.memo(
                     triggerRef.current?.focus();
                   }}
                   className={cn(
-                    "w-full min-h-[44px] px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    "w-full min-h-[44px] px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                     theme === "dark" ? "bg-white/[0.08]" : "bg-zinc-100/90",
                   )}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span
-                      className="w-1 h-4 rounded-full bg-[#a855f7] shrink-0"
+                      className="w-1 h-4 rounded-full bg-[#3b82f6] shrink-0"
                       aria-hidden="true"
                     />
                     <span className="font-display text-xs font-bold uppercase tracking-tight truncate">
@@ -338,7 +365,7 @@ export const ASRHeader = React.memo(
                   <Check
                     className={cn(
                       "w-4 h-4 shrink-0",
-                      theme === "dark" ? "text-purple-400" : "text-purple-600",
+                      theme === "dark" ? "text-[#60a5fa]" : "text-[#1d4ed8]",
                     )}
                     aria-hidden="true"
                   />
@@ -352,13 +379,13 @@ export const ASRHeader = React.memo(
                   rel="noopener noreferrer"
                   onClick={() => setIsNetworkOpen(false)}
                   className={cn(
-                    "mt-0.5 w-full min-h-[44px] px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    "mt-0.5 w-full min-h-[44px] px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                     theme === "dark" ? "hover:bg-white/[0.06]" : "hover:bg-zinc-100/80",
                   )}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span
-                      className="w-1 h-4 rounded-full bg-[#f4792f] shrink-0"
+                      className="w-1 h-4 rounded-full bg-[#fe732c] shrink-0"
                       aria-hidden="true"
                     />
                     <span className="font-display text-xs font-bold uppercase tracking-tight truncate">
@@ -370,7 +397,7 @@ export const ASRHeader = React.memo(
                       <span
                         className={cn(
                           "font-mono text-[10px] font-semibold uppercase",
-                          theme === "dark" ? "text-[#f4792f]" : "text-orange-600",
+                          theme === "dark" ? "text-[#ff9840]" : "text-[#cf4108]",
                         )}
                       >
                         {speedRunHint}
@@ -388,7 +415,7 @@ export const ASRHeader = React.memo(
                   rel="noopener noreferrer"
                   onClick={() => setIsNetworkOpen(false)}
                   className={cn(
-                    "mt-0.5 w-full min-h-[44px] px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    "mt-0.5 w-full min-h-[44px] px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                     theme === "dark" ? "hover:bg-white/[0.06]" : "hover:bg-zinc-100/80",
                   )}
                 >
@@ -409,7 +436,7 @@ export const ASRHeader = React.memo(
                       <span
                         className={cn(
                           "font-mono text-[10px] font-semibold uppercase",
-                          theme === "dark" ? "text-emerald-400" : "text-emerald-600",
+                          theme === "dark" ? "text-zinc-300" : "text-zinc-600",
                         )}
                       >
                         {apwHint}
@@ -427,7 +454,7 @@ export const ASRHeader = React.memo(
                   rel="noopener noreferrer"
                   onClick={() => setIsNetworkOpen(false)}
                   className={cn(
-                    "mt-0.5 w-full min-h-[44px] px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    "mt-0.5 w-full min-h-[44px] px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                     theme === "dark" ? "hover:bg-white/[0.06]" : "hover:bg-zinc-100/80",
                   )}
                 >
@@ -478,7 +505,7 @@ export const ASRHeader = React.memo(
                   onFocus={() => preloadRouteChunk(item.id)}
                   onClick={() => onNavigateView(item.id)}
                   className={cn(
-                    "min-h-[44px] px-3.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors relative outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer",
+                    "min-h-[44px] px-3.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors relative outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
                     isActive
                       ? useDarkSurface
                         ? "text-white bg-white/[0.12]"
@@ -490,7 +517,7 @@ export const ASRHeader = React.memo(
                 >
                   {item.label}
                   {isActive && (
-                    <span className="absolute bottom-1.5 left-3.5 right-3.5 h-0.5 rounded-full bg-purple-500" />
+                    <span className="absolute bottom-1.5 left-3.5 right-3.5 h-0.5 rounded-full bg-[#3b82f6]" />
                   )}
                 </button>
               );
@@ -504,12 +531,12 @@ export const ASRHeader = React.memo(
               onClick={() => setIsSearchOpen(true)}
               aria-label="Open global search"
               className={cn(
-                "hidden md:inline-flex min-h-[44px] px-3.5 rounded-full border items-center justify-center gap-2 text-xs font-bold transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer whitespace-nowrap",
+                "hidden md:inline-flex min-h-[44px] px-3.5 rounded-full border items-center justify-center gap-2 text-xs font-bold transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap",
                 isOverDarkHero
-                  ? "bg-black/40 border-white/20 text-white hover:bg-black/60 hover:border-purple-400/70"
+                  ? "bg-black/40 border-white/20 text-white hover:bg-black/60 hover:border-blue-400/70"
                   : theme === "dark"
-                    ? "bg-zinc-900/80 border-white/10 text-zinc-300 hover:text-white hover:border-purple-500/40"
-                    : "bg-white border-zinc-200 text-zinc-700 hover:text-zinc-950 hover:border-purple-500/40 shadow-xs",
+                    ? "bg-zinc-900/80 border-white/10 text-zinc-300 hover:text-white hover:border-blue-500/40"
+                    : "bg-white border-zinc-200 text-zinc-700 hover:text-zinc-950 hover:border-blue-500/40 shadow-xs",
               )}
             >
               <Search size={15} strokeWidth={2.5} />
@@ -529,7 +556,7 @@ export const ASRHeader = React.memo(
               onPointerEnter={() => preloadRouteChunk("submit")}
               onFocus={() => preloadRouteChunk("submit")}
               onClick={() => openSubmitModal(null)}
-              className="hidden md:inline-flex min-h-[44px] px-4 rounded-full items-center gap-1.5 text-[11px] font-black uppercase tracking-wider transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 bg-purple-600 hover:bg-purple-500 text-white cursor-pointer"
+              className="hidden md:inline-flex min-h-[44px] px-4 rounded-full items-center gap-1.5 text-[11px] font-black uppercase tracking-wider transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 bg-blue-600 hover:bg-blue-500 text-white cursor-pointer"
             >
               <Plus size={14} strokeWidth={2.75} />
               <span>Submit</span>
@@ -543,7 +570,7 @@ export const ASRHeader = React.memo(
               aria-label="Submit a send or challenge"
               title="Submit"
               className={cn(
-                "md:hidden w-11 h-11 flex items-center justify-center rounded-xl border transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer",
+                "md:hidden w-11 h-11 flex items-center justify-center rounded-xl border transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
                 isOverDarkHero
                   ? "bg-black/40 border-white/20 text-white hover:bg-black/60"
                   : theme === "dark"
@@ -561,7 +588,7 @@ export const ASRHeader = React.memo(
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
               aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
               className={cn(
-                "w-11 h-11 flex items-center justify-center rounded-full border transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                "w-11 h-11 flex items-center justify-center rounded-full border transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                 isOverDarkHero
                   ? "bg-black/40 border-white/20 text-white hover:bg-black/60"
                   : theme === "dark"
@@ -575,7 +602,7 @@ export const ASRHeader = React.memo(
         </div>
 
         {centerSlot && (
-          <div className="w-full max-w-6xl mx-auto flex items-center justify-center pt-1.5">
+          <div className="relative z-10 w-full max-w-6xl mx-auto flex items-center justify-center pt-1.5">
             {centerSlot}
           </div>
         )}

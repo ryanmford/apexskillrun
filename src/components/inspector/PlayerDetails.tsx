@@ -3,7 +3,6 @@ import { createPortal } from "react-dom";
 import { useSearchParams, useLocation, useNavigate } from "react-router-dom";
 import {
   Calendar,
-  Instagram,
   ShieldAlert,
   Building2,
   Users,
@@ -18,6 +17,7 @@ import {
   Check,
   Play,
 } from "lucide-react";
+import { InstagramIcon } from "../common/SocialIcons";
 import {
   cn,
   CONFIG,
@@ -526,6 +526,7 @@ export const PlayerDetails = React.memo(
             pSlug,
           ),
           theme,
+          forwardUtms: false,
         })
       : null;
 
@@ -533,6 +534,7 @@ export const PlayerDetails = React.memo(
       ? buildSisterAppUrl(CONFIG.LINKS.SPEED_RUN, {
           path: `players/${pSlug}`,
           theme,
+          forwardUtms: false,
         })
       : null;
 
@@ -651,7 +653,7 @@ export const PlayerDetails = React.memo(
     const headerUtilityActions = (
       <div className="inline-flex items-center gap-0.5 relative shrink-0">
         {(pinToast || storyStatus === "done") && (
-          <div className="absolute -bottom-9 right-0 px-2.5 py-1 bg-purple-600 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-xl pointer-events-none whitespace-nowrap z-50">
+          <div className="absolute -bottom-9 right-0 px-2.5 py-1 bg-blue-600 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-xl pointer-events-none whitespace-nowrap z-50">
             {storyStatus === "done"
               ? "Story Saved"
               : pinToast === "pinned"
@@ -670,9 +672,9 @@ export const PlayerDetails = React.memo(
           }
           title={isPinned ? "Pinned player record (tap to unpin)" : "Pin player record"}
           className={cn(
-            "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+            "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
             isPinned
-              ? "text-purple-500 bg-purple-500/12"
+              ? "text-blue-500 bg-blue-500/12"
               : isDark
                 ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
                 : "text-zinc-500 hover:text-zinc-950 hover:bg-black/[0.05]",
@@ -691,9 +693,9 @@ export const PlayerDetails = React.memo(
           aria-label={compareParam ? "Close head-to-head comparison" : `Compare ${displayName} head-to-head`}
           title={compareParam ? "Close comparison" : "Compare head-to-head"}
           className={cn(
-            "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+            "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
             compareParam
-              ? "text-purple-500 bg-purple-500/12"
+              ? "text-blue-500 bg-blue-500/12"
               : isDark
                 ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
                 : "text-zinc-500 hover:text-zinc-950 hover:bg-black/[0.05]",
@@ -709,7 +711,7 @@ export const PlayerDetails = React.memo(
             title="Export 9:16 Story Card PNG"
             aria-label="Export 9:16 Story Card PNG"
             className={cn(
-              "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 disabled:opacity-60",
+              "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-60",
               storyStatus === "done"
                 ? "text-emerald-500"
                 : isDark
@@ -718,7 +720,7 @@ export const PlayerDetails = React.memo(
             )}
           >
             {storyStatus === "busy" ? (
-              <Loader2 size={17} className="animate-spin text-purple-500" />
+              <Loader2 size={17} className="animate-spin text-blue-500" />
             ) : storyStatus === "done" ? (
               <Check size={17} strokeWidth={2.5} />
             ) : (
@@ -845,10 +847,10 @@ export const PlayerDetails = React.memo(
             {/* Single sticky tab bar paired with inline division toggle on SENDS */}
             <div
               className={cn(
-                "sticky top-0 z-40 px-4 py-2 border-b flex items-center gap-2 transition-colors",
+                "sticky -top-px z-40 px-4 py-2 border-b flex items-center gap-2 transition-colors",
                 isDark
-                  ? "bg-[#030303]/95 border-white/[0.08]"
-                  : "bg-white/95 border-black/[0.08]",
+                  ? "bg-[#030303] border-white/[0.08]"
+                  : "bg-white border-black/[0.08]",
               )}
             >
               <InspectorSegmentedControl
@@ -892,18 +894,18 @@ export const PlayerDetails = React.memo(
                       }
                       aria-label={`Play best verified send: ${bestVideoSend.challengeName}`}
                       className={cn(
-                        "group w-full min-h-[48px] px-3 py-2 rounded-2xl border flex items-center justify-between gap-3 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                        "group w-full min-h-[48px] px-3 py-2 rounded-2xl border flex items-center justify-between gap-3 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                         isDark
-                          ? "bg-zinc-950/80 border-white/[0.08] hover:border-purple-500/40"
-                          : "bg-zinc-50/90 border-black/[0.08] hover:border-purple-500/40",
+                          ? "bg-zinc-950/80 border-white/[0.08] hover:border-blue-500/40"
+                          : "bg-zinc-50/90 border-black/[0.08] hover:border-blue-500/40",
                       )}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="w-8 h-8 rounded-full bg-purple-600 group-hover:bg-purple-500 text-white flex items-center justify-center shrink-0 transition-colors">
+                        <span className="w-8 h-8 rounded-full bg-blue-600 group-hover:bg-blue-500 text-white flex items-center justify-center shrink-0 transition-colors">
                           <Play size={13} className="fill-current ml-0.5" />
                         </span>
                         <div className="min-w-0">
-                          <div className="text-[9px] font-mono font-black uppercase tracking-widest text-purple-500 leading-none">
+                          <div className="text-[9px] font-mono font-black uppercase tracking-widest text-blue-500 leading-none">
                             BEST VERIFIED SEND
                           </div>
                           <div className="font-display text-xs font-black uppercase tracking-wide truncate mt-0.5">
@@ -957,9 +959,9 @@ export const PlayerDetails = React.memo(
                             aria-label="Filter sends by country or city"
                             title="Filter by location"
                             className={cn(
-                              "relative inline-flex items-center justify-center gap-1 px-2.5 min-h-[36px] rounded-xl border text-[10px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap after:content-[''] after:absolute after:-inset-y-1 after:-inset-x-0.5",
+                              "relative inline-flex items-center justify-center gap-1 px-2.5 min-h-[36px] rounded-xl border text-[10px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap after:content-[''] after:absolute after:-inset-y-1 after:-inset-x-0.5",
                               showLocations || hasActiveLocationFilter
-                                ? "bg-purple-600 border-purple-500 text-white"
+                                ? "bg-blue-600 border-blue-500 text-white"
                                 : isDark
                                   ? "bg-zinc-900/80 border-white/10 text-zinc-300 hover:text-white"
                                   : "bg-zinc-100/90 border-black/10 text-zinc-700 hover:text-black",
@@ -1106,9 +1108,9 @@ export const PlayerDetails = React.memo(
                             aria-label="Filter sets by country or city"
                             title="Filter by location"
                             className={cn(
-                              "relative inline-flex items-center justify-center gap-1 px-2.5 min-h-[36px] rounded-xl border text-[10px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap after:content-[''] after:absolute after:-inset-y-1 after:-inset-x-0.5",
+                              "relative inline-flex items-center justify-center gap-1 px-2.5 min-h-[36px] rounded-xl border text-[10px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap after:content-[''] after:absolute after:-inset-y-1 after:-inset-x-0.5",
                               showLocations || hasActiveLocationFilter
-                                ? "bg-purple-600 border-purple-500 text-white"
+                                ? "bg-blue-600 border-blue-500 text-white"
                                 : isDark
                                   ? "bg-zinc-900/80 border-white/10 text-zinc-300 hover:text-white"
                                   : "bg-zinc-100/90 border-black/10 text-zinc-700 hover:text-black",
@@ -1132,10 +1134,10 @@ export const PlayerDetails = React.memo(
                             )
                           }
                           className={cn(
-                            "relative inline-flex items-center gap-1 px-2.5 min-h-[36px] rounded-xl border text-[10px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap after:content-[''] after:absolute after:-inset-y-1 after:-inset-x-0.5",
+                            "relative inline-flex items-center gap-1 px-2.5 min-h-[36px] rounded-xl border text-[10px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap after:content-[''] after:absolute after:-inset-y-1 after:-inset-x-0.5",
                             isDark
-                              ? "bg-purple-500/12 border-purple-500/30 text-purple-300 hover:bg-purple-500/20"
-                              : "bg-purple-50 border-purple-500/30 text-purple-700 hover:bg-purple-100",
+                              ? "bg-blue-500/12 border-blue-500/30 text-blue-300 hover:bg-blue-500/20"
+                              : "bg-blue-50 border-blue-500/30 text-blue-700 hover:bg-blue-100",
                           )}
                         >
                           <MapPin size={11} strokeWidth={2.5} />
@@ -1229,7 +1231,7 @@ export const PlayerDetails = React.memo(
                   <ASRWeeklyActivityChart
                     sends={allRuns}
                     type="send"
-                    themeColor="purple"
+                    themeColor="blue"
                     hideWhenEmpty={true}
                   />
 
@@ -1339,7 +1341,7 @@ export const PlayerDetails = React.memo(
                       <SectionTitle>SOCIALS</SectionTitle>
                       <BioRow
                         theme={theme}
-                        icon={<Instagram size={16} />}
+                        icon={<InstagramIcon size={16} />}
                         label="INSTAGRAM"
                         value={`@${String(meta.igHandle).replace(/^@/, "")}`}
                         href={igUrl}
@@ -1358,14 +1360,14 @@ export const PlayerDetails = React.memo(
                             target="_blank"
                             rel="noopener noreferrer"
                             className={cn(
-                              "min-h-[44px] px-3.5 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-display font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                              "min-h-[44px] px-3.5 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-display font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                               isDark
-                                ? "bg-zinc-950/70 border-white/[0.08] text-zinc-200 hover:border-[#f4792f]/45 hover:text-white"
-                                : "bg-zinc-50/80 border-black/[0.08] text-zinc-800 hover:border-[#f4792f]/45 hover:text-zinc-950",
+                                ? "bg-zinc-950/70 border-white/[0.08] text-zinc-200 hover:border-[#fe732c]/45 hover:text-white"
+                                : "bg-zinc-50/80 border-black/[0.08] text-zinc-800 hover:border-[#fe732c]/45 hover:text-zinc-950",
                             )}
                           >
                             <span className="inline-flex items-center gap-2 truncate">
-                              <span className="w-2 h-2 rounded-full bg-[#f4792f] shrink-0" />
+                              <span className="w-2 h-2 rounded-full bg-[#fe732c] shrink-0" />
                               <span className="truncate">APEX SPEED RUN</span>
                             </span>
                             <ArrowUpRight size={13} className="opacity-60 shrink-0" />
@@ -1377,14 +1379,19 @@ export const PlayerDetails = React.memo(
                             target="_blank"
                             rel="noopener noreferrer"
                             className={cn(
-                              "min-h-[44px] px-3.5 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-display font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                              "min-h-[44px] px-3.5 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-display font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                               isDark
-                                ? "bg-zinc-950/70 border-white/[0.08] text-zinc-200 hover:border-emerald-500/40 hover:text-white"
-                                : "bg-zinc-50/80 border-black/[0.08] text-zinc-800 hover:border-emerald-500/40 hover:text-zinc-950",
+                                ? "bg-zinc-950/70 border-white/[0.08] text-zinc-200 hover:border-white/30 hover:text-white"
+                                : "bg-zinc-50/80 border-black/[0.08] text-zinc-800 hover:border-zinc-900/30 hover:text-zinc-950",
                             )}
                           >
                             <span className="inline-flex items-center gap-2 truncate">
-                              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                              <span
+                                className={cn(
+                                  "w-2 h-2 rounded-full shrink-0",
+                                  isDark ? "bg-white" : "bg-zinc-900",
+                                )}
+                              />
                               <span className="truncate">APEX PARKOUR WORLD</span>
                             </span>
                             <ArrowUpRight size={13} className="opacity-60 shrink-0" />

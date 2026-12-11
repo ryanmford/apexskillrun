@@ -171,7 +171,7 @@ export function SubmitReceiptsSection({
                     <button
                       type="button"
                       onClick={() => onResubmitReceipt(r)}
-                      className="min-h-[44px] px-3.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-mono text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
+                      className="min-h-[44px] px-3.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-mono text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <RotateCcw size={13} />
                       <span>FIX &amp; RE-SUBMIT</span>
@@ -213,7 +213,7 @@ export function SubmitReceiptsSection({
         <button
           type="button"
           onClick={() => setShowAll(true)}
-          className="w-full min-h-[44px] rounded-xl border border-dashed border-purple-500/35 text-xs font-mono font-bold uppercase text-purple-500 hover:bg-purple-500/[0.06] cursor-pointer"
+          className="w-full min-h-[44px] rounded-xl border border-dashed border-blue-500/35 text-xs font-mono font-bold uppercase text-blue-500 hover:bg-blue-500/[0.06] cursor-pointer"
         >
           Show all ({receipts.length})
         </button>
@@ -229,7 +229,7 @@ export function SubmitReceiptsSection({
           <button
             type="button"
             onClick={onBackToForm}
-            className="w-full min-h-[48px] rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-display text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            className="w-full min-h-[48px] rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-display text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <ArrowLeft size={14} />
             <span>SUBMIT A SEND</span>

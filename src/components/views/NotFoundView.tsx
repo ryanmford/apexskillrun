@@ -55,14 +55,14 @@ export const NotFoundView: React.FC<NotFoundViewProps> = ({ requestedPath }) => 
           <button
             type="button"
             onClick={() => navigate("/", { replace: false })}
-            className="min-h-[44px] px-5 py-2.5 rounded-full bg-purple-600 text-white text-[10px] font-black uppercase tracking-widest hover:bg-purple-500 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500 active:scale-95"
+            className="min-h-[44px] px-5 py-2.5 rounded-full bg-blue-600 text-white text-[10px] font-black uppercase tracking-widest hover:bg-blue-500 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 active:scale-95"
           >
             RETURN HOME
           </button>
           <button
             type="button"
             onClick={() => navigate("/challenges", { replace: false })}
-            className="min-h-[44px] px-5 py-2.5 rounded-full border border-black/15 dark:border-white/15 text-zinc-800 dark:text-zinc-200 text-[10px] font-black uppercase tracking-widest hover:bg-zinc-100 dark:hover:bg-zinc-900 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500 active:scale-95"
+            className="min-h-[44px] px-5 py-2.5 rounded-full border border-black/15 dark:border-white/15 text-zinc-800 dark:text-zinc-200 text-[10px] font-black uppercase tracking-widest hover:bg-zinc-100 dark:hover:bg-zinc-900 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 active:scale-95"
           >
             EXPLORE CHALLENGES
           </button>

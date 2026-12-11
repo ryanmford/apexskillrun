@@ -162,7 +162,7 @@ function SubmitRouteRedirect() {
 
   if (waitingForCatalog) {
     return (
-      <div className="flex-1 flex flex-col asr-fade-in">
+      <div className="flex-1 flex flex-col">
         <HomeView />
       </div>
     );
@@ -413,13 +413,17 @@ function MainAppContent({
   }, [view, hasVisitedChallenges]);
 
   const [isHeroScrolled, setIsHeroScrolled] = useState(false);
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     if (view !== "home") {
       setIsHeroScrolled(false);
       return;
     }
     const handleScroll = () => {
-      const threshold = Math.max(40, window.innerHeight - 120);
+      const heroH =
+        window.innerWidth < 768
+          ? window.innerHeight * 0.82
+          : window.innerHeight - 44;
+      const threshold = Math.max(40, heroH - 72);
       setIsHeroScrolled(window.scrollY > threshold);
     };
     handleScroll();
@@ -478,8 +482,8 @@ function MainAppContent({
         "flex flex-col transition-colors duration-150",
         view === "challenges" ? "fixed inset-0 overflow-hidden" : "min-h-[100dvh]",
         theme === "dark"
-          ? "dark theme-bg-base text-zinc-100 selection:bg-purple-500/30"
-          : "theme-bg-base text-zinc-900 selection:bg-purple-500/20",
+          ? "dark theme-bg-base text-zinc-100 selection:bg-blue-500/30"
+          : "theme-bg-base text-zinc-900 selection:bg-blue-500/20",
       )}
     >
       {/* Background Texture/Gradient */}
@@ -487,8 +491,8 @@ function MainAppContent({
         className={cn(
           "fixed inset-0 pointer-events-none transition-opacity duration-150",
           theme === "dark"
-            ? "bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(168,85,247,0.08),rgba(255,255,255,0))] opacity-100"
-            : "bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(168,85,247,0.09),rgba(0,0,0,0))] opacity-100",
+            ? "bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(59,130,246,0.08),rgba(255,255,255,0))] opacity-100"
+            : "bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(59,130,246,0.09),rgba(0,0,0,0))] opacity-100",
         )}
       />
 
@@ -504,7 +508,7 @@ function MainAppContent({
 
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[200] focus:px-4 focus:py-2.5 focus:rounded-xl focus:bg-purple-600 focus:text-white focus:font-bold focus:text-xs focus:uppercase focus:tracking-widest focus:shadow-xl outline-none"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[200] focus:px-4 focus:py-2.5 focus:rounded-xl focus:bg-blue-600 focus:text-white focus:font-bold focus:text-xs focus:uppercase focus:tracking-widest focus:shadow-xl outline-none"
       >
         Skip to content
       </a>
@@ -522,7 +526,7 @@ function MainAppContent({
 
       <div
         className={cn(
-          "w-full flex flex-col pointer-events-auto transition-all duration-300 z-[70]",
+          "w-full flex flex-col pointer-events-auto z-[70]",
           view === "home" ? "fixed top-0 left-0 right-0" : "sticky top-0",
         )}
       >
@@ -554,10 +558,8 @@ function MainAppContent({
       <main
         id="main-content"
         className={cn(
-          "flex-1 w-full mx-auto flex flex-col relative",
-          view === "challenges" || view === "home"
-            ? "max-w-none pt-0"
-            : "max-w-7xl pt-0 sm:pt-4",
+          "flex-1 w-full mx-auto flex flex-col relative pt-0",
+          view === "challenges" || view === "home" ? "max-w-none" : "max-w-7xl",
         )}
       >
         <div className="flex-1 flex flex-col">
@@ -567,7 +569,7 @@ function MainAppContent({
                 fallback={
                   view === "challenges" ? (
                     <div className="flex-1 flex flex-col items-center justify-center min-h-[50vh]">
-                      <div className="w-10 h-10 border-4 border-purple-500 border-t-transparent rounded-full animate-spin opacity-70" />
+                      <div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin opacity-70" />
                     </div>
                   ) : null
                 }
@@ -577,7 +579,7 @@ function MainAppContent({
                   inert={view !== "challenges" ? true : undefined}
                   className={cn(
                     "flex-1 flex flex-col",
-                    view === "challenges" ? "asr-fade-in" : "hidden",
+                    view === "challenges" ? "" : "hidden",
                   )}
                 >
                   <MapSkillsView
@@ -592,8 +594,13 @@ function MainAppContent({
             <React.Suspense
               fallback={
                 view !== "challenges" ? (
-                  <div className="flex-1 flex flex-col items-center justify-center min-h-[50vh]">
-                    <div className="w-10 h-10 border-4 border-purple-500 border-t-transparent rounded-full animate-spin opacity-70" />
+                  <div
+                    className={cn(
+                      "flex-1 flex flex-col items-center justify-center",
+                      view === "home" ? "min-h-[100dvh] bg-black" : "min-h-[50vh]",
+                    )}
+                  >
+                    <div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin opacity-70" />
                   </div>
                 ) : null
               }
@@ -602,7 +609,7 @@ function MainAppContent({
                 <Route
                   path="/"
                   element={
-                    <div className="flex-1 flex flex-col asr-fade-in">
+                    <div className="flex-1 flex flex-col">
                       <HomeView />
                     </div>
                   }
@@ -610,7 +617,7 @@ function MainAppContent({
                 <Route
                   path="/rankings"
                   element={
-                    <div className="flex-1 flex flex-col asr-fade-in">
+                    <div className="flex-1 flex flex-col">
                       <RankingsView theme={theme} />
                     </div>
                   }
@@ -619,7 +626,7 @@ function MainAppContent({
                 <Route
                   path="/players/:id?"
                   element={
-                    <div className="flex-1 flex flex-col asr-fade-in">
+                    <div className="flex-1 flex flex-col">
                       <RankingsView theme={theme} />
                     </div>
                   }
@@ -627,7 +634,7 @@ function MainAppContent({
                 <Route
                   path="/teams/:id?"
                   element={
-                    <div className="flex-1 flex flex-col asr-fade-in">
+                    <div className="flex-1 flex flex-col">
                       <RankingsView theme={theme} />
                     </div>
                   }
@@ -635,7 +642,7 @@ function MainAppContent({
                 <Route
                   path="/gyms/:id?"
                   element={
-                    <div className="flex-1 flex flex-col asr-fade-in">
+                    <div className="flex-1 flex flex-col">
                       <RankingsView theme={theme} />
                     </div>
                   }
@@ -643,7 +650,7 @@ function MainAppContent({
                 <Route
                   path="/regions/:id?"
                   element={
-                    <div className="flex-1 flex flex-col asr-fade-in">
+                    <div className="flex-1 flex flex-col">
                       <RankingsView theme={theme} />
                     </div>
                   }
@@ -651,7 +658,7 @@ function MainAppContent({
                 <Route
                   path="/setters/:id?"
                   element={
-                    <div className="flex-1 flex flex-col asr-fade-in">
+                    <div className="flex-1 flex flex-col">
                       <RankingsView theme={theme} />
                     </div>
                   }
@@ -664,7 +671,7 @@ function MainAppContent({
                 <Route
                   path="/hof"
                   element={
-                    <div className="flex-1 flex flex-col asr-fade-in">
+                    <div className="flex-1 flex flex-col">
                       <RankingsView theme={theme} />
                     </div>
                   }
@@ -718,7 +725,7 @@ function MainAppContent({
           <React.Suspense
             fallback={
               <div className="flex-1 flex flex-col items-center justify-center min-h-[50vh]">
-                <div className="w-10 h-10 border-4 border-purple-500 border-t-transparent rounded-full animate-spin opacity-70" />
+                <div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin opacity-70" />
               </div>
             }
           >

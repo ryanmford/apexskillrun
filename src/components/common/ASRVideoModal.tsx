@@ -468,7 +468,7 @@ export const ASRVideoModal = () => {
                   type="button"
                   onClick={handleReplayFromTimestamp}
                   title={`Replay from ${formatMediaTimestamp(embedSpec.startSeconds)}`}
-                  className="hidden sm:inline-flex min-h-[44px] px-3 rounded-xl border border-purple-500/35 bg-purple-500/15 hover:bg-purple-500/25 text-purple-200 hover:text-white text-[11px] font-mono font-black uppercase tracking-wider items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer whitespace-nowrap"
+                  className="hidden sm:inline-flex min-h-[44px] px-3 rounded-xl border border-blue-500/35 bg-blue-500/15 hover:bg-blue-500/25 text-blue-200 hover:text-white text-[11px] font-mono font-black uppercase tracking-wider items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap"
                 >
                   <RotateCcw size={13} />
                   <span>{formatMediaTimestamp(embedSpec.startSeconds)}</span>
@@ -479,7 +479,7 @@ export const ASRVideoModal = () => {
                   href={safeExternalUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="min-w-[44px] min-h-[44px] px-3 rounded-xl border border-white/15 bg-white/5 hover:bg-white/15 text-zinc-200 hover:text-white text-[11px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap"
+                  className="min-w-[44px] min-h-[44px] px-3 rounded-xl border border-white/15 bg-white/5 hover:bg-white/15 text-zinc-200 hover:text-white text-[11px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap"
                 >
                   <span className="hidden sm:inline">Open source</span>
                   <ExternalLink size={14} />
@@ -489,7 +489,7 @@ export const ASRVideoModal = () => {
                 type="button"
                 onClick={handleClose}
                 aria-label="Close video"
-                className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center bg-white/5 text-zinc-200 hover:bg-white/15 hover:text-white transition-colors border border-white/10 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer"
+                className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center bg-white/5 text-zinc-200 hover:bg-white/15 hover:text-white transition-colors border border-white/10 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
               >
                 <X size={18} strokeWidth={2.5} />
               </button>
@@ -508,7 +508,7 @@ export const ASRVideoModal = () => {
             >
               {isLoading && (
                 <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 p-6 text-center bg-black/80">
-                  <Loader2 className="w-7 h-7 animate-spin text-purple-400" />
+                  <Loader2 className="w-7 h-7 animate-spin text-blue-400" />
                   <span className="text-xs font-bold uppercase tracking-widest text-zinc-300">
                     {timedOut ? "Taking longer than expected" : "Loading video"}
                   </span>
@@ -599,7 +599,7 @@ export const ASRVideoModal = () => {
                     onClick={() => stepFrame(-1)}
                     title="Previous frame (,)"
                     aria-label="Step back 1 frame"
-                    className="min-h-[44px] sm:min-h-[38px] px-2.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/15 text-zinc-200 text-[11px] font-mono font-bold inline-flex items-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer whitespace-nowrap"
+                    className="min-h-[44px] sm:min-h-[38px] px-2.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/15 text-zinc-200 text-[11px] font-mono font-bold inline-flex items-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap"
                   >
                     <ChevronLeft size={14} />
                     <span>1F</span>
@@ -609,7 +609,7 @@ export const ASRVideoModal = () => {
                     onClick={() => stepFrame(1)}
                     title="Next frame (.)"
                     aria-label="Step forward 1 frame"
-                    className="min-h-[44px] sm:min-h-[38px] px-2.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/15 text-zinc-200 text-[11px] font-mono font-bold inline-flex items-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer whitespace-nowrap"
+                    className="min-h-[44px] sm:min-h-[38px] px-2.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/15 text-zinc-200 text-[11px] font-mono font-bold inline-flex items-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap"
                   >
                     <span>1F</span>
                     <ChevronRight size={14} />
@@ -627,11 +627,11 @@ export const ASRVideoModal = () => {
                               : "Clear A/B loop"
                         }
                         className={cn(
-                          "min-h-[44px] sm:min-h-[38px] px-2.5 rounded-lg border text-[11px] font-mono font-bold inline-flex items-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer whitespace-nowrap",
+                          "min-h-[44px] sm:min-h-[38px] px-2.5 rounded-lg border text-[11px] font-mono font-bold inline-flex items-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap",
                           loopA !== null && loopB !== null
-                            ? "bg-purple-600 text-white border-purple-500"
+                            ? "bg-blue-600 text-white border-blue-500"
                             : loopA !== null
-                              ? "bg-purple-500/20 text-purple-200 border-purple-500/45"
+                              ? "bg-blue-500/20 text-blue-200 border-blue-500/45"
                               : "bg-white/5 hover:bg-white/15 text-zinc-200 border-white/10",
                         )}
                       >
@@ -650,7 +650,7 @@ export const ASRVideoModal = () => {
                           onClick={handleCopyTimestampLink}
                           title={`Copy video link at ${formatMediaTimestamp(playheadSec)}`}
                           className={cn(
-                            "min-h-[44px] sm:min-h-[38px] px-2.5 rounded-lg border text-[11px] font-mono font-bold inline-flex items-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer whitespace-nowrap",
+                            "min-h-[44px] sm:min-h-[38px] px-2.5 rounded-lg border text-[11px] font-mono font-bold inline-flex items-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap",
                             copiedTimestamp
                               ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
                               : "bg-white/5 hover:bg-white/15 text-zinc-200 border-white/10",
@@ -683,9 +683,9 @@ export const ASRVideoModal = () => {
                         type="button"
                         onClick={() => handleSelectRate(rate)}
                         className={cn(
-                          "min-h-[44px] sm:min-h-[38px] px-2.5 rounded-lg text-[11px] font-mono font-bold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer border whitespace-nowrap",
+                          "min-h-[44px] sm:min-h-[38px] px-2.5 rounded-lg text-[11px] font-mono font-bold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer border whitespace-nowrap",
                           active
-                            ? "bg-purple-600 text-white border-purple-500"
+                            ? "bg-blue-600 text-white border-blue-500"
                             : "bg-white/5 hover:bg-white/15 text-zinc-300 border-white/10",
                         )}
                       >
@@ -699,7 +699,7 @@ export const ASRVideoModal = () => {
           </>
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center text-center p-8 sm:p-10 bg-zinc-950">
-            <div className="w-14 h-14 rounded-2xl bg-purple-500/15 border border-purple-500/30 flex items-center justify-center text-purple-300 mb-5">
+            <div className="w-14 h-14 rounded-2xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-center text-blue-300 mb-5">
               {safeExternalUrl ? <ExternalLink size={24} /> : <AlertTriangle size={24} />}
             </div>
             <h3 className="font-display text-lg font-black uppercase tracking-wide text-white mb-2">
@@ -722,7 +722,7 @@ export const ASRVideoModal = () => {
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={handleClose}
-                className="min-h-[44px] px-6 py-3 bg-purple-600 hover:bg-purple-500 text-white font-display font-black uppercase tracking-wider text-xs rounded-xl transition-colors inline-flex items-center gap-2 shadow-lg"
+                className="min-h-[44px] px-6 py-3 bg-blue-600 hover:bg-blue-500 text-white font-display font-black uppercase tracking-wider text-xs rounded-xl transition-colors inline-flex items-center gap-2 shadow-lg"
               >
                 <span>
                   {providerLabel ? `Open on ${providerLabel}` : "Open in Browser"}
@@ -741,13 +741,13 @@ export const ASRVideoModal = () => {
               onClick={() => setIsAuditOpen((v) => !v)}
               aria-expanded={isAuditOpen}
               className={cn(
-                "min-h-[44px] px-3.5 rounded-xl border text-xs font-mono font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer whitespace-nowrap",
+                "min-h-[44px] px-3.5 rounded-xl border text-xs font-mono font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap",
                 isAuditOpen
-                  ? "bg-purple-600/20 border-purple-500/45 text-purple-200"
+                  ? "bg-blue-600/20 border-blue-500/45 text-blue-200"
                   : "bg-white/[0.05] border-white/12 text-zinc-200 active:bg-white/15",
               )}
             >
-              <SlidersHorizontal size={13} className="text-purple-400 shrink-0" />
+              <SlidersHorizontal size={13} className="text-blue-400 shrink-0" />
               <span>Audit</span>
             </button>
           )}
@@ -755,7 +755,7 @@ export const ASRVideoModal = () => {
             <button
               type="button"
               onClick={handleReplayFromTimestamp}
-              className="flex-1 min-h-[44px] px-3 rounded-xl border border-purple-500/35 bg-purple-500/15 active:bg-purple-500/25 text-purple-200 text-xs font-mono font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer whitespace-nowrap"
+              className="flex-1 min-h-[44px] px-3 rounded-xl border border-blue-500/35 bg-blue-500/15 active:bg-blue-500/25 text-blue-200 text-xs font-mono font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap"
             >
               <RotateCcw size={14} />
               <span>Replay {formatMediaTimestamp(embedSpec.startSeconds)}</span>
@@ -765,7 +765,7 @@ export const ASRVideoModal = () => {
             type="button"
             onClick={handleClose}
             className={cn(
-              "min-h-[44px] px-4 rounded-xl bg-white/10 active:bg-white/20 text-white text-xs font-display font-black uppercase tracking-wider inline-flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer whitespace-nowrap",
+              "min-h-[44px] px-4 rounded-xl bg-white/10 active:bg-white/20 text-white text-xs font-display font-black uppercase tracking-wider inline-flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap",
               hasStartTimestamp ? "w-auto min-w-[88px]" : "flex-1",
             )}
           >

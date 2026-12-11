@@ -266,7 +266,7 @@ export function SubmitChallengeForm({
             className={cn(
               "min-h-[44px] rounded-lg border px-2 font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1 transition-colors cursor-pointer",
               challengeStep === s.step
-                ? "bg-purple-600/15 border-purple-500 text-purple-500"
+                ? "bg-blue-600/15 border-blue-500 text-blue-500"
                 : s.done
                   ? isDark
                     ? "bg-emerald-500/12 border-emerald-500/35 text-emerald-400"
@@ -294,8 +294,8 @@ export function SubmitChallengeForm({
               : isVideoUploading
                 ? surfaceCls
                 : isDark
-                  ? "bg-purple-500/[0.08] border-purple-500/30 text-purple-200"
-                  : "bg-purple-50 border-purple-500/30 text-purple-900",
+                  ? "bg-blue-500/[0.08] border-blue-500/30 text-blue-200"
+                  : "bg-blue-50 border-blue-500/30 text-blue-900",
           )}
         >
           <span className="inline-flex items-center gap-1.5 min-w-0 truncate font-medium">
@@ -306,7 +306,7 @@ export function SubmitChallengeForm({
               </>
             ) : isVideoUploading ? (
               <>
-                <Loader2 size={13} className="animate-spin text-purple-500 shrink-0" />
+                <Loader2 size={13} className="animate-spin text-blue-500 shrink-0" />
                 <span className="truncate font-mono text-[11px] tabular-nums">
                   {isQueuedAutoSubmit
                     ? `Auto-submitting at 100% · ${uploadProgress ?? 1}%`
@@ -315,7 +315,7 @@ export function SubmitChallengeForm({
               </>
             ) : (
               <>
-                <Video size={13} className="text-purple-500 shrink-0" />
+                <Video size={13} className="text-blue-500 shrink-0" />
                 <span className="truncate">Clip attached</span>
               </>
             )}
@@ -325,7 +325,7 @@ export function SubmitChallengeForm({
             onClick={() => onStepChange(1)}
             className={cn(
               "shrink-0 min-h-[44px] px-2.5 font-mono text-xs font-black uppercase hover:underline cursor-pointer",
-              uploadError && !isVideoUploading ? "text-rose-500" : "text-purple-500",
+              uploadError && !isVideoUploading ? "text-rose-500" : "text-blue-500",
             )}
           >
             {uploadError && !isVideoUploading ? "RETRY" : isVideoUploading ? "VIEW" : "EDIT"}
@@ -366,7 +366,7 @@ export function SubmitChallengeForm({
         />
 
         {videoMetaHint && (
-          <div className="text-[11px] text-purple-500 flex items-center gap-1.5 font-medium">
+          <div className="text-[11px] text-blue-500 flex items-center gap-1.5 font-medium">
             <Sparkles size={12} className="shrink-0" />
             <span>{videoMetaHint}</span>
           </div>
@@ -408,7 +408,7 @@ export function SubmitChallengeForm({
               className={cn(
                 "grid grid-cols-2 gap-1 p-1 rounded-xl border min-h-[46px]",
                 !firstSenderDivision
-                  ? "border-purple-500/50 bg-purple-500/[0.05]"
+                  ? "border-blue-500/50 bg-blue-500/[0.05]"
                   : isDark
                     ? "bg-zinc-950 border-white/[0.08]"
                     : "bg-zinc-100 border-black/[0.08]",
@@ -427,7 +427,7 @@ export function SubmitChallengeForm({
                   className={cn(
                     "min-h-[44px] rounded-lg font-mono text-xs font-black uppercase cursor-pointer transition-colors",
                     firstSenderDivision === div
-                      ? "bg-purple-600 text-white"
+                      ? "bg-blue-600 text-white"
                       : "opacity-70 hover:opacity-100",
                   )}
                 >
@@ -445,9 +445,9 @@ export function SubmitChallengeForm({
             onClick={() => setShowDatePicker((v) => !v)}
             className="min-h-[44px] text-xs font-mono font-bold uppercase tracking-wider inline-flex items-center gap-1.5 opacity-85 hover:opacity-100 cursor-pointer"
           >
-            <Calendar size={14} className="text-purple-500" />
+            <Calendar size={14} className="text-blue-500" />
             <span>Date Set: {dateDisplayLabel}</span>
-            <span className="text-purple-500 underline underline-offset-2">Change</span>
+            <span className="text-blue-500 underline underline-offset-2">Change</span>
           </button>
 
           {showDatePicker && (
@@ -458,7 +458,7 @@ export function SubmitChallengeForm({
                 className={cn(
                   "min-h-[44px] px-3 rounded-xl border font-mono text-[11px] font-black uppercase cursor-pointer transition-colors whitespace-nowrap",
                   dateSet === todayIso
-                    ? "bg-purple-600 border-purple-500 text-white"
+                    ? "bg-blue-600 border-blue-500 text-white"
                     : isDark
                       ? "border-white/[0.1] text-zinc-300 hover:bg-white/[0.05]"
                       : "border-black/[0.1] text-zinc-700 hover:bg-black/[0.04]",
@@ -472,7 +472,7 @@ export function SubmitChallengeForm({
                 className={cn(
                   "min-h-[44px] px-3 rounded-xl border font-mono text-[11px] font-black uppercase cursor-pointer transition-colors whitespace-nowrap",
                   dateSet === yesterdayIso
-                    ? "bg-purple-600 border-purple-500 text-white"
+                    ? "bg-blue-600 border-blue-500 text-white"
                     : isDark
                       ? "border-white/[0.1] text-zinc-300 hover:bg-white/[0.05]"
                       : "border-black/[0.1] text-zinc-700 hover:bg-black/[0.04]",
@@ -544,7 +544,7 @@ export function SubmitChallengeForm({
               )}
             >
               <span className="opacity-70">Next City Name</span>
-              <span className="font-display font-black uppercase text-purple-500">
+              <span className="font-display font-black uppercase text-blue-500">
                 {provisionalChallengeName}
               </span>
             </div>
@@ -573,7 +573,7 @@ export function SubmitChallengeForm({
           <div
             className={cn(
               "rounded-xl border p-3.5 space-y-3 transition-colors",
-              proposedLvl === null ? "border-purple-500/45 bg-purple-500/[0.04]" : surfaceCls,
+              proposedLvl === null ? "border-blue-500/45 bg-blue-500/[0.04]" : surfaceCls,
             )}
           >
             <div className="flex items-center justify-between gap-2">
@@ -591,7 +591,7 @@ export function SubmitChallengeForm({
                   LVL {proposedLvl} · {proposedTier.tierName}
                 </span>
               ) : (
-                <span className="font-mono text-xs font-black uppercase text-purple-500">
+                <span className="font-mono text-xs font-black uppercase text-blue-500">
                   TAP A TIER
                 </span>
               )}
@@ -656,7 +656,7 @@ export function SubmitChallengeForm({
                   value={proposedLvl}
                   aria-label="Fine-tune level from 1 to 100"
                   onChange={(e) => onProposedLvlChange(Number(e.target.value))}
-                  className="flex-1 accent-purple-600 cursor-pointer h-6"
+                  className="flex-1 accent-blue-600 cursor-pointer h-6"
                 />
                 <button
                   type="button"
@@ -734,7 +734,7 @@ export function SubmitChallengeForm({
                         className={cn(
                           "min-h-[44px] px-3.5 rounded-lg border font-mono text-xs font-bold uppercase cursor-pointer transition-colors",
                           challengeType === t
-                            ? "bg-purple-600 border-purple-500 text-white"
+                            ? "bg-blue-600 border-blue-500 text-white"
                             : isDark
                               ? "border-white/[0.12] text-zinc-300 hover:bg-white/[0.06]"
                               : "border-black/[0.12] text-zinc-700 hover:bg-black/[0.04]",
@@ -819,7 +819,7 @@ export function SubmitChallengeForm({
             <button
               type="button"
               onClick={onCopySkoolPost}
-              className="min-h-[44px] rounded-lg border border-purple-500/40 px-3 font-mono text-xs font-black uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] rounded-lg border border-blue-500/40 px-3 font-mono text-xs font-black uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               {copiedSkool ? <Check size={13} /> : <Copy size={13} />}
               <span>{copiedSkool ? "COPIED" : "COPY DETAILS"}</span>
@@ -829,7 +829,7 @@ export function SubmitChallengeForm({
               target="_blank"
               rel="noopener noreferrer"
               onClick={onCopySkoolPost}
-              className="min-h-[44px] rounded-lg bg-purple-600 text-white px-3 font-mono text-xs font-black uppercase inline-flex items-center justify-center gap-1.5"
+              className="min-h-[44px] rounded-lg bg-blue-600 text-white px-3 font-mono text-xs font-black uppercase inline-flex items-center justify-center gap-1.5"
             >
               <span>OPEN SKOOL</span>
               <ExternalLink size={12} />

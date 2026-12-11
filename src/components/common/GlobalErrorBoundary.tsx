@@ -62,7 +62,7 @@ export class GlobalErrorBoundary extends React.Component<
             <button
               onClick={() => window.location.reload()}
               className={cn(
-                "mt-4 px-6 py-2.5 rounded-full text-sm font-semibold transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2",
+                "mt-4 px-6 py-2.5 rounded-full text-sm font-semibold transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2",
                 this.props.theme === "dark"
                   ? "theme-focus"
                   : "focus-visible:ring-offset-white",

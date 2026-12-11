@@ -59,8 +59,8 @@ export const TokenChip = React.memo(
       "flex flex-row items-center justify-between px-4 py-3 rounded-2xl border transition-colors group relative overflow-hidden w-full min-h-[64px] gap-3 text-left",
       isInteractive
         ? isDark
-          ? "bg-[#050507] border-white/[0.08] cursor-pointer hover:border-purple-500/40 hover:bg-white/[0.03] active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
-          : "bg-white border-black/[0.08] cursor-pointer hover:border-purple-500/40 hover:bg-black/[0.02] active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+          ? "bg-[#050507] border-white/[0.08] cursor-pointer hover:border-blue-500/40 hover:bg-white/[0.03] active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          : "bg-white border-black/[0.08] cursor-pointer hover:border-blue-500/40 hover:bg-black/[0.02] active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
         : countNum > 0
           ? isDark
             ? "bg-[#050507] border-white/[0.08] cursor-default"
@@ -95,7 +95,7 @@ export const TrophyStand = React.memo(
     <button
       type="button"
       onClick={onClick}
-      className="flex flex-col items-center gap-3 group cursor-pointer active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-2xl p-2"
+      className="flex flex-col items-center gap-3 group cursor-pointer active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-2xl p-2"
     >
       <div
         className={cn(
@@ -120,7 +120,7 @@ export const TrophyStand = React.memo(
         </span>
         <span
           className={cn(
-            "font-mono text-[13px] font-black tabular-nums tracking-tight mt-0.5 transition-colors group-hover:text-purple-500",
+            "font-mono text-[13px] font-black tabular-nums tracking-tight mt-0.5 transition-colors group-hover:text-blue-500",
             theme === "dark" ? "text-zinc-400" : "text-zinc-500",
           )}
         >
@@ -155,10 +155,10 @@ export const FlatCard = React.memo(
         type="button"
         onClick={onClick}
         className={cn(
-          "flex items-center gap-3.5 p-3.5 rounded-2xl border transition-colors active:scale-[0.98] group text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+          "flex items-center gap-3.5 p-3.5 rounded-2xl border transition-colors active:scale-[0.98] group text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
           isDark
-            ? "bg-[#050507] border-white/[0.08] hover:border-purple-500/40"
-            : "bg-white border-black/[0.08] hover:border-purple-500/40",
+            ? "bg-[#050507] border-white/[0.08] hover:border-blue-500/40"
+            : "bg-white border-black/[0.08] hover:border-blue-500/40",
         )}
       >
         <div
@@ -176,7 +176,7 @@ export const FlatCard = React.memo(
         <div className="flex flex-col min-w-0 flex-1">
           <span
             className={cn(
-              "font-display text-xs font-black uppercase tracking-tight line-clamp-1 group-hover:text-purple-500 transition-colors",
+              "font-display text-xs font-black uppercase tracking-tight line-clamp-1 group-hover:text-blue-500 transition-colors",
               isDark ? "text-white" : "text-zinc-900",
             )}
           >
@@ -188,7 +188,7 @@ export const FlatCard = React.memo(
             </span>
             <span
               className={cn(
-                "font-mono tabular-nums text-[10px] font-black transition-colors group-hover:text-purple-500",
+                "font-mono tabular-nums text-[10px] font-black transition-colors group-hover:text-blue-500",
                 isDark ? "text-zinc-400" : "text-zinc-500",
               )}
             >

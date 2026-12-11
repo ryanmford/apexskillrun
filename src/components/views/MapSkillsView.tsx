@@ -1226,9 +1226,9 @@ export const MapSkillsView = React.memo(
             aria-expanded={mobileFiltersOpen}
             aria-label="Toggle level filters"
             className={cn(
-              "md:hidden min-h-[44px] px-3 rounded-xl border inline-flex items-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap",
+              "md:hidden min-h-[44px] px-3 rounded-xl border inline-flex items-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
               mobileFiltersOpen || activeTierFilterCount > 0
-                ? "bg-purple-600 border-purple-500 text-white"
+                ? "bg-blue-600 border-blue-500 text-white"
                 : isDark
                   ? "bg-zinc-900/80 border-white/10 text-zinc-300"
                   : "bg-zinc-100/90 border-black/10 text-zinc-700",
@@ -1250,7 +1250,7 @@ export const MapSkillsView = React.memo(
               <button
                 type="button"
                 onClick={() => clearUrlParam("minLvl")}
-                className="min-h-[44px] inline-flex items-center gap-1.5 px-3 rounded-full bg-purple-600 text-white text-[11px] font-mono font-black uppercase tracking-wider active:scale-95 transition-transform cursor-pointer"
+                className="min-h-[44px] inline-flex items-center gap-1.5 px-3 rounded-full bg-blue-600 text-white text-[11px] font-mono font-black uppercase tracking-wider active:scale-95 transition-transform cursor-pointer"
               >
                 <Sliders size={12} />
                 <span>LVL {minLvlParam}+</span>
@@ -1261,7 +1261,7 @@ export const MapSkillsView = React.memo(
               <button
                 type="button"
                 onClick={() => clearUrlParam("setter")}
-                className="min-h-[44px] inline-flex items-center gap-1.5 px-3 rounded-full bg-purple-600 text-white text-[11px] font-black uppercase tracking-wider active:scale-95 transition-transform cursor-pointer"
+                className="min-h-[44px] inline-flex items-center gap-1.5 px-3 rounded-full bg-blue-600 text-white text-[11px] font-black uppercase tracking-wider active:scale-95 transition-transform cursor-pointer"
               >
                 <User size={12} />
                 <span>SETTER: {setterDisplayName}</span>
@@ -1275,8 +1275,8 @@ export const MapSkillsView = React.memo(
                 className={cn(
                   "min-h-[44px] inline-flex items-center gap-1.5 px-3 rounded-full border text-[11px] font-black uppercase tracking-wider active:scale-95 transition-transform cursor-pointer",
                   isDark
-                    ? "bg-zinc-900 border-purple-500/40 text-purple-300"
-                    : "bg-purple-50 border-purple-500/40 text-purple-700",
+                    ? "bg-zinc-900 border-blue-500/40 text-blue-300"
+                    : "bg-blue-50 border-blue-500/40 text-blue-700",
                 )}
               >
                 <MapPin size={12} />
@@ -1291,8 +1291,8 @@ export const MapSkillsView = React.memo(
                 className={cn(
                   "min-h-[44px] inline-flex items-center gap-1.5 px-3 rounded-full border text-[11px] font-black uppercase tracking-wider active:scale-95 transition-transform cursor-pointer",
                   isDark
-                    ? "bg-zinc-900 border-purple-500/40 text-purple-300"
-                    : "bg-purple-50 border-purple-500/40 text-purple-700",
+                    ? "bg-zinc-900 border-blue-500/40 text-blue-300"
+                    : "bg-blue-50 border-blue-500/40 text-blue-700",
                 )}
               >
                 <MapPin size={12} />
@@ -1313,19 +1313,19 @@ export const MapSkillsView = React.memo(
             type="button"
             onClick={() => setIsSearchOpen(true)}
             className={cn(
-              "w-full min-h-[44px] px-3 py-1.5 rounded-xl border flex items-center justify-between gap-2 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+              "w-full min-h-[44px] px-3 py-1.5 rounded-xl border flex items-center justify-between gap-2 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
               isDark
-                ? "bg-zinc-900/70 border-purple-500/25 text-zinc-200 hover:bg-purple-500/12 hover:border-purple-500/45"
-                : "bg-purple-50/70 border-purple-500/25 text-zinc-800 hover:bg-purple-100/70",
+                ? "bg-zinc-900/70 border-blue-500/25 text-zinc-200 hover:bg-blue-500/12 hover:border-blue-500/45"
+                : "bg-blue-50/70 border-blue-500/25 text-zinc-800 hover:bg-blue-100/70",
             )}
           >
             <span className="flex items-center gap-2 min-w-0">
-              <Radar size={13} className="text-purple-500 shrink-0" />
+              <Radar size={13} className="text-blue-500 shrink-0" />
               <span className="text-[11px] font-display font-black uppercase tracking-wider truncate">
                 PIN YOUR PLAYER · UNLOCK UPGRADE RADAR
               </span>
             </span>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-600 text-white text-[10px] font-display font-black uppercase tracking-wider shrink-0">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-600 text-white text-[10px] font-display font-black uppercase tracking-wider shrink-0">
               <Pin size={10} className="fill-current" />
               <span>FIND</span>
             </span>
@@ -1338,8 +1338,8 @@ export const MapSkillsView = React.memo(
             className={cn(
               "w-full rounded-xl border overflow-hidden",
               isDark
-                ? "bg-purple-500/10 border-purple-500/25 text-zinc-100"
-                : "bg-purple-50/90 border-purple-500/25 text-zinc-900",
+                ? "bg-blue-500/10 border-blue-500/25 text-zinc-100"
+                : "bg-blue-50/90 border-blue-500/25 text-zinc-900",
             )}
           >
             <div className="pl-3 pr-1 py-1 flex items-center justify-between gap-2">
@@ -1348,18 +1348,18 @@ export const MapSkillsView = React.memo(
                 onClick={() =>
                   navigateToEntity("player", pinnedPlayerObj as unknown as Record<string, unknown>)
                 }
-                className="flex-1 min-w-0 min-h-[44px] -my-1 flex items-center gap-1.5 text-left group outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-lg cursor-pointer"
+                className="flex-1 min-w-0 min-h-[44px] -my-1 flex items-center gap-1.5 text-left group outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg cursor-pointer"
               >
-                <Pin size={12} className="text-purple-500 fill-purple-500 shrink-0" />
-                <span className="text-[11px] font-display font-black uppercase tracking-wider truncate group-hover:text-purple-500 transition-colors">
+                <Pin size={12} className="text-blue-500 fill-blue-500 shrink-0" />
+                <span className="text-[11px] font-display font-black uppercase tracking-wider truncate group-hover:text-blue-500 transition-colors">
                   {pinnedPlayerName}
                 </span>
                 {remainingToQualify > 0 && (
-                  <span className="text-[10px] font-mono font-black tabular-nums uppercase tracking-wider text-purple-500 shrink-0">
+                  <span className="text-[10px] font-mono font-black tabular-nums uppercase tracking-wider text-blue-500 shrink-0">
                     · QUALIFY {pinnedUniqueCount}/3
                   </span>
                 )}
-                <ArrowUpRight size={12} className="opacity-45 group-hover:opacity-100 group-hover:text-purple-500 shrink-0" />
+                <ArrowUpRight size={12} className="opacity-45 group-hover:opacity-100 group-hover:text-blue-500 shrink-0" />
               </button>
               <button
                 type="button"
@@ -1371,7 +1371,7 @@ export const MapSkillsView = React.memo(
                 }
                 title={confirmUnpin ? "Tap again to unpin" : "Unpin player"}
                 className={cn(
-                  "min-h-[44px] -my-1 rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer",
+                  "min-h-[44px] -my-1 rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
                   confirmUnpin
                     ? "px-2.5 bg-rose-600 text-white text-[10px] font-display font-black uppercase tracking-wider"
                     : cn(
@@ -1393,7 +1393,7 @@ export const MapSkillsView = React.memo(
                 )}
               >
                 <div
-                  className="h-full bg-purple-500 transition-all duration-300"
+                  className="h-full bg-blue-500 transition-all duration-300"
                   style={{
                     width: `${Math.min(100, Math.max(10, (pinnedUniqueCount / 3) * 100))}%`,
                   }}
@@ -1422,11 +1422,11 @@ export const MapSkillsView = React.memo(
                     type="button"
                     onClick={() => handleSetMapFilterMode(opt.id)}
                     className={cn(
-                      "min-h-[44px] py-1.5 px-2.5 rounded-full border text-[11px] font-black uppercase tracking-wider flex items-center justify-center gap-1 transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer whitespace-nowrap",
+                      "min-h-[44px] py-1.5 px-2.5 rounded-full border text-[11px] font-black uppercase tracking-wider flex items-center justify-center gap-1 transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap",
                       active
                         ? opt.id === "sent"
                           ? "bg-emerald-600 border-emerald-500 text-white shadow-[0_0_12px_rgba(16,185,129,0.35)]"
-                          : "bg-purple-600 border-purple-500 text-white shadow-[0_0_12px_rgba(168,85,247,0.35)]"
+                          : "bg-blue-600 border-blue-500 text-white shadow-[0_0_12px_rgba(59,130,246,0.35)]"
                         : isDark
                           ? "bg-zinc-900/70 border-white/10 text-zinc-400 hover:text-white"
                           : "bg-zinc-100/80 border-black/10 text-zinc-600 hover:text-black",
@@ -1444,16 +1444,16 @@ export const MapSkillsView = React.memo(
                 type="button"
                 onClick={handleFocusBestUpgrade}
                 className={cn(
-                  "w-full min-h-[44px] px-3 py-1.5 rounded-xl border flex items-center justify-between gap-2 text-left transition-all active:scale-[0.99] outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer",
+                  "w-full min-h-[44px] px-3 py-1.5 rounded-xl border flex items-center justify-between gap-2 text-left transition-all active:scale-[0.99] outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
                   isDark
-                    ? "bg-purple-500/12 border-purple-500/35 text-purple-200 hover:bg-purple-500/20"
-                    : "bg-purple-50 border-purple-500/30 text-purple-900 hover:bg-purple-100/80",
+                    ? "bg-blue-500/12 border-blue-500/35 text-blue-200 hover:bg-blue-500/20"
+                    : "bg-blue-50 border-blue-500/30 text-blue-900 hover:bg-blue-100/80",
                 )}
               >
                 <div className="flex items-center gap-2 min-w-0">
-                  <Sparkles size={13} className="text-purple-500 shrink-0" />
+                  <Sparkles size={13} className="text-blue-500 shrink-0" />
                   <div className="min-w-0">
-                    <div className="text-[10px] font-mono font-black uppercase tracking-widest text-purple-500 leading-none">
+                    <div className="text-[10px] font-mono font-black uppercase tracking-widest text-blue-500 leading-none">
                       {userLocation && typeof bestNextUpgrade.distanceKm === "number"
                         ? `BEST NEXT UPGRADE · ${bestNextUpgrade.distanceKm.toFixed(2)} KM`
                         : "BEST NEXT UPGRADE"}
@@ -1489,7 +1489,7 @@ export const MapSkillsView = React.memo(
             <button
               type="button"
               onClick={() => mapRef.current?.fitToChallenges?.()}
-              className="min-h-[36px] px-2.5 rounded-xl border border-purple-500/35 bg-purple-500/12 text-purple-500 text-[10px] font-mono font-black uppercase tracking-wider tabular-nums hover:bg-purple-500/20 transition-colors cursor-pointer whitespace-nowrap"
+              className="min-h-[36px] px-2.5 rounded-xl border border-blue-500/35 bg-blue-500/12 text-blue-500 text-[10px] font-mono font-black uppercase tracking-wider tabular-nums hover:bg-blue-500/20 transition-colors cursor-pointer whitespace-nowrap"
             >
               0 IN VIEW · FIT {searchedData.length}
             </button>
@@ -1537,7 +1537,7 @@ export const MapSkillsView = React.memo(
               className={cn(
                 "min-h-[36px] flex items-center gap-1 px-2.5 rounded-xl border text-[10px] font-display font-black uppercase tracking-wider transition-all active:scale-95 outline-none cursor-pointer whitespace-nowrap",
                 userLocation && sortMode === "nearest"
-                  ? "bg-purple-600 border-purple-400 text-white shadow-[0_0_12px_rgba(168,85,247,0.4)]"
+                  ? "bg-blue-600 border-blue-400 text-white shadow-[0_0_12px_rgba(59,130,246,0.4)]"
                   : isDark
                     ? "bg-zinc-900/80 border-white/10 text-zinc-200 hover:text-white"
                     : "bg-white/90 border-black/10 text-zinc-800 hover:text-black"
@@ -1574,8 +1574,8 @@ export const MapSkillsView = React.memo(
               className={cn(
                 "min-h-[36px] flex items-center gap-1 px-2.5 rounded-xl border text-[10px] font-display font-black uppercase tracking-wider transition-all active:scale-95 outline-none cursor-pointer whitespace-nowrap",
                 isDark
-                  ? "bg-purple-500/15 border-purple-500/35 text-purple-200 hover:bg-purple-500/25"
-                  : "bg-purple-50 border-purple-500/35 text-purple-700 hover:bg-purple-100"
+                  ? "bg-blue-500/15 border-blue-500/35 text-blue-200 hover:bg-blue-500/25"
+                  : "bg-blue-50 border-blue-500/35 text-blue-700 hover:bg-blue-100"
               )}
             >
               <Plus size={11} strokeWidth={2.8} />
@@ -1630,7 +1630,7 @@ export const MapSkillsView = React.memo(
                 <button
                   type="button"
                   onClick={clearAllFilters}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-black uppercase tracking-wider transition-all active:scale-95 cursor-pointer"
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-black uppercase tracking-wider transition-all active:scale-95 cursor-pointer"
                 >
                   RESET FILTERS
                 </button>
@@ -1651,13 +1651,13 @@ export const MapSkillsView = React.memo(
                 className={cn(
                   "w-12 h-12 rounded-full flex items-center justify-center mb-3",
                   isDark
-                    ? "bg-purple-500/15 text-purple-400 border border-purple-500/30"
-                    : "bg-purple-50 text-purple-600 border border-purple-200"
+                    ? "bg-blue-500/15 text-blue-400 border border-blue-500/30"
+                    : "bg-blue-50 text-blue-600 border border-blue-200"
                 )}
               >
                 <Compass size={22} strokeWidth={2} />
               </div>
-              <span className="text-[10px] font-black uppercase tracking-[0.2em] text-purple-500 mb-1">
+              <span className="text-[10px] font-black uppercase tracking-[0.2em] text-blue-500 mb-1">
                 NO CHALLENGES IN THIS AREA
               </span>
               <h4
@@ -1681,7 +1681,7 @@ export const MapSkillsView = React.memo(
                 <button
                   type="button"
                   onClick={handleJumpToNearest}
-                  className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-black uppercase tracking-wider transition-all active:scale-95 shadow-[0_4px_14px_rgba(168,85,247,0.4)] cursor-pointer"
+                  className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-black uppercase tracking-wider transition-all active:scale-95 shadow-[0_4px_14px_rgba(59,130,246,0.4)] cursor-pointer"
                 >
                   SHOW NEAREST CHALLENGE
                 </button>
@@ -1821,7 +1821,7 @@ export const MapSkillsView = React.memo(
   }
 
   return (
-    <div ref={containerRef} className="relative flex-1 w-full overflow-hidden bg-slate-100 dark:bg-zinc-900">
+    <div ref={containerRef} className="relative flex-1 w-full overflow-hidden bg-[#FAFAFA] dark:bg-[#030303]">
       {/* Map Layer */}
       <div className="absolute inset-0 z-0">
         <React.Suspense
@@ -1924,7 +1924,7 @@ export const MapSkillsView = React.memo(
                   <button
                     type="button"
                     onClick={() => handleItemClick(selectedPinChallenge)}
-                    className="flex-1 min-w-0 text-left outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-lg cursor-pointer"
+                    className="flex-1 min-w-0 text-left outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg cursor-pointer"
                   >
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span className="shrink-0 leading-none">
@@ -1971,7 +1971,7 @@ export const MapSkillsView = React.memo(
                     className={cn(
                       "min-h-[44px] px-3 rounded-xl border inline-flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap",
                       pinPreviewIsQueued
-                        ? "bg-purple-500/15 border-purple-500/40 text-purple-400"
+                        ? "bg-blue-500/15 border-blue-500/40 text-blue-400"
                         : isDarkTheme
                           ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
                           : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200/80",
@@ -2009,7 +2009,7 @@ export const MapSkillsView = React.memo(
                   <button
                     type="button"
                     onClick={() => handleItemClick(selectedPinChallenge)}
-                    className="flex-1 min-h-[44px] px-3 rounded-xl bg-purple-600 hover:bg-purple-500 text-white inline-flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap"
+                    className="flex-1 min-h-[44px] px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white inline-flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <span>Open</span>
                     <ArrowRight size={13} strokeWidth={2.6} />
@@ -2034,13 +2034,13 @@ export const MapSkillsView = React.memo(
                   onClick={() => setSnap(DEFAULT_MAP_SHEET_SNAP)}
                   aria-label="Show challenge list"
                   className={cn(
-                    "pointer-events-auto min-h-[44px] px-4 rounded-full border shadow-xl inline-flex items-center gap-2 text-[11px] font-display font-black uppercase tracking-wider transition-transform active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer",
+                    "pointer-events-auto min-h-[44px] px-4 rounded-full border shadow-xl inline-flex items-center gap-2 text-[11px] font-display font-black uppercase tracking-wider transition-transform active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
                     isDarkTheme
                       ? "bg-zinc-950/95 border-white/15 text-zinc-100"
                       : "bg-white/95 border-black/12 text-zinc-900",
                   )}
                 >
-                  <List size={14} className="text-purple-500 shrink-0" />
+                  <List size={14} className="text-blue-500 shrink-0" />
                   <span>Challenges ({visibleData.length})</span>
                 </button>
               </div>

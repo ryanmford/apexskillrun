@@ -132,7 +132,7 @@ const ChallengeVideoStage = React.memo(
         type="button"
         onClick={onPlay}
         aria-label={ariaLabel}
-        className="group/vid relative w-full aspect-video rounded-xl overflow-hidden bg-zinc-950 border border-white/[0.08] flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+        className="group/vid relative w-full aspect-video rounded-xl overflow-hidden bg-zinc-950 border border-white/[0.08] flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
       >
         {posterUrl && !imgFailed ? (
           <img
@@ -146,7 +146,7 @@ const ChallengeVideoStage = React.memo(
         ) : (
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(168,85,247,0.22),rgba(9,9,11,0.96))]"
+            className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(59,130,246,0.22),rgba(9,9,11,0.96))]"
           />
         )}
         <div
@@ -155,7 +155,7 @@ const ChallengeVideoStage = React.memo(
         />
         <span
           aria-hidden="true"
-          className="relative z-10 w-14 h-14 rounded-full bg-black/70 group-hover/vid:bg-purple-600 border border-white/25 flex items-center justify-center text-white shadow-2xl transition-all duration-150 group-hover/vid:scale-105 group-active/vid:scale-95"
+          className="relative z-10 w-14 h-14 rounded-full bg-black/70 group-hover/vid:bg-blue-600 border border-white/25 flex items-center justify-center text-white shadow-2xl transition-all duration-150 group-hover/vid:scale-105 group-active/vid:scale-95"
         >
           <Play size={22} className="fill-current ml-0.5" />
         </span>
@@ -995,7 +995,7 @@ export const SkillDetails = React.memo(
                   ? "text-emerald-500"
                   : telemetry.calibrationDelta > 5
                     ? "text-amber-500"
-                    : "text-purple-500",
+                    : "text-blue-500",
               )}
             >
               {deltaStr}
@@ -1025,7 +1025,7 @@ export const SkillDetails = React.memo(
                 title={`Copy GPS coordinates (${destinationParam})`}
                 aria-label="Copy GPS coordinates"
                 className={cn(
-                  "relative py-1.5 px-2.5 rounded-lg border inline-flex items-center gap-1.5 text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 after:content-[''] after:absolute after:-inset-y-2 after:-inset-x-1.5",
+                  "relative py-1.5 px-2.5 rounded-lg border inline-flex items-center gap-1.5 text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 after:content-[''] after:absolute after:-inset-y-2 after:-inset-x-1.5",
                   coordsCopied
                     ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-500"
                     : isDark
@@ -1072,7 +1072,7 @@ export const SkillDetails = React.memo(
           <div
             className={cn(
               "absolute -bottom-9 right-0 px-2.5 py-1 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-xl pointer-events-none whitespace-nowrap z-50",
-              isQueueCapToastVisible ? "bg-amber-600" : "bg-purple-600",
+              isQueueCapToastVisible ? "bg-amber-600" : "bg-blue-600",
             )}
           >
             {isQueueCapToastVisible
@@ -1099,9 +1099,9 @@ export const SkillDetails = React.memo(
               : "Bookmark into today's session queue"
           }
           className={cn(
-            "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+            "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
             isQueuedInSession
-              ? "text-purple-500 bg-purple-500/12"
+              ? "text-blue-500 bg-blue-500/12"
               : isDark
                 ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
                 : "text-zinc-500 hover:text-zinc-950 hover:bg-black/[0.05]",
@@ -1121,7 +1121,7 @@ export const SkillDetails = React.memo(
             title="Export 9:16 Challenge Story Card PNG"
             aria-label="Export 9:16 Challenge Story Card PNG"
             className={cn(
-              "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 disabled:opacity-60",
+              "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-60",
               storyStatus === "done"
                 ? "text-emerald-500"
                 : isDark
@@ -1130,7 +1130,7 @@ export const SkillDetails = React.memo(
             )}
           >
             {storyStatus === "busy" ? (
-              <Loader2 size={18} className="animate-spin text-purple-500" />
+              <Loader2 size={18} className="animate-spin text-blue-500" />
             ) : storyStatus === "done" ? (
               <Check size={18} strokeWidth={2.5} />
             ) : (
@@ -1170,7 +1170,7 @@ export const SkillDetails = React.memo(
                 title="View spot on Challenge Map"
                 aria-label={`View ${cName} on Challenge Map`}
                 className={cn(
-                  "relative group inline-flex items-center gap-1.5 py-1 text-left text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-md min-w-0 after:content-[''] after:absolute after:-inset-y-2.5 after:-inset-x-1.5",
+                  "relative group inline-flex items-center gap-1.5 py-1 text-left text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-md min-w-0 after:content-[''] after:absolute after:-inset-y-2.5 after:-inset-x-1.5",
                   isDark
                     ? "text-zinc-400 hover:text-white"
                     : "text-zinc-500 hover:text-zinc-950",
@@ -1178,7 +1178,7 @@ export const SkillDetails = React.memo(
               >
                 <MapPin
                   size={12}
-                  className="shrink-0 opacity-80 group-hover:text-purple-500 transition-colors"
+                  className="shrink-0 opacity-80 group-hover:text-blue-500 transition-colors"
                 />
                 <span className="truncate group-hover:underline underline-offset-4">
                   {formatLocation(meta)}
@@ -1188,7 +1188,7 @@ export const SkillDetails = React.memo(
                     <span aria-hidden="true" className="opacity-40 shrink-0">
                       ·
                     </span>
-                    <span className="font-mono tabular-nums text-purple-500 shrink-0">
+                    <span className="font-mono tabular-nums text-blue-500 shrink-0">
                       {distanceFromUserKm.toFixed(2)} KM
                     </span>
                   </>
@@ -1242,7 +1242,7 @@ export const SkillDetails = React.memo(
                 <button
                   type="button"
                   onClick={handleOpenSubmit}
-                  className="min-h-[44px] px-3 rounded-xl bg-purple-600 hover:bg-purple-500 text-white flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap"
+                  className="min-h-[44px] px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap"
                 >
                   <Plus size={14} strokeWidth={2.8} className="shrink-0" />
                   <span>SUBMIT</span>
@@ -1258,7 +1258,7 @@ export const SkillDetails = React.memo(
                       openVideo(rulesUrl, `${cName} · DEMO`);
                     }}
                     className={cn(
-                      "min-h-[44px] px-3 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap",
+                      "min-h-[44px] px-3 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
                       isDark
                         ? "bg-zinc-900 border-white/10 text-zinc-100 hover:bg-zinc-800"
                         : "bg-zinc-100 border-black/10 text-zinc-900 hover:bg-zinc-200/80",
@@ -1275,7 +1275,7 @@ export const SkillDetails = React.memo(
                     target="_blank"
                     rel="noopener noreferrer"
                     className={cn(
-                      "min-h-[44px] px-3 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap",
+                      "min-h-[44px] px-3 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
                       isDark
                         ? "bg-zinc-900 border-white/10 text-zinc-100 hover:bg-zinc-800"
                         : "bg-zinc-100 border-black/10 text-zinc-900 hover:bg-zinc-200/80",
@@ -1359,8 +1359,8 @@ export const SkillDetails = React.memo(
                   : "bg-emerald-500/8 border-emerald-500/20 text-emerald-700"
                 : pinnedStatus.delta > 0
                   ? isDark
-                    ? "bg-purple-500/10 border-purple-500/25 text-purple-200"
-                    : "bg-purple-500/8 border-purple-500/20 text-purple-800"
+                    ? "bg-blue-500/10 border-blue-500/25 text-blue-200"
+                    : "bg-blue-500/8 border-blue-500/20 text-blue-800"
                   : isDark
                     ? "bg-white/[0.02] border-white/[0.06] text-zinc-400"
                     : "bg-black/[0.02] border-black/[0.06] text-zinc-600",
@@ -1374,7 +1374,7 @@ export const SkillDetails = React.memo(
                   : `Unsent by ${pinnedStatus.playerName}`}
             </span>
             {pinnedStatus.delta > 0 && (
-              <span className="font-mono font-black tabular-nums text-purple-500 shrink-0">
+              <span className="font-mono font-black tabular-nums text-blue-500 shrink-0">
                 +{pinnedStatus.delta.toFixed(2)}
               </span>
             )}
@@ -1384,10 +1384,10 @@ export const SkillDetails = React.memo(
         {/* Single sticky tab bar paired with inline division toggle on SENDS */}
         <div
           className={cn(
-            "sticky top-0 z-40 px-4 py-2 border-b flex items-center gap-2 transition-colors",
+            "sticky -top-px z-40 px-4 py-2 border-b flex items-center gap-2 transition-colors",
             isDark
-              ? "bg-[#030303]/95 border-white/[0.08]"
-              : "bg-white/95 border-black/[0.08]",
+              ? "bg-[#030303] border-white/[0.08]"
+              : "bg-white border-black/[0.08]",
           )}
         >
           <InspectorSegmentedControl
@@ -1454,7 +1454,7 @@ export const SkillDetails = React.memo(
                         <button
                           type="button"
                           onClick={() => setNotesExpanded((prev) => !prev)}
-                          className="relative py-1 inline-flex items-center gap-0.5 text-[10px] font-mono font-black uppercase tracking-wider text-purple-500 hover:opacity-80 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-md after:content-[''] after:absolute after:-inset-y-2.5 after:-inset-x-1.5"
+                          className="relative py-1 inline-flex items-center gap-0.5 text-[10px] font-mono font-black uppercase tracking-wider text-blue-500 hover:opacity-80 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-md after:content-[''] after:absolute after:-inset-y-2.5 after:-inset-x-1.5"
                         >
                           <span>{notesExpanded ? "LESS" : "FULL RULES"}</span>
                           {notesExpanded ? (
@@ -1611,7 +1611,7 @@ export const SkillDetails = React.memo(
               <ASRWeeklyActivityChart
                 sends={allSkillRuns}
                 type="send"
-                themeColor="purple"
+                themeColor="blue"
                 hideWhenEmpty={true}
               />
 
@@ -1661,18 +1661,25 @@ export const SkillDetails = React.memo(
                 href={buildSisterAppUrl(CONFIG.LINKS.APW, {
                   path: buildApwEntityPath("challenge", cSlug, { name: cName }),
                   theme,
+                  forwardUtms: false,
                 })}
                 target="_blank"
                 rel="noopener noreferrer"
                 className={cn(
-                  "min-h-[44px] px-3.5 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-display font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                  "min-h-[44px] px-3.5 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-display font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                   isDark
-                    ? "bg-zinc-950/70 border-white/[0.08] text-zinc-200 hover:border-emerald-500/35 hover:text-white"
-                    : "bg-zinc-50/80 border-black/[0.08] text-zinc-800 hover:border-emerald-500/40 hover:text-zinc-950",
+                    ? "bg-zinc-950/70 border-white/[0.08] text-zinc-200 hover:border-white/30 hover:text-white"
+                    : "bg-zinc-50/80 border-black/[0.08] text-zinc-800 hover:border-zinc-900/30 hover:text-zinc-950",
                 )}
               >
                 <span className="inline-flex items-center gap-2 truncate">
-                  <Globe size={14} className="text-emerald-500 shrink-0" />
+                  <Globe
+                    size={14}
+                    className={cn(
+                      "shrink-0",
+                      isDark ? "text-zinc-300" : "text-zinc-700",
+                    )}
+                  />
                   <span className="truncate">
                     EXPLORE SPOT ON APEX PARKOUR WORLD
                   </span>

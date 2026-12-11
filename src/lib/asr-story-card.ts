@@ -430,8 +430,16 @@ export async function renderPlayerStoryCardBlob(
 
   const summary = buildPlayerStoryCardSummary(payload);
   const isSetter = payload.focus === "setter" && (payload.sets || 0) > 0;
+  const setterBrandPalette: TierCardPalette = {
+    id: "brand",
+    label: "SETTER",
+    accent: "#60a5fa",
+    border: "#2563eb",
+    bg: "#0c1e3d",
+    glowRgba: "rgba(59, 130, 246, 0.16)",
+  };
   const ratingPalette = isSetter
-    ? TIER_PALETTES.apex
+    ? setterBrandPalette
     : getStoryTierPalette(payload.rating > 0 ? payload.rating : 80);
 
   const { cardY, cardH, padX, innerW } = drawCardShell(
@@ -441,9 +449,9 @@ export async function renderPlayerStoryCardBlob(
     ratingPalette.glowRgba,
     summary.kicker,
     summary.badge,
-    "#d8b4fe",
-    "#190d29",
-    "#7e22ce",
+    "#93c5fd",
+    "#0c1e3d",
+    "#1d4ed8",
   );
 
   // Identity block
@@ -513,7 +521,7 @@ export async function renderPlayerStoryCardBlob(
   ctx.fillText(summary.heroSecondaryLabel, rightX + 32, heroY + 54);
 
   ctx.font = '700 76px "JetBrains Mono", ui-monospace, monospace';
-  ctx.fillStyle = summary.heroSecondaryValue === "UR" ? "#71717a" : "#c084fc";
+  ctx.fillStyle = summary.heroSecondaryValue === "UR" ? "#71717a" : "#60a5fa";
   ctx.fillText(
     truncateCanvasText(ctx, summary.heroSecondaryValue, rightW - 64),
     rightX + 32,
@@ -679,7 +687,7 @@ export async function renderPlayerStoryCardBlob(
     cardY,
     cardH,
     summary.canonicalUrl,
-    "#a855f7",
+    "#3b82f6",
   );
 
   return new Promise<Blob | null>((resolve) => {
@@ -1011,15 +1019,15 @@ export async function renderCompareStoryCardBlob(
     ctx,
     W,
     H,
-    "rgba(168, 85, 247, 0.16)",
+    "rgba(59, 130, 246, 0.16)",
     `HEAD-TO-HEAD · ${divisionLabel}`,
     "MATCHUP",
-    "#d8b4fe",
-    "#190d29",
-    "#7e22ce",
+    "#93c5fd",
+    "#0c1e3d",
+    "#1d4ed8",
   );
 
-  // Dual Player Header Cards (Purple Subject vs Emerald Rival)
+  // Dual Player Header Cards (Electric Blue Subject vs Emerald Rival)
   const colGap = 24;
   const colW = (innerW - colGap) / 2;
   const headY = cardY + 190;
@@ -1058,9 +1066,9 @@ export async function renderCompareStoryCardBlob(
   drawPlayerCol(
     payload.playerA,
     padX,
-    "#c084fc",
-    "#190d29",
-    "#7e22ce",
+    "#60a5fa",
+    "#0c1e3d",
+    "#1d4ed8",
     "SUBJECT",
   );
   drawPlayerCol(
@@ -1099,7 +1107,7 @@ export async function renderCompareStoryCardBlob(
     calloutText = `${payload.playerB.name.toUpperCase()} LEADS BY +${gap.toFixed(2)} RATING`;
   }
   ctx.font = '700 21px "JetBrains Mono", ui-monospace, monospace';
-  ctx.fillStyle = gap <= 0 ? "#c084fc" : "#34d399";
+  ctx.fillStyle = gap <= 0 ? "#60a5fa" : "#34d399";
   const cTxt = truncateCanvasText(ctx, calloutText, innerW - 64);
   const cTxtW = ctx.measureText(cTxt).width;
   ctx.fillText(cTxt, padX + (innerW - cTxtW) / 2, calloutY + 54);
@@ -1167,7 +1175,7 @@ export async function renderCompareStoryCardBlob(
     const wB = m.b > 0 ? Math.max(10, Math.round((m.b / maxVal) * halfTrackW)) : 0;
 
     ctx.font = '700 23px "JetBrains Mono", ui-monospace, monospace';
-    ctx.fillStyle = aWins ? "#c084fc" : "#a1a1aa";
+    ctx.fillStyle = aWins ? "#60a5fa" : "#a1a1aa";
     ctx.fillText(m.fmtA, barLeftX, ry);
 
     ctx.font = '700 17px "Space Grotesk", system-ui, sans-serif';
@@ -1186,7 +1194,7 @@ export async function renderCompareStoryCardBlob(
     ctx.fill();
     if (wA > 0) {
       drawRoundedRect(ctx, barLeftX + halfTrackW - wA, trackY, wA, 11, 5.5);
-      ctx.fillStyle = aWins ? "#a855f7" : "#52525b";
+      ctx.fillStyle = aWins ? "#3b82f6" : "#52525b";
       ctx.fill();
     }
 
@@ -1261,7 +1269,7 @@ export async function renderCompareStoryCardBlob(
   }
 
   const canonicalUrl = `apexskillrun.com/players/${payload.playerA.slug}?compare=${payload.playerB.slug}`;
-  drawCardFooter(ctx, padX, innerW, cardY, cardH, canonicalUrl, "#a855f7");
+  drawCardFooter(ctx, padX, innerW, cardY, cardH, canonicalUrl, "#3b82f6");
 
   return new Promise<Blob | null>((resolve) => {
     canvas.toBlob((blob) => resolve(blob), "image/png");

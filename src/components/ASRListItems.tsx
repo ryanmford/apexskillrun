@@ -150,8 +150,8 @@ export const ASRListItem = React.memo(
             : "cursor-default",
           isHighlighted &&
             (isDark
-              ? "bg-purple-500/[0.12] ring-1 ring-inset ring-purple-500/40"
-              : "bg-purple-50 ring-1 ring-inset ring-purple-500/35"),
+              ? "bg-blue-500/[0.12] ring-1 ring-inset ring-blue-500/40"
+              : "bg-blue-50 ring-1 ring-inset ring-blue-500/35"),
           shouldFade ? "opacity-40 grayscale" : "opacity-100",
         )}
       >
@@ -160,7 +160,7 @@ export const ASRListItem = React.memo(
             type="button"
             onClick={onClick}
             aria-label={accessibleTitle}
-            className="absolute inset-0 z-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500"
+            className="absolute inset-0 z-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
           />
         )}
 
@@ -188,10 +188,10 @@ export const ASRListItem = React.memo(
                   aria-label={`Open ${accessibleTitle} directions`}
                   onClick={(e) => e.stopPropagation()}
                   className={cn(
-                    "pointer-events-auto w-11 h-11 -m-2 rounded-xl flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    "pointer-events-auto w-11 h-11 -m-2 rounded-xl flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                     isDark
-                      ? "text-zinc-400 hover:text-purple-400 hover:bg-white/10"
-                      : "text-zinc-500 hover:text-purple-600 hover:bg-black/5",
+                      ? "text-zinc-400 hover:text-blue-400 hover:bg-white/10"
+                      : "text-zinc-500 hover:text-blue-600 hover:bg-black/5",
                   )}
                   title="Open in Google Maps"
                 >
@@ -319,10 +319,10 @@ export const ASRListItem = React.memo(
                   aria-label={`Watch video for ${accessibleTitle}`}
                   title="Watch Video"
                   className={cn(
-                    "pointer-events-auto w-11 h-11 rounded-xl transition-colors active:scale-95 flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                    "pointer-events-auto w-11 h-11 rounded-xl transition-colors active:scale-95 flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                     isDark
-                      ? "text-zinc-400 hover:text-purple-400 hover:bg-white/[0.08]"
-                      : "text-zinc-500 hover:text-purple-600 hover:bg-black/[0.05]",
+                      ? "text-zinc-400 hover:text-blue-400 hover:bg-white/[0.08]"
+                      : "text-zinc-500 hover:text-blue-600 hover:bg-black/[0.05]",
                   )}
                 >
                   <Play className="w-4 h-4 fill-current" strokeWidth={2.25} />
@@ -352,12 +352,12 @@ export const ASRListItem = React.memo(
                     : "Add to Session Queue"
                 }
                 className={cn(
-                  "pointer-events-auto w-11 h-11 rounded-xl transition-colors active:scale-95 flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                  "pointer-events-auto w-11 h-11 rounded-xl transition-colors active:scale-95 flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                   isQueued
-                    ? "text-purple-500 bg-purple-500/15"
+                    ? "text-blue-500 bg-blue-500/15"
                     : isDark
-                      ? "text-zinc-400 hover:text-purple-400 hover:bg-white/[0.08]"
-                      : "text-zinc-500 hover:text-purple-600 hover:bg-black/[0.05]",
+                      ? "text-zinc-400 hover:text-blue-400 hover:bg-white/[0.08]"
+                      : "text-zinc-500 hover:text-blue-600 hover:bg-black/[0.05]",
                 )}
               >
                 <Bookmark

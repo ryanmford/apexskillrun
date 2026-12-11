@@ -558,7 +558,7 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
                           type="button"
                           onClick={c.onHeaderClick}
                           className={cn(
-                            "flex items-center justify-end text-right shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded px-1 -mx-1 py-0.5 active:scale-95",
+                            "flex items-center justify-end text-right shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded px-1 -mx-1 py-0.5 active:scale-95",
                             colWidthCls,
                             c.isActiveSort
                               ? isDark

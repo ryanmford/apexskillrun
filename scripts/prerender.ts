@@ -317,7 +317,7 @@ async function main() {
     },
     {
       routePath: "/rankings",
-      aliasPaths: ["/stats"],
+      aliasPaths: ["/stats", "/players", "/setters", "/teams", "/gyms", "/regions"],
       ogFileName: "rankings.png",
       title: "GLOBAL RANKINGS — APEX SKILL RUN",
       description: `PLAYERS: ${totalPlayers} | CHALLENGES: ${totalChallenges} | SENDS: ${totalSends}`,

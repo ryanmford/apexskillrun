@@ -69,7 +69,7 @@ export const ASREmptyState = ({
         <button
           type="button"
           onClick={onAction}
-          className="mt-4 min-h-[40px] px-4 py-2 rounded-full bg-purple-600 hover:bg-purple-500 text-white text-[10px] font-black uppercase tracking-widest transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+          className="mt-4 min-h-[40px] px-4 py-2 rounded-full bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-black uppercase tracking-widest transition-colors active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
         >
           {actionLabel}
         </button>
