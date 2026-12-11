@@ -33,6 +33,7 @@ export const HomePinPromptCard = React.memo(
     const openSubmitModal = useAppStore((s) => s.openSubmitModal);
     const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
     const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
+    const kpiStats = useDataStore((s) => s.kpiStats);
     const isLoading = useDataStore((s) => s.isLoading);
 
     const [dismissed, setDismissed] = useState<boolean>(readInitialDismissed);
@@ -94,6 +95,9 @@ export const HomePinPromptCard = React.memo(
     };
 
     const topPlayer = allPlayers[0] || null;
+    const totalPlayersCount = Number(
+      kpiStats?.players || kpiStats?.totalAthletes || allPlayers.length || 0,
+    );
 
     const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
       if (e.key === "Enter" && matchedPlayers.length > 0) {
@@ -155,6 +159,10 @@ export const HomePinPromptCard = React.memo(
                 </button>
               );
             })
+          ) : isLoading ? (
+            <div className="px-3 py-2.5 text-xs opacity-65">
+              Searching player directory...
+            </div>
           ) : (
             <div className="px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="opacity-65">
@@ -305,7 +313,11 @@ export const HomePinPromptCard = React.memo(
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={handleInputKeyDown}
-                placeholder="search your player name to pin..."
+                placeholder={
+                  totalPlayersCount > 0
+                    ? `search ${totalPlayersCount.toLocaleString()} players to pin...`
+                    : "search your player name to pin..."
+                }
                 aria-label="Search your player name to pin"
                 autoComplete="off"
                 autoCorrect="off"

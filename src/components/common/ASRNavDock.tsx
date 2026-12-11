@@ -285,11 +285,9 @@ export const ASRNavDock = React.memo(
                       "relative flex items-center justify-center z-10 w-full h-full pointer-events-none transition-colors duration-150",
                       isActive
                         ? "text-purple-500"
-                        : item.id === "submit"
-                          ? "text-purple-500"
-                          : theme === "dark"
-                            ? "text-zinc-400"
-                            : "text-zinc-500",
+                        : theme === "dark"
+                          ? "text-zinc-400"
+                          : "text-zinc-500",
                     )}
                   >
                     <Icon

@@ -388,7 +388,7 @@ export const ASRWallOfFame = React.memo(
           )}
         >
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-            <div className="overflow-x-auto no-scrollbar max-w-full">
+            <div className="overflow-x-auto overflow-y-hidden overscroll-x-contain no-scrollbar max-w-full">
               <InspectorSegmentedControl
                 options={HOF_CATEGORY_OPTIONS}
                 value={hofCat}

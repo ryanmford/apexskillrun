@@ -36,7 +36,7 @@ export const ProfileHeader = React.memo(
     return (
       <div
         className={cn(
-          "px-4 py-4 flex flex-col gap-3.5 relative overflow-hidden transition-colors border-b",
+          "px-4 py-4 flex flex-col gap-3.5 relative overflow-x-clip transition-colors border-b",
           isDark
             ? "bg-[#030303] border-white/[0.08]"
             : "bg-white border-black/[0.08]",

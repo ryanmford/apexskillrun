@@ -39,8 +39,8 @@
       "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
-      "name": "Global Rankings",
-      "short_name": "Rankings",
+      "name": "Global Stats",
+      "short_name": "Stats",
       "description": "View global parkour player, setter, and team rankings",
       "url": "/rankings",
       "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]

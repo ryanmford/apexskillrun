@@ -617,14 +617,35 @@ export const HomeSpotlights = React.memo(
                       )}
                     >
                       <span className="uppercase opacity-70">Featured send:</span>
-                      <span
+                      <button
+                        type="button"
+                        onMouseEnter={() =>
+                          prefetchChallengeDetail(
+                            topPlayer._bestSend!.challengeName,
+                          )
+                        }
+                        onMouseLeave={() =>
+                          cancelPrefetchChallengeDetail(
+                            topPlayer._bestSend!.challengeName,
+                          )
+                        }
+                        onFocus={() =>
+                          prefetchChallengeDetail(
+                            topPlayer._bestSend!.challengeName,
+                          )
+                        }
+                        onClick={() =>
+                          navigateToEntity("challenge", {
+                            name: topPlayer._bestSend!.challengeName,
+                          })
+                        }
                         className={cn(
-                          "font-bold uppercase",
+                          "relative font-bold uppercase hover:text-purple-500 hover:underline underline-offset-4 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded after:content-[''] after:absolute after:-inset-y-2.5 after:-inset-x-1",
                           isDark ? "text-zinc-200" : "text-zinc-800",
                         )}
                       >
                         {topPlayer._bestSend.challengeName}
-                      </span>
+                      </button>
                       {topPlayer._bestSend.lvl > 0 && (
                         <>
                           <span aria-hidden="true">·</span>

@@ -424,7 +424,7 @@ export const ASRVideoModal = () => {
     >
       <div
         ref={backdropRef}
-        className="absolute inset-0 bg-black/90 sm:backdrop-blur-md asr-backdrop-in"
+        className="absolute inset-0 bg-black/90 sm:backdrop-blur-md touch-none asr-backdrop-in"
         onClick={handleClose}
         aria-hidden="true"
       />

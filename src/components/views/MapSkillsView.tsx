@@ -951,8 +951,11 @@ export const MapSkillsView = React.memo(
       const activeSkills = searchedData.filter((c: SkillData) => c && !c.isDivider);
       if (activeSkills.length === 1) {
         lastAutoOpenedQueryRef.current = textQuery;
-        setSnap(0.52);
+        setSnap(DEFAULT_MAP_SHEET_SNAP);
         setActiveSkillId(activeSkills[0].name || null);
+        if (isMobile) {
+          setSelectedPinChallenge(activeSkills[0]);
+        }
       } else if (lastAutoOpenedQueryRef.current) {
         lastAutoOpenedQueryRef.current = "";
         setActiveSkillId(null);
@@ -961,7 +964,7 @@ export const MapSkillsView = React.memo(
       lastAutoOpenedQueryRef.current = "";
       setActiveSkillId(null);
     }
-  }, [isActive, textQuery, searchedData, setActiveSkillId, setSnap]);
+  }, [isActive, isMobile, textQuery, searchedData, setActiveSkillId, setSnap]);
 
   React.useEffect(() => {
     if (!isActive) {
@@ -1040,11 +1043,14 @@ export const MapSkillsView = React.memo(
       clearAllFilters();
     }
     setActiveSkillId(nearestOverallSkill.name || null);
-    setSnap(0.52);
+    setSnap(DEFAULT_MAP_SHEET_SNAP);
+    if (isMobile) {
+      setSelectedPinChallenge(nearestOverallSkill);
+    }
     if (nearestOverallSkill.parsedCoords && mapRef.current?.frameSkillAndUser) {
       mapRef.current.frameSkillAndUser(nearestOverallSkill.parsedCoords);
     }
-  }, [nearestOverallSkill, debouncedSearch, activeRatingRanges.length, minLvlParam, clearAllFilters, setActiveSkillId]);
+  }, [nearestOverallSkill, isMobile, debouncedSearch, activeRatingRanges.length, minLvlParam, clearAllFilters, setActiveSkillId]);
 
   const hasVideosInView = useMemo(
     () => visibleData.some((c: SkillData) => !!(c?.videoUrl || c?.demoVideo)),
@@ -1078,7 +1084,7 @@ export const MapSkillsView = React.memo(
 
   const handleSheetSnapChange = React.useCallback((nextSnap: number) => {
     setSnap(nextSnap);
-    if (nextSnap > 0.4) {
+    if (nextSnap > 0.56) {
       setSelectedPinChallenge(null);
     }
     if (nextSnap < 0.8) {
@@ -1487,13 +1493,13 @@ export const MapSkillsView = React.memo(
             >
               0 IN VIEW · FIT {searchedData.length}
             </button>
-          ) : (
+          ) : hasActiveFilter || eventType === "2026" ? (
             <span className="text-[11px] font-black uppercase tracking-widest opacity-55 tabular-nums whitespace-nowrap">
               {visibleRealSkillsCount} IN VIEW
             </span>
-          )}
+          ) : null}
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 ml-auto">
             <InspectorSegmentedControl
               ariaLabel="Challenge division"
               theme={theme}
@@ -1897,12 +1903,12 @@ export const MapSkillsView = React.memo(
           {/* Mobile Thumb-Zone Map Pin Preview Card */}
           {selectedPinChallenge &&
             stackedChallenges.length === 0 &&
-            snap <= 0.4 && (
+            snap <= 0.56 && (
               <div
                 role="region"
                 aria-label={`Selected challenge ${selectedPinChallenge.name}`}
                 className={cn(
-                  "md:hidden fixed left-3 right-3 z-[45] pointer-events-auto rounded-2xl border shadow-2xl p-3 asr-dialog-in",
+                  "md:hidden fixed left-3 right-3 z-[45] pointer-events-auto rounded-2xl border shadow-2xl p-3 asr-dialog-in motion-safe:transition-[bottom] motion-safe:duration-200 motion-safe:ease-out",
                   isDarkTheme
                     ? "bg-zinc-950/95 border-white/15 text-zinc-100"
                     : "bg-white/95 border-black/12 text-zinc-900",
@@ -1911,7 +1917,7 @@ export const MapSkillsView = React.memo(
                   bottom:
                     snap <= 0.05
                       ? "calc(max(16px, env(safe-area-inset-bottom, 0px) - 6px) + 64px)"
-                      : "calc(32dvh + 12px)",
+                      : `max(82px, calc(env(safe-area-inset-bottom, 0px) + 60px), calc(${Math.round(Math.min(snap, 0.56) * 100)}dvh + 10px))`,
                 }}
               >
                 <div className="flex items-start justify-between gap-2">

@@ -1025,7 +1025,7 @@ export const SkillDetails = React.memo(
                 title={`Copy GPS coordinates (${destinationParam})`}
                 aria-label="Copy GPS coordinates"
                 className={cn(
-                  "min-h-[44px] -my-1.5 px-2.5 rounded-lg border inline-flex items-center gap-1.5 text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-purple-500",
+                  "relative py-1.5 px-2.5 rounded-lg border inline-flex items-center gap-1.5 text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 after:content-[''] after:absolute after:-inset-y-2 after:-inset-x-1.5",
                   coordsCopied
                     ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-500"
                     : isDark
@@ -1170,7 +1170,7 @@ export const SkillDetails = React.memo(
                 title="View spot on Challenge Map"
                 aria-label={`View ${cName} on Challenge Map`}
                 className={cn(
-                  "group inline-flex items-center gap-1.5 min-h-[44px] -my-2 text-left text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-md min-w-0",
+                  "relative group inline-flex items-center gap-1.5 py-1 text-left text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-md min-w-0 after:content-[''] after:absolute after:-inset-y-2.5 after:-inset-x-1.5",
                   isDark
                     ? "text-zinc-400 hover:text-white"
                     : "text-zinc-500 hover:text-zinc-950",
@@ -1454,7 +1454,7 @@ export const SkillDetails = React.memo(
                         <button
                           type="button"
                           onClick={() => setNotesExpanded((prev) => !prev)}
-                          className="min-h-[44px] -my-2 inline-flex items-center gap-0.5 text-[10px] font-mono font-black uppercase tracking-wider text-purple-500 hover:opacity-80 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-md"
+                          className="relative py-1 inline-flex items-center gap-0.5 text-[10px] font-mono font-black uppercase tracking-wider text-purple-500 hover:opacity-80 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded-md after:content-[''] after:absolute after:-inset-y-2.5 after:-inset-x-1.5"
                         >
                           <span>{notesExpanded ? "LESS" : "FULL RULES"}</span>
                           {notesExpanded ? (

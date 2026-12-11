@@ -325,6 +325,7 @@ const KNOWN_SINGLE_SEGMENT_ROUTES = new Set([
   "stats",
   "hof",
   "wof",
+  "submit",
 ]);
 
 const KNOWN_ENTITY_ROUTES = new Set([
@@ -399,6 +400,12 @@ export async function getPageMeta(
     }
     if (root === "challenges" || root === "map") {
       return { title: "CHALLENGE MAP — APEX SKILL RUN", description: baseDesc };
+    }
+    if (root === "submit") {
+      return {
+        title: "SUBMIT A SEND — APEX SKILL RUN",
+        description: "SUBMIT VIDEO PROOF OF YOUR SEND OR PROPOSE A NEW OUTDOOR CHALLENGE.",
+      };
     }
     return { title: baseTitle, description: baseDesc };
   }
@@ -822,7 +829,8 @@ export async function getPageMeta(
       parts[0] === "challenges" ||
       parts[0] === "map" ||
       parts[0] === "hof" ||
-      parts[0] === "wof"
+      parts[0] === "wof" ||
+      parts[0] === "submit"
     ) {
       const kpi: KpiStats = activeData.kpiStats || {};
       const totalPlayers = Number(kpi.totalAthletes || kpi.players || (activeData.data || []).length || 0);
@@ -906,6 +914,16 @@ export async function getPageMeta(
       } else if (parts[0] === "hof" || parts[0] === "wof") {
         title = "HALL OF FAME — APEX SKILL RUN";
         description = `ALL-TIME CHAMPIONS & WORLD RECORDS | PLAYERS: ${totalPlayers} | SENDS: ${totalRuns}`;
+        ogType = "directory";
+        ogStats = [
+          { value: String(totalSkills), label: "CHALLENGES" },
+          { value: String(totalPlayers), label: "PLAYERS" },
+          { value: String(totalRuns), label: "SENDS" },
+          { value: String(totalCountries), label: "COUNTRIES" },
+        ];
+      } else if (parts[0] === "submit") {
+        title = "SUBMIT A SEND — APEX SKILL RUN";
+        description = `SUBMIT VIDEO PROOF OF YOUR SEND OR PROPOSE A NEW CHALLENGE | CHALLENGES: ${totalSkills} | SENDS: ${totalRuns}`;
         ogType = "directory";
         ogStats = [
           { value: String(totalSkills), label: "CHALLENGES" },

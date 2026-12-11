@@ -45,9 +45,30 @@
     <script>
       (function () {
         var PREFS_KEY = "asr_user_prefs_v1";
+        var UTM_KEY = "asr_session_utms_v1";
+        var UTM_PARAMS = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"];
         var theme = null;
         try {
           var url = new URL(window.location.href);
+          var incomingUtms = {};
+          var hasUtm = false;
+          for (var i = 0; i < UTM_PARAMS.length; i++) {
+            var k = UTM_PARAMS[i];
+            var v = url.searchParams.get(k);
+            if (v && v.trim() && v.trim().length <= 128) {
+              incomingUtms[k] = v.trim();
+              hasUtm = true;
+            }
+          }
+          if (hasUtm) {
+            try {
+              var prevUtms = JSON.parse(sessionStorage.getItem(UTM_KEY) || "{}");
+              var mergedUtms = incomingUtms.utm_source
+                ? incomingUtms
+                : Object.assign({}, prevUtms, incomingUtms);
+              sessionStorage.setItem(UTM_KEY, JSON.stringify(mergedUtms));
+            } catch (e) {}
+          }
           var handoff = url.searchParams.get("theme");
           if (handoff === "light" || handoff === "dark") {
             theme = handoff;

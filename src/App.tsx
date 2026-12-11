@@ -122,6 +122,60 @@ function LegacyStatsRedirect() {
   );
 }
 
+function SubmitRouteRedirect() {
+  const location = useLocation();
+  const openSubmitModal = useAppStore((s) => s.openSubmitModal);
+  const masterSkillList = useDataStore((s) => s.masterSkillList);
+  const cMet = useDataStore((s) => s.cMet);
+  const isLoading = useDataStore((s) => s.isLoading);
+
+  const params = new URLSearchParams(location.search);
+  const rawMode = params.get("mode");
+  const rawChallenge = (params.get("challenge") || params.get("skill") || "").trim();
+  const waitingForCatalog =
+    Boolean(rawChallenge) && isLoading && masterSkillList.length === 0;
+
+  useEffect(() => {
+    if (waitingForCatalog) return;
+    if (rawChallenge) {
+      const upper = rawChallenge.toUpperCase();
+      const targetSlug = slugify(rawChallenge);
+      const matched =
+        cMet?.[upper] ||
+        masterSkillList.find(
+          (s) =>
+            s?.name &&
+            (s.name.toUpperCase() === upper || slugify(s.name) === targetSlug),
+        );
+      const fallbackName = rawChallenge.replace(/-/g, " ").toUpperCase();
+      openSubmitModal({
+        mode: "send",
+        challengeName: matched?.name || fallbackName,
+        challengeLvl: matched?.points ? Math.round(Number(matched.points)) : undefined,
+      });
+    } else if (rawMode === "challenge" || rawMode === "spot") {
+      openSubmitModal({ mode: "challenge" });
+    } else {
+      openSubmitModal({ mode: "send" });
+    }
+  }, [waitingForCatalog, rawChallenge, rawMode, openSubmitModal, masterSkillList, cMet]);
+
+  if (waitingForCatalog) {
+    return (
+      <div className="flex-1 flex flex-col asr-fade-in">
+        <HomeView />
+      </div>
+    );
+  }
+
+  const cleanParams = new URLSearchParams(location.search);
+  cleanParams.delete("challenge");
+  cleanParams.delete("skill");
+  cleanParams.delete("mode");
+  const qs = cleanParams.toString();
+  return <Navigate to={qs ? `/?${qs}` : "/"} replace state={location.state} />;
+}
+
 function getInitialTheme(): "light" | "dark" {
   // 1. Honor cross-app `?theme=light|dark` handoff from Apex Parkour World / Apex Speed Run
   if (typeof window !== "undefined") {
@@ -603,6 +657,7 @@ function MainAppContent({
                   }
                 />
                 <Route path="/home" element={<Navigate to="/" replace />} />
+                <Route path="/submit" element={<SubmitRouteRedirect />} />
                 <Route path="/map/:id?" element={<LegacyMapRedirect />} />
                 <Route path="/challenges/:id?" element={null} />
                 <Route path="/wof" element={<Navigate to="/hof" replace />} />

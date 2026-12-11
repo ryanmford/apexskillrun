@@ -125,6 +125,31 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
 
   useModalBehavior(isOpen, handleClose, dialogRef, { enableBackClose: true });
 
+  // Shrink search dialog max-height above iOS/Android software keyboard via visualViewport
+  useEffect(() => {
+    if (!isOpen || typeof window === "undefined") return;
+    const vv = window.visualViewport;
+    const dialogEl = dialogRef.current;
+    if (!vv) return;
+
+    const syncViewportHeight = () => {
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+      const topOffset = dialog.getBoundingClientRect().top;
+      const available = Math.max(220, Math.floor(vv.height + vv.offsetTop - topOffset - 12));
+      dialog.style.setProperty("--asr-search-max-h", `${available}px`);
+    };
+
+    syncViewportHeight();
+    vv.addEventListener("resize", syncViewportHeight);
+    vv.addEventListener("scroll", syncViewportHeight);
+    return () => {
+      vv.removeEventListener("resize", syncViewportHeight);
+      vv.removeEventListener("scroll", syncViewportHeight);
+      dialogEl?.style.removeProperty("--asr-search-max-h");
+    };
+  }, [isOpen]);
+
   // Global keyboard shortcuts: Cmd/Ctrl+K and `/`
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -808,13 +833,13 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
 
   return (
     <div
-      className="fixed inset-0 z-[150] flex items-start justify-center pt-[8vh] sm:pt-[12vh] px-3 sm:px-6 pointer-events-auto"
+      className="fixed inset-0 z-[150] flex items-start justify-center pt-[max(12px,calc(var(--safe-top)+8px))] sm:pt-[12vh] px-3 sm:px-6 pointer-events-auto"
       role="dialog"
       aria-modal="true"
       aria-label="Global Search"
     >
       <div
-        className="absolute inset-0 bg-black/70 sm:backdrop-blur-sm asr-backdrop-in"
+        className="absolute inset-0 bg-black/70 sm:backdrop-blur-sm touch-none asr-backdrop-in"
         onClick={handleClose}
         aria-hidden="true"
       />
@@ -823,7 +848,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         ref={dialogRef}
         tabIndex={-1}
         className={cn(
-          "relative w-full max-w-xl rounded-2xl border shadow-2xl overflow-hidden flex flex-col max-h-[76dvh] outline-none asr-dialog-in",
+          "relative w-full max-w-xl rounded-2xl border shadow-2xl overflow-hidden flex flex-col max-h-[min(78dvh,var(--asr-search-max-h,78dvh))] outline-none asr-dialog-in",
           theme === "dark"
             ? "bg-[#050507] border-white/[0.1] text-zinc-100"
             : "bg-white border-black/[0.1] text-zinc-900",

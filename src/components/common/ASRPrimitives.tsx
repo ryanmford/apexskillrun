@@ -7,7 +7,7 @@ import {
   ArrowDown,
   ChevronDown,
   Check,
-  UploadCloud,
+  Plus,
   Zap,
   Globe,
   TrendingUp,
@@ -206,7 +206,7 @@ export interface CompactPromoFooterProps {
 }
 
 const PROMO_ICON_MAP: Record<PromoIconName, React.ReactNode> = {
-  upload: <UploadCloud size={15} />,
+  upload: <Plus size={15} strokeWidth={2.5} />,
   network: <Network size={15} />,
   "map-pin": <MapPin size={15} />,
   zap: <Zap size={15} />,

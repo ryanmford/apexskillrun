@@ -491,6 +491,31 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     expect(insecurePolicy).not.toContain("evil.example.com");
     expect(insecurePolicy).not.toContain("script.google.com");
   });
+
+  it("recognizes /submit across SSR meta, prerender jobs, PWA manifest shortcuts, and pre-paint UTM storage", async () => {
+    expect(isKnownAppRoute("/submit")).toBe(true);
+    const submitMeta = await getPageMeta("/submit", new URLSearchParams());
+    expect(submitMeta.notFound).toBeFalsy();
+    expect(submitMeta.title).toBe("SUBMIT A SEND — APEX SKILL RUN");
+
+    const [prerenderSrc, manifestRaw, indexHtml] = await Promise.all([
+      fs.readFile(path.join(process.cwd(), "scripts", "prerender.ts"), "utf8"),
+      fs.readFile(path.join(process.cwd(), "public", "manifest.json"), "utf8"),
+      fs.readFile(path.join(process.cwd(), "index.html"), "utf8"),
+    ]);
+
+    expect(prerenderSrc).toContain('routePath: "/submit"');
+    const manifest = JSON.parse(manifestRaw) as {
+      shortcuts?: Array<{ name: string; short_name: string; url: string }>;
+    };
+    const statsShortcut = manifest.shortcuts?.find((s) => s.url === "/rankings");
+    expect(statsShortcut?.name).toBe("Global Stats");
+    expect(statsShortcut?.short_name).toBe("Stats");
+
+    // Pre-paint UTM script in index.html must write to the exact storage key read by captureSessionUtms / appendStoredUtms
+    expect(indexHtml).toContain('"asr_session_utms_v1"');
+    expect(extractInlineScriptHashes(indexHtml).length).toBeGreaterThanOrEqual(2);
+  });
 });
 
 

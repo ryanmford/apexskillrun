@@ -223,6 +223,8 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
   const settersList = useDataStore((s) => s.settersList);
   const settersWithImpact = useDataStore((s) => s.settersWithImpact);
   const atMet = useDataStore((s) => s.atMet);
+  const kpiStats = useDataStore((s) => s.kpiStats);
+  const totalPlayersCount = Number(kpiStats?.players || kpiStats?.totalAthletes || 0);
 
   const gen = useAppStore((s) => s.gen);
   const setGen = useAppStore((s) => s.setGen);
@@ -719,7 +721,9 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
     contentMode === "hof"
       ? undefined
       : contentMode === "players"
-        ? "search players, teams, cities, etc..."
+        ? totalPlayersCount > 0
+          ? `search ${totalPlayersCount.toLocaleString()} players, teams, cities...`
+          : "search players, teams, cities, etc..."
         : contentMode === "setters"
           ? "search setters, cities, etc..."
           : uiTeamType === "gyms"

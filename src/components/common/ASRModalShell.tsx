@@ -83,7 +83,7 @@ export const ASRModalShell = ({
       aria-labelledby={title ? titleId : undefined}
     >
       <div
-        className="absolute inset-0 bg-black/70 sm:backdrop-blur-sm asr-backdrop-in"
+        className="absolute inset-0 bg-black/70 sm:backdrop-blur-sm touch-none asr-backdrop-in"
         onClick={handleRequestClose}
         aria-hidden="true"
       />

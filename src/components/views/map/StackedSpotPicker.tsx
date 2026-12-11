@@ -90,7 +90,7 @@ export const StackedSpotPicker = React.memo(
       >
         <div
           ref={backdropRef}
-          className="absolute inset-0 bg-black/55 sm:backdrop-blur-xs asr-backdrop-in"
+          className="absolute inset-0 bg-black/55 sm:backdrop-blur-xs touch-none asr-backdrop-in"
           onClick={onClose}
           aria-hidden="true"
         />

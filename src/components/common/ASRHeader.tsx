@@ -215,7 +215,7 @@ export const ASRHeader = React.memo(
       <header
         ref={headerRef}
         className={cn(
-          "z-[60] w-full px-3 sm:px-5 pt-[max(0.375rem,var(--safe-top))] sm:pt-[max(0.5rem,var(--safe-top))] pb-1.5 sm:pb-2 flex flex-col pointer-events-auto transition-[background-color,border-color,box-shadow,color] duration-300 select-none",
+          "z-[60] w-full px-2 min-[360px]:px-3 sm:px-5 pt-[max(0.375rem,var(--safe-top))] sm:pt-[max(0.5rem,var(--safe-top))] pb-1.5 sm:pb-2 flex flex-col pointer-events-auto transition-[background-color,border-color,box-shadow,color] duration-300 select-none",
           isOverDarkHero
             ? "bg-gradient-to-b from-black/75 via-black/35 to-transparent bg-no-repeat border-b-0 shadow-none text-white"
             : cn(
@@ -227,10 +227,10 @@ export const ASRHeader = React.memo(
         )}
       >
         {/* Primary Top Row */}
-        <div className="w-full max-w-6xl mx-auto flex items-center justify-between gap-1.5 sm:gap-2">
+        <div className="w-full max-w-6xl mx-auto flex items-center justify-between gap-1 sm:gap-2">
           {/* Left Zone: Brand + Apex Network Switcher */}
           <div
-            className="relative flex items-center gap-0.5 sm:gap-1 min-w-0 shrink-0"
+            className="relative flex items-center gap-0 sm:gap-1 min-w-0 shrink-0"
             ref={networkRef}
           >
             <button
@@ -242,13 +242,13 @@ export const ASRHeader = React.memo(
                 onNavigateView("home");
               }}
               className={cn(
-                "flex items-center gap-1.5 sm:gap-2 min-h-[44px] px-1 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-purple-500 group transition-colors cursor-pointer",
+                "flex items-center gap-1 min-[360px]:gap-1.5 sm:gap-2 min-h-[44px] px-1 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-purple-500 group transition-colors cursor-pointer",
                 useDarkSurface ? "text-white" : "text-zinc-950",
               )}
               aria-label="Apex Skill Run Home"
             >
               <span className="w-2.5 h-2.5 rounded-full bg-purple-500 shadow-[0_0_10px_rgba(168,85,247,0.75)] shrink-0" />
-              <span className="font-display text-[13px] sm:text-base font-black uppercase tracking-tight whitespace-nowrap">
+              <span className="font-display text-[11.5px] min-[360px]:text-[13px] sm:text-base font-black uppercase tracking-tight whitespace-nowrap">
                 APEX SKILL RUN
               </span>
             </button>
@@ -497,8 +497,8 @@ export const ASRHeader = React.memo(
             })}
           </nav>
 
-          {/* Right Zone: Search Trigger, Desktop Submit, PWA Install, Theme Toggle */}
-          <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">
+          {/* Right Zone: Search Trigger, Submit, PWA Install, Theme Toggle */}
+          <div className="flex items-center justify-end gap-1 min-[360px]:gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setIsSearchOpen(true)}
@@ -533,6 +533,25 @@ export const ASRHeader = React.memo(
             >
               <Plus size={14} strokeWidth={2.75} />
               <span>Submit</span>
+            </button>
+
+            <button
+              type="button"
+              onTouchStart={() => preloadRouteChunk("submit")}
+              onFocus={() => preloadRouteChunk("submit")}
+              onClick={() => openSubmitModal(null)}
+              aria-label="Submit a send or challenge"
+              title="Submit"
+              className={cn(
+                "md:hidden w-11 h-11 flex items-center justify-center rounded-xl border transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer",
+                isOverDarkHero
+                  ? "bg-black/40 border-white/20 text-white hover:bg-black/60"
+                  : theme === "dark"
+                    ? "bg-zinc-900/80 border-white/10 text-zinc-200 hover:text-white hover:bg-zinc-800"
+                    : "bg-white border-zinc-200 text-zinc-700 hover:text-zinc-950 hover:bg-zinc-50 shadow-xs",
+              )}
+            >
+              <Plus size={17} strokeWidth={2.5} />
             </button>
 
             <PWAInstallButton theme={theme} surfaceTheme={surfaceTheme} compact />

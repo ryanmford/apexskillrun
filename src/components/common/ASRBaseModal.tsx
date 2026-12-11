@@ -278,7 +278,7 @@ export const ASRBaseModal = React.memo(
       >
         <div
           ref={backdropRef}
-          className="absolute inset-0 bg-black/65 sm:backdrop-blur-sm asr-backdrop-in"
+          className="absolute inset-0 bg-black/65 sm:backdrop-blur-sm touch-none asr-backdrop-in"
           onClick={onClose}
           aria-hidden="true"
         />
@@ -363,7 +363,7 @@ export const ASRBaseModal = React.memo(
               <div className="flex-1 flex items-center justify-start px-1 overflow-hidden min-w-0">
                 <div
                   ref={crumbsRef}
-                  className="flex items-center gap-1 overflow-x-auto no-scrollbar whitespace-nowrap px-0.5 min-w-0"
+                  className="flex items-center gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain no-scrollbar whitespace-nowrap px-0.5 min-w-0"
                 >
                   {ancestorItems.map((item, idx) => (
                     <React.Fragment key={idx}>

@@ -47,6 +47,34 @@ const INITIAL_DRAG_STATE: DragState = {
   offsetY: 0,
 };
 
+const BODY_SWIPE_GUARD_SELECTOR = 'pre, [data-no-swipe]';
+
+function isInsideNestedActiveScroller(
+  target: EventTarget | null,
+  rootScrollEl: HTMLElement,
+  sheetEl: HTMLElement | null,
+): boolean {
+  if (!(target instanceof Element)) return false;
+  if (target.closest(BODY_SWIPE_GUARD_SELECTOR)) return true;
+
+  let el: HTMLElement | null = target instanceof HTMLElement ? target : target.parentElement;
+  while (el && el !== rootScrollEl && el !== sheetEl && el !== document.body) {
+    const style = window.getComputedStyle(el);
+    const ox = style.overflowX;
+    const oy = style.overflowY;
+    const canScrollX =
+      (ox === 'auto' || ox === 'scroll' || ox === 'overlay') &&
+      el.scrollWidth > el.clientWidth + 1;
+    const canScrollY =
+      (oy === 'auto' || oy === 'scroll' || oy === 'overlay') &&
+      el.scrollHeight > el.clientHeight + 1 &&
+      el.scrollTop > 0;
+    if (canScrollX || canScrollY) return true;
+    el = el.parentElement;
+  }
+  return false;
+}
+
 /**
  * Zero-re-render swipe-to-dismiss hook for mobile bottom sheets & modals.
  * Manipulates `sheetRef` transform and `backdropRef` opacity directly via DOM
@@ -184,6 +212,7 @@ export function useSwipeSheet({
       if (!isViewportEligible()) return;
       if (e.touches.length !== 1) return;
       if (scrollEl.scrollTop > 0) return;
+      if (isInsideNestedActiveScroller(e.target, scrollEl, sheetRef.current)) return;
 
       clearSnapBackTimer();
       const t = e.touches[0];
@@ -257,7 +286,7 @@ export function useSwipeSheet({
       scrollEl.removeEventListener('touchend', onTouchEndOrCancel);
       scrollEl.removeEventListener('touchcancel', onTouchEndOrCancel);
     };
-  }, [enabled, scrollRef, isViewportEligible, clearSnapBackTimer, slop, applyDragTransform, finishDrag]);
+  }, [enabled, scrollRef, sheetRef, isViewportEligible, clearSnapBackTimer, slop, applyDragTransform, finishDrag]);
 
   // Drag-handle / header Pointer Events handlers (touch/pen only so desktop mouse clicks never drag-dismiss)
   const onHandlePointerDown = useCallback(

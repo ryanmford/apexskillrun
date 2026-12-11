@@ -332,6 +332,15 @@ async function main() {
       stats: globalStats,
       jsonLd: webAppJsonLd,
     },
+    {
+      routePath: "/submit",
+      canonicalUrl: `${SITE_ORIGIN}/submit`,
+      ogFileName: "home.png",
+      title: "SUBMIT A SEND — APEX SKILL RUN",
+      description: `SUBMIT VIDEO PROOF OF YOUR SEND OR PROPOSE A NEW CHALLENGE | CHALLENGES: ${totalChallenges} | SENDS: ${totalSends}`,
+      stats: globalStats,
+      jsonLd: webAppJsonLd,
+    },
   ];
 
   // Players (computed rankings + any additional metadata-only players/setters in atMet)

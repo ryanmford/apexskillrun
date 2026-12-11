@@ -249,13 +249,17 @@ export const HomePinnedCard = React.memo(
             items={[
               { label: "RANK", value: rankDisplay },
               {
-                label: "TOP-10 RATING",
+                label: "RATING",
                 value: Number(
                   player.rating || upgrade.currentRating || 0,
                 ).toFixed(2),
                 accentClass: "text-purple-500",
               },
               { label: "CHALLENGES", value: uniqueCount },
+              {
+                label: "SENDS",
+                value: Math.round(Number(player.sends || uniqueCount || 0)),
+              },
             ]}
           />
 

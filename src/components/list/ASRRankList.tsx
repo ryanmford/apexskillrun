@@ -456,9 +456,9 @@ export const ASRRankList = ({
                                 name: String(locText),
                               });
                             }}
-                            className="pointer-events-auto hover:underline active:opacity-50 transition-all text-left truncate cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded"
+                            className="relative pointer-events-auto inline-flex items-center max-w-full hover:underline active:opacity-50 transition-all text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded after:content-[''] after:absolute after:-inset-y-3.5 after:-inset-x-1.5"
                           >
-                            {locText}
+                            <span className="truncate">{String(locText)}</span>
                           </button>
                         );
                       })()

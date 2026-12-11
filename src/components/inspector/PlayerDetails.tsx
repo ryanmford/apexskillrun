@@ -10,7 +10,8 @@ import {
   MapPin,
   ArrowUpRight,
   Pin,
-  Scale,
+  ArrowLeftRight,
+  Globe,
   Footprints,
   ImageDown,
   Loader2,
@@ -115,6 +116,10 @@ export const PlayerDetails = React.memo(
       (isHydratingPlayer ||
         (Boolean(dataContext.isDirectoryOnly || snapshotKind === "directory") &&
           !hydratedPlayers[playerNormKey]));
+    const isOfflineUnhydratedDirectory =
+      !isOnline &&
+      Boolean(dataContext.isDirectoryOnly || snapshotKind === "directory") &&
+      !hydratedPlayers[playerNormKey];
 
     useEffect(() => {
       if (
@@ -136,6 +141,7 @@ export const PlayerDetails = React.memo(
       country: string | null;
       city: string | null;
     }>({ country: null, city: null });
+    const [showLocations, setShowLocations] = useState(false);
 
     const urlTab = searchParams.get("tab");
     const defaultTabSafe: PlayerTab = PLAYER_VALID_TABS.includes(
@@ -179,6 +185,7 @@ export const PlayerDetails = React.memo(
     // Reset location filter when switching player or division
     useEffect(() => {
       setLocationFilter({ country: null, city: null });
+      setShowLocations(false);
     }, [playerNormKey, contentMode]);
 
     const urlSort = searchParams.get("sort");
@@ -692,7 +699,7 @@ export const PlayerDetails = React.memo(
                 : "text-zinc-500 hover:text-zinc-950 hover:bg-black/[0.05]",
           )}
         >
-          <Scale size={17} strokeWidth={2.5} />
+          <ArrowLeftRight size={17} strokeWidth={2.5} />
         </button>
         {!headerActionsSlot && (
           <button
@@ -927,55 +934,91 @@ export const PlayerDetails = React.memo(
                     theme={theme}
                   />
 
-                  {rankListRuns.length > 0 && (
-                    <ASRLocationsCard
-                      items={rankListRuns}
-                      cMet={dataContext?.cMet}
-                      mode="sends"
-                      theme={theme}
-                      selectedCountry={locationFilter.country}
-                      selectedCity={locationFilter.city}
-                      onSelectFilter={(country, city) =>
-                        setLocationFilter({ country, city })
-                      }
-                      onOpenMap={(country, city) =>
-                        handleOpenLocationsOnMap("sends", country, city)
-                      }
-                    />
-                  )}
-
                   <div className="flex flex-col gap-3">
                     <div className="flex items-center justify-between gap-2">
                       <SectionTitle noPadding>
-                        VERIFIED SENDS ({sortedRankListRuns.length})
+                        VERIFIED SENDS (
+                        {isOfflineUnhydratedDirectory &&
+                        rankListRuns.length === 0
+                          ? stats.sends > 0
+                            ? stats.sends
+                            : "—"
+                          : sortedRankListRuns.length}
+                        )
                       </SectionTitle>
-                      <InspectorSortMenu
-                        theme={theme}
-                        size="sm"
-                        ariaLabel="Sort sends"
-                        value={sortCategory}
-                        direction={sortDirection}
-                        onSelect={(next) => setSortState(next, "desc")}
-                        onToggleDirection={() =>
-                          setSortState(
-                            sortCategory,
-                            sortDirection === "desc" ? "asc" : "desc",
-                          )
-                        }
-                        options={[
-                          {
-                            value: "points",
-                            label: "LEVEL",
-                            desc: "Sort by challenge level",
-                          },
-                          {
-                            value: "date",
-                            label: "DATE",
-                            desc: "Sort by send date",
-                          },
-                        ]}
-                      />
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {rankListRuns.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setShowLocations((prev) => !prev)}
+                            aria-expanded={
+                              showLocations || hasActiveLocationFilter
+                            }
+                            aria-label="Filter sends by country or city"
+                            title="Filter by location"
+                            className={cn(
+                              "relative inline-flex items-center justify-center gap-1 px-2.5 min-h-[36px] rounded-xl border text-[10px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap after:content-[''] after:absolute after:-inset-y-1 after:-inset-x-0.5",
+                              showLocations || hasActiveLocationFilter
+                                ? "bg-purple-600 border-purple-500 text-white"
+                                : isDark
+                                  ? "bg-zinc-900/80 border-white/10 text-zinc-300 hover:text-white"
+                                  : "bg-zinc-100/90 border-black/10 text-zinc-700 hover:text-black",
+                            )}
+                          >
+                            <Globe size={12} strokeWidth={2.4} />
+                            {hasActiveLocationFilter && (
+                              <span className="max-w-[84px] truncate">
+                                {locationFilter.city || locationFilter.country}
+                              </span>
+                            )}
+                          </button>
+                        )}
+                        <InspectorSortMenu
+                          theme={theme}
+                          size="sm"
+                          ariaLabel="Sort sends"
+                          value={sortCategory}
+                          direction={sortDirection}
+                          onSelect={(next) => setSortState(next, "desc")}
+                          onToggleDirection={() =>
+                            setSortState(
+                              sortCategory,
+                              sortDirection === "desc" ? "asc" : "desc",
+                            )
+                          }
+                          options={[
+                            {
+                              value: "points",
+                              label: "LEVEL",
+                              desc: "Sort by challenge level",
+                            },
+                            {
+                              value: "date",
+                              label: "DATE",
+                              desc: "Sort by send date",
+                            },
+                          ]}
+                        />
+                      </div>
                     </div>
+
+                    {(showLocations || hasActiveLocationFilter) &&
+                      rankListRuns.length > 0 && (
+                        <ASRLocationsCard
+                          items={rankListRuns}
+                          cMet={dataContext?.cMet}
+                          mode="sends"
+                          theme={theme}
+                          selectedCountry={locationFilter.country}
+                          selectedCity={locationFilter.city}
+                          onSelectFilter={(country, city) =>
+                            setLocationFilter({ country, city })
+                          }
+                          onOpenMap={(country, city) =>
+                            handleOpenLocationsOnMap("sends", country, city)
+                          }
+                        />
+                      )}
 
                     {sortedRankListRuns.length > 0 ? (
                       <ASRRankList
@@ -990,6 +1033,13 @@ export const PlayerDetails = React.memo(
                     ) : isAwaitingDirectoryDetail &&
                       rankListRuns.length === 0 ? (
                       <ListSkeleton count={4} />
+                    ) : isOfflineUnhydratedDirectory &&
+                      rankListRuns.length === 0 ? (
+                      <ASREmptyState
+                        theme={theme}
+                        title="OFFLINE DIRECTORY RECORD"
+                        message="Individual send history will load automatically once you reconnect."
+                      />
                     ) : (
                       <ASREmptyState
                         theme={theme}
@@ -1039,23 +1089,6 @@ export const PlayerDetails = React.memo(
                     hideWhenEmpty={true}
                   />
 
-                  {rankListSets.length > 0 && (
-                    <ASRLocationsCard
-                      items={rankListSets}
-                      cMet={dataContext?.cMet}
-                      mode="sets"
-                      theme={theme}
-                      selectedCountry={locationFilter.country}
-                      selectedCity={locationFilter.city}
-                      onSelectFilter={(country, city) =>
-                        setLocationFilter({ country, city })
-                      }
-                      onOpenMap={(country, city) =>
-                        handleOpenLocationsOnMap("sets", country, city)
-                      }
-                    />
-                  )}
-
                   <div className="flex flex-col gap-3">
                     <div className="flex items-center justify-between gap-2">
                       <SectionTitle noPadding>
@@ -1063,6 +1096,32 @@ export const PlayerDetails = React.memo(
                       </SectionTitle>
 
                       <div className="flex items-center gap-1.5 shrink-0">
+                        {rankListSets.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setShowLocations((prev) => !prev)}
+                            aria-expanded={
+                              showLocations || hasActiveLocationFilter
+                            }
+                            aria-label="Filter sets by country or city"
+                            title="Filter by location"
+                            className={cn(
+                              "relative inline-flex items-center justify-center gap-1 px-2.5 min-h-[36px] rounded-xl border text-[10px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap after:content-[''] after:absolute after:-inset-y-1 after:-inset-x-0.5",
+                              showLocations || hasActiveLocationFilter
+                                ? "bg-purple-600 border-purple-500 text-white"
+                                : isDark
+                                  ? "bg-zinc-900/80 border-white/10 text-zinc-300 hover:text-white"
+                                  : "bg-zinc-100/90 border-black/10 text-zinc-700 hover:text-black",
+                            )}
+                          >
+                            <Globe size={12} strokeWidth={2.4} />
+                            {hasActiveLocationFilter && (
+                              <span className="max-w-[84px] truncate">
+                                {locationFilter.city || locationFilter.country}
+                              </span>
+                            )}
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() =>
@@ -1073,7 +1132,7 @@ export const PlayerDetails = React.memo(
                             )
                           }
                           className={cn(
-                            "inline-flex items-center gap-1 px-2.5 min-h-[36px] rounded-xl border text-[10px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap",
+                            "relative inline-flex items-center gap-1 px-2.5 min-h-[36px] rounded-xl border text-[10px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap after:content-[''] after:absolute after:-inset-y-1 after:-inset-x-0.5",
                             isDark
                               ? "bg-purple-500/12 border-purple-500/30 text-purple-300 hover:bg-purple-500/20"
                               : "bg-purple-50 border-purple-500/30 text-purple-700 hover:bg-purple-100",
@@ -1111,6 +1170,24 @@ export const PlayerDetails = React.memo(
                         />
                       </div>
                     </div>
+
+                    {(showLocations || hasActiveLocationFilter) &&
+                      rankListSets.length > 0 && (
+                        <ASRLocationsCard
+                          items={rankListSets}
+                          cMet={dataContext?.cMet}
+                          mode="sets"
+                          theme={theme}
+                          selectedCountry={locationFilter.country}
+                          selectedCity={locationFilter.city}
+                          onSelectFilter={(country, city) =>
+                            setLocationFilter({ country, city })
+                          }
+                          onOpenMap={(country, city) =>
+                            handleOpenLocationsOnMap("sets", country, city)
+                          }
+                        />
+                      )}
 
                     {sortedRankListSets.length > 0 ? (
                       <ASRRankList
