@@ -234,10 +234,10 @@ const PROMO_ACCENT_STYLES: Record<
     ctaText: "text-blue-500",
   },
   orange: {
-    badge: "bg-[#fe732c]/12 text-[#cf4108] dark:text-[#ff9840]",
-    hoverDark: "hover:border-[#fe732c]/35 hover:bg-[#fe732c]/[0.05]",
-    hoverLight: "hover:border-[#fe732c]/40 hover:bg-orange-50/60",
-    ctaText: "text-[#cf4108] dark:text-[#ff9840]",
+    badge: "bg-[#f4792f]/12 text-[#d65317] dark:text-[#f99b52]",
+    hoverDark: "hover:border-[#f4792f]/35 hover:bg-[#f4792f]/[0.05]",
+    hoverLight: "hover:border-[#f4792f]/40 hover:bg-orange-50/60",
+    ctaText: "text-[#d65317] dark:text-[#f99b52]",
   },
   emerald: {
     badge: "bg-emerald-500/12 text-emerald-500",

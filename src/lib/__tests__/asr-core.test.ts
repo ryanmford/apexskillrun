@@ -35,6 +35,7 @@ import {
   createSlug,
   normalizeName,
   parseCalendarDate,
+  normalizeCalendarDateString,
   formatIsoCalendarDate,
   normalizeSocialUrl,
   pruneOrphanedDividers,
@@ -44,6 +45,8 @@ import {
   resolveCountryEntities,
   resolvePlayerCountries,
   extractUtmParams,
+  captureSessionUtms,
+  isUtmForwardHost,
   appendStoredUtms,
 } from "../asr-utils";
 import { parseSafeDate, validateMinimumFeedIntegrity, calculateWofStats } from "../asr-data";
@@ -604,6 +607,74 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
     expect(
       appendStoredUtms("https://apexmovement.co/coach", { utm_medium: "story" }),
     ).toBe("https://apexmovement.co/coach");
+
+    // Substack allowlist + ryanmford.github.io path-scoping to /apexparkourworld
+    expect(isUtmForwardHost("https://apexmovement.substack.com/p/surface-literacy")).toBe(true);
+    expect(isUtmForwardHost("https://ryanmford.github.io/apexparkourworld")).toBe(true);
+    expect(isUtmForwardHost("https://ryanmford.github.io/apexparkourworld/map")).toBe(true);
+    expect(isUtmForwardHost("https://ryanmford.github.io/other-repo/index.html")).toBe(false);
+    expect(
+      appendStoredUtms("https://apexmovement.substack.com/p/surface-literacy", extracted),
+    ).toBe(
+      "https://apexmovement.substack.com/p/surface-literacy?utm_source=instagram&utm_medium=story&utm_campaign=spring26",
+    );
+    expect(
+      appendStoredUtms("https://ryanmford.github.io/apexparkourworld/map", extracted),
+    ).toBe(
+      "https://ryanmford.github.io/apexparkourworld/map?utm_source=instagram&utm_medium=story&utm_campaign=spring26",
+    );
+    expect(
+      appendStoredUtms("https://ryanmford.github.io/other-repo", extracted),
+    ).toBe("https://ryanmford.github.io/other-repo");
+
+    // Non-clobbering same-source session UTM merge vs cross-source replacement
+    const prevStorage = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+    const mem = new Map<string, string>();
+    Object.defineProperty(globalThis, "sessionStorage", {
+      configurable: true,
+      value: {
+        getItem: (k: string) => mem.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          mem.set(k, v);
+        },
+        removeItem: (k: string) => {
+          mem.delete(k);
+        },
+        clear: () => mem.clear(),
+      },
+    });
+    try {
+      // Orphan partial UTM without an established utm_source is ignored
+      expect(captureSessionUtms("?utm_medium=orphan")).toEqual({});
+
+      // Initial full campaign capture
+      expect(
+        captureSessionUtms("?utm_source=instagram&utm_medium=story&utm_campaign=spring26"),
+      ).toEqual({
+        utm_source: "instagram",
+        utm_medium: "story",
+        utm_campaign: "spring26",
+      });
+
+      // Repeat hop with same utm_source preserves prior utm_medium & utm_campaign
+      expect(captureSessionUtms("?utm_source=instagram&utm_content=reel1")).toEqual({
+        utm_source: "instagram",
+        utm_medium: "story",
+        utm_campaign: "spring26",
+        utm_content: "reel1",
+      });
+
+      // New utm_source cleanly replaces the previous campaign context
+      expect(captureSessionUtms("?utm_source=youtube")).toEqual({
+        utm_source: "youtube",
+      });
+    } finally {
+      if (prevStorage) {
+        Object.defineProperty(globalThis, "sessionStorage", prevStorage);
+      } else {
+        delete (globalThis as { sessionStorage?: unknown }).sessionStorage;
+      }
+    }
   });
 
   it("enforces repository hygiene against leaked AI Studio scratch screenshots", () => {
@@ -902,7 +973,24 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
     expect(us?.getFullYear()).toBe(2026);
     expect(us?.getMonth()).toBe(6);
     expect(us?.getDate()).toBe(4);
+
+    // Midnight-UTC ISO dates stay anchored to local calendar day
+    const utcMidnight = parseCalendarDate("2026-11-16T00:00:00.000Z");
+    expect(utcMidnight?.getFullYear()).toBe(2026);
+    expect(utcMidnight?.getMonth()).toBe(10);
+    expect(utcMidnight?.getDate()).toBe(16);
+
+    // Impossible rollover calendar dates must return null rather than rolling into next month
+    expect(parseCalendarDate("2026-02-31")).toBeNull();
+    expect(parseCalendarDate("2/30/2026")).toBeNull();
+    expect(parseCalendarDate("2026-04-31")).toBeNull();
+    expect(parseCalendarDate("2026-02-31T00:00:00Z")).toBeNull();
+    expect(parseCalendarDate("2026-02-31T12:00:00Z")).toBeNull();
     expect(parseCalendarDate("invalid")).toBeNull();
+
+    expect(normalizeCalendarDateString("7/4/2026")).toBe("2026-07-04");
+    expect(normalizeCalendarDateString("2026-11-16T00:00:00.000Z")).toBe("2026-11-16");
+    expect(normalizeCalendarDateString("2026-02-31")).toBe("");
 
     expect(normalizeSocialUrl("instagram", "@ryanford")).toBe("https://instagram.com/ryanford");
     expect(normalizeSocialUrl("instagram", "https://instagram.com/ryanford")).toBe(

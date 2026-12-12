@@ -15,6 +15,7 @@ import {
   getSkillRating,
   isPlaceholderPlayer,
   isQualifiedAthlete,
+  normalizeCalendarDateString,
   normalizeCountryKey,
   normalizeForSearch,
   normalizeName,
@@ -493,8 +494,12 @@ export function extractWeeklySendActivity(
     );
     for (const r of runs) {
       if (r && r.date && !r.isInterim) {
+        const normDate = normalizeCalendarDateString(
+          r.date as string | number | Date,
+        );
+        if (!normDate) continue;
         out.push({
-          date: String(r.date),
+          date: normDate,
           ...(skillPts > 0 ? { points: skillPts } : {}),
         });
       }

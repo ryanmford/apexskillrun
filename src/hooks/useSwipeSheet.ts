@@ -47,7 +47,7 @@ const INITIAL_DRAG_STATE: DragState = {
   offsetY: 0,
 };
 
-const BODY_SWIPE_GUARD_SELECTOR = 'pre, [data-no-swipe]';
+const BODY_SWIPE_GUARD_SELECTOR = 'pre, code, [data-no-swipe]';
 
 function isInsideNestedActiveScroller(
   target: EventTarget | null,

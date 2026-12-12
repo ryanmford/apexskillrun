@@ -385,7 +385,7 @@ export const ASRHeader = React.memo(
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span
-                      className="w-1 h-4 rounded-full bg-[#fe732c] shrink-0"
+                      className="w-1 h-4 rounded-full bg-[#f4792f] shrink-0"
                       aria-hidden="true"
                     />
                     <span className="font-display text-xs font-bold uppercase tracking-tight truncate">
@@ -397,7 +397,7 @@ export const ASRHeader = React.memo(
                       <span
                         className={cn(
                           "font-mono text-[10px] font-semibold uppercase",
-                          theme === "dark" ? "text-[#ff9840]" : "text-[#cf4108]",
+                          theme === "dark" ? "text-[#f99b52]" : "text-[#d65317]",
                         )}
                       >
                         {speedRunHint}

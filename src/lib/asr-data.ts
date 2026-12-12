@@ -24,21 +24,12 @@ import {
   normalizeForSearch,
   resolveCountryEntities,
   sanitizeFeltLvl,
+  parseCalendarDate,
+  normalizeCalendarDateString,
 } from "./asr-utils.ts";
 
-export const parseSafeDate = (dStr: string | null | undefined): Date | null => {
-  if (!dStr) return null;
-  const s = String(dStr).trim();
-  if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(s)) {
-    return new Date(s.replace(/-/g, "/"));
-  }
-  const utcMidnightMatch = s.match(/^(\d{4}-\d{1,2}-\d{1,2})T00:00:00(?:\.000)?Z$/i);
-  if (utcMidnightMatch) {
-    return new Date(utcMidnightMatch[1].replace(/-/g, "/"));
-  }
-  const d = new Date(s);
-  return isNaN(d.getTime()) ? null : d;
-};
+export const parseSafeDate = (dStr: string | null | undefined): Date | null =>
+  parseCalendarDate(dStr);
 
 /**
  * Chronological comparator for Challenge sends.
@@ -903,7 +894,9 @@ export const processLiveFeedData = (
       videoUrl: String(rawProof),
       isCR: runRank === 1 && !isPlaceholderPlayer(pName),
       rank: runRank,
-      timeString: send.date ? String(send.date) : "LATEST",
+      timeString: send.date
+        ? normalizeCalendarDateString(send.date as string) || String(send.date)
+        : "LATEST",
     };
   });
 

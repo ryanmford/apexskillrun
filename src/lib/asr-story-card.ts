@@ -1344,7 +1344,8 @@ export async function renderCompareStoryCardBlob(
     });
   }
 
-  const canonicalUrl = `apexskillrun.com/players/${payload.playerA.slug}?compare=${payload.playerB.slug}`;
+  const is2026 = payload.division === "2026";
+  const canonicalUrl = `apexskillrun.com/players/${payload.playerA.slug}?compare=${payload.playerB.slug}${is2026 ? "&mode=2026" : ""}`;
   drawCardFooter(ctx, padX, innerW, cardY, cardH, canonicalUrl, "#3b82f6");
 
   return new Promise<Blob | null>((resolve) => {
@@ -1356,10 +1357,11 @@ export async function shareOrDownloadCompareStoryCard(
   payload: CompareStoryCardPayload,
 ): Promise<StoryCardOutcome> {
   const blob = await renderCompareStoryCardBlob(payload);
+  const is2026 = payload.division === "2026";
   return shareOrDownloadBlob(
     blob,
-    `asr-vs-${payload.playerA.slug || "player"}-${payload.playerB.slug || "rival"}.png`,
-    `${payload.playerA.name} vs ${payload.playerB.name} — APEX SKILL RUN`,
+    `asr-vs-${payload.playerA.slug || "player"}-${payload.playerB.slug || "rival"}${is2026 ? "-2026" : ""}.png`,
+    `${payload.playerA.name} vs ${payload.playerB.name}${is2026 ? " (2026)" : ""} — APEX SKILL RUN`,
   );
 }
 

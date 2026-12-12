@@ -1,3 +1,4 @@
+import fsSync from "fs";
 import fs from "fs/promises";
 import os from "os";
 import path from "path";
@@ -644,15 +645,30 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
       expect(prerenderSrc).toContain(`"${alias}"`);
     }
 
-    // Single-lockfile repository hygiene (package-lock.json tracked; bun.lock gitignored against container builds)
+    // Single-lockfile repository hygiene (package-lock.json tracked; bun.lock/bun.lockb absent & gitignored)
     await expect(
       fs.access(path.join(process.cwd(), "package-lock.json")),
     ).resolves.toBeUndefined();
+    expect(fsSync.existsSync(path.join(process.cwd(), "bun.lock"))).toBe(false);
+    expect(fsSync.existsSync(path.join(process.cwd(), "bun.lockb"))).toBe(false);
     const gitignoreSrc = await fs.readFile(
       path.join(process.cwd(), ".gitignore"),
       "utf-8",
     );
     expect(gitignoreSrc).toContain("bun.lock");
+
+    // Calibrated Flame Orange (#f4792f) across Speed Run cross-app references (zero legacy #fe732c)
+    const [headerSrc, primitivesSrc, playerDetailsSrc] = await Promise.all([
+      fs.readFile(path.join(process.cwd(), "src", "components", "common", "ASRHeader.tsx"), "utf8"),
+      fs.readFile(path.join(process.cwd(), "src", "components", "common", "ASRPrimitives.tsx"), "utf8"),
+      fs.readFile(path.join(process.cwd(), "src", "components", "inspector", "PlayerDetails.tsx"), "utf8"),
+    ]);
+    expect(headerSrc).toContain("#f4792f");
+    expect(headerSrc).not.toContain("#fe732c");
+    expect(primitivesSrc).toContain("#f4792f");
+    expect(primitivesSrc).not.toContain("#fe732c");
+    expect(playerDetailsSrc).toContain("#f4792f");
+    expect(playerDetailsSrc).not.toContain("#fe732c");
   });
 });
 

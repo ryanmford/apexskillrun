@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useId } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { cn } from "../../lib/asr-utils";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
@@ -70,7 +71,7 @@ export const ASRModalShell = ({
 
   if (!isOpen) return null;
 
-  return (
+  const modalNode = (
     <div
       className={cn(
         "fixed inset-0 flex justify-center overflow-hidden pointer-events-auto",
@@ -178,4 +179,8 @@ export const ASRModalShell = ({
       </div>
     </div>
   );
+
+  return typeof document !== "undefined"
+    ? createPortal(modalNode, document.body)
+    : modalNode;
 };

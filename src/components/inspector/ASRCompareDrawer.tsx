@@ -228,18 +228,32 @@ export const ASRCompareDrawer = React.memo(
 
       const q = normalizeForSearch(searchQuery);
       if (q.length >= 1) {
+        const terms = q.split(/\s+/).filter(Boolean);
         const searchSource =
           allTimePlayers.length > divisionPlayers.length
             ? allTimePlayers.filter(
                 (p) => !matchesPlayerIdentity(p, baseRecord.pKey || baseRecord.name),
               )
             : pool;
+        const scoreCandidateMatch = (p: PlayerProfile): number => {
+          const normName = normalizeForSearch(p.name || "");
+          if (normName === q) return 0;
+          if (normName.startsWith(q)) return 1;
+          if (normName.includes(` ${q}`)) return 2;
+          if (normName.includes(q)) return 3;
+          return 4;
+        };
         return searchSource
-          .filter((p) =>
-            normalizeForSearch(`${p.name} ${p.location || ""}`).includes(q),
-          )
+          .filter((p) => {
+            const hay = normalizeForSearch(`${p.name} ${p.location || ""}`);
+            return terms.every((t) => hay.includes(t));
+          })
           .map((p) => resolvePlayerInDivision(p))
-          .sort((a, b) => (b.rating || 0) - (a.rating || 0))
+          .sort((a, b) => {
+            const tierDiff = scoreCandidateMatch(a) - scoreCandidateMatch(b);
+            if (tierDiff !== 0) return tierDiff;
+            return (b.rating || 0) - (a.rating || 0);
+          })
           .slice(0, 10)
           .map((player) => ({ player, sharedCount: countShared(player) }));
       }
@@ -494,12 +508,12 @@ export const ASRCompareDrawer = React.memo(
     useEffect(() => {
       if (!opponent || !comparison) return;
       registerStoryAction({
-        label: "Save 9:16 H2H Story",
+        label: is2026 ? "Save 9:16 2026 H2H Story" : "Save 9:16 H2H Story",
         onExportStory: () => exportH2HStoryRef.current(),
         isBusy: storyStatus === "busy",
       });
       return () => registerStoryAction(null);
-    }, [opponent, comparison, registerStoryAction, storyStatus]);
+    }, [opponent, comparison, registerStoryAction, storyStatus, is2026]);
 
     const firstNameA = useMemo(() => {
       const token = String(baseRecord.name || "").trim().split(/\s+/)[0] || "Subject";
@@ -570,7 +584,11 @@ export const ASRCompareDrawer = React.memo(
                   type="button"
                   onClick={handleExportStoryCard}
                   disabled={storyStatus === "busy"}
-                  title="Save 9:16 Head-to-Head Story Card"
+                  title={
+                    is2026
+                      ? "Save 9:16 2026 Head-to-Head Story Card"
+                      : "Save 9:16 Head-to-Head Story Card"
+                  }
                   className={cn(
                     "min-h-[44px] px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
                     isDark

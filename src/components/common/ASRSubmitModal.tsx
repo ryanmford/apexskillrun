@@ -16,6 +16,7 @@ import { useAppStore } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
 import { ThemeContext } from "../../theme-context";
 import { ASRModalShell } from "./ASRModalShell";
+import { hasActiveModalHistorySlot } from "../../hooks/useModalBehavior";
 import {
   appendStoredUtms,
   cn,
@@ -23,6 +24,8 @@ import {
   copyTextWithFallback,
   createSlug,
   fixCountryEntity,
+  formatLocation,
+  getSkillRating,
   normalizeForSearch,
   normalizeName,
   parseMediaTimestampSeconds,
@@ -93,6 +96,7 @@ export function ASRSubmitModal() {
   const setterMet = useDataStore((s) => s.setterMet);
   const lbAT = useDataStore((s) => s.lbAT);
   const masterSkillList = useDataStore((s) => s.masterSkillList);
+  const cMet = useDataStore((s) => s.cMet);
   const skillRunsHistory = useDataStore((s) => s.skillRunsHistory);
   const submissionStatuses = useDataStore((s) => s.submissionStatuses);
   const theme = useContext(ThemeContext);
@@ -499,6 +503,7 @@ export function ASRSubmitModal() {
           savedDraft.challengeVideoUrl ||
           savedDraft.description ||
           savedDraft.coordsInput ||
+          (typeof savedDraft.proposedLvl === "number" && savedDraft.proposedLvl >= 1) ||
           savedDraft.selectedChallengeName),
     );
 
@@ -683,6 +688,43 @@ export function ASRSubmitModal() {
     applyCoordsAndGeocode,
   ]);
 
+  // Reactive cold-boot hydration for /submit?challenge=<slug> once catalog finishes loading
+  useEffect(() => {
+    if (!isOpen || mode !== "send" || !selectedChallenge?.name) return;
+    if (selectedChallenge.lvl !== undefined && Boolean(selectedChallenge.location)) return;
+
+    const rawUpper = selectedChallenge.name.trim().toUpperCase();
+    const targetSlug = createSlug(rawUpper);
+    const catalog =
+      masterSkillList && masterSkillList.length > 0
+        ? masterSkillList
+        : Object.values(cMet || {});
+    if (!catalog || catalog.length === 0) return;
+
+    const matched = catalog.find(
+      (c) =>
+        c &&
+        !c.isDivider &&
+        c.name &&
+        (c.name.toUpperCase() === rawUpper || createSlug(c.name) === targetSlug),
+    );
+    if (!matched) return;
+
+    const resolvedLvl = Math.round(getSkillRating(matched)) || undefined;
+    const resolvedLoc = formatLocation(matched) || undefined;
+    if (
+      matched.name !== selectedChallenge.name ||
+      resolvedLvl !== selectedChallenge.lvl ||
+      resolvedLoc !== selectedChallenge.location
+    ) {
+      setSelectedChallenge({
+        name: matched.name,
+        lvl: resolvedLvl,
+        location: resolvedLoc,
+      });
+    }
+  }, [isOpen, mode, selectedChallenge, masterSkillList, cMet]);
+
   // Persist draft to localStorage while open (and clear stale draft if user empties every field)
   useEffect(() => {
     if (!isOpen || confirmation || receiptsStandaloneView || !hydratedOpenRef.current) return;
@@ -691,6 +733,7 @@ export function ASRSubmitModal() {
         challengeVideoUrl.trim() ||
         description.trim() ||
         coordsInput.trim() ||
+        (proposedLvl !== null && proposedLvl >= 1) ||
         selectedChallenge?.name,
     );
     if (!hasProgress) {
@@ -905,7 +948,7 @@ export function ASRSubmitModal() {
     [city, masterSkillList],
   );
 
-  // Guard against accidental close after uploading/attaching a video before hitting Submit
+  // Guard against accidental close after attaching a video or drafting a new challenge spot/line
   const hasUnsubmittedVideo = useMemo(() => {
     if (!isOpen || confirmation || receiptsStandaloneView) return false;
     if (mode === "send") {
@@ -923,16 +966,27 @@ export function ASRSubmitModal() {
     challengeUploadedMeta,
   ]);
 
-  // Auto-clear unsaved close guard if user removes/clears the video
+  const hasUnsavedChallengeDraft = useMemo(() => {
+    if (!isOpen || confirmation || receiptsStandaloneView || mode !== "challenge") return false;
+    return Boolean(
+      coordsInput.trim() ||
+        description.trim() ||
+        (proposedLvl !== null && proposedLvl >= 1),
+    );
+  }, [isOpen, confirmation, receiptsStandaloneView, mode, coordsInput, description, proposedLvl]);
+
+  const hasUnsavedProgress = hasUnsubmittedVideo || hasUnsavedChallengeDraft;
+
+  // Auto-clear unsaved close guard if user removes/clears the video & draft fields
   useEffect(() => {
-    if (!hasUnsubmittedVideo && showUnsavedCloseGuard) {
+    if (!hasUnsavedProgress && showUnsavedCloseGuard) {
       setShowUnsavedCloseGuard(false);
     }
-  }, [hasUnsubmittedVideo, showUnsavedCloseGuard]);
+  }, [hasUnsavedProgress, showUnsavedCloseGuard]);
 
-  // Warn browser refresh / swipe-back / tab close while uploading, submitting, or holding an unsubmitted clip
+  // Warn browser refresh / swipe-back / tab close while uploading, submitting, or holding unsaved progress
   useEffect(() => {
-    if (!isOpen || (!isVideoUploading && !isSubmitting && !hasUnsubmittedVideo)) return;
+    if (!isOpen || (!isVideoUploading && !isSubmitting && !hasUnsavedProgress)) return;
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = "";
@@ -941,7 +995,7 @@ export function ASRSubmitModal() {
     return () => {
       window.removeEventListener("beforeunload", handleBeforeUnload);
     };
-  }, [isOpen, isVideoUploading, isSubmitting, hasUnsubmittedVideo]);
+  }, [isOpen, isVideoUploading, isSubmitting, hasUnsavedProgress]);
 
   // Nearby existing ASR pins for SpotPinPicker duplicate prevention
   const nearbyPinMarkers = useMemo<NearbyPinMarker[]>(() => {
@@ -1127,7 +1181,7 @@ export function ASRSubmitModal() {
       return;
     }
 
-    if (hasUnsubmittedVideo) {
+    if (hasUnsavedProgress) {
       setShowUnsavedCloseGuard(true);
     }
   };
@@ -2011,8 +2065,9 @@ export function ASRSubmitModal() {
   };
 
   const handleViewApprovedChallenge = (challengeName: string) => {
+    const replaceSlot = hasActiveModalHistorySlot();
     setIsOpen(false);
-    navigate(`/challenges/${createSlug(challengeName)}`);
+    navigate(`/challenges/${createSlug(challengeName)}`, { replace: replaceSlot });
   };
 
   // Context-aware header: hide redundant mode tabs when launched directly from a specific Challenge page
@@ -2021,7 +2076,9 @@ export function ASRSubmitModal() {
       !receiptsStandaloneView &&
       mode === "send" &&
       context?.challengeName &&
-      selectedChallenge?.name === context.challengeName,
+      selectedChallenge?.name &&
+      (selectedChallenge.name === context.challengeName ||
+        createSlug(selectedChallenge.name) === createSlug(context.challengeName)),
   );
 
   const modalTitle = confirmation
@@ -2060,8 +2117,10 @@ export function ASRSubmitModal() {
         <div className="flex items-start gap-2">
           <AlertCircle size={15} className="shrink-0 mt-0.5 text-amber-500" />
           <div className="leading-snug">
-            <strong>Not submitted yet.</strong> Your clip is attached, but hasn&apos;t been sent for
-            approval.
+            <strong>Not submitted yet.</strong>{" "}
+            {hasUnsubmittedVideo
+              ? "Your clip is attached, but hasn't been sent for approval."
+              : "Your challenge draft is saved on this device, but hasn't been submitted yet."}
           </div>
         </div>
         <div className="grid grid-cols-2 gap-2">
@@ -2325,7 +2384,7 @@ export function ASRSubmitModal() {
     <ASRModalShell
       isOpen={isOpen}
       onClose={() => setIsOpen(false)}
-      preventDismiss={isSubmitting || isVideoUploading || hasUnsubmittedVideo}
+      preventDismiss={isSubmitting || isVideoUploading || hasUnsavedProgress}
       onBlockedDismiss={handleBlockedDismiss}
       scrollResetKey={
         confirmation ? "confirm" : receiptsStandaloneView ? "receipts" : `${mode}-${challengeStep}`

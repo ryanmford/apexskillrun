@@ -2011,10 +2011,25 @@ export const extractUtmParams = (search: string): UtmParams => {
   return out;
 };
 
-export const getStoredSessionUtms = (): UtmParams => {
-  if (typeof window === "undefined") return {};
+const resolveSessionStorage = (): Storage | null => {
   try {
-    const raw = window.sessionStorage?.getItem(UTM_STORAGE_KEY);
+    if (typeof window !== "undefined" && window.sessionStorage) {
+      return window.sessionStorage;
+    }
+    if (typeof sessionStorage !== "undefined" && sessionStorage) {
+      return sessionStorage;
+    }
+  } catch {
+    // ignore SecurityError in restricted iframes
+  }
+  return null;
+};
+
+export const getStoredSessionUtms = (): UtmParams => {
+  const storage = resolveSessionStorage();
+  if (!storage) return {};
+  try {
+    const raw = storage.getItem(UTM_STORAGE_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const out: UtmParams = {};
@@ -2040,12 +2055,20 @@ export const captureSessionUtms = (explicitSearch?: string): UtmParams => {
         : "";
   const incoming = extractUtmParams(search);
   if (Object.keys(incoming).length > 0) {
-    const merged: UtmParams = incoming.utm_source
-      ? { ...incoming }
-      : { ...stored, ...incoming };
-    if (typeof window !== "undefined") {
+    let merged: UtmParams | null = null;
+    if (incoming.utm_source) {
+      merged =
+        stored.utm_source === incoming.utm_source
+          ? { ...stored, ...incoming }
+          : { ...incoming };
+    } else if (stored.utm_source) {
+      merged = { ...stored, ...incoming };
+    }
+    if (!merged) return stored;
+    const storage = resolveSessionStorage();
+    if (storage) {
       try {
-        window.sessionStorage?.setItem(UTM_STORAGE_KEY, JSON.stringify(merged));
+        storage.setItem(UTM_STORAGE_KEY, JSON.stringify(merged));
       } catch {
         // ignore storage quota / iframe restrictions
       }
@@ -2055,10 +2078,11 @@ export const captureSessionUtms = (explicitSearch?: string): UtmParams => {
   return stored;
 };
 
-const UTM_FORWARD_HOSTS = new Set([
+export const UTM_FORWARD_HOSTS: ReadonlySet<string> = new Set([
   "apexmovement.co",
   "apexmovement.com",
   "shop.apexmovement.com",
+  "apexmovement.substack.com",
   "apexdenver.com",
   "apexspeedrun.com",
   "apexskillrun.com",
@@ -2068,10 +2092,17 @@ const UTM_FORWARD_HOSTS = new Set([
   "calendly.com",
 ]);
 
-const isUtmForwardHost = (rawUrl: string): boolean => {
+export const isUtmForwardHost = (rawUrl: string): boolean => {
   const parsed = parseSafeHttpUrl(rawUrl);
   if (!parsed) return false;
   const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+  if (host === "ryanmford.github.io") {
+    const cleanPath = parsed.pathname.replace(/\/+$/, "");
+    return (
+      cleanPath === "/apexparkourworld" ||
+      cleanPath.startsWith("/apexparkourworld/")
+    );
+  }
   return UTM_FORWARD_HOSTS.has(host);
 };
 
@@ -2271,7 +2302,7 @@ export const buildAuditPostTemplate = (
       ? `LVL ${Math.round(input.challengeLvl)}`
       : "LVL [1-100]";
   const loc = input.location?.trim() ? ` (${input.location.trim()})` : "";
-  const today = input.date?.trim() || new Date().toISOString().slice(0, 10);
+  const today = input.date?.trim() || formatYYYYMMDD(new Date());
 
   return [
     `PLAYER: ${player}`,
@@ -2406,40 +2437,87 @@ export const parseCalendarDate = (
   const s = String(raw).trim();
   if (!s || s === "-" || s.toUpperCase() === "N/A") return null;
 
-  const isoMatch = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s].*)?$/.exec(s);
-  if (isoMatch) {
-    const y = Number(isoMatch[1]);
-    const m = Number(isoMatch[2]) - 1;
-    const d = Number(isoMatch[3]);
-    const dt = new Date(y, m, d);
-    return Number.isNaN(dt.getTime()) ? null : dt;
+  const buildValidatedLocalDate = (
+    year: number,
+    month: number,
+    day: number,
+  ): Date | null => {
+    if (
+      !Number.isInteger(year) ||
+      !Number.isInteger(month) ||
+      !Number.isInteger(day) ||
+      month < 1 ||
+      month > 12 ||
+      day < 1 ||
+      day > 31
+    ) {
+      return null;
+    }
+    const dt = new Date(year, month - 1, day);
+    if (
+      Number.isNaN(dt.getTime()) ||
+      dt.getFullYear() !== year ||
+      dt.getMonth() !== month - 1 ||
+      dt.getDate() !== day
+    ) {
+      return null;
+    }
+    return dt;
+  };
+
+  // Pure calendar dates (YYYY-MM-DD / YYYY/MM/DD) or midnight-UTC date-only stamps
+  const isoDateOnlyMatch =
+    /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s]00:00(?::00(?:\.0+)?)?Z?)?$/i.exec(
+      s,
+    );
+  if (isoDateOnlyMatch) {
+    return buildValidatedLocalDate(
+      Number(isoDateOnlyMatch[1]),
+      Number(isoDateOnlyMatch[2]),
+      Number(isoDateOnlyMatch[3]),
+    );
   }
 
-  const slashMatch = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/.exec(s);
+  // US slash calendar dates M/D/YY or M/D/YYYY
+  const slashMatch = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/.exec(s);
   if (slashMatch) {
-    let y = Number(slashMatch[3]);
-    if (y < 100) y += 2000;
-    const m = Number(slashMatch[1]) - 1;
-    const d = Number(slashMatch[2]);
-    const dt = new Date(y, m, d);
-    return Number.isNaN(dt.getTime()) ? null : dt;
+    const rawYear = Number(slashMatch[3]);
+    const year = slashMatch[3].length === 2 ? 2000 + rawYear : rawYear;
+    return buildValidatedLocalDate(
+      year,
+      Number(slashMatch[1]),
+      Number(slashMatch[2]),
+    );
+  }
+
+  // Reject malformed ISO timestamps whose calendar prefix would silently roll over (e.g. 2026-02-31T12:00:00Z)
+  const isoTimestampPrefix = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})[T\s]/.exec(s);
+  if (isoTimestampPrefix) {
+    const validPrefix = buildValidatedLocalDate(
+      Number(isoTimestampPrefix[1]),
+      Number(isoTimestampPrefix[2]),
+      Number(isoTimestampPrefix[3]),
+    );
+    if (!validPrefix) return null;
   }
 
   const fallback = new Date(s);
   return Number.isNaN(fallback.getTime()) ? null : fallback;
 };
 
+export const normalizeCalendarDateString = (
+  raw: string | number | Date | null | undefined,
+): string => {
+  const parsed = parseCalendarDate(raw);
+  return parsed ? formatYYYYMMDD(parsed) : "";
+};
+
 export const formatIsoCalendarDate = (
   raw: string | number | Date | null | undefined,
 ): string => {
   if (raw === null || raw === undefined || raw === "") return "";
-  const parsed = parseCalendarDate(raw);
-  if (parsed && !Number.isNaN(parsed.getTime())) {
-    const y = parsed.getFullYear();
-    const m = String(parsed.getMonth() + 1).padStart(2, "0");
-    const d = String(parsed.getDate()).padStart(2, "0");
-    return `${y}-${m}-${d}`;
-  }
+  const normalized = normalizeCalendarDateString(raw);
+  if (normalized) return normalized;
   return String(raw)
     .trim()
     .replace(/T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?$/i, "");

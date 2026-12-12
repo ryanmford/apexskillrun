@@ -63,10 +63,18 @@
           if (hasUtm) {
             try {
               var prevUtms = JSON.parse(sessionStorage.getItem(UTM_KEY) || "{}");
-              var mergedUtms = incomingUtms.utm_source
-                ? incomingUtms
-                : Object.assign({}, prevUtms, incomingUtms);
-              sessionStorage.setItem(UTM_KEY, JSON.stringify(mergedUtms));
+              var mergedUtms = null;
+              if (incomingUtms.utm_source) {
+                mergedUtms =
+                  prevUtms && prevUtms.utm_source === incomingUtms.utm_source
+                    ? Object.assign({}, prevUtms, incomingUtms)
+                    : incomingUtms;
+              } else if (prevUtms && prevUtms.utm_source) {
+                mergedUtms = Object.assign({}, prevUtms, incomingUtms);
+              }
+              if (mergedUtms) {
+                sessionStorage.setItem(UTM_KEY, JSON.stringify(mergedUtms));
+              }
             } catch (e) {}
           }
           var handoff = url.searchParams.get("theme");

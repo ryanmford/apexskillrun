@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef, useId } from "react";
+import { createPortal } from "react-dom";
 import {
   X,
   ExternalLink,
@@ -194,7 +195,7 @@ export const ASRVideoModal = () => {
           ? "w-full max-w-[520px] h-[80dvh] max-h-[760px]"
           : "w-full max-w-4xl";
 
-  return (
+  const modalNode = (
     <div
       className="fixed inset-0 z-[260] flex items-end sm:items-center justify-center pointer-events-auto p-0 sm:p-6 lg:p-10"
       role="dialog"
@@ -471,4 +472,8 @@ export const ASRVideoModal = () => {
       </div>
     </div>
   );
+
+  return typeof document !== "undefined"
+    ? createPortal(modalNode, document.body)
+    : modalNode;
 };

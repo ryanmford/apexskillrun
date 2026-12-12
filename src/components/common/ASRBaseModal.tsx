@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useLayoutEffect, useCallback, useId } from "react";
+import { createPortal } from "react-dom";
 import {
   Share,
   CornerUpLeft,
@@ -270,7 +271,7 @@ export const ASRBaseModal = React.memo(
       title ||
       "DETAIL";
 
-    return (
+    const modalNode = (
       <div
         className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center pointer-events-auto p-0 sm:p-6 lg:p-10 overflow-hidden"
         role="dialog"
@@ -542,5 +543,9 @@ export const ASRBaseModal = React.memo(
         </div>
       </div>
     );
+
+    return typeof document !== "undefined"
+      ? createPortal(modalNode, document.body)
+      : modalNode;
   },
 );

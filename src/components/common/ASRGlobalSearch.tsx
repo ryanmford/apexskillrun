@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef, useDeferredValue, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   Search,
@@ -841,7 +842,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
 
   const activeOptionId = items[activeIndex] ? `asr-cmd-opt-${activeIndex}` : undefined;
 
-  return (
+  const modalNode = (
     <div
       className="fixed inset-0 z-[150] flex items-start justify-center pt-[max(12px,calc(var(--safe-top)+8px))] sm:pt-[12vh] px-3 sm:px-6 pointer-events-auto"
       role="dialog"
@@ -1060,4 +1061,8 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
       </div>
     </div>
   );
+
+  return typeof document !== "undefined"
+    ? createPortal(modalNode, document.body)
+    : modalNode;
 });

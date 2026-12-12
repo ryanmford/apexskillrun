@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Bookmark, X, CheckCircle2, ChevronRight, MapPin, Navigation } from "lucide-react";
 import type { SkillData } from "../../../types";
 import { cn, getSkillRating, getSkillTierConfig, formatLocation } from "../../../lib/asr-utils";
@@ -32,6 +33,8 @@ export const StackedSpotPicker = React.memo(
   }: StackedSpotPickerProps) => {
     const isOpen = challenges.length > 0;
     const [sortMode, setSortMode] = useState<StackSortMode>("lvl_desc");
+    const [capRejectedUpper, setCapRejectedUpper] = useState<string | null>(null);
+    const capTimerRef = useRef<number | null>(null);
     const queuedNames = useSessionQueueStore((s) => s.queuedNames);
     const toggleQueueChallenge = useSessionQueueStore((s) => s.toggleChallenge);
     const showCapToast = useQueueCapToast();
@@ -41,8 +44,23 @@ export const StackedSpotPicker = React.memo(
     const scrollRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
-      if (!isOpen) setSortMode("lvl_desc");
+      if (!isOpen) {
+        setSortMode("lvl_desc");
+        setCapRejectedUpper(null);
+        if (capTimerRef.current !== null) {
+          window.clearTimeout(capTimerRef.current);
+          capTimerRef.current = null;
+        }
+      }
     }, [isOpen]);
+
+    useEffect(() => {
+      return () => {
+        if (capTimerRef.current !== null) {
+          window.clearTimeout(capTimerRef.current);
+        }
+      };
+    }, []);
 
     useModalBehavior(isOpen, onClose, containerRef, { enableBackClose: true });
 
@@ -81,7 +99,7 @@ export const StackedSpotPicker = React.memo(
     const hasCleared = Boolean(clearedSet && clearedSet.size > 0);
     const showQuickSort = challenges.length >= 6;
 
-    return (
+    const modalNode = (
       <div
         className="fixed inset-0 z-[125] flex items-end sm:items-center justify-center p-0 sm:p-6 pointer-events-auto"
         role="dialog"
@@ -283,32 +301,61 @@ export const StackedSpotPicker = React.memo(
                   </button>
                   <button
                     type="button"
-                    onClick={() => toggleQueueChallenge(upper)}
+                    onClick={() => {
+                      const wasQueued = queuedSet.has(upper);
+                      const ok = toggleQueueChallenge(upper);
+                      if (!wasQueued && !ok) {
+                        setCapRejectedUpper(upper);
+                        if (capTimerRef.current !== null) {
+                          window.clearTimeout(capTimerRef.current);
+                        }
+                        capTimerRef.current = window.setTimeout(() => {
+                          setCapRejectedUpper(null);
+                          capTimerRef.current = null;
+                        }, 2400);
+                      } else if (capRejectedUpper === upper) {
+                        setCapRejectedUpper(null);
+                      }
+                    }}
                     aria-pressed={queuedSet.has(upper)}
                     aria-label={
                       queuedSet.has(upper)
                         ? `Remove ${c.name} from Session Queue`
-                        : `Add ${c.name} to Session Queue`
+                        : capRejectedUpper === upper
+                          ? `Queue full (${MAX_SESSION_QUEUE_ITEMS}/${MAX_SESSION_QUEUE_ITEMS} max)`
+                          : `Add ${c.name} to Session Queue`
                     }
                     title={
                       queuedSet.has(upper)
                         ? "Remove from Session Queue"
-                        : "Add to Session Queue"
+                        : capRejectedUpper === upper
+                          ? `Queue full (${MAX_SESSION_QUEUE_ITEMS}/${MAX_SESSION_QUEUE_ITEMS} max)`
+                          : "Add to Session Queue"
                     }
                     className={cn(
                       "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
                       queuedSet.has(upper)
                         ? "text-blue-500 bg-blue-500/15"
-                        : theme === "dark"
-                          ? "text-zinc-400 hover:text-blue-400 hover:bg-blue-500/15"
-                          : "text-zinc-500 hover:text-blue-700 hover:bg-blue-500/10",
+                        : capRejectedUpper === upper
+                          ? theme === "dark"
+                            ? "px-2 text-amber-300 bg-amber-500/18 border border-amber-500/35"
+                            : "px-2 text-amber-800 bg-amber-500/12 border border-amber-500/30"
+                          : theme === "dark"
+                            ? "text-zinc-400 hover:text-blue-400 hover:bg-blue-500/15"
+                            : "text-zinc-500 hover:text-blue-700 hover:bg-blue-500/10",
                     )}
                   >
-                    <Bookmark
-                      size={15}
-                      strokeWidth={2.3}
-                      className={queuedSet.has(upper) ? "fill-current" : undefined}
-                    />
+                    {capRejectedUpper === upper && !queuedSet.has(upper) ? (
+                      <span className="font-mono text-[10px] font-black leading-none">
+                        {MAX_SESSION_QUEUE_ITEMS}/{MAX_SESSION_QUEUE_ITEMS}
+                      </span>
+                    ) : (
+                      <Bookmark
+                        size={15}
+                        strokeWidth={2.3}
+                        className={queuedSet.has(upper) ? "fill-current" : undefined}
+                      />
+                    )}
                   </button>
                   {directionsUrl && (
                     <a
@@ -335,5 +382,9 @@ export const StackedSpotPicker = React.memo(
         </div>
       </div>
     );
+
+    return typeof document !== "undefined"
+      ? createPortal(modalNode, document.body)
+      : modalNode;
   },
 );

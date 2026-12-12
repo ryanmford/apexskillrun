@@ -1402,12 +1402,12 @@ export const PlayerDetails = React.memo(
                             className={cn(
                               "min-h-[44px] px-3.5 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-display font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                               isDark
-                                ? "bg-zinc-950/70 border-white/[0.08] text-zinc-200 hover:border-[#fe732c]/45 hover:text-white"
-                                : "bg-zinc-50/80 border-black/[0.08] text-zinc-800 hover:border-[#fe732c]/45 hover:text-zinc-950",
+                                ? "bg-zinc-950/70 border-white/[0.08] text-zinc-200 hover:border-[#f4792f]/45 hover:text-white"
+                                : "bg-zinc-50/80 border-black/[0.08] text-zinc-800 hover:border-[#f4792f]/45 hover:text-zinc-950",
                             )}
                           >
                             <span className="inline-flex items-center gap-2 truncate">
-                              <span className="w-2 h-2 rounded-full bg-[#fe732c] shrink-0" />
+                              <span className="w-2 h-2 rounded-full bg-[#f4792f] shrink-0" />
                               <span className="truncate">APEX SPEED RUN</span>
                             </span>
                             <ArrowUpRight size={13} className="opacity-60 shrink-0" />
