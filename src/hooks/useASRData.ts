@@ -332,6 +332,43 @@ export function primeInitialSnapshotFetch(): void {
   }
 }
 
+const SAFE_PRIME_SLUG_REGEX = /^[a-z0-9][a-z0-9-]{0,99}$/i;
+let hasPrimedInitialEntity = false;
+
+/**
+ * Starts the deep-linked Player/Setter or Challenge detail JSON fetch in `main.tsx`
+ * in parallel with `snapshot-directory.json` and React mount, eliminating a sequential RTT.
+ */
+export function primeInitialEntityDetailFetch(
+  target: { kind: "player" | "challenge"; slug: string } | null,
+): void {
+  if (
+    !target ||
+    hasPrimedInitialEntity ||
+    typeof window === "undefined" ||
+    typeof fetch !== "function"
+  ) {
+    return;
+  }
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return;
+  }
+  // Returning non-static visitors with a valid ETag hint already prime `/api/snapshot?full=1`
+  if (!IS_STATIC_DEPLOY && Boolean(readSyncEtagHint())) {
+    return;
+  }
+  const cleanSlug = slugify(target.slug) || normalizeName(target.slug);
+  if (!cleanSlug || !SAFE_PRIME_SLUG_REGEX.test(cleanSlug)) {
+    return;
+  }
+  hasPrimedInitialEntity = true;
+  if (target.kind === "player") {
+    void fetchPlayerDetail(cleanSlug);
+  } else {
+    void fetchChallengeDetail(cleanSlug);
+  }
+}
+
 function consumePrimedSnapshot(
   expectedKind: PrimedInitialSnapshot["kind"],
 ): PrimedInitialSnapshot | null {
@@ -553,12 +590,19 @@ async function fetchJsonDetail<T>(
   return null;
 }
 
+function isStoreFullyHydrated(store: ReturnType<typeof useDataStore.getState>): boolean {
+  return (
+    store.snapshotKind === "full" &&
+    (store.data.length > 0 || store.masterSkillList.length > 0)
+  );
+}
+
 export async function fetchPlayerDetail(slugOrKey: string): Promise<boolean> {
   const normKey = normalizeName(slugOrKey);
   if (!normKey) return false;
 
   const store = useDataStore.getState();
-  if (store.snapshotKind === "full" || store.hydratedPlayers[normKey]) {
+  if (isStoreFullyHydrated(store) || store.hydratedPlayers[normKey]) {
     return true;
   }
 
@@ -627,7 +671,7 @@ export async function fetchChallengeDetail(
   if (!routeSlug) return false;
 
   const store = useDataStore.getState();
-  if (store.snapshotKind === "full" || store.hydratedChallenges[upperName]) {
+  if (isStoreFullyHydrated(store) || store.hydratedChallenges[upperName]) {
     return true;
   }
 
@@ -686,7 +730,7 @@ async function warmPlayerCacheOnly(slugOrKey: string): Promise<void> {
   const normKey = normalizeName(slugOrKey);
   if (!normKey || inMemoryPlayerDetails.has(normKey)) return;
   const store = useDataStore.getState();
-  if (store.snapshotKind === "full" || store.hydratedPlayers[normKey]) return;
+  if (isStoreFullyHydrated(store) || store.hydratedPlayers[normKey]) return;
 
   const cacheKey = `player:${normKey}`;
   if (inFlightPrefetchPromises.has(cacheKey) || inFlightDetailPromises.has(cacheKey)) return;
@@ -727,7 +771,7 @@ async function warmChallengeCacheOnly(slugOrName: string): Promise<void> {
   const upperName = String(slugOrName || "").trim().toUpperCase();
   if (!routeSlug || inMemoryChallengeDetails.has(routeSlug)) return;
   const store = useDataStore.getState();
-  if (store.snapshotKind === "full" || store.hydratedChallenges[upperName]) return;
+  if (isStoreFullyHydrated(store) || store.hydratedChallenges[upperName]) return;
 
   const cacheKey = `challenge:${routeSlug}`;
   if (inFlightPrefetchPromises.has(cacheKey) || inFlightDetailPromises.has(cacheKey)) return;

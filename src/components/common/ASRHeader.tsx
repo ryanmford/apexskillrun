@@ -531,12 +531,12 @@ export const ASRHeader = React.memo(
               onClick={() => setIsSearchOpen(true)}
               aria-label="Open global search"
               className={cn(
-                "hidden md:inline-flex min-h-[44px] px-3.5 rounded-full border items-center justify-center gap-2 text-xs font-bold transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap",
+                "hidden md:inline-flex min-h-[44px] px-3.5 rounded-xl border items-center justify-center gap-2 text-xs font-bold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap",
                 isOverDarkHero
                   ? "bg-black/40 border-white/20 text-white hover:bg-black/60 hover:border-blue-400/70"
                   : theme === "dark"
-                    ? "bg-zinc-900/80 border-white/10 text-zinc-300 hover:text-white hover:border-blue-500/40"
-                    : "bg-white border-zinc-200 text-zinc-700 hover:text-zinc-950 hover:border-blue-500/40 shadow-xs",
+                    ? "bg-zinc-900/80 border-white/[0.08] text-zinc-300 hover:text-white hover:bg-zinc-800 hover:border-blue-500/40"
+                    : "bg-white border-black/[0.08] text-zinc-700 hover:text-zinc-950 hover:bg-zinc-50 hover:border-blue-500/40 shadow-xs",
               )}
             >
               <Search size={15} strokeWidth={2.5} />
@@ -556,7 +556,7 @@ export const ASRHeader = React.memo(
               onPointerEnter={() => preloadRouteChunk("submit")}
               onFocus={() => preloadRouteChunk("submit")}
               onClick={() => openSubmitModal(null)}
-              className="hidden md:inline-flex min-h-[44px] px-4 rounded-full items-center gap-1.5 text-[11px] font-black uppercase tracking-wider transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 bg-blue-600 hover:bg-blue-500 text-white cursor-pointer"
+              className="hidden md:inline-flex min-h-[44px] px-4 rounded-xl items-center gap-1.5 text-[11px] font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 bg-blue-600 hover:bg-blue-500 text-white cursor-pointer whitespace-nowrap"
             >
               <Plus size={14} strokeWidth={2.75} />
               <span>Submit</span>
@@ -570,30 +570,35 @@ export const ASRHeader = React.memo(
               aria-label="Submit a send or challenge"
               title="Submit"
               className={cn(
-                "md:hidden w-11 h-11 flex items-center justify-center rounded-xl border transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
+                "md:hidden w-11 h-11 flex items-center justify-center rounded-xl border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
                 isOverDarkHero
                   ? "bg-black/40 border-white/20 text-white hover:bg-black/60"
                   : theme === "dark"
-                    ? "bg-zinc-900/80 border-white/10 text-zinc-200 hover:text-white hover:bg-zinc-800"
-                    : "bg-white border-zinc-200 text-zinc-700 hover:text-zinc-950 hover:bg-zinc-50 shadow-xs",
+                    ? "bg-zinc-900/80 border-white/[0.08] text-zinc-200 hover:text-white hover:bg-zinc-800"
+                    : "bg-white border-black/[0.08] text-zinc-700 hover:text-zinc-950 hover:bg-zinc-50 shadow-xs",
               )}
             >
               <Plus size={17} strokeWidth={2.5} />
             </button>
 
-            <PWAInstallButton theme={theme} surfaceTheme={surfaceTheme} compact />
+            <PWAInstallButton
+              theme={theme}
+              surfaceTheme={surfaceTheme}
+              overDarkHero={isOverDarkHero}
+              compact
+            />
 
             <button
               type="button"
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
               aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
               className={cn(
-                "w-11 h-11 flex items-center justify-center rounded-full border transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                "w-11 h-11 flex items-center justify-center rounded-xl border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
                 isOverDarkHero
                   ? "bg-black/40 border-white/20 text-white hover:bg-black/60"
                   : theme === "dark"
-                    ? "bg-zinc-900/80 border-white/10 text-zinc-300 hover:text-white hover:bg-zinc-800"
-                    : "bg-white border-zinc-200 text-zinc-700 hover:text-zinc-950 hover:bg-zinc-50 shadow-xs",
+                    ? "bg-zinc-900/80 border-white/[0.08] text-zinc-300 hover:text-white hover:bg-zinc-800"
+                    : "bg-white border-black/[0.08] text-zinc-700 hover:text-zinc-950 hover:bg-zinc-50 shadow-xs",
               )}
             >
               {theme === "dark" ? <Sun size={16} strokeWidth={2.2} /> : <Moon size={16} strokeWidth={2.2} />}

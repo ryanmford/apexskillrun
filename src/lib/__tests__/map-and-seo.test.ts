@@ -30,7 +30,11 @@ import {
   isSafeSvgMarkup,
   fetchTwemojiSvgDataUri,
   resetEmojiCache,
+  getOgCardCacheFilename,
+  pruneUnusedOgCardCacheFiles,
+  renderOgPngBufferWithMeta,
 } from "../asr-og";
+import { resolveInitialEntityTarget } from "../route-preload";
 import { isKnownAppRoute, getPageMeta } from "../../meta-injector";
 import { hasMapboxAccessToken, getMapboxStaticImageUrl } from "../mapbox";
 import { matchesRegionTarget } from "../asr-utils";
@@ -250,6 +254,20 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
       '<meta name="robots" content="noindex, nofollow">',
     );
 
+    const strippedCanonical404 = injectMetaTags(sampleHtml, {
+      title: "APEX SKILL RUN — Global Parkour Challenge Leaderboard & Map",
+      description: "Fallback 404 shell",
+      canonicalUrl: null,
+      ogImageUrl: "https://apexskillrun.com/asr.png",
+      noIndex: true,
+    });
+    expect(strippedCanonical404).toContain(
+      '<meta name="robots" content="noindex, nofollow">',
+    );
+    expect(strippedCanonical404).not.toContain('rel="canonical"');
+    expect(strippedCanonical404).not.toContain('property="og:url"');
+    expect(strippedCanonical404).not.toContain('twitter:url"');
+
     const indexedHtml = injectMetaTags(sampleHtml, {
       title: "Valid | Apex Skill Run",
       description: "Valid profile",
@@ -289,6 +307,8 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     expect(serialized).toContain("APEX SKILL RUN");
     expect(serialized).toContain("#3b82f6");
     expect(serialized).toContain("#60a5fa");
+    expect(serialized).toContain("Space Grotesk");
+    expect(serialized).toContain("JetBrains Mono");
     expect(serialized).toContain("© Mapbox © OpenStreetMap");
 
     const nodeNoMap = buildOgSvgNode("APEX SKILL RUN", "GLOBAL");
@@ -431,6 +451,107 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     expect(serverSrc).toContain("createSlug(skill?.name");
     expect(serverSrc).toContain("createSlug(setter.name)");
     expect(serverSrc).toContain("createSlug(entity?.name");
+
+    // /hof & /wof must be aliased under /rankings (not indexed as standalone sitemap routes)
+    expect(prerenderSrc).not.toContain('routePath: "/hof"');
+    expect(prerenderSrc).toContain('"/hof",');
+    expect(prerenderSrc).toContain('"/wof",');
+    expect(prerenderSrc).toContain("canonicalUrl: null");
+    expect(serverSrc).not.toContain('`${baseUrl}/hof`');
+    expect(serverSrc).toContain('`${baseUrl}/submit`');
+    expect(serverSrc).toContain("`${baseUrl}/regions/${encodeURIComponent(regionSlug)}`");
+    expect(serverSrc).toContain("res.redirect(301");
+  });
+
+  it("resolves cold-boot entity detail targets and content-hashed OG card cache filenames", async () => {
+    expect(resolveInitialEntityTarget("/players/ryan-ford", "/")).toEqual({
+      kind: "player",
+      slug: "ryan-ford",
+    });
+    expect(resolveInitialEntityTarget("/setters/john-doe/", "/")).toEqual({
+      kind: "player",
+      slug: "john-doe",
+    });
+    expect(resolveInitialEntityTarget("/challenges/boulder-wall", "/")).toEqual({
+      kind: "challenge",
+      slug: "boulder-wall",
+    });
+    expect(resolveInitialEntityTarget("/map/ÉVRY%201", "/")).toEqual({
+      kind: "challenge",
+      slug: "ÉVRY 1",
+    });
+    expect(resolveInitialEntityTarget("/rankings", "/")).toBeNull();
+    expect(resolveInitialEntityTarget("/regions/usa", "/")).toBeNull();
+    expect(resolveInitialEntityTarget("/submit", "/")).toBeNull();
+
+    const stats14 = [
+      { value: "LVL 82", label: "LEVEL" },
+      { value: "14", label: "SENDS" },
+    ];
+    const stats15 = [
+      { value: "LVL 82", label: "LEVEL" },
+      { value: "15", label: "SENDS" },
+    ];
+    const fileA = getOgCardCacheFilename(
+      "BOULDER WALL",
+      "Boulder, USA · APEX",
+      stats14,
+      "none",
+    );
+    const fileA2 = getOgCardCacheFilename(
+      "BOULDER WALL",
+      "Boulder, USA · APEX",
+      stats14,
+      "none",
+    );
+    const fileB = getOgCardCacheFilename(
+      "BOULDER WALL",
+      "Boulder, USA · APEX",
+      stats15,
+      "none",
+    );
+    expect(fileA).toMatch(/^og-[0-9a-f]{24}\.png$/);
+    expect(fileA).toBe(fileA2);
+    expect(fileB).not.toBe(fileA);
+
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "asr-og-cards-test-"));
+    try {
+      // Real Satori + Resvg render with bundled Space Grotesk + JetBrains Mono + Inter fonts
+      const firstRender = await renderOgPngBufferWithMeta({
+        title: "BOULDER WALL",
+        desc: "Boulder, USA · APEX",
+        stats: stats14,
+        skipMapbox: true,
+        cardCacheDir: tmpDir,
+      });
+      // PNG 8-byte magic header: 89 50 4E 47 0D 0A 1A 0A
+      expect(firstRender.png.subarray(0, 8)).toEqual(
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      );
+      expect(firstRender.cardMeta.source).toBe("rendered");
+
+      // Second call with identical inputs must hit the disk cache without re-rendering
+      const secondRender = await renderOgPngBufferWithMeta({
+        title: "BOULDER WALL",
+        desc: "Boulder, USA · APEX",
+        stats: stats14,
+        skipMapbox: true,
+        cardCacheDir: tmpDir,
+      });
+      expect(secondRender.cardMeta.source).toBe("disk");
+      expect(secondRender.png.equals(firstRender.png)).toBe(true);
+
+      await fs.writeFile(path.join(tmpDir, fileB), Buffer.from([4, 5, 6]));
+      const pruned = await pruneUnusedOgCardCacheFiles(
+        tmpDir,
+        new Set([firstRender.cardMeta.cacheFilename]),
+      );
+      expect(pruned).toBe(1);
+      const remaining = await fs.readdir(tmpDir);
+      expect(remaining).toEqual([firstRender.cardMeta.cacheFilename]);
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
   });
 
   it("computes SHA-256 inline script hashes for both SSR CSP headers and static meta CSP without frame-ancestors", () => {

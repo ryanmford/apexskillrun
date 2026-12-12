@@ -8,11 +8,17 @@ import { ASRModalShell } from "./ASRModalShell";
 interface PWAInstallButtonProps {
   theme: "light" | "dark";
   surfaceTheme?: "light" | "dark";
+  overDarkHero?: boolean;
   compact?: boolean;
 }
 
 export const PWAInstallButton = React.memo(
-  ({ theme, surfaceTheme, compact = false }: PWAInstallButtonProps) => {
+  ({
+    theme,
+    surfaceTheme,
+    overDarkHero = false,
+    compact = false,
+  }: PWAInstallButtonProps) => {
     const btnTheme = surfaceTheme || theme;
     const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
     const [showIOSGuide, setShowIOSGuide] = useState(false);
@@ -76,14 +82,23 @@ export const PWAInstallButton = React.memo(
           aria-label="Install Apex Skill Run app"
           title="Install Apex Skill Run"
           className={cn(
-            "min-h-[44px] flex items-center justify-center gap-1.5 rounded-full border text-[11px] font-black uppercase tracking-wider transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+            "min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl border text-[11px] font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap",
             compact ? "w-11 h-11 px-0" : "min-w-[44px] px-3.5",
-            btnTheme === "dark"
-              ? "bg-black/40 border-white/20 text-zinc-100 hover:border-blue-400/70 hover:text-white"
-              : "bg-white border-zinc-200 text-zinc-700 hover:border-blue-500/50 hover:text-zinc-950 shadow-xs",
+            overDarkHero
+              ? "bg-black/40 border-white/20 text-zinc-100 hover:bg-black/60 hover:border-blue-400/70 hover:text-white"
+              : btnTheme === "dark"
+                ? "bg-zinc-900/80 border-white/[0.08] text-zinc-200 hover:bg-zinc-800 hover:border-blue-500/40 hover:text-white"
+                : "bg-white border-black/[0.08] text-zinc-700 hover:bg-zinc-50 hover:border-blue-500/40 hover:text-zinc-950 shadow-xs",
           )}
         >
-          <Download size={14} strokeWidth={2.5} className="text-blue-400 shrink-0" />
+          <Download
+            size={14}
+            strokeWidth={2.5}
+            className={cn(
+              "shrink-0",
+              btnTheme === "dark" ? "text-blue-400" : "text-blue-600",
+            )}
+          />
           {!compact && <span className="hidden lg:inline">Install</span>}
         </button>
 

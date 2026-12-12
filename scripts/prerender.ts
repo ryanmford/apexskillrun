@@ -25,8 +25,10 @@ import {
 import {
   renderOgPngBufferWithMeta,
   pruneUnusedBackdropCacheFiles,
+  pruneUnusedOgCardCacheFiles,
   type BackdropFetchMeta,
   type FlagFetchMeta,
+  type OgCardCacheMeta,
 } from "../src/lib/asr-og.ts";
 import {
   injectMetaTags,
@@ -62,6 +64,13 @@ const FLAG_DIRTY_MARKER = path.join(
   path.dirname(FLAG_CACHE_DIR),
   "og-flags.dirty",
 );
+const CARD_CACHE_DIR =
+  process.env.OG_CARD_CACHE_DIR ||
+  path.join(process.cwd(), ".cache", "og-cards");
+const CARD_DIRTY_MARKER = path.join(
+  path.dirname(CARD_CACHE_DIR),
+  "og-cards.dirty",
+);
 const SITE_ORIGIN = normalizeOrigin(
   process.env.SITE_ORIGIN || "https://apexskillrun.com",
 );
@@ -83,19 +92,25 @@ async function renderOgPng(
   desc: string,
   stats?: { value: string; label: string }[],
   coords?: [number, number] | null,
-): Promise<{ backdropMeta: BackdropFetchMeta; flagMeta: FlagFetchMeta }> {
-  const { png, backdropMeta, flagMeta } = await renderOgPngBufferWithMeta({
-    title,
-    desc,
-    stats,
-    coords,
-    skipMapbox: SKIP_MAPBOX_OG,
-    backdropCacheDir: BACKDROP_CACHE_DIR,
-    flagCacheDir: FLAG_CACHE_DIR,
-  });
+): Promise<{
+  backdropMeta: BackdropFetchMeta;
+  flagMeta: FlagFetchMeta;
+  cardMeta: OgCardCacheMeta;
+}> {
+  const { png, backdropMeta, flagMeta, cardMeta } =
+    await renderOgPngBufferWithMeta({
+      title,
+      desc,
+      stats,
+      coords,
+      skipMapbox: SKIP_MAPBOX_OG,
+      backdropCacheDir: BACKDROP_CACHE_DIR,
+      flagCacheDir: FLAG_CACHE_DIR,
+      cardCacheDir: CARD_CACHE_DIR,
+    });
   await fs.mkdir(path.dirname(outPath), { recursive: true });
   await fs.writeFile(outPath, png);
-  return { backdropMeta, flagMeta };
+  return { backdropMeta, flagMeta, cardMeta };
 }
 
 function buildEntityAliasPaths(
@@ -317,18 +332,19 @@ async function main() {
     },
     {
       routePath: "/rankings",
-      aliasPaths: ["/stats", "/players", "/setters", "/teams", "/gyms", "/regions"],
+      aliasPaths: [
+        "/stats",
+        "/hof",
+        "/wof",
+        "/players",
+        "/setters",
+        "/teams",
+        "/gyms",
+        "/regions",
+      ],
       ogFileName: "rankings.png",
       title: "GLOBAL RANKINGS — APEX SKILL RUN",
       description: `PLAYERS: ${totalPlayers} | CHALLENGES: ${totalChallenges} | SENDS: ${totalSends}`,
-      stats: globalStats,
-      jsonLd: webAppJsonLd,
-    },
-    {
-      routePath: "/hof",
-      ogFileName: "hof.png",
-      title: "HALL OF FAME — APEX SKILL RUN",
-      description: `ALL-TIME CHAMPIONS & WORLD RECORDS | PLAYERS: ${totalPlayers} | SENDS: ${totalSends}`,
       stats: globalStats,
       jsonLd: webAppJsonLd,
     },
@@ -570,13 +586,14 @@ async function main() {
   );
   await fs.writeFile(baseHtmlPath, rootHtml, "utf-8");
 
-  // GitHub Pages SPA 404 fallback: keep noindex for crawlers, but use neutral OG tags so
-  // brand-new players/challenges shared before the next hourly rebuild never cache "Page Not Found".
+  // GitHub Pages SPA 404 fallback: keep noindex for crawlers, omit home canonical/og:url so
+  // unbuilt deep links never collapse onto `/`, and use neutral OG tags so brand-new players/challenges
+  // shared before the next hourly rebuild never cache "Page Not Found".
   const notFoundHtml = injectStaticCspMetaTag(
     injectMetaTags(baseHtml, {
       title: "APEX SKILL RUN",
       description: homeDescription,
-      canonicalUrl: `${SITE_ORIGIN}/`,
+      canonicalUrl: null,
       ogImageUrl: homeOgUrl,
       noIndex: true,
     }),
@@ -589,6 +606,7 @@ async function main() {
   let renderedOgCount = 0;
   let renderedHtmlCount = 0;
   const activeBackdropFilenames = new Set<string>();
+  const activeCardFilenames = new Set<string>();
   const backdropStats = {
     diskHits: 0,
     memoryHits: 0,
@@ -601,12 +619,16 @@ async function main() {
     memoryHits: 0,
     fetched: 0,
   };
+  const cardStats = {
+    diskHits: 0,
+    rendered: 0,
+  };
 
   await runPool(jobs, OG_CONCURRENCY, async (job) => {
     const ogOutPath = path.join(DIST_DIR, "og", job.ogFileName);
     const ogUrl = `${SITE_ORIGIN}/og/${job.ogFileName}`;
     try {
-      const { backdropMeta: meta, flagMeta } = await renderOgPng(
+      const { backdropMeta: meta, flagMeta, cardMeta } = await renderOgPng(
         ogOutPath,
         job.title,
         job.description,
@@ -616,6 +638,11 @@ async function main() {
       if (meta.cacheFilename) {
         activeBackdropFilenames.add(meta.cacheFilename);
       }
+      if (cardMeta.cacheFilename) {
+        activeCardFilenames.add(cardMeta.cacheFilename);
+      }
+      if (cardMeta.source === "disk") cardStats.diskHits++;
+      else cardStats.rendered++;
       if (job.coords && !SKIP_MAPBOX_OG) {
         if (meta.source === "disk") backdropStats.diskHits++;
         else if (meta.source === "memory") backdropStats.memoryHits++;
@@ -660,11 +687,11 @@ async function main() {
     }
   });
 
-  // Prune stale Mapbox OG backdrop cache files and write dirty marker if cache changed
-  const prunedBackdrops = await pruneUnusedBackdropCacheFiles(
-    BACKDROP_CACHE_DIR,
-    activeBackdropFilenames,
-  );
+  // Prune stale Mapbox OG backdrop & rendered OG card cache files and write dirty markers if changed
+  const [prunedBackdrops, prunedCards] = await Promise.all([
+    pruneUnusedBackdropCacheFiles(BACKDROP_CACHE_DIR, activeBackdropFilenames),
+    pruneUnusedOgCardCacheFiles(CARD_CACHE_DIR, activeCardFilenames),
+  ]);
   if (backdropStats.fetched > 0 || prunedBackdrops > 0) {
     await fs.mkdir(path.dirname(BACKDROP_DIRTY_MARKER), { recursive: true });
     await fs.writeFile(
@@ -692,6 +719,21 @@ async function main() {
     );
   } else {
     await fs.unlink(FLAG_DIRTY_MARKER).catch(() => {});
+  }
+
+  if (cardStats.rendered > 0 || prunedCards > 0) {
+    await fs.mkdir(path.dirname(CARD_DIRTY_MARKER), { recursive: true });
+    await fs.writeFile(
+      CARD_DIRTY_MARKER,
+      JSON.stringify({
+        rendered: cardStats.rendered,
+        pruned: prunedCards,
+        at: new Date().toISOString(),
+      }),
+      "utf-8",
+    );
+  } else {
+    await fs.unlink(CARD_DIRTY_MARKER).catch(() => {});
   }
 
   // Write sitemap.xml & robots.txt (canonical `/` only, excluding `/home` alias)
@@ -722,6 +764,9 @@ async function main() {
     })
     .catch(() => {});
 
+  console.log(
+    `[prerender] OG cards: ${cardStats.diskHits} disk hits, ${cardStats.rendered} rendered, ${prunedCards} pruned.`,
+  );
   console.log(
     `[prerender] Mapbox OG backdrops: ${backdropStats.diskHits} disk hits, ${backdropStats.memoryHits} mem hits, ${backdropStats.fetched} fetched, ${prunedBackdrops} pruned, ${backdropStats.failed} failed${backdropStats.authBlocked ? `, ${backdropStats.authBlocked} auth-blocked` : ""}.`,
   );

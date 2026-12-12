@@ -1,5 +1,5 @@
 import React, { useMemo, startTransition, useRef } from "react";
-import { useSearchParams, useLocation } from "react-router-dom";
+import { useSearchParams, useLocation, useNavigate } from "react-router-dom";
 import { ASRDataTable, type ASRDataTableRef } from "../list/ASRDataTable";
 import { ErrorBoundary } from "../common/ErrorBoundary";
 import { ASRBottomSheet } from "../common/ASRBottomSheet";
@@ -60,7 +60,10 @@ import {
 } from "lucide-react";
 import { ASRSearchInput } from "../common/ASRSearchInput";
 import { StackedSpotPicker } from "./map/StackedSpotPicker";
-import { SessionQueuePanel } from "./map/SessionQueuePanel";
+import {
+  SessionCircuitDrawer,
+  SessionQueuePanel,
+} from "./map/SessionQueuePanel";
 import type { ASRMapHandle } from "../ASRMap";
 
 const ASRMap = React.lazy(() => import("../ASRMap").then((m) => ({ default: m.ASRMap })));
@@ -125,6 +128,7 @@ export const MapSkillsView = React.memo(
 
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
+  const navigate = useNavigate();
   const lastActiveSearchRef = useRef(location.search);
   if (isActive) {
     lastActiveSearchRef.current = location.search;
@@ -151,6 +155,7 @@ export const MapSkillsView = React.memo(
   const setterParam = activeSearchParams.get("setter") || "";
   const countryParam = activeSearchParams.get("country") || "";
   const cityParam = activeSearchParams.get("city") || "";
+  const rawCircuitView = activeSearchParams.get("circuitView");
   const circuitParamKey = useMemo(() => {
     const c = activeSearchParams.get("circuit") || "";
     const s = activeSearchParams.get("session") || "";
@@ -158,8 +163,11 @@ export const MapSkillsView = React.memo(
     return c || s ? `${c}|${s}|${t}` : "";
   }, [activeSearchParams]);
   const hydratedSessionRef = useRef<string>("");
+  const pushedCircuitHistoryRef = useRef(false);
 
   const [isSidebarOpen, setIsSidebarOpen] = React.useState(true);
+  const isCircuitDrawerOpen = rawCircuitView === "1" && queuedNames.length > 0;
+  const prevCircuitDrawerOpenRef = useRef(isCircuitDrawerOpen);
   const [mobileFiltersOpen, setMobileFiltersOpen] = React.useState<boolean>(
     () => ratingParam !== "all",
   );
@@ -168,6 +176,61 @@ export const MapSkillsView = React.memo(
   const [confirmUnpin, setConfirmUnpin] = React.useState(false);
   const unpinTimerRef = useRef<number | null>(null);
   const pendingNearestSortRef = useRef(false);
+
+  const handleCloseCircuitDrawer = React.useCallback(() => {
+    if (circuitOnlyFilter) {
+      setCircuitOnlyFilter(false);
+    }
+    const currentHasCircuitView =
+      new URLSearchParams(location.search).get("circuitView") === "1";
+    if (
+      pushedCircuitHistoryRef.current &&
+      location.pathname === "/challenges" &&
+      currentHasCircuitView
+    ) {
+      pushedCircuitHistoryRef.current = false;
+      navigate(-1);
+      return;
+    }
+    pushedCircuitHistoryRef.current = false;
+    if (currentHasCircuitView || rawCircuitView === "1") {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete("circuitView");
+          return next;
+        },
+        { replace: true, state: location.state },
+      );
+    }
+  }, [
+    circuitOnlyFilter,
+    setCircuitOnlyFilter,
+    location.pathname,
+    location.search,
+    location.state,
+    navigate,
+    rawCircuitView,
+    setSearchParams,
+  ]);
+
+  React.useEffect(() => {
+    const wasOpen = prevCircuitDrawerOpenRef.current;
+    prevCircuitDrawerOpenRef.current = isCircuitDrawerOpen;
+    if (wasOpen && !isCircuitDrawerOpen) {
+      pushedCircuitHistoryRef.current = false;
+      if (circuitOnlyFilter) {
+        setCircuitOnlyFilter(false);
+      }
+    }
+  }, [isCircuitDrawerOpen, circuitOnlyFilter, setCircuitOnlyFilter]);
+
+  React.useEffect(() => {
+    if (!isActive) return;
+    if (queuedNames.length === 0 && rawCircuitView === "1") {
+      handleCloseCircuitDrawer();
+    }
+  }, [isActive, queuedNames.length, rawCircuitView, handleCloseCircuitDrawer]);
 
   const listRefDesktop = useRef<ASRDataTableRef | null>(null);
   const listRefMobile = useRef<ASRDataTableRef | null>(null);
@@ -518,28 +581,50 @@ export const MapSkillsView = React.memo(
       if (parsedCircuit.isExplicitCircuit) {
         setCircuitOnlyFilter(true);
       }
+      if (isMobile) {
+        setSelectedPinChallenge(null);
+        setSnap((prev) => (prev < 0.88 ? 0.88 : prev));
+      } else {
+        setIsSidebarOpen(true);
+      }
     }
 
+    const baseParams = new URLSearchParams(activeSearchParams);
+    baseParams.delete("circuit");
+    baseParams.delete("session");
+    baseParams.delete("title");
+    baseParams.delete("circuitView");
+    const baseQs = baseParams.toString();
+
     startTransition(() => {
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          next.delete("circuit");
-          next.delete("session");
-          next.delete("title");
-          return next;
-        },
-        { replace: true, state: location.state },
-      );
+      // Replace raw ?circuit=... link with clean /challenges base entry first,
+      // then push ?circuitView=1 so Browser Back / swipe-back returns to All Challenges
+      navigate(`${location.pathname}${baseQs ? `?${baseQs}` : ""}`, {
+        replace: true,
+        state: location.state,
+      });
+      if (matched.length > 0) {
+        const drawerParams = new URLSearchParams(baseParams);
+        drawerParams.set("circuitView", "1");
+        pushedCircuitHistoryRef.current = true;
+        window.setTimeout(() => {
+          navigate(`${location.pathname}?${drawerParams.toString()}`, {
+            replace: false,
+            state: location.state,
+          });
+        }, 0);
+      }
     });
   }, [
     isActive,
+    isMobile,
     circuitParamKey,
     activeSearchParams,
     validSkillList,
     loadCircuit,
     setCircuitOnlyFilter,
-    setSearchParams,
+    navigate,
+    location.pathname,
     location.state,
   ]);
 
@@ -1208,32 +1293,55 @@ export const MapSkillsView = React.memo(
     const activeTierFilterCount =
       activeRatingRanges.length + (minLvlParam !== null ? 1 : 0);
 
-    const headerMiddleLabel = (
-      <div className="flex items-center gap-2 min-w-0">
-        <span className="truncate">
-          {userLocation && sortMode === "nearest" ? "CHALLENGE · DISTANCE" : "CHALLENGE"}
-        </span>
-        {hasActiveFilter && (
-          <button
-            type="button"
-            onClick={clearAllFilters}
-            className={cn(
-              "inline-flex items-center gap-1 min-h-[44px] -my-2.5 px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider border transition-all active:scale-95 shrink-0 cursor-pointer",
-              isDark
-                ? "bg-white/10 border-white/20 text-white hover:bg-white/20"
-                : "bg-black/10 border-black/20 text-zinc-950 hover:bg-black/20"
-            )}
-          >
-            <X size={11} strokeWidth={2.8} />
-            <span>RESET</span>
-          </button>
-        )}
-      </div>
-    );
+    const headerMiddleLabel =
+      userLocation && sortMode === "nearest" ? "CHALLENGE · DISTANCE" : "CHALLENGE";
+
+    const handleOpenCircuitDrawer = () => {
+      if (rawCircuitView !== "1") {
+        pushedCircuitHistoryRef.current = true;
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.set("circuitView", "1");
+            return next;
+          },
+          { replace: false, state: location.state },
+        );
+      }
+      if (isMobile) {
+        setSelectedPinChallenge(null);
+        setSnap((prev) => (prev < 0.88 ? 0.88 : prev));
+      }
+    };
+
+    const showCircuitDrawer = isCircuitDrawerOpen && queuedNames.length > 0;
 
     return (
-    <div className="flex flex-col h-full bg-transparent">
-      <div className="px-4 pb-1 pt-2 shrink-0 pointer-events-auto flex flex-col gap-2">
+      <div className="flex flex-col h-full bg-transparent">
+        {showCircuitDrawer && (
+          <SessionCircuitDrawer
+            theme={theme}
+            cMet={cMet}
+            skillList={validSkillList}
+            clearedSet={clearedSet}
+            pinnedPlayer={pinnedPlayerObj}
+            pinnedScores={pinnedScores}
+            divisionLeaderboard={pinnedDivisionLB}
+            currentSnap={currentSnap}
+            onSelectChallenge={handleItemClick}
+            onClose={handleCloseCircuitDrawer}
+          />
+        )}
+
+        <div
+          aria-hidden={showCircuitDrawer || undefined}
+          className={cn(
+            "flex flex-col h-full bg-transparent",
+            showCircuitDrawer && "hidden",
+          )}
+        >
+      {/* Pinned Top Search Row */}
+      <div className="px-4 pt-2 pb-1.5 shrink-0 pointer-events-auto">
         <div className="flex items-center gap-2">
           <div className="flex-1 min-w-0">
             <ASRSearchInput
@@ -1268,10 +1376,22 @@ export const MapSkillsView = React.memo(
             </span>
           </button>
         </div>
+      </div>
 
+      {/* Filters, Upgrade Radar & Compact 1-Card Session Circuit Summary */}
+      <div
+        data-sheet-scrollable={currentSnap >= 0.45 ? "true" : undefined}
+        style={{ touchAction: currentSnap >= 0.45 ? "pan-y" : "none" }}
+        className={cn(
+          "px-4 pb-1.5 shrink-0 pointer-events-auto flex flex-col gap-2",
+          currentSnap >= 0.45
+            ? "max-h-[48%] overflow-y-auto overscroll-contain"
+            : "overflow-hidden",
+        )}
+      >
         {/* Active URL Location / Setter / Min-LVL Scope Chips */}
         {(setterParam || countryParam || cityParam || minLvlParam !== null) && (
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
             {minLvlParam !== null && (
               <button
                 type="button"
@@ -1330,19 +1450,20 @@ export const MapSkillsView = React.memo(
         )}
 
         {/* Desktop: Always show 5 LVL Tier Chips directly. Mobile: Collapsible behind [ FILTERS ] */}
-        {renderTierFilterGrid(isDark, "hidden md:grid")}
-        {mobileFiltersOpen && renderTierFilterGrid(isDark, "grid md:hidden")}
+        {renderTierFilterGrid(isDark, "hidden md:grid shrink-0")}
+        {mobileFiltersOpen && renderTierFilterGrid(isDark, "grid md:hidden shrink-0")}
 
-        {/* Unpinned Player Upgrade Radar Activation CTA */}
+        {/* Unpinned Player Upgrade Radar Activation CTA (auto-hidden on mobile when an active Circuit bar is visible) */}
         {!pinnedPlayerName && (
           <button
             type="button"
             onClick={() => setIsSearchOpen(true)}
             className={cn(
-              "w-full min-h-[44px] px-3 py-1.5 rounded-xl border flex items-center justify-between gap-2 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+              "w-full shrink-0 min-h-[44px] px-3 py-1.5 rounded-xl border items-center justify-between gap-2 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+              queuedSet.size > 0 ? "hidden md:flex" : "flex",
               isDark
-                ? "bg-zinc-900/70 border-blue-500/25 text-zinc-200 hover:bg-blue-500/12 hover:border-blue-500/45"
-                : "bg-blue-50/70 border-blue-500/25 text-zinc-800 hover:bg-blue-100/70",
+                ? "bg-zinc-900/70 border-white/10 text-zinc-300 hover:bg-white/[0.06]"
+                : "bg-zinc-100/80 border-black/10 text-zinc-800 hover:bg-zinc-200/70",
             )}
           >
             <span className="flex items-center gap-2 min-w-0">
@@ -1351,9 +1472,9 @@ export const MapSkillsView = React.memo(
                 PIN YOUR PLAYER · UNLOCK UPGRADE RADAR
               </span>
             </span>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-600 text-white text-[10px] font-display font-black uppercase tracking-wider shrink-0">
+            <span className="inline-flex items-center gap-0.5 text-[10px] font-mono font-black uppercase tracking-wider text-blue-500 shrink-0 whitespace-nowrap">
               <Pin size={10} className="fill-current" />
-              <span>FIND</span>
+              <span>PIN</span>
             </span>
           </button>
         )}
@@ -1362,7 +1483,7 @@ export const MapSkillsView = React.memo(
         {pinnedPlayerName && pinnedPlayerObj && (
           <div
             className={cn(
-              "w-full rounded-xl border overflow-hidden",
+              "w-full shrink-0 rounded-xl border overflow-hidden",
               isDark
                 ? "bg-blue-500/10 border-blue-500/25 text-zinc-100"
                 : "bg-blue-50/90 border-blue-500/25 text-zinc-900",
@@ -1431,7 +1552,7 @@ export const MapSkillsView = React.memo(
 
         {/* Pinned Player Rating Upgrade Radar Filters */}
         {pinnedPlayerName && (
-          <div className="flex flex-col gap-1.5 w-full">
+          <div className="flex flex-col gap-1.5 w-full shrink-0">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 w-full">
               {(
                 [
@@ -1497,7 +1618,7 @@ export const MapSkillsView = React.memo(
           </div>
         )}
 
-        {/* Local Session Queue Circuit & Live Rating Projection */}
+        {/* Slim 1-Card Session Circuit Summary Bar (opens full-height Circuit Drawer on tap) */}
         <SessionQueuePanel
           theme={theme}
           cMet={cMet}
@@ -1506,26 +1627,47 @@ export const MapSkillsView = React.memo(
           pinnedPlayer={pinnedPlayerObj}
           pinnedScores={pinnedScores}
           divisionLeaderboard={pinnedDivisionLB}
-          onSelectChallenge={handleItemClick}
+          onOpenDrawer={handleOpenCircuitDrawer}
         />
+      </div>
 
-        {/* Viewport Count, Inline Division Switcher & Proximity Sort Controls */}
-        <div className="flex items-center justify-between gap-1.5 px-0.5 flex-wrap">
+      {/* Viewport Count / Filter Reset, Inline Division Switcher & Proximity Sort Controls */}
+      <div className="px-4 pb-1.5 shrink-0 pointer-events-auto">
+        <div className="flex items-center justify-between gap-1.5 px-0.5">
           {visibleRealSkillsCount === 0 && searchedData.length > 0 ? (
             <button
               type="button"
               onClick={() => mapRef.current?.fitToChallenges?.()}
               className="min-h-[44px] sm:min-h-[36px] px-2.5 rounded-xl border border-blue-500/35 bg-blue-500/12 text-blue-500 text-[10px] font-mono font-black uppercase tracking-wider tabular-nums hover:bg-blue-500/20 transition-colors cursor-pointer whitespace-nowrap"
             >
-              0 IN VIEW · FIT {searchedData.length}
+              FIT {searchedData.length}
             </button>
-          ) : hasActiveFilter || eventType === "2026" ? (
-            <span className="text-[11px] font-black uppercase tracking-widest opacity-55 tabular-nums whitespace-nowrap">
+          ) : hasActiveFilter ? (
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              title="Reset active map filters"
+              className={cn(
+                "min-h-[44px] sm:min-h-[36px] px-2.5 rounded-xl border inline-flex items-center gap-1 text-[10px] font-mono font-black uppercase tracking-wider tabular-nums transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
+                isDark
+                  ? "bg-white/[0.06] border-white/15 text-zinc-200 hover:bg-white/[0.12]"
+                  : "bg-black/[0.05] border-black/15 text-zinc-800 hover:bg-black/[0.09]",
+              )}
+            >
+              <span>{visibleRealSkillsCount}</span>
+              <span aria-hidden="true">·</span>
+              <span>RESET</span>
+              <X size={11} strokeWidth={2.6} className="shrink-0" />
+            </button>
+          ) : eventType === "2026" ? (
+            <span className="text-[10px] font-mono font-black uppercase tracking-wider opacity-55 tabular-nums whitespace-nowrap">
               {visibleRealSkillsCount} IN VIEW
             </span>
-          ) : null}
+          ) : (
+            <span />
+          )}
 
-          <div className="flex items-center gap-1.5 ml-auto">
+          <div className="flex items-center gap-1.5 ml-auto shrink-0">
             <InspectorSegmentedControl
               ariaLabel="Challenge division"
               theme={theme}
@@ -1789,7 +1931,8 @@ export const MapSkillsView = React.memo(
           </ErrorBoundary>
         )}
       </div>
-    </div>
+        </div>
+      </div>
     );
   };
 
@@ -1998,7 +2141,7 @@ export const MapSkillsView = React.memo(
 
                 {isQueueCapToastVisible && !pinPreviewIsQueued && (
                   <div className="mt-1.5 text-[10px] font-mono font-black uppercase tracking-wider text-amber-500">
-                    Queue Full ({MAX_SESSION_QUEUE_ITEMS}/{MAX_SESSION_QUEUE_ITEMS} Max)
+                    Circuit Full ({MAX_SESSION_QUEUE_ITEMS}/{MAX_SESSION_QUEUE_ITEMS} Max)
                   </div>
                 )}
 
@@ -2021,7 +2164,7 @@ export const MapSkillsView = React.memo(
                       strokeWidth={2.5}
                       className={cn(pinPreviewIsQueued && "fill-current")}
                     />
-                    <span>{pinPreviewIsQueued ? "Queued" : "+ Queue"}</span>
+                    <span>{pinPreviewIsQueued ? "In Circuit" : "+ Circuit"}</span>
                   </button>
 
                   {pinPreviewVideoUrl && (

@@ -53,6 +53,13 @@ jobs:
           key: asr-og-flags-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             asr-og-flags-
+      - name: Restore rendered OG card cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/og-cards
+          key: asr-og-cards-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            asr-og-cards-
       - name: Build & Prerender Static Pages
         run: npm run build:pages
         env:
@@ -76,6 +83,12 @@ jobs:
         with:
           path: .cache/og-flags
           key: asr-og-flags-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Save rendered OG card cache (only when updated)
+        if: hashFiles('.cache/og-cards.dirty') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/og-cards
+          key: asr-og-cards-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Prune non-production assets from dist
         run: rm -rf dist/assets/aistudio
       - name: Setup Pages

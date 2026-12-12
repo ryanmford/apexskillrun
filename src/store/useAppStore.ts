@@ -23,6 +23,12 @@ export interface SubmitModalContext {
   showReceipts?: boolean;
 }
 
+export interface StoryCardPreviewPayload {
+  blob: Blob;
+  filename: string;
+  shareTitle: string;
+}
+
 export interface AppState {
   gen: "M" | "F";
   setGen: (gen: "M" | "F") => void;
@@ -41,6 +47,9 @@ export interface AppState {
   submitModalContext: SubmitModalContext | null;
   setIsSubmitModalOpen: (val: boolean) => void;
   openSubmitModal: (context?: SubmitModalContext | null) => void;
+  storyCardPreview: StoryCardPreviewPayload | null;
+  openStoryCardPreview: (payload: StoryCardPreviewPayload) => void;
+  closeStoryCardPreview: () => void;
   isSearchOpen: boolean;
   setIsSearchOpen: (val: boolean) => void;
   activeSkillId: string | null;
@@ -196,6 +205,9 @@ export const useAppStore = create<AppState>((set) => ({
     })),
   openSubmitModal: (context = null) =>
     set({ isSubmitModalOpen: true, submitModalContext: context }),
+  storyCardPreview: null,
+  openStoryCardPreview: (storyCardPreview) => set({ storyCardPreview }),
+  closeStoryCardPreview: () => set({ storyCardPreview: null }),
   isSearchOpen: false,
   setIsSearchOpen: (isSearchOpen) => set({ isSearchOpen }),
   activeSkillId: null,

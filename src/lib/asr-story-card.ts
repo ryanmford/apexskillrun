@@ -1,6 +1,12 @@
 import { getSkillTierConfig, parseCalendarDate } from "./asr-utils";
+import { useAppStore } from "../store/useAppStore";
 
-export type StoryCardOutcome = "shared" | "downloaded" | "cancelled" | "failed";
+export type StoryCardOutcome =
+  | "previewed"
+  | "shared"
+  | "downloaded"
+  | "cancelled"
+  | "failed";
 
 export interface StoryTierBreakdown {
   apex: number;
@@ -916,47 +922,76 @@ export async function renderChallengeStoryCardBlob(
   });
 }
 
-async function shareOrDownloadBlob(
-  blob: Blob | null,
+export function canNativeShareStoryCard(blob: Blob, filename: string): boolean {
+  if (
+    typeof navigator === "undefined" ||
+    typeof navigator.share !== "function" ||
+    typeof navigator.canShare !== "function" ||
+    typeof File !== "function"
+  ) {
+    return false;
+  }
+  try {
+    const file = new File([blob], filename, { type: "image/png" });
+    return navigator.canShare({ files: [file] });
+  } catch {
+    return false;
+  }
+}
+
+export function canCopyStoryCardToClipboard(): boolean {
+  return (
+    typeof navigator !== "undefined" &&
+    typeof navigator.clipboard?.write === "function" &&
+    typeof ClipboardItem !== "undefined"
+  );
+}
+
+export async function copyStoryCardBlobToClipboard(blob: Blob): Promise<boolean> {
+  if (!canCopyStoryCardToClipboard()) return false;
+  try {
+    await navigator.clipboard.write([
+      new ClipboardItem({ "image/png": blob }),
+    ]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function nativeShareStoryCardBlob(
+  blob: Blob,
   filename: string,
   shareTitle: string,
 ): Promise<StoryCardOutcome> {
-  if (!blob) return "failed";
-
-  const isCoarsePointer =
-    typeof window !== "undefined" &&
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(pointer: coarse)").matches;
-
-  if (
-    isCoarsePointer &&
-    typeof navigator !== "undefined" &&
-    typeof navigator.share === "function" &&
-    typeof File === "function"
-  ) {
-    try {
-      const file = new File([blob], filename, { type: "image/png" });
-      const canShareFiles =
-        typeof navigator.canShare === "function" &&
-        navigator.canShare({ files: [file] });
-      if (canShareFiles) {
-        await navigator.share({
-          title: shareTitle,
-          files: [file],
-        });
-        return "shared";
-      }
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") {
-        return "cancelled";
-      }
-      if (err instanceof Error && err.name === "AbortError") {
-        return "cancelled";
-      }
-      // Fall through to direct download
-    }
+  if (!canNativeShareStoryCard(blob, filename)) {
+    return downloadStoryCardBlob(blob, filename);
   }
+  try {
+    const file = new File([blob], filename, { type: "image/png" });
+    await navigator.share({
+      title: shareTitle,
+      files: [file],
+    });
+    return "shared";
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      return "cancelled";
+    }
+    if (err instanceof Error && err.name === "AbortError") {
+      return "cancelled";
+    }
+    return downloadStoryCardBlob(blob, filename);
+  }
+}
 
+export function downloadStoryCardBlob(
+  blob: Blob,
+  filename: string,
+): StoryCardOutcome {
+  if (typeof document === "undefined" || typeof URL === "undefined") {
+    return "failed";
+  }
   try {
     const objectUrl = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -966,11 +1001,32 @@ async function shareOrDownloadBlob(
     document.body.appendChild(link);
     link.click();
     link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
+    if (typeof window !== "undefined") {
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
+    }
     return "downloaded";
   } catch {
     return "failed";
   }
+}
+
+async function shareOrDownloadBlob(
+  blob: Blob | null,
+  filename: string,
+  shareTitle: string,
+): Promise<StoryCardOutcome> {
+  if (!blob) return "failed";
+
+  if (typeof window !== "undefined" && typeof document !== "undefined") {
+    useAppStore.getState().openStoryCardPreview({
+      blob,
+      filename,
+      shareTitle,
+    });
+    return "previewed";
+  }
+
+  return downloadStoryCardBlob(blob, filename);
 }
 
 export async function shareOrDownloadPlayerStoryCard(

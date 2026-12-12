@@ -68,6 +68,7 @@ function lazyWithRetry<P extends object = Record<string, never>>(
 const ASROnboarding = lazyWithRetry(() => import("./components/common/ASROnboarding").then(m => ({ default: m.ASROnboarding })));
 const ASRVideoModal = lazyWithRetry(() => import("./components/common/ASRVideoModal").then(m => ({ default: m.ASRVideoModal })));
 const ASRSubmitModal = lazyWithRetry(() => import("./components/common/ASRSubmitModal").then(m => ({ default: m.ASRSubmitModal })));
+const StoryCardPreviewModal = lazyWithRetry(() => import("./components/common/StoryCardPreviewModal").then(m => ({ default: m.StoryCardPreviewModal })));
 const RankingsView = lazyWithRetry(() => import("./components/views/RankingsView").then(m => ({ default: m.RankingsView })));
 const HomeView = lazyWithRetry(() => import("./components/views/HomeView").then(m => ({ default: m.HomeView })));
 const MapSkillsView = lazyWithRetry(() => import("./components/views/MapSkillsView").then(m => ({ default: m.MapSkillsView })));
@@ -245,6 +246,7 @@ function MainAppContent({
   const setShowOnboarding = useAppStore((s) => s.setShowOnboarding);
   const playingVideoUrl = useAppStore((s) => s.playingVideoUrl);
   const isSubmitModalOpen = useAppStore((s) => s.isSubmitModalOpen);
+  const storyCardPreview = useAppStore((s) => s.storyCardPreview);
   const openSubmitModal = useAppStore((s) => s.openSubmitModal);
   const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
 
@@ -258,14 +260,11 @@ function MainAppContent({
     goForwardOne,
   } = useAppNavigation();
 
-  // Silently warm & cache submit capabilities shortly after boot so opening
-  // the Submit modal renders the native upload button on frame 0 with zero pop-in.
+  // Silently warm & cache submit capabilities immediately on boot so external upload
+  // relays wake early and opening the Submit modal renders native upload on frame 0.
   useEffect(() => {
     if (isStaticDeployWithoutApi()) return;
-    const timer = window.setTimeout(() => {
-      void prefetchSubmitCapabilities();
-    }, 1200);
-    return () => window.clearTimeout(timer);
+    void prefetchSubmitCapabilities();
   }, []);
 
   // Ensure pinned player's full sends are hydrated in lean directory-snapshot mode
@@ -763,6 +762,11 @@ function MainAppContent({
       {isSubmitModalOpen && (
         <React.Suspense fallback={null}>
           <ASRSubmitModal />
+        </React.Suspense>
+      )}
+      {storyCardPreview && (
+        <React.Suspense fallback={null}>
+          <StoryCardPreviewModal theme={theme} />
         </React.Suspense>
       )}
     </div>

@@ -90,64 +90,66 @@ export const HomeSubmissionBanner = React.memo(
     };
 
     return (
-      <div
-        className={cn(
-          "relative flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 transition-colors",
-          isDark
-            ? "bg-[#09090b] border-white/[0.08] hover:border-white/[0.15]"
-            : "bg-white border-black/[0.08] hover:border-black/[0.15]",
-        )}
-      >
-        <button
-          type="button"
-          onClick={() => openSubmitModal({ showReceipts: true })}
-          className="flex-1 min-w-0 min-h-[44px] flex items-center gap-3 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-xl"
-        >
-          <div
-            className={cn(
-              "w-9 h-9 rounded-xl border flex items-center justify-center shrink-0",
-              iconToneClass,
-            )}
-          >
-            <Icon size={17} />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <span className="font-display text-xs sm:text-sm font-black uppercase tracking-tight truncate">
-                {headline}
-              </span>
-            </div>
-            <p
-              className={cn(
-                "text-[11px] sm:text-xs truncate",
-                isDark ? "text-zinc-400" : "text-zinc-600",
-              )}
-            >
-              {subline}
-            </p>
-          </div>
-          <ChevronRight
-            size={16}
-            className={cn(
-              "shrink-0",
-              isDark ? "text-zinc-500" : "text-zinc-400",
-            )}
-          />
-        </button>
-
-        <button
-          type="button"
-          onClick={handleDismiss}
-          aria-label="Dismiss submission status banner"
+      <div className="w-full max-w-4xl mx-auto px-2">
+        <div
           className={cn(
-            "w-11 h-11 -mr-1.5 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+            "relative flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 transition-colors",
             isDark
-              ? "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]"
-              : "text-zinc-400 hover:text-zinc-800 hover:bg-black/[0.05]",
+              ? "bg-[#09090b] border-white/[0.08] hover:border-white/[0.15]"
+              : "bg-white border-black/[0.08] hover:border-black/[0.15]",
           )}
         >
-          <X size={15} />
-        </button>
+          <button
+            type="button"
+            onClick={() => openSubmitModal({ showReceipts: true })}
+            className="flex-1 min-w-0 min-h-[44px] flex items-center gap-3 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-xl"
+          >
+            <div
+              className={cn(
+                "w-9 h-9 rounded-xl border flex items-center justify-center shrink-0",
+                iconToneClass,
+              )}
+            >
+              <Icon size={17} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <span className="font-display text-xs sm:text-sm font-black uppercase tracking-tight truncate">
+                  {headline}
+                </span>
+              </div>
+              <p
+                className={cn(
+                  "text-[11px] sm:text-xs truncate",
+                  isDark ? "text-zinc-400" : "text-zinc-600",
+                )}
+              >
+                {subline}
+              </p>
+            </div>
+            <ChevronRight
+              size={16}
+              className={cn(
+                "shrink-0",
+                isDark ? "text-zinc-500" : "text-zinc-400",
+              )}
+            />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDismiss}
+            aria-label="Dismiss submission status banner"
+            className={cn(
+              "w-11 h-11 -mr-1.5 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+              isDark
+                ? "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]"
+                : "text-zinc-400 hover:text-zinc-800 hover:bg-black/[0.05]",
+            )}
+          >
+            <X size={15} />
+          </button>
+        </div>
       </div>
     );
   },

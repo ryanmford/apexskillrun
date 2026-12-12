@@ -13,13 +13,16 @@
     "prerender": "tsx scripts/prerender.ts",
     "build:pages": "npm run build && npm run prerender",
     "test": "vitest run",
+    "pretest": "rm -rf bun.lock public/assets/aistudio",
     "preview": "vite preview",
-    "clean": "rm -rf dist",
+    "clean": "rm -rf dist bun.lock public/assets/aistudio",
     "lint": "eslint \"src/**/*.{ts,tsx}\" server.ts scripts/prerender.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@fontsource/inter": "^5.2.8",
+    "@fontsource/jetbrains-mono": "^5.3.1",
+    "@fontsource/space-grotesk": "^5.3.1",
     "@resvg/resvg-js": "^2.6.2",
     "@tanstack/react-virtual": "^3.14.28",
     "express": "^4.22.3",

@@ -743,18 +743,16 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
           : "TEAM";
 
   const searchSubtext =
-    contentMode === "players" ? (
+    contentMode === "players" && playerSort !== "rating" ? (
       <div className="flex flex-wrap items-center justify-between gap-2 mt-1 mb-0.5 w-full">
         <p className="text-[10px] sm:text-[11px] font-bold text-zinc-500/80 tracking-widest uppercase">
-          {playerSort === "rating"
-            ? `* ${UNRANKED_DIVIDER_LABEL}`
-            : `* SORTED BY ${PLAYER_SORT_OPTIONS.find((o) => o.value === playerSort)?.label} · 10+ CHALLENGES TO RANK`}
+          {`* SORTED BY ${PLAYER_SORT_OPTIONS.find((o) => o.value === playerSort)?.label} · 10+ CHALLENGES TO RANK`}
         </p>
       </div>
-    ) : contentMode === "setters" ? (
+    ) : contentMode === "setters" && setterSort !== "impact" ? (
       <div className="flex flex-wrap items-center justify-between gap-2 mt-1 mb-0.5 w-full">
         <p className="text-[10px] sm:text-[11px] font-bold text-zinc-500/80 tracking-widest uppercase">
-          * RANKED BY COMMUNITY IMPACT (TOTAL VERIFIED SENDS ON AUTHORED CHALLENGES)
+          {`* SORTED BY ${SETTER_SORT_OPTIONS.find((o) => o.value === setterSort)?.label} · CERTIFIED BY IMPACT & SETS`}
         </p>
       </div>
     ) : undefined;

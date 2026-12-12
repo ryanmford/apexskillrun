@@ -2,8 +2,15 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App.tsx";
-import { primeInitialSnapshotFetch } from "./hooks/useASRData.ts";
-import { preloadRouteChunk, resolveInitialRouteKeys } from "./lib/route-preload.ts";
+import {
+  primeInitialEntityDetailFetch,
+  primeInitialSnapshotFetch,
+} from "./hooks/useASRData.ts";
+import {
+  preloadRouteChunk,
+  resolveInitialEntityTarget,
+  resolveInitialRouteKeys,
+} from "./lib/route-preload.ts";
 import "./index.css";
 import { registerSW } from 'virtual:pwa-register';
 
@@ -50,11 +57,14 @@ if (typeof window !== "undefined") {
     }
   });
 
-  // Un-waterfall initial lazy route chunks + snapshot network RTT before React mounts
+  // Un-waterfall initial lazy route chunks + snapshot + deep-link entity detail JSON before React mounts
   for (const key of resolveInitialRouteKeys(window.location.pathname, import.meta.env.BASE_URL)) {
     preloadRouteChunk(key, { force: true });
   }
   primeInitialSnapshotFetch();
+  primeInitialEntityDetailFetch(
+    resolveInitialEntityTarget(window.location.pathname, import.meta.env.BASE_URL),
+  );
 }
 
 

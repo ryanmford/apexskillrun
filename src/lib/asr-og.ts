@@ -99,6 +99,7 @@ export interface RenderOgOptions {
   skipMapbox?: boolean;
   backdropCacheDir?: string | null;
   flagCacheDir?: string | null;
+  cardCacheDir?: string | null;
 }
 
 export interface BackdropFetchMeta {
@@ -112,6 +113,11 @@ export interface FlagFetchMeta {
   diskHits: number;
   memoryHits: number;
   fetched: number;
+}
+
+export interface OgCardCacheMeta {
+  cacheFilename: string;
+  source: "disk" | "rendered";
 }
 
 export interface TwemojiFetchResult {
@@ -132,8 +138,11 @@ const emojiCache = new Map<string, string>();
 const emojiInflight = new Map<string, Promise<TwemojiFetchResult>>();
 
 const SAFE_CODEPOINT_REGEX = /^[0-9a-f]+(?:-[0-9a-f]+)*$/i;
+const OG_CARD_TEMPLATE_VERSION = "v2-sg-jbm-blue";
 
 let cachedInterFontData: Buffer | null = null;
+let cachedDisplayFontData: Buffer | null = null;
+let cachedMonoFontData: Buffer | null = null;
 
 export function resetMapboxBackdropCircuitBreaker(): void {
   mapboxAuthBlockedUntil = 0;
@@ -257,6 +266,51 @@ export async function pruneUnusedBackdropCacheFiles(
   }
 }
 
+export function getOgCardCacheFilename(
+  title: string,
+  desc: string,
+  stats?: OgStat[],
+  backdropKey?: string | null,
+): string {
+  const hash = crypto
+    .createHash("sha256")
+    .update(
+      JSON.stringify([
+        OG_CARD_TEMPLATE_VERSION,
+        title,
+        desc,
+        stats || [],
+        backdropKey || "none",
+      ]),
+    )
+    .digest("hex")
+    .slice(0, 24);
+  return `og-${hash}.png`;
+}
+
+export async function pruneUnusedOgCardCacheFiles(
+  cacheDir: string,
+  activeFilenames: Set<string>,
+): Promise<number> {
+  try {
+    const entries = await fs.readdir(cacheDir);
+    let pruned = 0;
+    for (const entry of entries) {
+      if (!entry.startsWith("og-") || !entry.endsWith(".png")) continue;
+      if (!activeFilenames.has(entry)) {
+        const safePath = resolveSafeCacheFilePath(cacheDir, entry);
+        if (safePath) {
+          await fs.unlink(safePath).catch(() => {});
+          pruned++;
+        }
+      }
+    }
+    return pruned;
+  } catch {
+    return 0;
+  }
+}
+
 export function toCodePoint(unicodeSurrogates: string): string {
   const r: string[] = [];
   let p = 0;
@@ -288,6 +342,44 @@ export async function getInterFontData(): Promise<Buffer> {
     ),
   );
   return cachedInterFontData;
+}
+
+export async function getSpaceGroteskFontData(): Promise<Buffer> {
+  if (cachedDisplayFontData) return cachedDisplayFontData;
+  try {
+    cachedDisplayFontData = await fs.readFile(
+      path.join(
+        process.cwd(),
+        "node_modules",
+        "@fontsource",
+        "space-grotesk",
+        "files",
+        "space-grotesk-latin-700-normal.woff",
+      ),
+    );
+  } catch {
+    cachedDisplayFontData = await getInterFontData();
+  }
+  return cachedDisplayFontData;
+}
+
+export async function getJetBrainsMonoFontData(): Promise<Buffer> {
+  if (cachedMonoFontData) return cachedMonoFontData;
+  try {
+    cachedMonoFontData = await fs.readFile(
+      path.join(
+        process.cwd(),
+        "node_modules",
+        "@fontsource",
+        "jetbrains-mono",
+        "files",
+        "jetbrains-mono-latin-700-normal.woff",
+      ),
+    );
+  } catch {
+    cachedMonoFontData = await getInterFontData();
+  }
+  return cachedMonoFontData;
 }
 
 function setBounded<T>(map: Map<string, T>, maxKeys: number, key: string, value: T): void {
@@ -529,6 +621,7 @@ export function buildOgSvgNode(
                       type: "div",
                       props: {
                         style: {
+                          fontFamily: "Space Grotesk",
                           fontSize: 34,
                           fontWeight: 700,
                           color: "#ffffff",
@@ -569,6 +662,7 @@ export function buildOgSvgNode(
                             type: "div",
                             props: {
                               style: {
+                                fontFamily: "Space Grotesk",
                                 fontSize: hasStats
                                   ? title.length > 26
                                     ? 56
@@ -631,11 +725,12 @@ export function buildOgSvgNode(
                                     type: "div",
                                     props: {
                                       style: {
+                                        fontFamily: "JetBrains Mono",
                                         fontSize: isGridStats
-                                          ? 62
+                                          ? 58
                                           : isSingleStat
-                                            ? 124
-                                            : 96,
+                                            ? 116
+                                            : 90,
                                         fontWeight: 700,
                                         color: "#ffffff",
                                         lineHeight: 0.95,
@@ -648,6 +743,7 @@ export function buildOgSvgNode(
                                     type: "div",
                                     props: {
                                       style: {
+                                        fontFamily: "Space Grotesk",
                                         fontSize: isGridStats
                                           ? 20
                                           : isSingleStat
@@ -761,18 +857,58 @@ export async function fetchTwemojiSvgDataUri(
 
 export async function renderOgPngBufferWithMeta(
   opts: RenderOgOptions,
-): Promise<{ png: Buffer; backdropMeta: BackdropFetchMeta; flagMeta: FlagFetchMeta }> {
-  const [satoriFn, ResvgClass, fontData, backdropMeta] = await Promise.all([
-    loadSatori(),
-    loadResvg(),
-    getInterFontData(),
-    fetchMapboxBackdropWithMeta(opts.coords, {
-      skipMapbox: Boolean(opts.skipMapbox),
-      cacheDir: opts.backdropCacheDir ?? null,
-    }),
-  ]);
+): Promise<{
+  png: Buffer;
+  backdropMeta: BackdropFetchMeta;
+  flagMeta: FlagFetchMeta;
+  cardMeta: OgCardCacheMeta;
+}> {
+  const backdropMeta = await fetchMapboxBackdropWithMeta(opts.coords, {
+    skipMapbox: Boolean(opts.skipMapbox),
+    cacheDir: opts.backdropCacheDir ?? null,
+  });
 
+  const backdropKey =
+    backdropMeta.dataUri && backdropMeta.cacheFilename
+      ? `${backdropMeta.cacheFilename}:${backdropMeta.dataUri.length}`
+      : backdropMeta.dataUri
+        ? `inline:${backdropMeta.dataUri.length}`
+        : "none";
+  const cardCacheFilename = getOgCardCacheFilename(
+    opts.title,
+    opts.desc,
+    opts.stats,
+    backdropKey,
+  );
   const flagMeta: FlagFetchMeta = { diskHits: 0, memoryHits: 0, fetched: 0 };
+
+  if (opts.cardCacheDir) {
+    try {
+      const diskPath = resolveSafeCacheFilePath(opts.cardCacheDir, cardCacheFilename);
+      if (diskPath) {
+        const diskBuf = await fs.readFile(diskPath);
+        if (detectValidImageMime(diskBuf) === "image/png") {
+          return {
+            png: diskBuf,
+            backdropMeta,
+            flagMeta,
+            cardMeta: { cacheFilename: cardCacheFilename, source: "disk" },
+          };
+        }
+      }
+    } catch {
+      // Disk miss; proceed to Satori + Resvg render
+    }
+  }
+
+  const [satoriFn, ResvgClass, interFont, displayFont, monoFont] =
+    await Promise.all([
+      loadSatori(),
+      loadResvg(),
+      getInterFontData(),
+      getSpaceGroteskFontData(),
+      getJetBrainsMonoFontData(),
+    ]);
 
   const svg = await satoriFn(
     buildOgSvgNode(opts.title, opts.desc, opts.stats, backdropMeta.dataUri),
@@ -782,7 +918,19 @@ export async function renderOgPngBufferWithMeta(
       fonts: [
         {
           name: "Inter",
-          data: fontData,
+          data: interFont,
+          weight: 700,
+          style: "normal",
+        },
+        {
+          name: "Space Grotesk",
+          data: displayFont,
+          weight: 700,
+          style: "normal",
+        },
+        {
+          name: "JetBrains Mono",
+          data: monoFont,
           weight: 700,
           style: "normal",
         },
@@ -805,7 +953,26 @@ export async function renderOgPngBufferWithMeta(
     background: "#09090b",
     fitTo: { mode: "width", value: 1200 },
   });
-  return { png: resvg.render().asPng(), backdropMeta, flagMeta };
+  const png = resvg.render().asPng();
+
+  if (opts.cardCacheDir) {
+    try {
+      const diskPath = resolveSafeCacheFilePath(opts.cardCacheDir, cardCacheFilename);
+      if (diskPath) {
+        await fs.mkdir(opts.cardCacheDir, { recursive: true });
+        await fs.writeFile(diskPath, png);
+      }
+    } catch {
+      // Non-fatal disk cache write failure
+    }
+  }
+
+  return {
+    png,
+    backdropMeta,
+    flagMeta,
+    cardMeta: { cacheFilename: cardCacheFilename, source: "rendered" },
+  };
 }
 
 export async function renderOgPngBuffer(opts: RenderOgOptions): Promise<Buffer> {

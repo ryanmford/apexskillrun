@@ -116,9 +116,189 @@ const proxyRateLimiter = new SlidingWindowRateLimiter(60, 60_000);
 const submitIpRateLimiter = new SlidingWindowRateLimiter(30, 10 * 60_000);
 const submitActorRateLimiter = new SlidingWindowRateLimiter(6, 10 * 60_000);
 const uploadInitRateLimiter = new SlidingWindowRateLimiter(15, 10 * 60_000);
+const uploadChunkRateLimiter = new SlidingWindowRateLimiter(240, 10 * 60_000);
 const uploadCompleteRateLimiter = new SlidingWindowRateLimiter(45, 10 * 60_000);
 const mapResolveRateLimiter = new SlidingWindowRateLimiter(25, 60_000);
 const videoExpandRateLimiter = new SlidingWindowRateLimiter(25, 60_000);
+
+const DEFAULT_UPSTREAM_SUBMIT_ORIGIN = "https://apexskillrun.onrender.com";
+const UPSTREAM_PRIMARY_SITE_ORIGIN = "https://apexskillrun.com";
+const CHUNK_RELAY_SECRET = crypto.randomBytes(32);
+const CHUNK_RELAY_TTL_MS = 60 * 60_000;
+const UPSTREAM_CAPABILITIES_TTL_MS = 5 * 60_000;
+
+interface UpstreamCapabilitiesSnapshot {
+  origin: string;
+  fetchedAt: number;
+  data: {
+    webhookConfigured: boolean;
+    directUpload: boolean;
+    provider: "r2" | "gdrive" | null;
+    publicOrigin: string | null;
+    maxBytes: number;
+    maxMb: number;
+  };
+}
+
+let upstreamCapabilitiesCache: UpstreamCapabilitiesSnapshot | null = null;
+let upstreamCapabilitiesInFlight: Promise<UpstreamCapabilitiesSnapshot["data"] | null> | null =
+  null;
+
+function isPrivateOrLoopbackHost(hostname: string): boolean {
+  const h = hostname.trim().toLowerCase();
+  if (!h || h === "localhost" || h.endsWith(".localhost") || h === "::1" || h === "[::1]") {
+    return true;
+  }
+  if (/^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) || /^169\.254\./.test(h)) {
+    return true;
+  }
+  const m172 = h.match(/^172\.(\d{1,3})\./);
+  if (m172) {
+    const second = Number(m172[1]);
+    if (second >= 16 && second <= 31) return true;
+  }
+  return false;
+}
+
+function resolveUpstreamSubmitOrigin(req?: express.Request): string | null {
+  if (
+    process.env.DISABLE_UPSTREAM_SUBMIT_RELAY === "1" ||
+    Boolean(process.env.RENDER) ||
+    Boolean(process.env.VITEST)
+  ) {
+    return null;
+  }
+  const candidate = normalizeOrigin(
+    String(process.env.UPSTREAM_SUBMIT_ORIGIN || DEFAULT_UPSTREAM_SUBMIT_ORIGIN).trim(),
+  );
+  if (!candidate) return null;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== "https:") return null;
+    if (isPrivateOrLoopbackHost(parsed.hostname)) return null;
+    const upstreamHost = parsed.host.toLowerCase();
+
+    if (req) {
+      const reqHost = getSafeHostFromHeaders(
+        req.headers["x-forwarded-host"],
+        req.headers.host,
+        "",
+      ).toLowerCase();
+      if (reqHost && reqHost === upstreamHost) return null;
+    }
+
+    const appUrlOrigin = normalizeOrigin(String(process.env.APP_URL || "").trim());
+    if (appUrlOrigin && new URL(appUrlOrigin).host.toLowerCase() === upstreamHost) {
+      return null;
+    }
+
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+function isValidGoogleDriveUploadSessionUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== "https:") return false;
+    if (parsed.hostname.toLowerCase() !== "www.googleapis.com") return false;
+    if (!parsed.pathname.startsWith("/upload/drive/v3/files")) return false;
+    return Boolean(parsed.searchParams.get("upload_id"));
+  } catch {
+    return false;
+  }
+}
+
+function signChunkRelayToken(uploadUrl: string): string {
+  const payloadB64 = Buffer.from(
+    JSON.stringify({ u: uploadUrl, exp: Date.now() + CHUNK_RELAY_TTL_MS }),
+    "utf-8",
+  ).toString("base64url");
+  const sigB64 = crypto
+    .createHmac("sha256", CHUNK_RELAY_SECRET)
+    .update(payloadB64)
+    .digest("base64url");
+  return `${payloadB64}.${sigB64}`;
+}
+
+function verifyChunkRelayToken(token: string): string | null {
+  const trimmed = token.trim();
+  const dotIdx = trimmed.indexOf(".");
+  if (dotIdx <= 0 || dotIdx >= trimmed.length - 1) return null;
+  const payloadB64 = trimmed.slice(0, dotIdx);
+  const providedSig = trimmed.slice(dotIdx + 1);
+  const expectedSig = crypto
+    .createHmac("sha256", CHUNK_RELAY_SECRET)
+    .update(payloadB64)
+    .digest("base64url");
+  if (!constantTimeTokenMatch(providedSig, expectedSig)) return null;
+  try {
+    const decoded = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf-8")) as {
+      u?: unknown;
+      exp?: unknown;
+    };
+    if (typeof decoded.u !== "string" || typeof decoded.exp !== "number") return null;
+    if (Date.now() > decoded.exp) return null;
+    if (!isValidGoogleDriveUploadSessionUrl(decoded.u)) return null;
+    return decoded.u;
+  } catch {
+    return null;
+  }
+}
+
+async function getUpstreamSubmitCapabilities(
+  upstreamOrigin: string,
+): Promise<UpstreamCapabilitiesSnapshot["data"] | null> {
+  if (
+    upstreamCapabilitiesCache &&
+    upstreamCapabilitiesCache.origin === upstreamOrigin &&
+    Date.now() - upstreamCapabilitiesCache.fetchedAt < UPSTREAM_CAPABILITIES_TTL_MS
+  ) {
+    return upstreamCapabilitiesCache.data;
+  }
+  if (upstreamCapabilitiesInFlight) {
+    return upstreamCapabilitiesInFlight;
+  }
+
+  const run = (async (): Promise<UpstreamCapabilitiesSnapshot["data"] | null> => {
+    try {
+      const resp = await fetch(`${upstreamOrigin}/api/submit/capabilities`, {
+        method: "GET",
+        headers: { Origin: UPSTREAM_PRIMARY_SITE_ORIGIN },
+        signal: AbortSignal.timeout(60_000),
+      });
+      if (!resp.ok) return upstreamCapabilitiesCache?.data ?? null;
+      const json = (await resp.json().catch(() => null)) as Record<string, unknown> | null;
+      if (!json || typeof json.directUpload !== "boolean") {
+        return upstreamCapabilitiesCache?.data ?? null;
+      }
+      const fallbackCaps = getDirectUploadCapabilities();
+      const data: UpstreamCapabilitiesSnapshot["data"] = {
+        webhookConfigured: Boolean(json.webhookConfigured),
+        directUpload: json.directUpload,
+        provider:
+          json.provider === "gdrive" || json.provider === "r2" ? json.provider : null,
+        publicOrigin: typeof json.publicOrigin === "string" ? json.publicOrigin : null,
+        maxBytes: typeof json.maxBytes === "number" ? json.maxBytes : fallbackCaps.maxBytes,
+        maxMb: typeof json.maxMb === "number" ? json.maxMb : fallbackCaps.maxMb,
+      };
+      upstreamCapabilitiesCache = {
+        origin: upstreamOrigin,
+        fetchedAt: Date.now(),
+        data,
+      };
+      return data;
+    } catch {
+      return upstreamCapabilitiesCache?.data ?? null;
+    } finally {
+      upstreamCapabilitiesInFlight = null;
+    }
+  })();
+
+  upstreamCapabilitiesInFlight = run;
+  return run;
+}
 const detailApiStats = {
   playersHits: 0,
   playersMisses: 0,
@@ -512,6 +692,7 @@ async function startServer() {
   // In-App Submission Relay, Direct Video Upload & Google Maps Link Resolver
   // ---------------------------------------------------------------------------
   const submitJsonParser = express.json({ limit: "32kb" });
+  const uploadChunkRawParser = express.raw({ type: () => true, limit: "10mb" });
 
   // Strict origin allowlist so static apexskillrun.com can call our API relay cleanly
   const allowedCorsOrigins = new Set<string>([
@@ -533,8 +714,12 @@ async function startServer() {
       if (isDevLocal || allowedCorsOrigins.has(reqOrigin)) {
         res.setHeader("Access-Control-Allow-Origin", reqOrigin);
         res.setHeader("Vary", "Origin");
-        res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-        res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+        res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS");
+        res.setHeader(
+          "Access-Control-Allow-Headers",
+          "Content-Type, Content-Range, X-Upload-Relay-Token",
+        );
+        res.setHeader("Access-Control-Expose-Headers", "Range");
         res.setHeader("Access-Control-Max-Age", "600");
       }
     }
@@ -547,13 +732,35 @@ async function startServer() {
   app.use("/api/submit", applySubmitCors);
   app.use("/api/resolve-map-link", applySubmitCors);
 
-  // Reports whether direct camera-roll video upload is configured on this server
-  app.get("/api/submit/capabilities", (_req, res) => {
-    res.setHeader("Cache-Control", "public, max-age=120");
+  // Reports whether direct camera-roll video upload is configured on this server (or via upstream relay)
+  app.get("/api/submit/capabilities", async (req, res) => {
+    const localWebhook = Boolean(String(process.env.APPS_SCRIPT_WEBHOOK_URL || "").trim());
+    const localCaps = getDirectUploadCapabilities();
+    if (localCaps.directUpload && localWebhook) {
+      res.setHeader("Cache-Control", "public, max-age=120");
+      return res.json({
+        ok: true,
+        webhookConfigured: localWebhook,
+        ...localCaps,
+      });
+    }
+
+    const upstreamOrigin = resolveUpstreamSubmitOrigin(req);
+    const upstreamCaps = upstreamOrigin
+      ? await getUpstreamSubmitCapabilities(upstreamOrigin)
+      : null;
+
+    res.setHeader("Cache-Control", "public, max-age=60");
     return res.json({
       ok: true,
-      webhookConfigured: Boolean(String(process.env.APPS_SCRIPT_WEBHOOK_URL || "").trim()),
-      ...getDirectUploadCapabilities(),
+      webhookConfigured: localWebhook || Boolean(upstreamCaps?.webhookConfigured),
+      directUpload: localCaps.directUpload || Boolean(upstreamCaps?.directUpload),
+      provider: localCaps.provider || upstreamCaps?.provider || null,
+      publicOrigin: localCaps.publicOrigin || upstreamCaps?.publicOrigin || null,
+      maxBytes: localCaps.directUpload
+        ? localCaps.maxBytes
+        : (upstreamCaps?.maxBytes ?? localCaps.maxBytes),
+      maxMb: localCaps.directUpload ? localCaps.maxMb : (upstreamCaps?.maxMb ?? localCaps.maxMb),
     });
   });
 
@@ -630,20 +837,135 @@ async function startServer() {
     const sizeBytes = Number(body.sizeBytes);
     const challenge = typeof body.challenge === "string" ? body.challenge : "";
     const player = typeof body.player === "string" ? body.player : "";
-    const reqOrigin = deriveUploadRequestOrigin(req);
 
-    const result = await initiateDirectVideoUpload({
-      contentType,
-      fileName,
-      sizeBytes,
-      challenge,
-      player,
-      requestOrigin: reqOrigin,
-    });
-    if (result.ok === false) {
-      return res.status(result.status).json({ ok: false, error: result.error });
+    if (getDirectUploadCapabilities().directUpload) {
+      const reqOrigin = deriveUploadRequestOrigin(req);
+      const result = await initiateDirectVideoUpload({
+        contentType,
+        fileName,
+        sizeBytes,
+        challenge,
+        player,
+        requestOrigin: reqOrigin,
+      });
+      if (result.ok === false) {
+        return res.status(result.status).json({ ok: false, error: result.error });
+      }
+      return res.json(result);
     }
-    return res.json(result);
+
+    const upstreamOrigin = resolveUpstreamSubmitOrigin(req);
+    if (!upstreamOrigin) {
+      return res.status(503).json({
+        ok: false,
+        error: "Direct video upload is not available right now. Paste a video link instead.",
+      });
+    }
+
+    try {
+      const upstreamResp = await fetch(`${upstreamOrigin}/api/submit/upload-init`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: UPSTREAM_PRIMARY_SITE_ORIGIN,
+        },
+        body: JSON.stringify({ contentType, fileName, sizeBytes, challenge, player }),
+        signal: AbortSignal.timeout(60_000),
+      });
+      const upstreamJson = (await upstreamResp.json().catch(() => ({}))) as Record<
+        string,
+        unknown
+      >;
+      if (
+        !upstreamResp.ok ||
+        upstreamJson.ok !== true ||
+        typeof upstreamJson.uploadUrl !== "string"
+      ) {
+        return res.status(upstreamResp.ok ? 502 : upstreamResp.status).json({
+          ok: false,
+          error:
+            typeof upstreamJson.error === "string"
+              ? upstreamJson.error
+              : "Could not start upload right now. Paste a video link instead.",
+        });
+      }
+
+      if (
+        upstreamJson.provider === "gdrive" &&
+        isValidGoogleDriveUploadSessionUrl(upstreamJson.uploadUrl)
+      ) {
+        return res.json({
+          ...upstreamJson,
+          chunkRelayUrl: "/api/submit/upload-chunk",
+          chunkRelayToken: signChunkRelayToken(upstreamJson.uploadUrl),
+        });
+      }
+
+      return res.json(upstreamJson);
+    } catch {
+      return res.status(504).json({
+        ok: false,
+        error: "Upload server is waking up. Please try picking your clip again in a moment.",
+      });
+    }
+  });
+
+  // HMAC-verified Google Drive resumable chunk relay (bypasses browser Origin mismatch in preview/dev)
+  app.put("/api/submit/upload-chunk", uploadChunkRawParser, async (req, res) => {
+    const rl = uploadChunkRateLimiter.allow(getClientIp(req));
+    if (!rl.allowed) {
+      res.setHeader("Retry-After", String(rl.retryAfterSec));
+      return res.status(429).json({ ok: false, error: "Too many upload chunks. Wait a moment." });
+    }
+
+    const relayToken =
+      typeof req.headers["x-upload-relay-token"] === "string"
+        ? req.headers["x-upload-relay-token"].trim()
+        : "";
+    const targetDriveUrl = relayToken ? verifyChunkRelayToken(relayToken) : null;
+    if (!targetDriveUrl) {
+      return res.status(403).json({ ok: false, error: "Invalid or expired upload session." });
+    }
+
+    const contentRange =
+      typeof req.headers["content-range"] === "string" ? req.headers["content-range"].trim() : "";
+    if (!/^bytes (?:\d+-\d+|\*)\/\d+$/i.test(contentRange)) {
+      return res.status(400).json({ ok: false, error: "Invalid Content-Range header." });
+    }
+
+    const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    const contentType =
+      typeof req.headers["content-type"] === "string" ? req.headers["content-type"].trim() : "";
+
+    const forwardHeaders: Record<string, string> = {
+      Origin: UPSTREAM_PRIMARY_SITE_ORIGIN,
+      "Content-Range": contentRange,
+      "Content-Length": String(rawBody.length),
+    };
+    if (contentType && rawBody.length > 0) {
+      forwardHeaders["Content-Type"] = contentType;
+    }
+
+    try {
+      const upstreamResp = await fetch(targetDriveUrl, {
+        method: "PUT",
+        headers: forwardHeaders,
+        body: rawBody.length > 0 ? new Uint8Array(rawBody) : undefined,
+        signal: AbortSignal.timeout(50_000),
+      });
+      const rangeHeader = upstreamResp.headers.get("range");
+      if (rangeHeader) {
+        res.setHeader("Range", rangeHeader);
+      }
+      const respContentType = upstreamResp.headers.get("content-type");
+      if (respContentType) {
+        res.setHeader("Content-Type", respContentType);
+      }
+      const text = await upstreamResp.text();
+      return res.status(upstreamResp.status).send(text);
+    } catch {
+      return res.status(502).json({ ok: false, error: "Chunk relay interrupted." });
+    }
   });
 
   // Finalize Google Drive resumable upload (sets anyone-with-link viewer permission)
@@ -656,11 +978,41 @@ async function startServer() {
     const body = (req.body || {}) as Record<string, unknown>;
     const fileId = typeof body.fileId === "string" ? body.fileId : "";
     const uploadToken = typeof body.uploadToken === "string" ? body.uploadToken : "";
-    const result = await finalizeGoogleDriveUpload({ fileId, uploadToken });
-    if (result.ok === false) {
-      return res.status(result.status).json({ ok: false, error: result.error });
+
+    if (getDirectUploadCapabilities().provider === "gdrive") {
+      const result = await finalizeGoogleDriveUpload({ fileId, uploadToken });
+      if (result.ok === false) {
+        return res.status(result.status).json({ ok: false, error: result.error });
+      }
+      return res.json(result);
     }
-    return res.json(result);
+
+    const upstreamOrigin = resolveUpstreamSubmitOrigin(req);
+    if (!upstreamOrigin) {
+      return res.status(503).json({ ok: false, error: "Google Drive upload is not configured." });
+    }
+
+    try {
+      const upstreamResp = await fetch(`${upstreamOrigin}/api/submit/upload-complete`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: UPSTREAM_PRIMARY_SITE_ORIGIN,
+        },
+        body: JSON.stringify({ fileId, uploadToken }),
+        signal: AbortSignal.timeout(45_000),
+      });
+      const upstreamJson = (await upstreamResp.json().catch(() => ({}))) as Record<
+        string,
+        unknown
+      >;
+      return res.status(upstreamResp.status).json(upstreamJson);
+    } catch {
+      return res.status(502).json({
+        ok: false,
+        error: "Connection hiccup while finishing upload. Tap Retry below.",
+      });
+    }
   });
 
   const isAllowedAppsScriptUrl = (raw: string): boolean => {
@@ -964,6 +1316,37 @@ async function startServer() {
 
     const validFeltLvl = sanitizeFeltLvl(body.feltLvl);
 
+    if (!String(process.env.APPS_SCRIPT_WEBHOOK_URL || "").trim()) {
+      const upstreamOrigin = resolveUpstreamSubmitOrigin(req);
+      if (upstreamOrigin) {
+        try {
+          const upstreamResp = await fetch(`${upstreamOrigin}/api/submit/send`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Origin: UPSTREAM_PRIMARY_SITE_ORIGIN,
+            },
+            body: JSON.stringify({
+              ...body,
+              sendId: rawSendId,
+              videoUrl: finalVideoUrl,
+            }),
+            signal: AbortSignal.timeout(55_000),
+          });
+          const upstreamJson = (await upstreamResp.json().catch(() => ({}))) as Record<
+            string,
+            unknown
+          >;
+          return res.status(upstreamResp.status).json(upstreamJson);
+        } catch {
+          return res.status(504).json({
+            ok: false,
+            error: "Timed out while saving your submission. Try again or share it in Apex Skool.",
+          });
+        }
+      }
+    }
+
     const relay = await forwardToAppsScript({
       submissionType: "send",
       sendId: rawSendId,
@@ -1130,6 +1513,37 @@ async function startServer() {
       typeof body.sendId === "string" && /^CHL-[A-Z0-9]{4,12}$/.test(body.sendId.trim().toUpperCase())
         ? body.sendId.trim().toUpperCase()
         : createSubmissionId("challenge");
+
+    if (!String(process.env.APPS_SCRIPT_WEBHOOK_URL || "").trim()) {
+      const upstreamOrigin = resolveUpstreamSubmitOrigin(req);
+      if (upstreamOrigin) {
+        try {
+          const upstreamResp = await fetch(`${upstreamOrigin}/api/submit/challenge`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Origin: UPSTREAM_PRIMARY_SITE_ORIGIN,
+            },
+            body: JSON.stringify({
+              ...body,
+              sendId: rawSendId,
+              videoUrl: finalVideoUrl,
+            }),
+            signal: AbortSignal.timeout(55_000),
+          });
+          const upstreamJson = (await upstreamResp.json().catch(() => ({}))) as Record<
+            string,
+            unknown
+          >;
+          return res.status(upstreamResp.status).json(upstreamJson);
+        } catch {
+          return res.status(504).json({
+            ok: false,
+            error: "Timed out while saving your submission. Try again or share it in Apex Skool.",
+          });
+        }
+      }
+    }
 
     const relay = await forwardToAppsScript({
       submissionType: "new_challenge",
@@ -1331,7 +1745,7 @@ async function startServer() {
           : req.path === "/map"
             ? "/challenges"
             : req.path;
-    const canonicalUrl = `${baseUrl}${canonicalPath}`;
+    const canonicalUrl = meta.notFound ? null : `${baseUrl}${canonicalPath}`;
     const ogParams = new URLSearchParams();
     for (const key of ["mode", "eventType", "setter", "country", "city"]) {
       const val = searchParams.get(key);
@@ -1362,10 +1776,40 @@ async function startServer() {
     res.send(buildRobotsTxt(baseUrl));
   });
 
+  // Canonicalize legacy /home, /stats, /hof, /wof, and /map(/:id) URLs with HTTP 301 redirects preserving query params
   app.get("/home", (req, res) => {
     const qIdx = req.originalUrl.indexOf("?");
     const qs = qIdx >= 0 ? req.originalUrl.slice(qIdx) : "";
     res.redirect(301, `/${qs}`);
+  });
+
+  app.get("/stats", (req, res) => {
+    const qIdx = req.originalUrl.indexOf("?");
+    const qs = qIdx >= 0 ? req.originalUrl.slice(qIdx) : "";
+    res.redirect(301, `/rankings${qs}`);
+  });
+
+  app.get(["/hof", "/wof"], (req, res) => {
+    const qIdx = req.originalUrl.indexOf("?");
+    const params = new URLSearchParams(
+      qIdx >= 0 ? req.originalUrl.slice(qIdx + 1) : "",
+    );
+    params.set("mode", "hof");
+    const qs = params.toString();
+    res.redirect(301, `/rankings${qs ? `?${qs}` : ""}`);
+  });
+
+  app.get(["/map", "/map/:id"], (req, res) => {
+    const qIdx = req.originalUrl.indexOf("?");
+    const qs = qIdx >= 0 ? req.originalUrl.slice(qIdx) : "";
+    const rawId = typeof req.params.id === "string" ? req.params.id.trim() : "";
+    if (!rawId) {
+      return res.redirect(301, `/challenges${qs}`);
+    }
+    if (!SAFE_SLUG_REGEX.test(rawId)) {
+      return res.redirect(301, `/challenges${qs}`);
+    }
+    return res.redirect(301, `/challenges/${encodeURIComponent(rawId)}${qs}`);
   });
 
   app.get("/sitemap.xml", async (req, res) => {
@@ -1375,7 +1819,7 @@ async function startServer() {
         `${baseUrl}/`,
         `${baseUrl}/challenges`,
         `${baseUrl}/rankings`,
-        `${baseUrl}/hof`,
+        `${baseUrl}/submit`,
       ];
 
       const bundle = await getServerSnapshot().catch(() => null);
@@ -1388,9 +1832,19 @@ async function startServer() {
           const slug = createSlug(player.name) || normalizeName(player.name);
           if (slug) urls.push(`${baseUrl}/players/${encodeURIComponent(slug)}`);
         }
+        const seenRegions = new Set<string>();
         for (const skill of bundle.full.masterSkillList || []) {
           const slug = createSlug(skill?.name || "") || normalizeName(skill?.name || "");
           if (slug) urls.push(`${baseUrl}/challenges/${encodeURIComponent(slug)}`);
+          const country = String(skill?.country || "").trim();
+          if (country && country.toUpperCase() !== "UNKNOWN") {
+            const regionSlug =
+              createSlug(country.toUpperCase()) || normalizeName(country.toUpperCase());
+            if (regionSlug && !seenRegions.has(regionSlug)) {
+              seenRegions.add(regionSlug);
+              urls.push(`${baseUrl}/regions/${encodeURIComponent(regionSlug)}`);
+            }
+          }
         }
         for (const setter of bundle.full.settersWithImpact || []) {
           if (!setter?.name || isPlaceholderPlayer(setter.name)) continue;
@@ -1658,6 +2112,18 @@ async function startServer() {
     console.log(`Server running on http://localhost:${PORT}`);
     // Warm snapshot cache in the background without blocking startup
     getServerSnapshot().catch(() => {});
+    // Pre-warm upstream upload capabilities when local upload/webhook secrets are not set
+    if (
+      !getDirectUploadCapabilities().directUpload ||
+      !String(process.env.APPS_SCRIPT_WEBHOOK_URL || "").trim()
+    ) {
+      const upstreamOrigin = resolveUpstreamSubmitOrigin();
+      if (upstreamOrigin) {
+        setTimeout(() => {
+          void getUpstreamSubmitCapabilities(upstreamOrigin);
+        }, 250).unref();
+      }
+    }
   });
 
   const gracefulShutdown = (signal: string) => {

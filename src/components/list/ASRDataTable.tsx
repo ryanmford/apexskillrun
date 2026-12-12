@@ -362,6 +362,7 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
         count: !scrollElementRef ? data?.length || 0 : 0,
         estimateSize,
         overscan: 6,
+        initialRect: { width: 400, height: 640 },
         getItemKey,
       });
 
@@ -369,9 +370,12 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
         Boolean(scrollElementRef?.current),
       );
       React.useLayoutEffect(() => {
-        const ready = Boolean(scrollElementRef?.current);
-        setIsElementReady((prev) => (prev === ready ? prev : ready));
-      }, [scrollElementRef]);
+        if (!scrollElementRef) return;
+        const ready = Boolean(scrollElementRef.current);
+        if (ready !== isElementReady) {
+          setIsElementReady(ready);
+        }
+      }, [scrollElementRef, isElementReady, data?.length]);
 
       const elementVirtualizer = useVirtualizer({
         count:
@@ -381,6 +385,7 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
         getScrollElement: () => scrollElementRef?.current || null,
         estimateSize,
         overscan: 6,
+        initialRect: { width: 400, height: 640 },
         getItemKey,
       });
 

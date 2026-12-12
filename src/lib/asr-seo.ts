@@ -3,7 +3,7 @@ import { resolvePlayerCountries } from "./asr-utils.ts";
 export interface SeoInjectionOptions {
   title: string;
   description: string;
-  canonicalUrl: string;
+  canonicalUrl?: string | null;
   ogImageUrl: string;
   ogImageAlt?: string;
   ogType?: string;
@@ -41,13 +41,18 @@ function replaceOrInjectHeadTag(
   return html.replace(/<\/head>/i, () => `    ${tagHtml}\n  </head>`);
 }
 
+function stripHeadTag(html: string, pattern: RegExp): string {
+  return html.replace(pattern, "");
+}
+
 export function injectMetaTags(
   html: string,
   opts: SeoInjectionOptions,
 ): string {
   const safeTitle = escapeHtml(opts.title);
   const safeDesc = escapeHtml(opts.description);
-  const safeCanonical = escapeHtml(opts.canonicalUrl);
+  const hasCanonical = Boolean(opts.canonicalUrl && opts.canonicalUrl.trim());
+  const safeCanonical = hasCanonical ? escapeHtml(opts.canonicalUrl!.trim()) : "";
   const safeOgImage = escapeHtml(opts.ogImageUrl);
   const defaultAlt = /apex skill run/i.test(opts.title)
     ? opts.title
@@ -62,11 +67,15 @@ export function injectMetaTags(
     /<title>[\s\S]*?<\/title>/i,
     `<title>${safeTitle}</title>`,
   );
-  out = replaceOrInjectHeadTag(
-    out,
-    /<link\s+rel="canonical"[^>]*>/i,
-    `<link rel="canonical" href="${safeCanonical}">`,
-  );
+  if (hasCanonical) {
+    out = replaceOrInjectHeadTag(
+      out,
+      /<link\s+rel="canonical"[^>]*>/i,
+      `<link rel="canonical" href="${safeCanonical}">`,
+    );
+  } else {
+    out = stripHeadTag(out, /\s*<link\s+rel="canonical"[^>]*>/i);
+  }
   out = replaceOrInjectHeadTag(
     out,
     /<meta\s+name="title"[^>]*>/i,
@@ -92,11 +101,15 @@ export function injectMetaTags(
     /<meta\s+property="og:description"[^>]*>/i,
     `<meta property="og:description" content="${safeDesc}">`,
   );
-  out = replaceOrInjectHeadTag(
-    out,
-    /<meta\s+property="og:url"[^>]*>/i,
-    `<meta property="og:url" content="${safeCanonical}">`,
-  );
+  if (hasCanonical) {
+    out = replaceOrInjectHeadTag(
+      out,
+      /<meta\s+property="og:url"[^>]*>/i,
+      `<meta property="og:url" content="${safeCanonical}">`,
+    );
+  } else {
+    out = stripHeadTag(out, /\s*<meta\s+property="og:url"[^>]*>/i);
+  }
   out = replaceOrInjectHeadTag(
     out,
     /<meta\s+property="og:image"[^>]*>/i,
@@ -107,11 +120,15 @@ export function injectMetaTags(
     /<meta\s+property="og:image:alt"[^>]*>/i,
     `<meta property="og:image:alt" content="${safeOgImageAlt}">`,
   );
-  out = replaceOrInjectHeadTag(
-    out,
-    /<meta\s+(?:name|property)="twitter:url"[^>]*>/i,
-    `<meta name="twitter:url" content="${safeCanonical}">`,
-  );
+  if (hasCanonical) {
+    out = replaceOrInjectHeadTag(
+      out,
+      /<meta\s+(?:name|property)="twitter:url"[^>]*>/i,
+      `<meta name="twitter:url" content="${safeCanonical}">`,
+    );
+  } else {
+    out = stripHeadTag(out, /\s*<meta\s+(?:name|property)="twitter:url"[^>]*>/i);
+  }
   out = replaceOrInjectHeadTag(
     out,
     /<meta\s+(?:name|property)="twitter:title"[^>]*>/i,

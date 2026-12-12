@@ -193,37 +193,43 @@ export const useDataStore = create<ASRDataState>((set) => {
           };
         }
 
-        // When refreshing a directory snapshot, preserve any already-hydrated per-entity slices
-        if (nextKind === "directory" && state.snapshotKind === "directory") {
+        // When applying or refreshing a directory snapshot, preserve any already-hydrated per-entity slices
+        // (including entity details primed in main.tsx before the initial directory snapshot resolves)
+        const hasLoadedFullCatalog =
+          state.snapshotKind === "full" &&
+          (state.data.length > 0 || state.masterSkillList.length > 0);
+        if (nextKind === "directory" && !hasLoadedFullCatalog) {
           return {
             ...state,
             ...payload,
             snapshotKind: "directory",
             submissionStatuses: payload.submissionStatuses ?? state.submissionStatuses,
-            atPerfs: { ...state.atPerfs, ...(payload.atPerfs || {}) },
+            hydratedPlayers: state.hydratedPlayers,
+            hydratedChallenges: state.hydratedChallenges,
+            atPerfs: { ...(payload.atPerfs || {}), ...state.atPerfs },
             season26Perfs: {
-              ...state.season26Perfs,
               ...(payload.season26Perfs || {}),
+              ...state.season26Perfs,
             },
             skillRunsHistory: {
-              ...state.skillRunsHistory,
               ...(payload.skillRunsHistory || {}),
+              ...state.skillRunsHistory,
             },
             skillRecords_M_AT: {
-              ...state.skillRecords_M_AT,
               ...(payload.skillRecords_M_AT || {}),
+              ...state.skillRecords_M_AT,
             },
             skillRecords_F_AT: {
-              ...state.skillRecords_F_AT,
               ...(payload.skillRecords_F_AT || {}),
+              ...state.skillRecords_F_AT,
             },
             skillRecords_M_2026: {
-              ...state.skillRecords_M_2026,
               ...(payload.skillRecords_M_2026 || {}),
+              ...state.skillRecords_M_2026,
             },
             skillRecords_F_2026: {
-              ...state.skillRecords_F_2026,
               ...(payload.skillRecords_F_2026 || {}),
+              ...state.skillRecords_F_2026,
             },
           };
         }

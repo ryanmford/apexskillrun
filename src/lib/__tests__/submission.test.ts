@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  __resetSubmitCapabilitiesCacheForTests,
   buildPostSubmitSkoolTemplate,
   extractCoordsFromMapsUrl,
   extractFirstUrlFromText,
@@ -13,6 +14,7 @@ import {
   isValidSubmissionDate,
   normalizeLocationFields,
   parseAndFormatCoordinates,
+  prefetchSubmitCapabilities,
   resolveReceiptStatus,
   sanitizeSheetCell,
   suggestNextCityChallengeName,
@@ -655,10 +657,52 @@ describe("submission-utils validation & security helpers", () => {
     expect(extractGoogleDriveFileId("")).toBeNull();
 
     // Capabilities cache safely returns unhydrated defaults when no browser storage or warm fetch exists
+    __resetSubmitCapabilitiesCacheForTests();
     const cachedCaps = getCachedSubmitCapabilities();
     expect(cachedCaps.isHydrated).toBe(false);
     expect(cachedCaps.capabilities.directUpload).toBe(false);
     expect(cachedCaps.capabilities.maxMb).toBe(250);
+  });
+
+  it("renders camera-roll upload optimistically on external-API builds and retries cold-starting capability fetches", async () => {
+    __resetSubmitCapabilitiesCacheForTests();
+    vi.stubEnv("VITE_API_ORIGIN", "https://apexskillrun.onrender.com");
+    const origFetch = globalThis.fetch;
+
+    try {
+      const optimistic = getCachedSubmitCapabilities();
+      expect(optimistic.isHydrated).toBe(false);
+      expect(optimistic.capabilities.directUpload).toBe(true);
+
+      let calls = 0;
+      globalThis.fetch = vi.fn(async () => {
+        calls++;
+        if (calls === 1) {
+          return new Response("Service waking up", { status: 503 });
+        }
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            webhookConfigured: true,
+            directUpload: true,
+            provider: "gdrive",
+            maxBytes: 262144000,
+            maxMb: 250,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }) as unknown as typeof fetch;
+
+      const hydrated = await prefetchSubmitCapabilities(true);
+      expect(calls).toBe(2);
+      expect(hydrated?.directUpload).toBe(true);
+      expect(hydrated?.provider).toBe("gdrive");
+      expect(getCachedSubmitCapabilities().isHydrated).toBe(true);
+    } finally {
+      globalThis.fetch = origFetch;
+      vi.unstubAllEnvs();
+      __resetSubmitCapabilitiesCacheForTests();
+    }
   });
 });
 

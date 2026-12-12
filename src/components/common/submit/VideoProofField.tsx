@@ -365,6 +365,7 @@ export function VideoProofField({
     body: Blob | null;
     contentType?: string;
     contentRange?: string;
+    relayToken?: string;
     timeoutMs?: number;
     stallTimeoutMs?: number;
     onChunkProgress?: (loadedBytes: number) => void;
@@ -398,6 +399,9 @@ export function VideoProofField({
       }
       if (params.contentRange) {
         xhr.setRequestHeader("Content-Range", params.contentRange);
+      }
+      if (params.relayToken) {
+        xhr.setRequestHeader("X-Upload-Relay-Token", params.relayToken);
       }
       xhr.upload.onprogress = (evt) => {
         resetStallTimer();
@@ -441,12 +445,14 @@ export function VideoProofField({
   const queryGoogleDriveResumeOffset = async (
     uploadUrl: string,
     total: number,
+    relayToken?: string,
   ): Promise<{ offset?: number; completedText?: string } | null> => {
     try {
       const probe = await sendXhrPut({
         url: uploadUrl,
         body: null,
         contentRange: `bytes */${total}`,
+        relayToken,
         timeoutMs: 12_000,
       });
       if (probe.status >= 200 && probe.status < 300) {
@@ -471,6 +477,7 @@ export function VideoProofField({
     uploadUrl: string,
     file: File,
     contentType: string,
+    relayToken?: string,
   ): Promise<string> => {
     const total = file.size;
     const chunkSize =
@@ -494,6 +501,7 @@ export function VideoProofField({
             body: chunk,
             contentType,
             contentRange,
+            relayToken,
             onChunkProgress: (loaded) => {
               const overall = Math.min(total, offset + loaded);
               setUploadedBytes(overall);
@@ -550,7 +558,7 @@ export function VideoProofField({
           if (abortedRef.current) throw new Error("ABORTED", { cause: err });
 
           // Ask Drive where the session actually landed (only advance forward, never rewind)
-          const probed = await queryGoogleDriveResumeOffset(uploadUrl, total);
+          const probed = await queryGoogleDriveResumeOffset(uploadUrl, total, relayToken);
           if (probed?.completedText) {
             setUploadedBytes(total);
             setUploadStatusNote(null);
@@ -710,31 +718,70 @@ export function VideoProofField({
     await requestWakeLock();
 
     try {
-      const initResp = await fetch(getSubmitApiUrl("/api/submit/upload-init"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contentType: file.type || "",
-          fileName: file.name || "",
-          sizeBytes: file.size,
-          challenge: challengeContext || "",
-          player: playerContext || "",
-        }),
-        signal: createTimeoutSignal(45_000),
-      });
-      const initJson = (await initResp.json().catch(() => ({}))) as {
+      type UploadInitResponse = {
         ok?: boolean;
         provider?: "r2" | "gdrive";
         uploadUrl?: string;
         publicUrl?: string;
         uploadToken?: string;
+        chunkRelayUrl?: string;
+        chunkRelayToken?: string;
         contentType?: string;
         error?: string;
       };
 
+      const initPayload = JSON.stringify({
+        contentType: file.type || "",
+        fileName: file.name || "",
+        sizeBytes: file.size,
+        challenge: challengeContext || "",
+        player: playerContext || "",
+      });
+
+      let initResp: Response | null = null;
+      let initJson: UploadInitResponse = {};
+      const initTimeoutMs = getSubmitRequestTimeoutMs(30_000, 65_000);
+
+      for (let initAttempt = 1; initAttempt <= 2; initAttempt++) {
+        if (abortedRef.current) return;
+        try {
+          if (initAttempt > 1) {
+            setUploadStatusNote("Waking upload server...");
+          }
+          initResp = await fetch(getSubmitApiUrl("/api/submit/upload-init"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: initPayload,
+            signal: createTimeoutSignal(initTimeoutMs),
+          });
+          initJson = (await initResp.json().catch(() => ({}))) as UploadInitResponse;
+          const isTransientGateway =
+            initResp.status === 502 ||
+            initResp.status === 503 ||
+            initResp.status === 504 ||
+            initResp.status === 408;
+          const isExplicitUnavailable =
+            typeof initJson.error === "string" &&
+            /not available|not configured/i.test(initJson.error);
+          if (!initResp.ok && isTransientGateway && !isExplicitUnavailable && initAttempt < 2) {
+            await new Promise((r) => window.setTimeout(r, 1500));
+            continue;
+          }
+          break;
+        } catch (initErr) {
+          if (abortedRef.current) return;
+          if (initAttempt < 2) {
+            setUploadStatusNote("Waking upload server...");
+            await new Promise((r) => window.setTimeout(r, 1500));
+            continue;
+          }
+          throw initErr;
+        }
+      }
+
       if (abortedRef.current) return;
 
-      if (!initResp.ok || !initJson.ok || !initJson.uploadUrl) {
+      if (!initResp || !initResp.ok || !initJson.ok || !initJson.uploadUrl) {
         clearLocalClipState();
         setUploadProgress(null);
         setUploadPhase(null);
@@ -750,10 +797,15 @@ export function VideoProofField({
       setUploadProgress(1);
 
       if (initJson.provider === "gdrive" && initJson.uploadToken) {
+        const useServerChunkRelay = Boolean(initJson.chunkRelayUrl && initJson.chunkRelayToken);
+        const targetUploadUrl = useServerChunkRelay
+          ? getSubmitApiUrl(initJson.chunkRelayUrl!)
+          : initJson.uploadUrl;
         const uploadedResponseText = await uploadGoogleDriveResumable(
-          initJson.uploadUrl,
+          targetUploadUrl,
           file,
           resolvedContentType,
+          useServerChunkRelay ? initJson.chunkRelayToken : undefined,
         );
         if (abortedRef.current) return;
 

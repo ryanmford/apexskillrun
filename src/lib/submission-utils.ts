@@ -194,6 +194,11 @@ function getCapabilitiesScopeOrigin(): string {
   return "default";
 }
 
+export function __resetSubmitCapabilitiesCacheForTests(): void {
+  memoryCapabilities = null;
+  capabilitiesInFlight = null;
+}
+
 export function getCachedSubmitCapabilities(): {
   capabilities: SubmitCapabilities;
   isHydrated: boolean;
@@ -229,6 +234,19 @@ export function getCachedSubmitCapabilities(): {
     } catch {
       // ignore storage errors
     }
+  }
+
+  // When an explicit external API relay is configured (e.g. apexskillrun.com -> Render),
+  // render the camera-roll picker optimistically on frame 0 instead of blocking or hiding
+  // it behind a 30-50s free-tier cold start.
+  if (getSubmitApiOrigin()) {
+    return {
+      capabilities: {
+        ...DEFAULT_SUBMIT_CAPABILITIES,
+        directUpload: true,
+      },
+      isHydrated: false,
+    };
   }
 
   return { capabilities: DEFAULT_SUBMIT_CAPABILITIES, isHydrated: false };
@@ -275,49 +293,71 @@ export function prefetchSubmitCapabilities(forceRefresh = false): Promise<Submit
 
   const run = (async (): Promise<SubmitCapabilities | null> => {
     try {
-      // External hosts (e.g. Render free tier) may cold-start from sleep; allow 45s instead of aborting at 4s
-      const timeoutMs = getSubmitApiOrigin() ? 45000 : 6000;
-      const resp = await fetch(getSubmitApiUrl("/api/submit/capabilities"), {
-        method: "GET",
-        signal: createTimeoutSignal(timeoutMs),
-      });
-      if (!resp.ok) return null;
-      const json = (await resp.json().catch(() => null)) as Partial<SubmitCapabilities> | null;
-      if (!json || typeof json.directUpload !== "boolean") return null;
+      // External hosts (e.g. Render free tier) may take 30-55s to wake from sleep;
+      // allow 60s and automatically retry once on transient wake-up timeout / 502-504.
+      const isExternalApi = Boolean(getSubmitApiOrigin());
+      const timeoutMs = isExternalApi ? 60_000 : 15_000;
+      const maxAttempts = isExternalApi ? 2 : 1;
 
-      const next: SubmitCapabilities = {
-        directUpload: json.directUpload,
-        provider: json.provider ?? null,
-        maxBytes:
-          typeof json.maxBytes === "number"
-            ? json.maxBytes
-            : DEFAULT_SUBMIT_CAPABILITIES.maxBytes,
-        maxMb: typeof json.maxMb === "number" ? json.maxMb : DEFAULT_SUBMIT_CAPABILITIES.maxMb,
-        publicOrigin: typeof json.publicOrigin === "string" ? json.publicOrigin : null,
-        webhookConfigured:
-          typeof json.webhookConfigured === "boolean" ? json.webhookConfigured : null,
-      };
-      memoryCapabilities = next;
-
-      if (typeof window !== "undefined") {
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         try {
-          if (next.directUpload) {
-            const entry: StoredCapabilitiesEntry = {
-              origin: getCapabilitiesScopeOrigin(),
-              savedAt: Date.now(),
-              data: next,
-            };
-            window.localStorage.setItem(SUBMIT_CAPABILITIES_STORAGE_KEY, JSON.stringify(entry));
-          } else {
-            window.localStorage.removeItem(SUBMIT_CAPABILITIES_STORAGE_KEY);
+          const resp = await fetch(getSubmitApiUrl("/api/submit/capabilities"), {
+            method: "GET",
+            signal: createTimeoutSignal(timeoutMs),
+          });
+          if (!resp.ok) {
+            if (
+              attempt < maxAttempts &&
+              (resp.status === 502 || resp.status === 503 || resp.status === 504 || resp.status === 408)
+            ) {
+              await new Promise((r) => setTimeout(r, 1500));
+              continue;
+            }
+            return null;
           }
+          const json = (await resp.json().catch(() => null)) as Partial<SubmitCapabilities> | null;
+          if (!json || typeof json.directUpload !== "boolean") return null;
+
+          const next: SubmitCapabilities = {
+            directUpload: json.directUpload,
+            provider: json.provider ?? null,
+            maxBytes:
+              typeof json.maxBytes === "number"
+                ? json.maxBytes
+                : DEFAULT_SUBMIT_CAPABILITIES.maxBytes,
+            maxMb: typeof json.maxMb === "number" ? json.maxMb : DEFAULT_SUBMIT_CAPABILITIES.maxMb,
+            publicOrigin: typeof json.publicOrigin === "string" ? json.publicOrigin : null,
+            webhookConfigured:
+              typeof json.webhookConfigured === "boolean" ? json.webhookConfigured : null,
+          };
+          memoryCapabilities = next;
+
+          if (typeof window !== "undefined") {
+            try {
+              if (next.directUpload) {
+                const entry: StoredCapabilitiesEntry = {
+                  origin: getCapabilitiesScopeOrigin(),
+                  savedAt: Date.now(),
+                  data: next,
+                };
+                window.localStorage.setItem(SUBMIT_CAPABILITIES_STORAGE_KEY, JSON.stringify(entry));
+              } else {
+                window.localStorage.removeItem(SUBMIT_CAPABILITIES_STORAGE_KEY);
+              }
+            } catch {
+              // ignore storage quota errors
+            }
+          }
+
+          return next;
         } catch {
-          // ignore storage quota errors
+          if (attempt < maxAttempts) {
+            await new Promise((r) => setTimeout(r, 1500));
+            continue;
+          }
+          return null;
         }
       }
-
-      return next;
-    } catch {
       return null;
     } finally {
       capabilitiesInFlight = null;
