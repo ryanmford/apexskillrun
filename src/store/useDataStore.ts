@@ -21,7 +21,7 @@ import type {
 } from "../lib/asr-snapshot";
 
 interface ASRDataState {
-  snapshotKind: "directory" | "full";
+  snapshotKind: "none" | "directory" | "full";
   data: PlayerProfile[];
   season26Data: PlayerProfile[];
   atPerfs: Record<string, PerfRecord[]>;
@@ -112,7 +112,13 @@ export const useDataStore = create<ASRDataState>((set) => {
   }
 
   return {
-    snapshotKind: initialData.snapshotKind === "directory" ? "directory" : "full",
+    snapshotKind:
+      initialData.snapshotKind === "directory"
+        ? "directory"
+        : initialData.snapshotKind === "full" ||
+            (Array.isArray(initialData.data) && initialData.data.length > 0)
+          ? "full"
+          : "none",
     data: [],
     season26Data: [],
     atPerfs: {},
@@ -175,11 +181,13 @@ export const useDataStore = create<ASRDataState>((set) => {
       set((state) => ({ refreshTrigger: state.refreshTrigger + 1 })),
     setData: (payload) =>
       set((state) => {
-        const nextKind =
+        const nextKind: "none" | "directory" | "full" =
           payload.snapshotKind ||
           (payload.atPerfs && Object.keys(payload.atPerfs).length > 0
             ? "full"
-            : state.snapshotKind);
+            : state.snapshotKind === "none"
+              ? "full"
+              : state.snapshotKind);
 
         // Never downgrade an already-hydrated full snapshot back to a directory snapshot
         if (state.snapshotKind === "full" && nextKind === "directory" && state.data.length > 0) {

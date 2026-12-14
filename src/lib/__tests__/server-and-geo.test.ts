@@ -5,8 +5,14 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   escapeHtml,
   getSafeHostFromHeaders,
+  isTrustedRequestHost,
   isValidSheetGid,
+  resolveTrustedRequestOrigin,
 } from "../server-utils";
+import {
+  validateSheetCsvPayload,
+  validatePrerenderSnapshot,
+} from "../asr-data";
 import { computeDistanceKm, isSignificantGpsMove } from "../geo-utils";
 import {
   OgImageCache,
@@ -46,6 +52,96 @@ describe("Server Utilities", () => {
     expect(isValidSheetGid("")).toBe(false);
     expect(isValidSheetGid("123;rm -rf")).toBe(false);
     expect(isValidSheetGid("123456789012345678901")).toBe(false);
+  });
+
+  it("enforces trusted request hostnames and neutralizes spoofed X-Forwarded-Host headers", () => {
+    expect(isTrustedRequestHost("apexskillrun.com")).toBe(true);
+    expect(isTrustedRequestHost("www.apexskillrun.com")).toBe(true);
+    expect(isTrustedRequestHost("localhost:3000")).toBe(true);
+    expect(isTrustedRequestHost("asr-preview-xyz.a.run.app")).toBe(true);
+    expect(isTrustedRequestHost("apexskillrun-relay.onrender.com")).toBe(true);
+    expect(isTrustedRequestHost("evil.example.com")).toBe(false);
+    expect(isTrustedRequestHost("apexskillrun.com.evil.test")).toBe(false);
+
+    expect(
+      resolveTrustedRequestOrigin({
+        forwardedHost: "evil.example.com",
+        host: "evil.example.com",
+        fallbackOrigin: "https://apexskillrun.com",
+      }),
+    ).toBe("https://apexskillrun.com");
+
+    expect(
+      resolveTrustedRequestOrigin({
+        forwardedHost: "asr-preview.a.run.app",
+        host: "127.0.0.1:8080",
+        fallbackOrigin: "https://apexskillrun.com",
+      }),
+    ).toBe("https://asr-preview.a.run.app");
+
+    expect(
+      resolveTrustedRequestOrigin({
+        forwardedHost: undefined,
+        host: "localhost:3000",
+        fallbackOrigin: "https://apexskillrun.com",
+      }),
+    ).toBe("http://localhost:3000");
+  });
+
+  it("rejects empty, 1-line, HTML CAPTCHA, or >50%-degraded sheet/prerender payloads", () => {
+    expect(validateSheetCsvPayload("", "MENS")).toMatchObject({
+      valid: false,
+      reason: expect.stringMatching(/empty/i),
+    });
+    expect(validateSheetCsvPayload("Name,Rank\n", "MENS")).toMatchObject({
+      valid: false,
+      reason: expect.stringMatching(/fewer than 2/i),
+    });
+    expect(
+      validateSheetCsvPayload("<!DOCTYPE html>\n<html>Captcha</html>", "LIVE"),
+    ).toMatchObject({
+      valid: false,
+      reason: expect.stringMatching(/HTML\/CAPTCHA/i),
+    });
+    expect(
+      validateSheetCsvPayload("Name,Points\nJoey Jepsen,88", "MENS"),
+    ).toEqual({ valid: true });
+
+    const validRaw = {
+      rM: "Name,Points\nJoey Jepsen,88",
+      rF: "Name,Points\nKatie McDonnell,72",
+      rLive: "Date,Player,Challenge\n2026-05-01,Joey Jepsen,DENVER RAIL",
+      rSet: "Challenge,LVL\nDENVER RAIL,45",
+    };
+
+    const healthyComputed = {
+      data: Array.from({ length: 40 }, (_, i) => ({
+        name: `Player ${i}`,
+        pKey: `player${i}`,
+      })),
+      masterSkillList: Array.from({ length: 50 }, (_, i) => ({
+        name: `CHALLENGE ${i}`,
+      })),
+      kpiStats: { players: 40, challenges: 50, sends: 160, countries: 12 },
+    } as unknown as Parameters<typeof validatePrerenderSnapshot>[1];
+
+    expect(
+      validatePrerenderSnapshot(validRaw, healthyComputed, null),
+    ).toEqual({ ok: true });
+
+    // >50% regression vs previous healthy snapshot must fail ok: false
+    const degradedComputed = {
+      ...healthyComputed,
+      data: healthyComputed.data.slice(0, 26),
+      kpiStats: { players: 26, challenges: 50, sends: 60, countries: 8 },
+    } as unknown as Parameters<typeof validatePrerenderSnapshot>[1];
+
+    expect(
+      validatePrerenderSnapshot(validRaw, degradedComputed, healthyComputed),
+    ).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/dropped sharply/i),
+    });
   });
 });
 

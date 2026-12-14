@@ -19,6 +19,7 @@ import {
 } from "../../components/views/map/map-utils";
 import {
   injectMetaTags,
+  injectHomeHeroPreload,
   buildEntityBackdropLookup,
   buildPlayerSocialCard,
   buildChallengeSocialCard,
@@ -32,6 +33,11 @@ import {
   buildRobotsTxt,
   buildSitemapXml,
 } from "../asr-seo";
+import {
+  STAT_DEFINITIONS,
+  isEmojiOnlyStatLabel,
+  resolveStatDefinition,
+} from "../stat-definitions";
 import {
   OG_IMAGE_CACHE_BUST,
   OG_SAFE_ZONE_MAX_Y,
@@ -927,6 +933,128 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     expect(prerenderSrc).toContain("backdropLookup.getCountryCoords");
     expect(prerenderSrc).toContain("OG_IMAGE_CACHE_BUST");
     expect(serverSrc).toContain("OG_IMAGE_CACHE_BUST");
+  });
+
+  it("injects data-asr-hero-preload before the inline hero rotation script on Home HTML only ([SKILL-063])", async () => {
+    const indexHtml = await fs.readFile(
+      path.join(process.cwd(), "index.html"),
+      "utf8",
+    );
+    expect(indexHtml).not.toContain('data-asr-hero-preload="1"');
+
+    const withPreload = injectHomeHeroPreload(indexHtml);
+    const preloadIdx = withPreload.indexOf('data-asr-hero-preload="1"');
+    const rotationScriptIdx = withPreload.indexOf(
+      "asr_skill_hero_video_index",
+    );
+    expect(preloadIdx).toBeGreaterThan(-1);
+    expect(rotationScriptIdx).toBeGreaterThan(-1);
+    expect(preloadIdx).toBeLessThan(rotationScriptIdx);
+    // Idempotent when called twice
+    expect(injectHomeHeroPreload(withPreload)).toBe(withPreload);
+  });
+
+  it("wires canonical Skill Run STAT_DEFINITIONS, StatHintPopout, pure 🪙 labels, mobile search X, and locked canonical /api/og.png ([SKILL-063])", async () => {
+    expect(isEmojiOnlyStatLabel("🪙")).toBe(true);
+    expect(isEmojiOnlyStatLabel("RATING")).toBe(false);
+
+    expect(resolveStatDefinition("RATING")?.title).toBe("Top-10 Rating");
+    expect(resolveStatDefinition("RATING")?.description).toContain("Top 10");
+    expect(resolveStatDefinition("1st Sends")?.title).toBe("First Sends (1st)");
+    expect(resolveStatDefinition("🪙")?.title).toBe(
+      STAT_DEFINITIONS.coins.title,
+    );
+    expect(resolveStatDefinition("LEVEL", "setter")?.title).toBe(
+      "Setter Certification Level",
+    );
+    expect(resolveStatDefinition("LEVEL", "challenge")?.title).toBe(
+      "Challenge Level (LVL 1–100)",
+    );
+    expect(resolveStatDefinition("POINTS", "team")?.title).toBe("Roster Points");
+
+    const [
+      primitivesSrc,
+      vaultSrc,
+      playerDetailsSrc,
+      compareSrc,
+      searchSrc,
+      serverSrc,
+      prerenderSrc,
+    ] = await Promise.all([
+      fs.readFile(
+        path.join(
+          process.cwd(),
+          "src",
+          "components",
+          "common",
+          "ASRPrimitives.tsx",
+        ),
+        "utf8",
+      ),
+      fs.readFile(
+        path.join(
+          process.cwd(),
+          "src",
+          "components",
+          "inspector",
+          "VaultComponents.tsx",
+        ),
+        "utf8",
+      ),
+      fs.readFile(
+        path.join(
+          process.cwd(),
+          "src",
+          "components",
+          "inspector",
+          "PlayerDetails.tsx",
+        ),
+        "utf8",
+      ),
+      fs.readFile(
+        path.join(
+          process.cwd(),
+          "src",
+          "components",
+          "inspector",
+          "ASRCompareDrawer.tsx",
+        ),
+        "utf8",
+      ),
+      fs.readFile(
+        path.join(
+          process.cwd(),
+          "src",
+          "components",
+          "common",
+          "ASRGlobalSearch.tsx",
+        ),
+        "utf8",
+      ),
+      fs.readFile(path.join(process.cwd(), "server.ts"), "utf8"),
+      fs.readFile(
+        path.join(process.cwd(), "scripts", "prerender.ts"),
+        "utf8",
+      ),
+    ]);
+
+    expect(primitivesSrc).toContain("export const StatHintPopout");
+    expect(primitivesSrc).toContain("text-blue-400");
+    expect(primitivesSrc).not.toContain("text-orange-500");
+    expect(vaultSrc).toContain("<StatHintPopout");
+    expect(compareSrc).toContain("<StatHintPopout");
+    expect(playerDetailsSrc).not.toContain('"🪙 Score"');
+    expect(playerDetailsSrc).toContain('label: "🪙"');
+
+    // Global Search mobile/touch X button + Recent challenge MapPin & formatLocation
+    expect(searchSrc).toContain("sm:[@media(pointer:fine)]:hidden");
+    expect(searchSrc).toContain("hidden sm:[@media(pointer:fine)]:inline-flex");
+    expect(searchSrc).toContain("formatLocation(recentChallenge)");
+
+    // Server /api/og.png locked to canonical routes & prerender sw.js MD5 revision sync
+    expect(serverSrc).toContain("resolveTrustedRequestOrigin");
+    expect(serverSrc).not.toContain("req.query.title");
+    expect(prerenderSrc).toContain("freshRevision");
   });
 });
 

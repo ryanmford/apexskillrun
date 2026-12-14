@@ -1235,6 +1235,38 @@ export const fetchGoogleSheetCSV = async (
   throw new Error(`Failed to fetch valid CSV for sheet gid=${gid}`);
 };
 
+export interface SheetCsvValidationResult {
+  valid: boolean;
+  reason?: string;
+}
+
+export const validateSheetCsvPayload = (
+  csvText: string | null | undefined,
+  label = "Sheet",
+): SheetCsvValidationResult => {
+  const text = String(csvText || "");
+  const trimmed = text.trim();
+  if (!trimmed) {
+    return { valid: false, reason: `${label} CSV payload is empty` };
+  }
+  if (isHtmlErrorPayload("", trimmed)) {
+    return {
+      valid: false,
+      reason: `${label} returned an HTML/CAPTCHA interstitial instead of CSV`,
+    };
+  }
+  const nonEmptyLines = trimmed
+    .split(/\r?\n/)
+    .filter((line) => line.trim().length > 0);
+  if (nonEmptyLines.length < 2) {
+    return {
+      valid: false,
+      reason: `${label} CSV has fewer than 2 non-empty rows (${nonEmptyLines.length})`,
+    };
+  }
+  return { valid: true };
+};
+
 export interface FeedIntegrityResult {
   ok: boolean;
   reason?: string;
@@ -1284,6 +1316,52 @@ export const validateMinimumFeedIntegrity = (
     if (prevRuns >= 50 && nextRuns < Math.floor(prevRuns * 0.5)) {
       return { ok: false, reason: `Send count dropped sharply (${prevRuns} -> ${nextRuns})` };
     }
+  }
+
+  return { ok: true };
+};
+
+export const validatePrerenderSnapshot = (
+  raw: { rM?: string | null; rF?: string | null; rLive?: string | null; rSet?: string | null },
+  computed: {
+    data?: Array<{ isDivider?: boolean }>;
+    masterSkillList?: unknown[];
+    kpiStats?: { sends?: number; totalRuns?: number; totalSkills?: number; totalAthletes?: number } | null;
+  },
+  previous?: {
+    data?: unknown[];
+    masterSkillList?: unknown[];
+    kpiStats?: { sends?: number; totalRuns?: number; totalSkills?: number; totalAthletes?: number } | null;
+  } | null,
+): FeedIntegrityResult => {
+  for (const [label, csv] of [
+    ["MENS", raw.rM],
+    ["WOMENS", raw.rF],
+    ["LIVE", raw.rLive],
+    ["SETS", raw.rSet],
+  ] as const) {
+    const check = validateSheetCsvPayload(csv, label);
+    if (!check.valid) {
+      return { ok: false, reason: check.reason };
+    }
+  }
+
+  const baseCheck = validateMinimumFeedIntegrity(raw, computed, previous);
+  if (!baseCheck.ok) return baseCheck;
+
+  const realPlayers = Array.isArray(computed.data)
+    ? computed.data.filter((p) => p && !p.isDivider).length
+    : 0;
+  const challenges = Array.isArray(computed.masterSkillList)
+    ? computed.masterSkillList.length
+    : 0;
+  const sends = Number(computed.kpiStats?.sends ?? computed.kpiStats?.totalRuns ?? 0);
+
+  if (realPlayers < 25 || challenges < 25 || sends < 50) {
+    return {
+      ok: false,
+      reason: `Prerender snapshot below minimum production floor (players=${realPlayers}, challenges=${challenges}, sends=${sends})`,
+    };
   }
 
   return { ok: true };

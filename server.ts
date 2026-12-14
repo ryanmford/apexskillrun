@@ -15,6 +15,7 @@ import {
 } from "./src/lib/asr-og.ts";
 import {
   injectMetaTags,
+  injectHomeHeroPreload,
   buildWebAppJsonLd,
   buildPersonJsonLd,
   buildChallengeJsonLd,
@@ -30,6 +31,7 @@ import {
   normalizeName,
   sanitizeFeltLvl,
 } from "./src/lib/asr-utils.ts";
+import { validateSheetCsvPayload } from "./src/lib/asr-data.ts";
 import {
   buildPlayerDetailPayload,
   buildChallengeDetailPayload,
@@ -37,8 +39,8 @@ import {
 import {
   buildCspPolicy,
   extractInlineScriptHashes,
-  getSafeHostFromHeaders,
   isValidSheetGid,
+  resolveTrustedRequestOrigin,
 } from "./src/lib/server-utils.ts";
 import {
   createSubmissionId,
@@ -183,12 +185,13 @@ function resolveUpstreamSubmitOrigin(req?: express.Request): string | null {
     const upstreamHost = parsed.host.toLowerCase();
 
     if (req) {
-      const reqHost = getSafeHostFromHeaders(
-        req.headers["x-forwarded-host"],
-        req.headers.host,
-        "",
-      ).toLowerCase();
-      if (reqHost && reqHost === upstreamHost) return null;
+      const reqOrigin = resolveTrustedRequestOrigin({
+        forwardedHost: req.headers["x-forwarded-host"],
+        host: req.headers.host,
+        envOrigin: process.env.SITE_ORIGIN || null,
+        fallbackOrigin: UPSTREAM_PRIMARY_SITE_ORIGIN,
+      });
+      if (new URL(reqOrigin).host.toLowerCase() === upstreamHost) return null;
     }
 
     const appUrlOrigin = normalizeOrigin(String(process.env.APP_URL || "").trim());
@@ -421,18 +424,32 @@ async function startServer() {
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
 
-  // Preload production template & compute CSP hashes once
+  // Lazy, non-blocking production template & CSP hash loader so app.listen binds immediately
   const distPath = path.resolve(process.cwd(), "dist");
   let prodIndexHtml = "";
-  let prodCspHeader = "";
+  let prodCspHeader = isProd ? buildProductionCsp([]) : "";
+  let prodIndexLoadPromise: Promise<string | null> | null = null;
+
+  const ensureProductionIndexHtml = async (): Promise<string | null> => {
+    if (prodIndexHtml) return prodIndexHtml;
+    if (prodIndexLoadPromise) return prodIndexLoadPromise;
+    const p = fs
+      .readFile(path.join(distPath, "index.html"), "utf-8")
+      .then((html) => {
+        prodIndexHtml = html;
+        prodCspHeader = buildProductionCsp(extractInlineScriptHashes(html));
+        return html;
+      })
+      .catch(() => null)
+      .finally(() => {
+        prodIndexLoadPromise = null;
+      });
+    prodIndexLoadPromise = p;
+    return p;
+  };
+
   if (isProd) {
-    try {
-      prodIndexHtml = await fs.readFile(path.join(distPath, "index.html"), "utf-8");
-      const hashes = extractInlineScriptHashes(prodIndexHtml);
-      prodCspHeader = buildProductionCsp(hashes);
-    } catch {
-      prodCspHeader = buildProductionCsp([]);
-    }
+    void ensureProductionIndexHtml();
   }
 
   // Global security & service worker headers
@@ -671,6 +688,10 @@ async function startServer() {
           }
 
           const csvText = await response.text();
+          const check = validateSheetCsvPayload(csvText, `gid=${gid}`);
+          if (!check.valid) {
+            throw new Error(check.reason || `Invalid CSV payload for gid=${gid}`);
+          }
           sheetProxyCache.set(gid, {
             csv: csvText,
             expiresAt: Date.now() + SHEET_PROXY_TTL_MS,
@@ -812,17 +833,12 @@ async function startServer() {
         // ignore malformed referer
       }
     }
-    if (process.env.SITE_ORIGIN) {
-      return normalizeOrigin(process.env.SITE_ORIGIN) || undefined;
-    }
-    const safeHost = getSafeHostFromHeaders(
-      req.headers["x-forwarded-host"],
-      req.headers.host,
-      "apexskillrun.com",
-    );
-    const proto =
-      safeHost.startsWith("localhost") || safeHost.startsWith("127.0.0.1") ? "http" : "https";
-    return `${proto}://${safeHost}`;
+    return resolveTrustedRequestOrigin({
+      forwardedHost: req.headers["x-forwarded-host"],
+      host: req.headers.host,
+      envOrigin: process.env.SITE_ORIGIN,
+      fallbackOrigin: "https://apexskillrun.com",
+    });
   };
 
   // Direct camera-roll video upload session init (Cloudflare R2 presigned PUT or Google Drive resumable)
@@ -1613,7 +1629,7 @@ async function startServer() {
     });
   });
 
-  // Dynamic OG Images (rate-limited, byte-bounded LRU, snapshot-ETag keyed)
+  // Dynamic OG Images (canonical-route-only, rate-limited, byte-bounded LRU, snapshot-ETag keyed)
   app.get("/api/og.png", async (req, res) => {
     const rl = ogRateLimiter.allow(getClientIp(req));
     if (!rl.allowed) {
@@ -1622,40 +1638,30 @@ async function startServer() {
     }
 
     try {
-      let title =
-        (typeof req.query.title === "string" && req.query.title.slice(0, 120)) ||
-        "Apex Skill Run";
-      let desc =
-        (typeof req.query.desc === "string" && req.query.desc.slice(0, 220)) ||
-        "Global Parkour Leaderboards and Challenge Directory";
-
-      const reqPath =
-        typeof req.query.path === "string" ? req.query.path.slice(0, 200) : "";
+      const rawPath =
+        typeof req.query.path === "string" ? req.query.path.trim().slice(0, 200) : "/";
+      const canonicalPath = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
       const reqQuery =
         typeof req.query.query === "string" ? req.query.query.slice(0, 200) : "";
 
-      let stats: { value: string; label: string }[] | undefined;
-      let mapCoords: [number, number] | null = null;
-      let eyebrow: string | undefined;
-      let accentHex: string | undefined;
-      let accentLightHex: string | undefined;
+      const searchParams = new URLSearchParams(reqQuery);
+      const meta = await getPageMeta(canonicalPath, searchParams, false);
 
-      if (reqPath) {
-        const searchParams = new URLSearchParams(reqQuery);
-        const meta = await getPageMeta(reqPath, searchParams, false);
-        title =
-          (meta.ogHeadline || meta.ogTitle || meta.title)?.toUpperCase() ||
-          title;
-        desc = meta.ogSubline ?? meta.description ?? desc;
-        eyebrow = meta.ogEyebrow;
-        accentHex = meta.ogAccentHex;
-        accentLightHex = meta.ogAccentLightHex;
-        stats = meta.ogStats?.map((s) => ({
-          value: s.value?.toUpperCase(),
-          label: s.label?.toUpperCase(),
-        }));
-        mapCoords = meta.ogMapCoords || null;
-      }
+      const title =
+        (meta.ogHeadline || meta.ogTitle || meta.title)?.toUpperCase() ||
+        "APEX SKILL RUN";
+      const desc =
+        meta.ogSubline ??
+        meta.description ??
+        "Global Parkour Leaderboards and Challenge Directory";
+      const eyebrow = meta.ogEyebrow;
+      const accentHex = meta.ogAccentHex;
+      const accentLightHex = meta.ogAccentLightHex;
+      const stats = meta.ogStats?.map((s) => ({
+        value: s.value?.toUpperCase(),
+        label: s.label?.toUpperCase(),
+      }));
+      const mapCoords = meta.ogMapCoords || null;
 
       const snapTag = getSnapshotHealth().etag || OG_IMAGE_CACHE_BUST;
       const cacheDescKey = `${OG_IMAGE_CACHE_BUST}||${snapTag}||${desc}||${eyebrow || ""}||${accentHex || ""}||${JSON.stringify(stats || null)}||${JSON.stringify(mapCoords)}`;
@@ -1689,20 +1695,13 @@ async function startServer() {
   const STATIC_ASSET_REGEX =
     /\.(png|jpe?g|gif|webp|avif|svg|ico|css|js|mjs|map|woff2?|ttf|eot|mp4|webm|mov|m4v|mp3|wav|pdf|txt|xml|json|webmanifest)$/i;
 
-  const resolveBaseUrl = (req: express.Request): string => {
-    if (process.env.SITE_ORIGIN) {
-      return normalizeOrigin(process.env.SITE_ORIGIN);
-    }
-    const safeHost = getSafeHostFromHeaders(
-      req.headers["x-forwarded-host"],
-      req.headers.host,
-      "apexskillrun.com",
-    );
-    if (safeHost.startsWith("localhost") || safeHost.startsWith("127.0.0.1")) {
-      return `http://${safeHost}`;
-    }
-    return `https://${safeHost}`;
-  };
+  const resolveBaseUrl = (req: express.Request): string =>
+    resolveTrustedRequestOrigin({
+      forwardedHost: req.headers["x-forwarded-host"],
+      host: req.headers.host,
+      envOrigin: process.env.SITE_ORIGIN || null,
+      fallbackOrigin: "https://apexskillrun.com",
+    });
 
   const buildRouteJsonLd = (
     reqPath: string,
@@ -1774,7 +1773,7 @@ async function startServer() {
         ? "profile"
         : "website";
 
-    return injectMetaTags(html, {
+    const withMeta = injectMetaTags(html, {
       title: meta.title,
       ogTitle: meta.ogTitle,
       description: meta.description,
@@ -1784,6 +1783,9 @@ async function startServer() {
       noIndex: Boolean(meta.notFound),
       jsonLd: meta.notFound ? null : buildRouteJsonLd(req.path, baseUrl, meta),
     });
+    return req.path === "/" || req.path === "/home"
+      ? injectHomeHeroPreload(withMeta)
+      : withMeta;
   };
 
   app.get("/robots.txt", (req, res) => {
@@ -2064,9 +2066,21 @@ async function startServer() {
           ssrHtmlCache.delete(cacheKey);
           ssrHtmlCache.set(cacheKey, cached);
         } else {
-          const templateBase =
-            prodIndexHtml ||
-            (await fs.readFile(path.join(distPath, "index.html"), "utf-8"));
+          const templateBase = await ensureProductionIndexHtml();
+          if (!templateBase) {
+            res
+              .status(503)
+              .set({
+                "Content-Type": "text/plain; charset=utf-8",
+                "Cache-Control": "no-store",
+                "Retry-After": "3",
+              })
+              .send("Application bundle is warming up. Please refresh.");
+            return;
+          }
+          if (prodCspHeader) {
+            res.setHeader("Content-Security-Policy", prodCspHeader);
+          }
           const meta = await getPageMeta(req.path, searchParams, false);
           const html = applySsrMeta(templateBase, req, searchParams, meta);
           const statusCode = meta.notFound ? 404 : 200;

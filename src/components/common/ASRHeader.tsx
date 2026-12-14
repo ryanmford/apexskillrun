@@ -528,6 +528,8 @@ export const ASRHeader = React.memo(
           <div className="flex items-center justify-end gap-1 min-[360px]:gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
+              onPointerEnter={() => preloadRouteChunk("search")}
+              onFocus={() => preloadRouteChunk("search")}
               onClick={() => setIsSearchOpen(true)}
               aria-label="Open global search"
               className={cn(

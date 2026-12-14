@@ -22,6 +22,94 @@ export function getSafeHostFromHeaders(
   return /^[a-z0-9.-]+(?::\d{1,5})?$/i.test(cleaned) ? cleaned : fallback;
 }
 
+const TRUSTED_EXACT_HOSTNAMES = new Set([
+  "apexskillrun.com",
+  "www.apexskillrun.com",
+  "ryanmford.github.io",
+  "localhost",
+  "127.0.0.1",
+]);
+
+const TRUSTED_HOST_SUFFIXES = [".run.app", ".onrender.com"];
+
+export function isTrustedRequestHost(
+  hostWithOptionalPort: string,
+  configuredOrigin?: string | null,
+): boolean {
+  const cleaned = String(hostWithOptionalPort || "").trim().toLowerCase();
+  if (!/^[a-z0-9.-]+(?::\d{1,5})?$/.test(cleaned)) return false;
+  const hostname = cleaned.split(":")[0];
+  if (!hostname) return false;
+  if (TRUSTED_EXACT_HOSTNAMES.has(hostname)) return true;
+  if (
+    TRUSTED_HOST_SUFFIXES.some(
+      (suffix) => hostname.length > suffix.length && hostname.endsWith(suffix),
+    )
+  ) {
+    return true;
+  }
+  if (configuredOrigin) {
+    try {
+      const parsed = new URL(configuredOrigin);
+      if (parsed.hostname.toLowerCase() === hostname) return true;
+    } catch {
+      // Ignore malformed configured origin
+    }
+  }
+  return false;
+}
+
+export function resolveTrustedRequestOrigin(opts: {
+  forwardedHost?: string | string[];
+  host?: string | string[];
+  envOrigin?: string | null;
+  fallbackOrigin?: string;
+}): string {
+  const fallback =
+    String(opts.fallbackOrigin || "https://apexskillrun.com")
+      .trim()
+      .replace(/\/+$/, "") || "https://apexskillrun.com";
+
+  const cleanEnv = String(opts.envOrigin || "")
+    .trim()
+    .replace(/\/+$/, "");
+  let validEnvOrigin = "";
+  if (cleanEnv) {
+    try {
+      const parsed = new URL(cleanEnv);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        validEnvOrigin = parsed.origin;
+      }
+    } catch {
+      validEnvOrigin = "";
+    }
+  }
+  if (validEnvOrigin) {
+    return validEnvOrigin;
+  }
+
+  const toTrustedOrigin = (rawHeader?: string | string[]): string | null => {
+    const first = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
+    const candidate = String(first || "")
+      .split(",")[0]
+      .trim()
+      .toLowerCase();
+    if (!candidate || !isTrustedRequestHost(candidate, fallback)) {
+      return null;
+    }
+    const hostname = candidate.split(":")[0];
+    const scheme =
+      hostname === "localhost" || hostname === "127.0.0.1" ? "http" : "https";
+    return `${scheme}://${candidate}`;
+  };
+
+  return (
+    toTrustedOrigin(opts.forwardedHost) ||
+    toTrustedOrigin(opts.host) ||
+    fallback
+  );
+}
+
 export function isValidSheetGid(gid: unknown): gid is string {
   return typeof gid === "string" && /^\d{1,20}$/.test(gid);
 }

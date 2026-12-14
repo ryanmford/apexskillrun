@@ -128,11 +128,29 @@ export default defineConfig(({ mode }) => {
     build: {
       rollupOptions: {
         output: {
-          manualChunks: {
-            'react-vendor': ['react', 'react-dom', 'react-router-dom'],
-            'ui-vendor': ['lucide-react'],
-            'state-vendor': ['zustand'],
-            'mapbox-vendor': ['mapbox-gl'],
+          manualChunks(id) {
+            const norm = id.replace(/\\/g, '/');
+            if (!norm.includes('/node_modules/')) return undefined;
+            if (norm.includes('/node_modules/mapbox-gl/')) {
+              return 'mapbox-vendor';
+            }
+            if (
+              norm.includes('/node_modules/react/') ||
+              norm.includes('/node_modules/react-dom/') ||
+              norm.includes('/node_modules/scheduler/') ||
+              norm.includes('/node_modules/react-router/') ||
+              norm.includes('/node_modules/react-router-dom/') ||
+              norm.includes('/node_modules/@remix-run/router/')
+            ) {
+              return 'react-vendor';
+            }
+            if (norm.includes('/node_modules/lucide-react/')) {
+              return 'ui-vendor';
+            }
+            if (norm.includes('/node_modules/zustand/')) {
+              return 'state-vendor';
+            }
+            return undefined;
           },
         },
       },

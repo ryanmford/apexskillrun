@@ -670,6 +670,30 @@ export function injectMetaTags(
   return out;
 }
 
+export function injectHomeHeroPreload(
+  html: string,
+  posterHref = "/posters/hero-clip-0060.webp?v=2",
+): string {
+  const safeHref = escapeHtml(posterHref);
+  const preloadTag = `<link rel="preload" href="${safeHref}" as="image" type="image/webp" fetchpriority="high" data-asr-hero-preload="1">`;
+  if (/<link\b[^>]*\bdata-asr-hero-preload\b[^>]*>/i.test(html)) {
+    return html.replace(
+      /<link\b[^>]*\bdata-asr-hero-preload\b[^>]*>/i,
+      () => preloadTag,
+    );
+  }
+  const commentMarker = /(\n[ \t]*<!--\s*Route-scoped\b)/i;
+  if (commentMarker.test(html)) {
+    return html.replace(commentMarker, `\n    ${preloadTag}$1`);
+  }
+  const scriptMarker =
+    /(\n[ \t]*<script>\s*\(function\s*\(\)\s*\{[\s\S]*?asr_skill_hero_video_index)/i;
+  if (scriptMarker.test(html)) {
+    return html.replace(scriptMarker, `\n    ${preloadTag}$1`);
+  }
+  return html.replace(/<\/head>/i, () => `    ${preloadTag}\n  </head>`);
+}
+
 export function normalizeOrigin(origin: string): string {
   return String(origin || "https://apexskillrun.com").replace(/\/+$/, "");
 }

@@ -232,13 +232,13 @@ export const ASRNavDock = React.memo(
                   aria-current={!isActionTrigger && isActive ? "page" : undefined}
                   aria-expanded={item.id === "search" ? isSearchOpen : undefined}
                   onPointerEnter={() => {
-                    if (!isActionTrigger) preloadRouteChunk(item.id);
+                    preloadRouteChunk(item.id);
                   }}
                   onTouchStart={() => {
-                    if (!isActionTrigger) preloadRouteChunk(item.id);
+                    preloadRouteChunk(item.id);
                   }}
                   onFocus={() => {
-                    if (!isActionTrigger) preloadRouteChunk(item.id);
+                    preloadRouteChunk(item.id);
                   }}
                   onClick={() => {
                     if (item.id === "submit") {

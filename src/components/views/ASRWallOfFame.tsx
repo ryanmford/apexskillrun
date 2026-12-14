@@ -159,7 +159,7 @@ export const ASRWallOfFame = React.memo(
       }
     }, [snapshotKind, isOnline]);
 
-    const isFullSnapshot = snapshotKind !== "directory";
+    const isFullSnapshot = snapshotKind === "full";
 
     const filteredData = useMemo(() => {
       if (!data || data.length === 0) return [];

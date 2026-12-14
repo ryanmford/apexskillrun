@@ -36,6 +36,7 @@ import {
 import {
   cn,
   createSlug,
+  formatLocation,
   normalizeForSearch,
   getSkillRating,
   getSkillTierConfig,
@@ -308,12 +309,31 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
 
       // 2. Recent Searches
       recentSearchItems.forEach((recent, idx) => {
+        const recentChallenge =
+          recent.type === "challenge"
+            ? masterSkillList.find((c) => c.name === recent.name)
+            : undefined;
+        const recentChallengeLoc = recentChallenge
+          ? formatLocation(recentChallenge)
+          : "";
+
         out.push({
           id: `recent-${idx}-${recent.type}-${recent.name}`,
           section: "Recent",
           label: recent.name,
-          meta: recent.type.toUpperCase(),
-          icon: <Clock size={15} className="opacity-55" />,
+          meta:
+            recent.type === "challenge"
+              ? recentChallengeLoc || "CHALLENGE"
+              : recent.type.toUpperCase(),
+          icon:
+            recent.type === "challenge" ? (
+              <MapPin
+                size={15}
+                className="opacity-75 group-hover:text-blue-500 transition-colors"
+              />
+            ) : (
+              <Clock size={15} className="opacity-55" />
+            ),
           onSelect: () => {
             if (recent.type === "player") {
               const found = allPlayers.find(
@@ -327,10 +347,11 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
                 },
               );
             } else if (recent.type === "challenge") {
-              const found = masterSkillList.find((c) => c.name === recent.name);
               selectEntity(
                 "challenge",
-                (found as unknown as Record<string, unknown>) || { name: recent.name },
+                (recentChallenge as unknown as Record<string, unknown>) || {
+                  name: recent.name,
+                },
               );
             } else if (recent.type === "setter") {
               const found = settersList.find((s) => s.name === recent.name);
@@ -909,19 +930,34 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
               <X size={17} />
             </button>
           ) : (
-            <button
-              type="button"
-              onClick={handleClose}
-              aria-label="Close search"
-              className={cn(
-                "px-2 py-1 rounded-md border text-[10px] font-mono uppercase tracking-wider cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                theme === "dark"
-                  ? "border-white/[0.12] text-zinc-400 hover:text-white"
-                  : "border-black/[0.1] text-zinc-500 hover:text-black",
-              )}
-            >
-              ESC
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={handleClose}
+                aria-label="Close search"
+                className={cn(
+                  "sm:[@media(pointer:fine)]:hidden min-w-[44px] min-h-[44px] -mr-1.5 rounded-xl flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
+                  theme === "dark"
+                    ? "text-zinc-400 hover:bg-white/10"
+                    : "text-zinc-500 hover:bg-black/5",
+                )}
+              >
+                <X size={17} />
+              </button>
+              <button
+                type="button"
+                onClick={handleClose}
+                aria-label="Close search"
+                className={cn(
+                  "hidden sm:[@media(pointer:fine)]:inline-flex px-2 py-1 rounded-md border text-[10px] font-mono uppercase tracking-wider cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                  theme === "dark"
+                    ? "border-white/[0.12] text-zinc-400 hover:text-white"
+                    : "border-black/[0.1] text-zinc-500 hover:text-black",
+                )}
+              >
+                ESC
+              </button>
+            </>
           )}
         </div>
 

@@ -282,7 +282,7 @@ export type SkillRecordMap = Record<string, Record<string, number>>;
 
 export interface ASRDataContext {
   [key: string]: unknown;
-  snapshotKind?: "directory" | "full";
+  snapshotKind?: "none" | "directory" | "full";
   isDirectoryOnly?: boolean;
   isLoading?: boolean;
   hasError?: boolean;

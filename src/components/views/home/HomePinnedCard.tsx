@@ -75,7 +75,7 @@ export const HomePinnedCard = React.memo(
         : [];
       const streaks = computeActivityStreaks(playerPerfs);
       const isHydrated =
-        snapshotKind !== "directory" ||
+        snapshotKind === "full" ||
         Boolean(hydratedPlayers[normalizeName(player.pKey || player.name)]) ||
         uniqueScores.length > 0;
 

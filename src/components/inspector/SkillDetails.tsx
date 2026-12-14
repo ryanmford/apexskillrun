@@ -1354,6 +1354,7 @@ export const SkillDetails = React.memo(
 
               <CompactKpiStrip
                 theme={theme}
+                statContext="challenge"
                 items={[
                   {
                     label: "LEVEL",
@@ -1666,7 +1667,11 @@ export const SkillDetails = React.memo(
 
               <div className="flex flex-col gap-2">
                 <SectionTitle>CHALLENGE SPECS</SectionTitle>
-                <InspectorSpecGrid items={specItems} theme={theme} />
+                <InspectorSpecGrid
+                  items={specItems}
+                  theme={theme}
+                  statContext="challenge"
+                />
               </div>
 
               <ASRWeeklyActivityChart

@@ -13,7 +13,6 @@ import { ASRHeader } from "./components/common/ASRHeader";
 import { ASRNavDock } from "./components/common/ASRNavDock";
 import { ASRBaseModal } from "./components/common/ASRBaseModal";
 import { ASRFooter } from "./components/common/ASRFooter";
-import { ASRGlobalSearch } from "./components/common/ASRGlobalSearch";
 import { OfflineIndicator } from "./components/common/OfflineIndicator";
 import { NotFoundView } from "./components/views/NotFoundView";
 
@@ -66,6 +65,7 @@ function lazyWithRetry<P extends object = Record<string, never>>(
 }
 
 const ASROnboarding = lazyWithRetry(() => import("./components/common/ASROnboarding").then(m => ({ default: m.ASROnboarding })));
+const ASRGlobalSearch = lazyWithRetry(() => import("./components/common/ASRGlobalSearch").then(m => ({ default: m.ASRGlobalSearch })));
 const ASRVideoModal = lazyWithRetry(() => import("./components/common/ASRVideoModal").then(m => ({ default: m.ASRVideoModal })));
 const ASRSubmitModal = lazyWithRetry(() => import("./components/common/ASRSubmitModal").then(m => ({ default: m.ASRSubmitModal })));
 const StoryCardPreviewModal = lazyWithRetry(() => import("./components/common/StoryCardPreviewModal").then(m => ({ default: m.StoryCardPreviewModal })));
@@ -75,6 +75,7 @@ const MapSkillsView = lazyWithRetry(() => import("./components/views/MapSkillsVi
 const InspectorBody = lazyWithRetry(() => import("./components/inspector/InspectorBody").then(m => ({ default: m.InspectorBody })));
 
 import { RouteScrollRestoration } from "./components/common/RouteScrollRestoration";
+import { hasBlockingModalForSearch } from "./hooks/useModalBehavior";
 import { useAppStore } from "./store/useAppStore";
 import { useDataStore } from "./store/useDataStore";
 import {
@@ -246,9 +247,46 @@ function MainAppContent({
   const setShowOnboarding = useAppStore((s) => s.setShowOnboarding);
   const playingVideoUrl = useAppStore((s) => s.playingVideoUrl);
   const isSubmitModalOpen = useAppStore((s) => s.isSubmitModalOpen);
+  const isSearchOpen = useAppStore((s) => s.isSearchOpen);
+  const setIsSearchOpen = useAppStore((s) => s.setIsSearchOpen);
   const storyCardPreview = useAppStore((s) => s.storyCardPreview);
   const openSubmitModal = useAppStore((s) => s.openSubmitModal);
   const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
+  const [hasOpenedSearch, setHasOpenedSearch] = useState(isSearchOpen);
+
+  useEffect(() => {
+    if (isSearchOpen) setHasOpenedSearch(true);
+  }, [isSearchOpen]);
+
+  // Cold-boot global search keyboard shortcuts (Cmd/Ctrl+K and '/') before lazy chunk mounts
+  useEffect(() => {
+    if (hasOpenedSearch) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditable = Boolean(
+        target &&
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.tagName === "SELECT" ||
+            target.isContentEditable),
+      );
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        if (!hasBlockingModalForSearch()) {
+          e.preventDefault();
+          setIsSearchOpen(true);
+        }
+        return;
+      }
+      if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !isEditable) {
+        if (!hasBlockingModalForSearch()) {
+          e.preventDefault();
+          setIsSearchOpen(true);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [hasOpenedSearch, setIsSearchOpen]);
 
   const { eventType, setEventType } = useURLState();
   const {
@@ -704,7 +742,11 @@ function MainAppContent({
 
       <ASRNavDock currentView={view} setView={handleViewChange} theme={theme} />
       <OfflineIndicator theme={theme} />
-      <ASRGlobalSearch theme={theme} />
+      {(isSearchOpen || hasOpenedSearch) && (
+        <React.Suspense fallback={null}>
+          <ASRGlobalSearch theme={theme} />
+        </React.Suspense>
+      )}
 
       {/* Details Modal */}
       <ASRBaseModal

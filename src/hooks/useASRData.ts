@@ -56,6 +56,20 @@ function getDataWorker(): Worker | null {
   return dataWorker;
 }
 
+export function retainDataWorker(): Worker | null {
+  const worker = getDataWorker();
+  if (worker) {
+    activeWorkerTasks += 1;
+    clearWorkerIdleTimer();
+  }
+  return worker;
+}
+
+export function releaseDataWorker(): void {
+  activeWorkerTasks = Math.max(0, activeWorkerTasks - 1);
+  scheduleWorkerIdleTerminate();
+}
+
 let latestComputeReqId = 0;
 const STATIC_SNAPSHOT_FRESH_MS = CONFIG.REFRESH_INTERVAL || 5 * 60 * 1000;
 const VISIBILITY_THROTTLE_MS = 90 * 1000;
@@ -136,9 +150,8 @@ async function runComputeInWorker(
   requestId: number,
   timeoutMs = 15000,
 ): Promise<ASRDataContext> {
-  const worker = getDataWorker();
+  const worker = retainDataWorker();
   if (worker) {
-    activeWorkerTasks += 1;
     try {
       const workerResult = await new Promise<ASRDataContext>((resolve, reject) => {
         let settled = false;
@@ -189,8 +202,7 @@ async function runComputeInWorker(
         workerErr,
       );
     } finally {
-      activeWorkerTasks = Math.max(0, activeWorkerTasks - 1);
-      scheduleWorkerIdleTerminate();
+      releaseDataWorker();
     }
   }
 

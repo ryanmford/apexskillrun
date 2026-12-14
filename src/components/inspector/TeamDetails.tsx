@@ -318,6 +318,7 @@ export const TeamDetails = React.memo(
             uiTab === "setters" ? (
               <CompactKpiStrip
                 theme={theme}
+                statContext="team"
                 items={[
                   {
                     label: "IMPACT",
@@ -336,6 +337,7 @@ export const TeamDetails = React.memo(
             ) : (
               <CompactKpiStrip
                 theme={theme}
+                statContext="team"
                 items={[
                   {
                     label: "POINTS",
@@ -514,6 +516,7 @@ export const TeamDetails = React.memo(
                 </SectionTitle>
                 <InspectorSpecGrid
                   theme={theme}
+                  statContext="team"
                   items={[
                     {
                       label: "Players",

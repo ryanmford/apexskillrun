@@ -773,10 +773,13 @@ export const PlayerDetails = React.memo(
       !compareParam && uiTab === "sends" ? (
         <CompactKpiStrip
           theme={theme}
+          statContext="player"
           items={[
             {
               label: "RANK",
               value: stats.rank === "UR" ? "UR" : `#${stats.rank}`,
+              hintTitle:
+                stats.rank === "UR" ? "Unranked (UR)" : "Global Rank",
               hint: "Requires 10+ unique challenges sent in this division to qualify.",
             },
             {
@@ -799,6 +802,7 @@ export const PlayerDetails = React.memo(
       ) : !compareParam && uiTab === "sets" && skillsSet.length > 0 ? (
         <CompactKpiStrip
           theme={theme}
+          statContext="setter"
           items={[
             {
               label: "LEVEL",
@@ -1111,6 +1115,7 @@ export const PlayerDetails = React.memo(
                 <InspectorTabContainer tight>
                   <InspectorSpecGrid
                     theme={theme}
+                    statContext="setter"
                     items={[
                       { label: "Leads", value: String(setterLeads) },
                       { label: "Assists", value: String(setterAssists) },
@@ -1281,6 +1286,7 @@ export const PlayerDetails = React.memo(
                     <SectionTitle>CAREER DETAILS</SectionTitle>
                     <InspectorSpecGrid
                       theme={theme}
+                      statContext="player"
                       items={[
                         {
                           label: "All-Time Sends",
@@ -1302,7 +1308,7 @@ export const PlayerDetails = React.memo(
                           ? [{ label: "Joined", value: memberSince }]
                           : []),
                         {
-                          label: "🪙 Score",
+                          label: "🪙",
                           value: (meta.contributionScore || 0).toFixed(2),
                         },
                       ]}

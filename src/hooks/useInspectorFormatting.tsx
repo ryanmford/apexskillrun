@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { formatIsoCalendarDate, normalizeName } from "../lib/asr-utils";
 import { compareChronologicalSends, parseSafeDate } from "../lib/asr-data";
+import { STAT_DEFINITIONS } from "../lib/stat-definitions";
 import { Zap, Waypoints } from "lucide-react";
 import { PlayerProfile, TeamProfile, ASRDataContext, SetterProfile, SkillData, RunHistoryEntry, PerfRecord } from "../types";
 
@@ -256,10 +257,12 @@ export const usePlayerDetailsData = (
     const tokens = [
       {
         id: "t5",
-        title: "COIN",
+        title: "🪙",
         count: (meta.contributionScore || 0).toFixed(2),
         icon: "🪙",
         date: "Contribution",
+        hintTitle: STAT_DEFINITIONS.coins.title,
+        hint: STAT_DEFINITIONS.coins.description,
       },
     ];
 
@@ -543,10 +546,12 @@ export const useTeamDetailsData = (
       tokens: [
         {
           id: "t5",
-          title: "COIN",
+          title: "🪙",
           count: coins.toFixed(2),
           icon: "🪙",
           date: "Total Earned",
+          hintTitle: STAT_DEFINITIONS.coins.title,
+          hint: "Combined contribution coins ((Sends × 0.10) + (Lead Sets × 0.20) + (Assist Sets × 0.10)) earned across affiliated all-time roster members.",
         },
       ],
     };

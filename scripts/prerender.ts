@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
 import {
@@ -10,14 +11,17 @@ import {
 } from "../src/lib/asr-utils.ts";
 import {
   fetchGoogleSheetCSV,
-  validateMinimumFeedIntegrity,
+  validatePrerenderSnapshot,
+  validateSheetCsvPayload,
 } from "../src/lib/asr-data.ts";
 import { computeAllState } from "../src/lib/asr-data-compute.ts";
 import {
   dehydrateSnapshot,
+  hydrateSnapshot,
   serializeDirectorySnapshot,
   buildPlayerDetailPayload,
   buildChallengeDetailPayload,
+  type CompactSnapshotWire,
 } from "../src/lib/asr-snapshot.ts";
 import {
   OG_IMAGE_CACHE_BUST,
@@ -31,6 +35,7 @@ import {
 } from "../src/lib/asr-og.ts";
 import {
   injectMetaTags,
+  injectHomeHeroPreload,
   buildEntityBackdropLookup,
   buildPlayerSocialCard,
   buildChallengeSocialCard,
@@ -182,27 +187,82 @@ async function main() {
 
   await fs.writeFile(path.join(DIST_DIR, ".nojekyll"), "", "utf-8");
 
+  const cachedBaselinePath = path.join(
+    process.cwd(),
+    ".cache",
+    "last-healthy-snapshot.json",
+  );
+  const { prevSnapshot, baselineSource } = await (async (): Promise<{
+    prevSnapshot: ASRDataContext | null;
+    baselineSource: "dist" | "live" | "cache" | "none";
+  }> => {
+    // Tier 1: local dist/snapshot.json (incremental local reruns)
+    try {
+      const prevRaw = await fs.readFile(path.join(DIST_DIR, "snapshot.json"), "utf-8");
+      return {
+        prevSnapshot: hydrateSnapshot(
+          JSON.parse(prevRaw) as CompactSnapshotWire,
+        ) as unknown as ASRDataContext,
+        baselineSource: "dist",
+      };
+    } catch {
+      // Fall through to Tier 2
+    }
+
+    // Tier 2: live deployed snapshot.json on clean CI runners
+    try {
+      const liveRes = await fetch(`${SITE_ORIGIN}/snapshot.json`, {
+        signal: AbortSignal.timeout(6000),
+      });
+      if (liveRes.ok) {
+        const liveJson = (await liveRes.json()) as CompactSnapshotWire;
+        if (liveJson && typeof liveJson === "object") {
+          return {
+            prevSnapshot: hydrateSnapshot(liveJson) as unknown as ASRDataContext,
+            baselineSource: "live",
+          };
+        }
+      }
+    } catch {
+      // Fall through to Tier 3
+    }
+
+    // Tier 3: cached last-healthy-snapshot.json from GitHub Actions cache
+    try {
+      const cachedRaw = await fs.readFile(cachedBaselinePath, "utf-8");
+      return {
+        prevSnapshot: hydrateSnapshot(
+          JSON.parse(cachedRaw) as CompactSnapshotWire,
+        ) as unknown as ASRDataContext,
+        baselineSource: "cache",
+      };
+    } catch {
+      return { prevSnapshot: null, baselineSource: "none" };
+    }
+  })();
+
+  if (baselineSource !== "none") {
+    console.log(`[prerender] Loaded previous snapshot baseline from ${baselineSource}.`);
+  }
+
+  const fetchValidatedSheet = async (gid: string, label: string): Promise<string> => {
+    const csv = await fetchGoogleSheetCSV(CONFIG.SPREADSHEET_ID, gid, {
+      skipProxy: true,
+      retries: 2,
+      timeoutMs: 15000,
+    });
+    const check = validateSheetCsvPayload(csv, label);
+    if (!check.valid) {
+      throw new Error(check.reason || `Invalid CSV payload for ${label}`);
+    }
+    return csv;
+  };
+
   const [rM, rF, rLive, rSet] = await Promise.all([
-    fetchGoogleSheetCSV(CONFIG.SPREADSHEET_ID, CONFIG.SHEET_GIDS.MENS, {
-      skipProxy: true,
-      retries: 2,
-      timeoutMs: 15000,
-    }),
-    fetchGoogleSheetCSV(CONFIG.SPREADSHEET_ID, CONFIG.SHEET_GIDS.WOMENS, {
-      skipProxy: true,
-      retries: 2,
-      timeoutMs: 15000,
-    }),
-    fetchGoogleSheetCSV(CONFIG.SPREADSHEET_ID, CONFIG.SHEET_GIDS.LIVE, {
-      skipProxy: true,
-      retries: 2,
-      timeoutMs: 15000,
-    }),
-    fetchGoogleSheetCSV(CONFIG.SPREADSHEET_ID, CONFIG.SHEET_GIDS.SETS, {
-      skipProxy: true,
-      retries: 2,
-      timeoutMs: 15000,
-    }),
+    fetchValidatedSheet(CONFIG.SHEET_GIDS.MENS, "MENS"),
+    fetchValidatedSheet(CONFIG.SHEET_GIDS.WOMENS, "WOMENS"),
+    fetchValidatedSheet(CONFIG.SHEET_GIDS.LIVE, "LIVE"),
+    fetchValidatedSheet(CONFIG.SHEET_GIDS.SETS, "SETS"),
   ]);
 
   const computed: ASRDataContext = computeAllState({
@@ -214,9 +274,13 @@ async function main() {
     hasPartialError: false,
   });
 
-  const integrity = validateMinimumFeedIntegrity({ rM, rF, rLive, rSet }, computed);
+  const integrity = validatePrerenderSnapshot(
+    { rM, rF, rLive, rSet },
+    computed,
+    prevSnapshot,
+  );
   if (!integrity.ok) {
-    console.error(`[prerender] Feed integrity check failed: ${integrity.reason}`);
+    console.error(`[prerender] Snapshot integrity check failed: ${integrity.reason}`);
     process.exit(1);
   }
 
@@ -227,13 +291,12 @@ async function main() {
   };
   const compactSnapshot = dehydrateSnapshot(snapshotPayload);
   const directoryPayload = serializeDirectorySnapshot(snapshotPayload);
+  const compactSnapshotJson = JSON.stringify(compactSnapshot);
 
+  await fs.mkdir(path.dirname(cachedBaselinePath), { recursive: true });
   await Promise.all([
-    fs.writeFile(
-      path.join(DIST_DIR, "snapshot.json"),
-      JSON.stringify(compactSnapshot),
-      "utf-8",
-    ),
+    fs.writeFile(path.join(DIST_DIR, "snapshot.json"), compactSnapshotJson, "utf-8"),
+    fs.writeFile(cachedBaselinePath, compactSnapshotJson, "utf-8"),
     fs.writeFile(
       path.join(DIST_DIR, "snapshot-directory.json"),
       JSON.stringify(directoryPayload),
@@ -612,18 +675,20 @@ async function main() {
     appsScriptWebhookUrl: process.env.VITE_APPS_SCRIPT_WEBHOOK_URL || null,
   };
 
-  // Update root index.html with home metadata + WebApp JSON-LD + static CSP meta
+  // Update root index.html with home metadata + pre-script LCP hero poster preload + WebApp JSON-LD + static CSP meta
   const homeOgUrl = `${SITE_ORIGIN}/og/home.png?v=${OG_IMAGE_CACHE_BUST}`;
   const homeDescription = `Global skill parkour leaderboards, ${totalChallenges} verified challenges, and ${totalPlayers} players across ${totalCountries} countries.`;
   const rootHtml = injectStaticCspMetaTag(
-    injectMetaTags(baseHtml, {
-      title: "Apex Skill Run",
-      ogTitle: "APEX SKILL RUN",
-      description: homeDescription,
-      canonicalUrl: `${SITE_ORIGIN}/`,
-      ogImageUrl: homeOgUrl,
-      jsonLd: webAppJsonLd,
-    }),
+    injectHomeHeroPreload(
+      injectMetaTags(baseHtml, {
+        title: "Apex Skill Run",
+        ogTitle: "APEX SKILL RUN",
+        description: homeDescription,
+        canonicalUrl: `${SITE_ORIGIN}/`,
+        ogImageUrl: homeOgUrl,
+        jsonLd: webAppJsonLd,
+      }),
+    ),
     uploadPublicOrigin,
     staticCspOptions,
   );
@@ -805,6 +870,29 @@ async function main() {
       "utf-8",
     ),
   ]);
+
+  // Sync post-prerender dist/index.html MD5 revision into Workbox dist/sw.js so installed PWAs
+  // immediately detect hourly prerendered KPI/CSP/meta updates instead of keeping the pre-prerender hash.
+  try {
+    const swPath = path.join(DIST_DIR, "sw.js");
+    const [finalIndexBuf, swContent] = await Promise.all([
+      fs.readFile(baseHtmlPath),
+      fs.readFile(swPath, "utf-8"),
+    ]);
+    const freshRevision = crypto
+      .createHash("md5")
+      .update(finalIndexBuf)
+      .digest("hex");
+    const updatedSw = swContent.replace(
+      /(\{\s*url:\s*["']index\.html["']\s*,\s*revision:\s*["'])[a-f0-9]+(["']\s*\})/i,
+      `$1${freshRevision}$2`,
+    );
+    if (updatedSw !== swContent) {
+      await fs.writeFile(swPath, updatedSw, "utf-8");
+    }
+  } catch {
+    // dist/sw.js may be absent in custom non-PWA invocations
+  }
 
   // Prune non-production AI Studio helper assets if present
   await fs

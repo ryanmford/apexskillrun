@@ -60,6 +60,13 @@ jobs:
           key: asr-og-cards-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             asr-og-cards-
+      - name: Restore last healthy snapshot baseline
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/last-healthy-snapshot.json
+          key: asr-healthy-snapshot-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            asr-healthy-snapshot-
       - name: Build & Prerender Static Pages
         run: npm run build:pages
         env:
@@ -89,6 +96,12 @@ jobs:
         with:
           path: .cache/og-cards
           key: asr-og-cards-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Save last healthy snapshot baseline
+        if: hashFiles('.cache/last-healthy-snapshot.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/last-healthy-snapshot.json
+          key: asr-healthy-snapshot-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Prune non-production assets from dist
         run: rm -rf dist/assets/aistudio
       - name: Setup Pages
