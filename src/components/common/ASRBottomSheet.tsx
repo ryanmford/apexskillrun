@@ -394,7 +394,7 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
         onPointerMove={handlePointerMove}
         onPointerUp={finishDrag}
         onPointerCancel={finishDrag}
-        className={`fixed left-0 right-0 bottom-0 z-50 bg-white/[0.98] dark:bg-[#050507]/[0.98] border-t border-black/[0.08] dark:border-white/[0.08] shadow-[0_-8px_28px_rgba(0,0,0,0.16)] flex flex-col overflow-hidden will-change-transform ${
+        className={`fixed left-0 right-0 bottom-0 z-50 bg-white/[0.98] dark:bg-[#050507]/[0.98] text-zinc-900 dark:text-zinc-100 border-t border-black/[0.08] dark:border-white/[0.08] shadow-[0_-8px_28px_rgba(0,0,0,0.16)] flex flex-col overflow-hidden will-change-transform ${
           isHidden ? "pointer-events-none" : "pointer-events-auto"
         }`}
         style={{

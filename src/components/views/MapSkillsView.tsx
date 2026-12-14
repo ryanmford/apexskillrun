@@ -2055,8 +2055,8 @@ export const MapSkillsView = React.memo(
               "hidden md:flex flex-col absolute top-4 bottom-4 left-4 z-10 shadow-xl rounded-2xl overflow-hidden border transition-all duration-300 ease-in-out",
               isSidebarOpen ? "w-[400px] lg:w-[450px]" : "w-[0px] opacity-0 -translate-x-full pointer-events-none",
               theme === "dark"
-                ? "bg-zinc-950/[0.96] border-white/10"
-                : "bg-white/[0.97] border-black/10"
+                ? "bg-zinc-950/[0.96] text-zinc-100 border-white/10"
+                : "bg-white/[0.97] text-zinc-900 border-black/10"
             )}
           >
             <div className="flex-1 overflow-hidden h-full rounded-2xl">

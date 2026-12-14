@@ -287,10 +287,15 @@ function MainAppContent({
       console.warn("Could not write theme to localStorage:", e);
     }
 
-    const bg = theme === "dark" ? "#030303" : "#FAFAFA";
-    document.documentElement.classList.toggle("dark", theme === "dark");
+    const isDark = theme === "dark";
+    const bg = isDark ? "#030303" : "#FAFAFA";
+    const fg = isDark ? "#f4f4f5" : "#18181b";
+    document.documentElement.classList.toggle("dark", isDark);
     document.documentElement.style.backgroundColor = bg;
+    document.documentElement.style.color = fg;
+    document.documentElement.style.colorScheme = isDark ? "dark" : "light";
     document.body.style.backgroundColor = bg;
+    document.body.style.color = fg;
     const themeMeta = document.getElementById("asr-theme-color");
     if (themeMeta) themeMeta.setAttribute("content", bg);
   }, [theme]);

@@ -537,7 +537,7 @@ export const ASRCompareDrawer = React.memo(
       <div
         className={cn(
           "px-4 py-4 space-y-4",
-          isDark ? "bg-[#030303]" : "bg-white",
+          isDark ? "bg-[#030303] text-zinc-100" : "bg-white text-zinc-900",
         )}
       >
         {/* Action Strip */}

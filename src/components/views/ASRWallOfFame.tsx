@@ -367,8 +367,8 @@ export const ASRWallOfFame = React.memo(
 
     const cardSurface =
       theme === "dark"
-        ? "bg-zinc-950/90 border border-white/[0.08]"
-        : "bg-white border border-black/[0.08]";
+        ? "bg-zinc-950/90 text-zinc-100 border border-white/[0.08]"
+        : "bg-white text-zinc-900 border border-black/[0.08]";
     const rowDivide =
       theme === "dark" ? "divide-y divide-white/[0.06]" : "divide-y divide-black/[0.06]";
 
@@ -509,13 +509,14 @@ export const ASRWallOfFame = React.memo(
                                 <div className="flex flex-col text-left min-w-0">
                                   <span
                                     className={cn(
-                                      "text-[13px] sm:text-[16px] lg:text-[18px] font-black uppercase truncate pr-1 sm:pr-2 leading-none transition-colors",
-                                      theme === "dark"
-                                        ? "text-zinc-100"
-                                        : "text-zinc-900",
+                                      "text-[13px] sm:text-[16px] lg:text-[18px] font-black uppercase truncate pr-1 sm:pr-2 leading-none transition-colors group-hover:text-blue-500",
                                       isFirst
-                                        ? "text-zinc-900 dark:text-white group-hover:text-blue-500"
-                                        : "group-hover:text-blue-500",
+                                        ? theme === "dark"
+                                          ? "text-white"
+                                          : "text-zinc-900"
+                                        : theme === "dark"
+                                          ? "text-zinc-100"
+                                          : "text-zinc-900",
                                     )}
                                   >
                                     {flags} {a.name}
@@ -526,8 +527,11 @@ export const ASRWallOfFame = React.memo(
                                 <span
                                   className={cn(
                                     "text-[13px] sm:text-[19px] lg:text-[22px] font-mono font-black tracking-tight whitespace-nowrap transition-colors tabular-nums text-right group-hover:text-blue-500",
-                                    theme === "dark" ? "text-white" : "text-zinc-900",
-                                    isTop3 ? "text-blue-500" : "",
+                                    isTop3
+                                      ? "text-blue-500"
+                                      : theme === "dark"
+                                        ? "text-white"
+                                        : "text-zinc-900",
                                   )}
                                 >
                                   {displayVal}
@@ -661,8 +665,11 @@ export const ASRWallOfFame = React.memo(
                               <span
                                 className={cn(
                                   "text-[13px] sm:text-[19px] lg:text-[22px] font-mono font-black tracking-tight tabular-nums whitespace-nowrap group-hover:text-blue-500",
-                                  theme === "dark" ? "text-white" : "text-zinc-900",
-                                  isTop3 ? "text-blue-500" : "",
+                                  isTop3
+                                    ? "text-blue-500"
+                                    : theme === "dark"
+                                      ? "text-white"
+                                      : "text-zinc-900",
                                 )}
                               >
                                 {Math.round(a.value)}
@@ -783,8 +790,11 @@ export const ASRWallOfFame = React.memo(
                               <span
                                 className={cn(
                                   "text-[13px] sm:text-[19px] lg:text-[22px] font-mono font-black tracking-tight tabular-nums whitespace-nowrap group-hover:text-blue-500",
-                                  theme === "dark" ? "text-white" : "text-zinc-900",
-                                  isTop3 ? "text-blue-500" : "",
+                                  isTop3
+                                    ? "text-blue-500"
+                                    : theme === "dark"
+                                      ? "text-white"
+                                      : "text-zinc-900",
                                 )}
                               >
                                 {Math.round(a.bestMonthStreak)} MO

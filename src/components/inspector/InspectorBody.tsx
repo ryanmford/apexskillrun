@@ -411,7 +411,7 @@ export const InspectorBody = React.memo(
       case "info":
         content = (
           <div className="p-10 text-center flex flex-col gap-4 items-center justify-center min-h-[50vh]">
-            <h2 className="font-display text-xl font-black uppercase tracking-widest">
+            <h2 className="font-display text-xl font-black uppercase tracking-widest theme-text-base">
               {String(finalData?.name || "INFORMATION")}
             </h2>
             <p className="max-w-md mx-auto text-sm opacity-60 theme-text-base">

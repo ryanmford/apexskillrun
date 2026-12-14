@@ -110,8 +110,11 @@
         }
         var isDark = theme === "dark";
         var bg = isDark ? "#030303" : "#FAFAFA";
+        var fg = isDark ? "#f4f4f5" : "#18181b";
         document.documentElement.classList.toggle("dark", isDark);
         document.documentElement.style.backgroundColor = bg;
+        document.documentElement.style.color = fg;
+        document.documentElement.style.colorScheme = isDark ? "dark" : "light";
         var meta = document.getElementById("asr-theme-color");
         if (meta) meta.setAttribute("content", bg);
       })();

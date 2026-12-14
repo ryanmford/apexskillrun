@@ -838,7 +838,7 @@ export const PlayerDetails = React.memo(
       <div
         className={cn(
           "flex flex-col relative pb-16 transition-colors",
-          isDark ? "bg-[#030303]" : "bg-white",
+          isDark ? "bg-[#030303] text-zinc-100" : "bg-white text-zinc-900",
         )}
       >
         {headerActionsSlot
@@ -934,8 +934,8 @@ export const PlayerDetails = React.memo(
                       className={cn(
                         "group w-full min-h-[48px] px-3 py-2 rounded-2xl border flex items-center justify-between gap-3 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                         isDark
-                          ? "bg-zinc-950/80 border-white/[0.08] hover:border-blue-500/40"
-                          : "bg-zinc-50/90 border-black/[0.08] hover:border-blue-500/40",
+                          ? "bg-zinc-950/80 text-zinc-100 border-white/[0.08] hover:border-blue-500/40"
+                          : "bg-zinc-50/90 text-zinc-900 border-black/[0.08] hover:border-blue-500/40",
                       )}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
@@ -944,7 +944,12 @@ export const PlayerDetails = React.memo(
                           <div className="text-[9px] font-mono font-black uppercase tracking-widest text-blue-500 leading-none">
                             BEST VERIFIED SEND
                           </div>
-                          <div className="font-display text-xs font-black uppercase tracking-wide truncate mt-0.5">
+                          <div
+                            className={cn(
+                              "font-display text-xs font-black uppercase tracking-wide truncate mt-0.5",
+                              isDark ? "text-zinc-100" : "text-zinc-900",
+                            )}
+                          >
                             {bestVideoSend.challengeName}
                           </div>
                         </div>

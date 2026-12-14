@@ -479,8 +479,8 @@ export const ASRRatingSimulator = React.memo(
           className={cn(
             "rounded-2xl border overflow-hidden transition-colors",
             isDark
-              ? "bg-[#050507] border-white/[0.08]"
-              : "bg-white border-black/[0.08]",
+              ? "bg-[#050507] text-zinc-100 border-white/[0.08]"
+              : "bg-white text-zinc-900 border-black/[0.08]",
           )}
         >
           {/* Collapsible Header */}
@@ -488,17 +488,32 @@ export const ASRRatingSimulator = React.memo(
             type="button"
             onClick={() => setIsOpen((v) => !v)}
             aria-expanded={isOpen}
-            className="w-full min-h-[48px] px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors hover:bg-current/[0.03] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
+            className={cn(
+              "w-full min-h-[48px] px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500",
+              isDark
+                ? "text-zinc-100 hover:bg-white/[0.03]"
+                : "text-zinc-900 hover:bg-black/[0.03]",
+            )}
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-8 h-8 rounded-xl bg-blue-500/15 text-blue-500 flex items-center justify-center shrink-0">
                 <Sliders size={15} strokeWidth={2.5} />
               </div>
               <div className="min-w-0">
-                <div className="font-display font-black text-xs uppercase tracking-widest truncate">
+                <div
+                  className={cn(
+                    "font-display font-black text-xs uppercase tracking-widest truncate",
+                    isDark ? "text-zinc-100" : "text-zinc-900",
+                  )}
+                >
                   {is2026 ? "2026 RATING & RANK SIMULATOR" : "RATING & RANK SIMULATOR"}
                 </div>
-                <div className="text-[10px] font-mono opacity-60 truncate">
+                <div
+                  className={cn(
+                    "text-[10px] font-mono truncate",
+                    isDark ? "text-zinc-400" : "text-zinc-500",
+                  )}
+                >
                   {upgradeMetrics.slotsRemainingInTop10 > 0
                     ? `${upgradeMetrics.slotsRemainingInTop10} OPEN TOP-10 SLOTS · LVL ${upgradeMetrics.minLvlToRaiseRating}+ RAISES RATING`
                     : `TOP-10 FLOOR LVL ${Math.round(upgradeMetrics.lowestTop10Score)} · LVL ${upgradeMetrics.minLvlToRaiseRating}+ RAISES RATING`}
@@ -508,7 +523,8 @@ export const ASRRatingSimulator = React.memo(
             <ChevronDown
               size={16}
               className={cn(
-                "opacity-50 transition-transform duration-200 shrink-0",
+                "transition-transform duration-200 shrink-0",
+                isDark ? "text-zinc-400" : "text-zinc-500",
                 isOpen && "rotate-180",
               )}
             />

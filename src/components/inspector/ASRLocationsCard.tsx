@@ -157,8 +157,8 @@ export const ASRLocationsCard = React.memo(
         className={cn(
           "rounded-2xl border overflow-hidden transition-colors",
           isDark
-            ? "bg-[#050507] border-white/[0.08]"
-            : "bg-white border-black/[0.08]",
+            ? "bg-[#050507] text-zinc-100 border-white/[0.08]"
+            : "bg-white text-zinc-900 border-black/[0.08]",
         )}
       >
         <div className="flex items-center justify-between gap-2 px-3.5 py-2 min-h-[46px]">
@@ -169,7 +169,12 @@ export const ASRLocationsCard = React.memo(
             className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg py-1"
           >
             <Globe size={14} className="text-blue-500 shrink-0" />
-            <span className="font-display text-[11px] font-black uppercase tracking-widest shrink-0">
+            <span
+              className={cn(
+                "font-display text-[11px] font-black uppercase tracking-widest shrink-0",
+                isDark ? "text-zinc-100" : "text-zinc-900",
+              )}
+            >
               {mode === "sets" ? "LOCATIONS" : "LOCATIONS"}
             </span>
             <span className="font-mono tabular-nums text-[10px] font-bold text-zinc-500 truncate">

@@ -662,7 +662,7 @@ export const RegionDetails = React.memo(
       <div
         className={cn(
           "flex flex-col relative pb-16 transition-colors",
-          isDark ? "bg-[#030303]" : "bg-white",
+          isDark ? "bg-[#030303] text-zinc-100" : "bg-white text-zinc-900",
         )}
       >
         <ProfileHeader

@@ -237,8 +237,8 @@ export const ASRWeeklyActivityChart = ({
         className={cn(
           "flex flex-col gap-2 p-3.5 rounded-2xl border",
           isDark
-            ? "bg-[#050507] border-white/[0.08]"
-            : "bg-white border-black/[0.08]",
+            ? "bg-[#050507] text-zinc-100 border-white/[0.08]"
+            : "bg-white text-zinc-900 border-black/[0.08]",
         )}
       >
         <div className="flex justify-between items-center h-5">
@@ -279,8 +279,8 @@ export const ASRWeeklyActivityChart = ({
       className={cn(
         "flex flex-col gap-2.5 p-3.5 rounded-2xl border relative",
         isDark
-          ? "bg-[#050507] border-white/[0.08]"
-          : "bg-white border-black/[0.08]",
+          ? "bg-[#050507] text-zinc-100 border-white/[0.08]"
+          : "bg-white text-zinc-900 border-black/[0.08]",
       )}
     >
       <div className="flex flex-nowrap justify-between items-center gap-2 h-5 overflow-hidden">

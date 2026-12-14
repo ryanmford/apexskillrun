@@ -38,8 +38,8 @@ export const ProfileHeader = React.memo(
         className={cn(
           "px-4 py-4 flex flex-col gap-3.5 relative overflow-x-clip transition-colors border-b",
           isDark
-            ? "bg-[#030303] border-white/[0.08]"
-            : "bg-white border-black/[0.08]",
+            ? "bg-[#030303] text-zinc-100 border-white/[0.08]"
+            : "bg-white text-zinc-900 border-black/[0.08]",
         )}
       >
         <div className="flex items-center gap-3.5 relative z-10 w-full">

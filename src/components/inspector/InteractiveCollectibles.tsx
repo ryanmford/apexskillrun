@@ -413,10 +413,12 @@ export const InteractiveToken = React.memo(
   ({ token, theme }: { token: CollectibleTokenData } & CollectibleProps) => {
     const { tilt, handleMouseMove, handleMouseLeave } = use3DTilt(20);
     
-    // Choose colors based on token type.
-    const colorClass = "text-white";
-    const borderColorClass = "border-white/90";
-    const shadowClass = "drop-shadow-[0_0_15px_rgba(255,255,255,0.8)]";
+    const isDark = theme !== "light";
+    const colorClass = isDark ? "text-white" : "text-zinc-900";
+    const borderColorClass = isDark ? "border-white/90" : "border-zinc-400/90";
+    const shadowClass = isDark
+      ? "drop-shadow-[0_0_15px_rgba(255,255,255,0.8)]"
+      : "drop-shadow-[0_4px_12px_rgba(0,0,0,0.18)]";
 
     return (
       <div

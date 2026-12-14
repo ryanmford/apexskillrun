@@ -135,11 +135,17 @@ html[data-ios-pwa="true"] {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.15);
   border-radius: 10px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(0, 0, 0, 0.28);
+}
+html.dark ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+}
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.24);
 }
 
 /* Prevent accidental text selection on interactive UI elements */
@@ -157,9 +163,13 @@ nav,
 html {
   scroll-padding-top: calc(var(--asr-header-h, 64px) + 20px);
   background-color: #FAFAFA;
+  color: #18181b;
+  color-scheme: light;
 }
 html.dark {
   background-color: #030303;
+  color: #f4f4f5;
+  color-scheme: dark;
 }
 
 html,
@@ -169,6 +179,7 @@ body {
   margin: 0;
   padding: 0;
   background-color: inherit;
+  color: inherit;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;

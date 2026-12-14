@@ -57,6 +57,7 @@ export const TokenChip = React.memo(
 
     const sharedClass = cn(
       "flex flex-row items-center justify-between px-4 py-3 rounded-2xl border transition-colors group relative overflow-hidden w-full min-h-[64px] gap-3 text-left",
+      isDark ? "text-zinc-100" : "text-zinc-900",
       isInteractive
         ? isDark
           ? "bg-[#050507] border-white/[0.08] cursor-pointer hover:border-blue-500/40 hover:bg-white/[0.03] active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
@@ -103,7 +104,9 @@ export const TrophyStand = React.memo(
           trophy.tier === 1
             ? "bg-amber-500/15 border-amber-500 text-amber-500"
             : trophy.tier === 2
-              ? "bg-zinc-400/15 border-zinc-400 text-zinc-300"
+              ? theme === "dark"
+                ? "bg-zinc-400/15 border-zinc-400 text-zinc-300"
+                : "bg-zinc-500/12 border-zinc-400 text-zinc-600"
               : "bg-[#CE8946]/15 border-[#CE8946] text-[#CE8946]",
         )}
       >
@@ -167,8 +170,12 @@ export const FlatCard = React.memo(
             card.rarity === "mythic"
               ? "bg-amber-500/15 border-amber-500/40 text-amber-500"
               : card.rarity === "epic"
-                ? "bg-purple-500/15 border-purple-500/40 text-purple-400"
-                : "bg-zinc-500/15 border-zinc-500/35 text-zinc-400",
+                ? isDark
+                  ? "bg-purple-500/15 border-purple-500/40 text-purple-400"
+                  : "bg-purple-500/12 border-purple-500/35 text-purple-600"
+                : isDark
+                  ? "bg-zinc-500/15 border-zinc-500/35 text-zinc-400"
+                  : "bg-zinc-500/12 border-zinc-500/30 text-zinc-600",
           )}
         >
           {card.icon}

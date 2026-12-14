@@ -1330,7 +1330,12 @@ export function VideoProofField({
                   type="button"
                   onClick={() => void handleTestPreview()}
                   disabled={isExpandingPreview}
-                  className="shrink-0 min-h-[44px] px-3 rounded-lg bg-black/15 hover:bg-black/25 font-mono text-xs font-black uppercase inline-flex items-center gap-1.5 cursor-pointer"
+                  className={cn(
+                    "shrink-0 min-h-[44px] px-3 rounded-lg font-mono text-xs font-black uppercase inline-flex items-center gap-1.5 cursor-pointer transition-colors",
+                    isDark
+                      ? "bg-white/[0.1] hover:bg-white/[0.16] text-zinc-100"
+                      : "bg-black/[0.07] hover:bg-black/[0.12] text-zinc-800",
+                  )}
                 >
                   {isExpandingPreview ? (
                     <Loader2 size={12} className="animate-spin" />

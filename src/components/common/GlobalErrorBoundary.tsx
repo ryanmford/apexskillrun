@@ -34,8 +34,10 @@ export class GlobalErrorBoundary extends React.Component<
       return (
         <div
           className={cn(
-            "fixed inset-0 z-[9999] flex items-center justify-center p-6 text-center select-none bg-black text-white font-sans",
-            this.props.theme === "light" && "bg-zinc-50 text-black",
+            "fixed inset-0 z-[9999] flex items-center justify-center p-6 text-center select-none font-sans",
+            this.props.theme === "light"
+              ? "bg-zinc-50 text-zinc-900"
+              : "bg-[#030303] text-zinc-100",
           )}
         >
           <div className="max-w-md w-full flex flex-col items-center gap-6 asr-fade-in">
