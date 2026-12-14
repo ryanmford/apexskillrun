@@ -352,6 +352,15 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     expect(isKnownAppRoute("/players/a/b/c")).toBe(false);
 
     const emptyParams = new URLSearchParams();
+    const homeMeta = await getPageMeta("/", emptyParams, false, { nonBlocking: true });
+    expect(homeMeta.ogSubline).toBe("LVL 1-100 PARKOUR SKILL CHALLENGES");
+    const heroSrc = await fs.readFile(
+      path.join(process.cwd(), "src", "components", "views", "home", "HomeHero.tsx"),
+      "utf8",
+    );
+    expect(heroSrc).toContain('<span className="block whitespace-nowrap">LVL 1-100 PARKOUR</span>');
+    expect(heroSrc).toContain('<span className="block whitespace-nowrap">SKILL CHALLENGES</span>');
+    expect(heroSrc).not.toContain("OUTDOOR");
     expect((await getPageMeta("/stats", emptyParams)).notFound).toBeFalsy();
     expect((await getPageMeta("/map", emptyParams)).notFound).toBeFalsy();
     expect((await getPageMeta("/admin/annotator", emptyParams)).notFound).toBe(true);

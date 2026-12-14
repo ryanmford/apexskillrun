@@ -432,7 +432,7 @@ export async function getPageMeta(
       ogTitle: baseTitle,
       description: baseDesc,
       ogHeadline: baseTitle,
-      ogSubline: "OPEN-SOURCE GLOBAL SKILL PARKOUR LEAGUE",
+      ogSubline: "LVL 1-100 PARKOUR SKILL CHALLENGES",
       ogEyebrow: "GLOBAL NETWORK",
     };
   }
@@ -451,7 +451,7 @@ export async function getPageMeta(
       ogTitle: baseTitle,
       description: baseDesc,
       ogHeadline: baseTitle,
-      ogSubline: "OPEN-SOURCE GLOBAL SKILL PARKOUR LEAGUE",
+      ogSubline: "LVL 1-100 PARKOUR SKILL CHALLENGES",
       ogEyebrow: "GLOBAL NETWORK",
     };
   }
@@ -463,7 +463,7 @@ export async function getPageMeta(
   let ogTitle = baseTitle;
   let description = baseDesc;
   let ogHeadline = baseTitle;
-  let ogSubline = "OPEN-SOURCE GLOBAL SKILL PARKOUR LEAGUE";
+  let ogSubline = "LVL 1-100 PARKOUR SKILL CHALLENGES";
   let ogEyebrow: string | undefined = "GLOBAL NETWORK";
   let ogAccentHex: string | undefined;
   let ogAccentLightHex: string | undefined;
@@ -896,7 +896,7 @@ export async function getPageMeta(
         ogTitle = baseTitle;
         description = `Global skill parkour leaderboards, ${totalSkills} verified challenges, ${totalPlayers} players, and ${totalRuns} sends across ${totalCountries} countries.`;
         ogHeadline = baseTitle;
-        ogSubline = "OPEN-SOURCE GLOBAL SKILL PARKOUR LEAGUE";
+        ogSubline = "LVL 1-100 PARKOUR SKILL CHALLENGES";
         ogEyebrow = "GLOBAL NETWORK";
         ogType = "directory";
         ogStats = globalStats;

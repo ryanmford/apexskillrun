@@ -581,11 +581,10 @@ export const HomeHero = React.memo(
             marginBottom: "env(safe-area-inset-bottom, 0px)",
           }}
         >
-          <div className="space-y-2 max-w-2xl">
-            <h1 className="font-display text-[clamp(1.875rem,8.4vw,2.35rem)] sm:text-5xl md:text-6xl font-black uppercase tracking-tight leading-[0.95] text-white sm:text-balance drop-shadow-[0_4px_24px_rgba(0,0,0,0.75)]">
-              <span className="block sm:inline">LVL 1-100</span>{" "}
-              <span className="block sm:inline">OUTDOOR</span>{" "}
-              <span className="block sm:inline">SKILL PARKOUR</span>
+          <div className="space-y-2 w-full">
+            <h1 className="font-display text-[clamp(1.375rem,7.2vw,2.5rem)] sm:text-5xl md:text-6xl font-black uppercase tracking-tight leading-[0.95] text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.75)]">
+              <span className="block whitespace-nowrap">LVL 1-100 PARKOUR</span>{" "}
+              <span className="block whitespace-nowrap">SKILL CHALLENGES</span>
             </h1>
             <p className="whitespace-nowrap text-[10px] xs:text-[11px] sm:text-sm font-mono uppercase tracking-[0.08em] sm:tracking-[0.14em] text-zinc-200/90 tabular-nums">
               {hasLiveCounts

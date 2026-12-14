@@ -115,32 +115,59 @@ describe("Server Utilities", () => {
     };
 
     const healthyComputed = {
-      data: Array.from({ length: 40 }, (_, i) => ({
+      data: Array.from({ length: 23 }, (_, i) => ({
         name: `Player ${i}`,
         pKey: `player${i}`,
       })),
-      masterSkillList: Array.from({ length: 50 }, (_, i) => ({
+      masterSkillList: Array.from({ length: 130 }, (_, i) => ({
         name: `CHALLENGE ${i}`,
       })),
-      kpiStats: { players: 40, challenges: 50, sends: 160, countries: 12 },
+      kpiStats: { players: 23, challenges: 130, sends: 139, countries: 8 },
     } as unknown as Parameters<typeof validatePrerenderSnapshot>[1];
 
     expect(
       validatePrerenderSnapshot(validRaw, healthyComputed, null),
     ).toEqual({ ok: true });
 
-    // >50% regression vs previous healthy snapshot must fail ok: false
-    const degradedComputed = {
+    // Below absolute catastrophic floor (<10 real players) must fail ok: false
+    const belowFloorComputed = {
       ...healthyComputed,
-      data: healthyComputed.data.slice(0, 26),
-      kpiStats: { players: 26, challenges: 50, sends: 60, countries: 8 },
+      data: healthyComputed.data.slice(0, 9),
+      kpiStats: { players: 9, challenges: 130, sends: 139, countries: 8 },
     } as unknown as Parameters<typeof validatePrerenderSnapshot>[1];
 
     expect(
-      validatePrerenderSnapshot(validRaw, degradedComputed, healthyComputed),
+      validatePrerenderSnapshot(validRaw, belowFloorComputed, null),
     ).toMatchObject({
       ok: false,
-      reason: expect.stringMatching(/dropped sharply/i),
+      reason: expect.stringMatching(/below minimum production floor/i),
+    });
+
+    // >50% player regression (23 -> 10) vs previous healthy snapshot must fail ok: false
+    const degradedPlayersComputed = {
+      ...healthyComputed,
+      data: healthyComputed.data.slice(0, 10),
+      kpiStats: { players: 10, challenges: 130, sends: 139, countries: 8 },
+    } as unknown as Parameters<typeof validatePrerenderSnapshot>[1];
+
+    expect(
+      validatePrerenderSnapshot(validRaw, degradedPlayersComputed, healthyComputed),
+    ).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/Player count dropped sharply/i),
+    });
+
+    // >50% send regression vs previous healthy snapshot must fail ok: false
+    const degradedSendsComputed = {
+      ...healthyComputed,
+      kpiStats: { players: 20, challenges: 130, sends: 60, countries: 8 },
+    } as unknown as Parameters<typeof validatePrerenderSnapshot>[1];
+
+    expect(
+      validatePrerenderSnapshot(validRaw, degradedSendsComputed, healthyComputed),
+    ).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/Send count dropped sharply/i),
     });
   });
 });

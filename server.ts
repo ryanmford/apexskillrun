@@ -1653,7 +1653,7 @@ async function startServer() {
       const desc =
         meta.ogSubline ??
         meta.description ??
-        "Global Parkour Leaderboards and Challenge Directory";
+        "LVL 1-100 PARKOUR SKILL CHALLENGES";
       const eyebrow = meta.ogEyebrow;
       const accentHex = meta.ogAccentHex;
       const accentLightHex = meta.ogAccentLightHex;

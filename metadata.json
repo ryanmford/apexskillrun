@@ -1,6 +1,6 @@
 {
   "name": "Apex Skill Run",
-  "description": "ASR Leaderboard and Skill Directory",
+  "description": "LVL 1-100 Parkour Skill Challenges — Global Leaderboards & Challenge Map",
   "requestFramePermissions": [
     "geolocation"
   ],

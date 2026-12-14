@@ -406,7 +406,7 @@ async function main() {
       ogTitle: "APEX SKILL RUN",
       description: `Global skill parkour leaderboards, ${totalChallenges} verified challenges, ${totalPlayers} players, and ${totalSends} sends across ${totalCountries} countries.`,
       ogHeadline: "APEX SKILL RUN",
-      ogSubline: "OPEN-SOURCE GLOBAL SKILL PARKOUR LEAGUE",
+      ogSubline: "LVL 1-100 PARKOUR SKILL CHALLENGES",
       ogEyebrow: "GLOBAL NETWORK",
       stats: globalStats,
       jsonLd: webAppJsonLd,

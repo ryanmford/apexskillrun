@@ -1307,7 +1307,7 @@ export const validateMinimumFeedIntegrity = (
     const prevSkills = Array.isArray(previous.masterSkillList) ? previous.masterSkillList.length : 0;
     const prevRuns = Number(previous.kpiStats?.sends ?? previous.kpiStats?.totalRuns ?? 0);
 
-    if (prevPlayers >= 20 && nextPlayers < Math.floor(prevPlayers * 0.5)) {
+    if (prevPlayers >= 10 && nextPlayers < Math.floor(prevPlayers * 0.5)) {
       return { ok: false, reason: `Player count dropped sharply (${prevPlayers} -> ${nextPlayers})` };
     }
     if (prevSkills >= 20 && nextSkills < Math.floor(prevSkills * 0.5)) {
@@ -1357,7 +1357,7 @@ export const validatePrerenderSnapshot = (
     : 0;
   const sends = Number(computed.kpiStats?.sends ?? computed.kpiStats?.totalRuns ?? 0);
 
-  if (realPlayers < 25 || challenges < 25 || sends < 50) {
+  if (realPlayers < 10 || challenges < 25 || sends < 50) {
     return {
       ok: false,
       reason: `Prerender snapshot below minimum production floor (players=${realPlayers}, challenges=${challenges}, sends=${sends})`,

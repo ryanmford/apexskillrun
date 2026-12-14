@@ -40,28 +40,28 @@ jobs:
             fi
           done
       - name: Restore Mapbox OG backdrop cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: .cache/og-backdrops
           key: asr-og-backdrops-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             asr-og-backdrops-
       - name: Restore Twemoji OG flag cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: .cache/og-flags
           key: asr-og-flags-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             asr-og-flags-
       - name: Restore rendered OG card cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: .cache/og-cards
           key: asr-og-cards-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             asr-og-cards-
       - name: Restore last healthy snapshot baseline
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: .cache/last-healthy-snapshot.json
           key: asr-healthy-snapshot-${{ github.run_id }}-${{ github.run_attempt }}
@@ -80,25 +80,25 @@ jobs:
           MAPBOX_OG_STYLE: ${{ secrets.MAPBOX_OG_STYLE }}
       - name: Save Mapbox OG backdrop cache (only when updated)
         if: hashFiles('.cache/og-backdrops.dirty') != ''
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: .cache/og-backdrops
           key: asr-og-backdrops-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Save Twemoji OG flag cache (only when updated)
         if: hashFiles('.cache/og-flags.dirty') != ''
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: .cache/og-flags
           key: asr-og-flags-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Save rendered OG card cache (only when updated)
         if: hashFiles('.cache/og-cards.dirty') != ''
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: .cache/og-cards
           key: asr-og-cards-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Save last healthy snapshot baseline
         if: hashFiles('.cache/last-healthy-snapshot.json') != ''
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: .cache/last-healthy-snapshot.json
           key: asr-healthy-snapshot-${{ github.run_id }}-${{ github.run_attempt }}

@@ -2,7 +2,7 @@
   "id": "/",
   "short_name": "Skill Run",
   "name": "Apex Skill Run",
-  "description": "Global parkour leaderboards and verified challenge directory.",
+  "description": "LVL 1-100 parkour skill challenges, global leaderboards, and GPS challenge map.",
   "icons": [
     {
       "src": "/pwa-192x192.png",
