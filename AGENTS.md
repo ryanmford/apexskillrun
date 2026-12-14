@@ -49,10 +49,9 @@ All ranking and stat math lives in `src/lib/asr-data.ts`, `src/lib/asr-data-comp
   2. Higher total `pts`
   3. Higher total `sends`
   4. Earlier `latestRunDate` (chronological priority)
-* **Challenge Send Ordering, Confirmation & Repeater Consensus (`computeRecords`, `asr-data.ts`, `SkillDetails.tsx`):**
-  * Verified sends on a Challenge are ordered by Date (`dateA - dateB`), with undated legacy sends placed below dated sends, and alphabetical name tiebreaker.
-  * **First Send & Confirm Send Protection (`buildFirstSendsMap`, `buildConfirmSendsMap`):** If a Challenge contains undated legacy sends, a later dated send must never claim `"1st Send"` or `"Confirm Send"` (`2nd` distinct player) credit.
-  * **Provisional vs. Confirmed Challenges (`CHALLENGE_CONFIRM_PLAYERS_REQUIRED = 2`):** Challenges with `< 2` unique verified players (`0` or `1` sender) are marked **PROVISIONAL**; challenges become **CONFIRMED** once `2+` unique verified players have completed them.
+* **Challenge Send Ordering & Repeater Consensus (`computeRecords`, `asr-data.ts`, `SkillDetails.tsx`):**
+  * Verified sends on a Challenge are ordered chronologically (`compareChronologicalSends`: `dateA - dateB`, then `LIVE FEED` insertion order `feedOrderDesc`), with undated legacy sends placed below dated sends, and alphabetical name tiebreaker.
+  * **First Send Protection (`buildFirstSendsMap`):** If a Challenge contains undated legacy sends, a later dated send must never claim `"1st Send"` credit.
   * **Repeater Grade Consensus (`computeConsensusChallengeLvl`):** Optional repeater `feltLvl` (`1–100`) votes are deduplicated to 1 vote per unique verified player per challenge, clamped within `±15` LVL of the official assigned `points`, and aggregated via Bayesian shrinkage (prior weight `2` on the official LVL) into `consensusLvl` and `gradeVotesCount`.
 * **Setter Impact & Certification Levels (`getSetterLevel`):**
   * **Impact:** Total verified community sends across all Challenges where the setter is credited as Lead or Assist.
@@ -63,7 +62,7 @@ All ranking and stat math lives in `src/lib/asr-data.ts`, `src/lib/asr-data-comp
   * Real-time formula: `(sends * 0.1) + (leads * 0.2) + (assists * 0.1)`.
 * **Decimal Precision Rules:**
   * Format continuous and composite metrics (`rating`, `pts`, `contributionScore`, and user distance in `KM`) to **EXACTLY 2 decimal places** (`.toFixed(2)`). (The stat simulator tool is the sole exception and may use 3 decimal places).
-  * Format discrete counts (`sends`, `1st sends`, `confirm sends`, `challenges`, `sets`, `leads`, `assists`, `impact`, `films`, Challenge `LVL 1–100`, and Challenge `length`/`elevation` in meters) as **integers**.
+  * Format discrete counts (`sends`, `1st sends`, `challenges`, `sets`, `leads`, `assists`, `impact`, `films`, Challenge `LVL 1–100`, and Challenge `length`/`elevation` in meters) as **integers**.
 
 ## 5. Ecosystem Flywheels, Attribution & Verification
 * **Verification & Video Proof:** Self-officiated and community-audited via the **Apex Skool** community (`CONFIG.SKOOL_LINK`). High-quality raw video proof (4K, 24–60fps preferred) is mandatory; obstructed angles or poor quality are rejected.

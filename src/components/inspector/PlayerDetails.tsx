@@ -1291,10 +1291,6 @@ export const PlayerDetails = React.memo(
                           value: String(meta.firstSends || 0),
                         },
                         {
-                          label: "Confirm Sends",
-                          value: String(meta.confirmSends || 0),
-                        },
-                        {
                           label: "Sets",
                           value: String(skillsSet.length),
                         },

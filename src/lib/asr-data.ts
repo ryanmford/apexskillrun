@@ -920,40 +920,12 @@ export const processLiveFeedData = (
     return map;
   };
 
-  const buildConfirmSendsMap = (historyMap: Record<string, RunHistoryEntry[]>) => {
-    const map: Record<string, number> = {};
-    Object.keys(historyMap).forEach((normC) => {
-      const allRunsForSkill = historyMap[normC] || [];
-      if (allRunsForSkill.length === 0) return;
-      // Protect against undated legacy sends claiming chronological 2nd-send credit
-      const hasUndated = allRunsForSkill.some((r) => !parseSafeDate(r.date));
-      if (hasUndated) return;
-      const runs = allRunsForSkill.filter((r) => parseSafeDate(r.date) && r.pKey);
-      if (runs.length < 2) return;
-      runs.sort(compareChronologicalSends);
-      const openerKey = runs[0]?.pKey;
-      if (!openerKey) return;
-      const firstFollowUp = runs.find(
-        (r) => r.pKey && r.pKey !== openerKey,
-      );
-      if (firstFollowUp?.pKey) {
-        map[firstFollowUp.pKey] = (map[firstFollowUp.pKey] || 0) + 1;
-      }
-    });
-    return map;
-  };
-
   const athleteFirstSendsMap = buildFirstSendsMap(skillRunsHistory);
   const season26FirstSendsMap = buildFirstSendsMap(season26RunsHistory);
   const openFirstSendsMap = buildFirstSendsMap(openRunsHistory);
 
-  const athleteConfirmSendsMap = buildConfirmSendsMap(skillRunsHistory);
-  const season26ConfirmSendsMap = buildConfirmSendsMap(season26RunsHistory);
-  const openConfirmSendsMap = buildConfirmSendsMap(openRunsHistory);
-
   Object.keys(athleteMetadata).forEach((pKey) => {
     athleteMetadata[pKey].firstSends = athleteFirstSendsMap[pKey] || 0;
-    athleteMetadata[pKey].confirmSends = athleteConfirmSendsMap[pKey] || 0;
   });
 
   result.season26Rankings = Object.keys(athleteMetadata)
@@ -984,7 +956,6 @@ export const processLiveFeedData = (
         challenges: perfs.length,
         sends: Math.max(season26AthleteTotalSubmissions[pKey] || 0, perfs.length),
         firstSends: season26FirstSendsMap[pKey] || 0,
-        confirmSends: season26ConfirmSendsMap[pKey] || 0,
         latestRunDate,
         pts: totalskillPoints,
         sets: meta.sets || 0,
@@ -1032,7 +1003,6 @@ export const processLiveFeedData = (
         challenges: perfs.length,
         sends: Math.max(openAthleteTotalSubmissions[pKey] || 0, perfs.length),
         firstSends: openFirstSendsMap[pKey] || 0,
-        confirmSends: openConfirmSendsMap[pKey] || 0,
         latestRunDate,
         pts: totalskillPoints,
         sets: meta.sets || 0,
@@ -1080,7 +1050,6 @@ export const processLiveFeedData = (
         challenges: perfs.length,
         sends: Math.max(allTimeAthleteTotalSubmissions[pKey] || 0, perfs.length),
         firstSends: athleteFirstSendsMap[pKey] || 0,
-        confirmSends: athleteConfirmSendsMap[pKey] || 0,
         latestRunDate,
         pts: totalskillPoints,
         // Using their sets from metadata (which came from CSV columns)

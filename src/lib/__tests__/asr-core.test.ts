@@ -3,7 +3,6 @@ import path from "path";
 import { describe, it, expect } from "vitest";
 import {
   CONFIG,
-  CHALLENGE_CONFIRM_PLAYERS_REQUIRED,
   QUALIFICATION_CHALLENGES_REQUIRED,
   RATING_SCORECARD_SLOTS,
   UNRANKED_DIVIDER_LABEL,
@@ -90,9 +89,8 @@ describe("ASR Scoring, Pure 10-Slot Scorecard, 10+ Qualification & Repeater Cons
     expect(metrics.simulateNewSendDelta(40)).toBe(0);
   });
 
-  it("enforces 10-challenge qualification gate and 2-player confirmation threshold", () => {
+  it("enforces 10-challenge qualification gate", () => {
     expect(QUALIFICATION_CHALLENGES_REQUIRED).toBe(10);
-    expect(CHALLENGE_CONFIRM_PLAYERS_REQUIRED).toBe(2);
     expect(UNRANKED_DIVIDER_LABEL).toBe("SEND 10+ CHALLENGES TO GET RANKED");
     expect(isQualifiedAthlete({ challenges: 2 })).toBe(false);
     expect(isQualifiedAthlete({ challenges: 9 })).toBe(false);
@@ -237,11 +235,11 @@ describe("ASR End-to-End Pipeline (computeAllState)", () => {
     // Carl Rookie: only 2 challenges (DELTA LINE undated + LINE 01) -> < 10 challenges -> Unranked (UR)
     "Carl Rookie,M,DELTA LINE,90,,https://youtu.be/dQw4w9WgXcQ,Ryan Ford,",
     "Carl Rookie,M,LINE 01,80,2026-02-15,https://youtu.be/dQw4w9WgXcQ,Ryan Ford,86",
-    // Later dated send on DELTA LINE must NOT claim 1st Send OR Confirm Send because Carl Rookie has an undated legacy send
+    // Later dated send on DELTA LINE must NOT claim 1st Send because Carl Rookie has an undated legacy send
     "Bob Runner,M,DELTA LINE,90,2026-03-01,https://youtu.be/dQw4w9WgXcQ,Ryan Ford,",
   ].join("\n");
 
-  it("computes 10-slot ratings, 10+ qualification gate, 2-player confirmation, confirmSends, deduplicated feltLvl consensus, and footwear exclusion", () => {
+  it("computes 10-slot ratings, 10+ qualification gate, firstSends protection, deduplicated feltLvl consensus, and footwear exclusion", () => {
     const state = computeAllState({
       rM: mensCsv,
       rF: "",
@@ -279,24 +277,11 @@ describe("ASR End-to-End Pipeline (computeAllState)", () => {
     expect(carl!.currentRank).toBe("UR");
     expect(carl!.rating).toBeCloseTo(17.0, 2);
 
-    // First-send & Confirm-send attribution + legacy undated protection:
+    // First-send attribution + legacy undated protection:
     // Alice opened LINE 01..LINE 10 SOLO (10 firstSends).
     // Bob opened SOLO PROVISIONAL (1 firstSend), NOT DELTA LINE (blocked by Carl's undated legacy send).
-    // Bob was the 2nd dated sender confirming Alice's LINE 01..LINE 09 (9 confirmSends), NOT DELTA LINE (blocked by undated legacy send).
     expect(alice!.firstSends).toBe(10);
-    expect(alice!.confirmSends).toBe(0);
     expect(bob!.firstSends).toBe(1);
-    expect(bob!.confirmSends).toBe(9);
-    expect(carl!.confirmSends).toBe(0);
-
-    // 2-Player Challenge Confirmation (`CHALLENGE_CONFIRM_PLAYERS_REQUIRED = 2`):
-    // LINE 01 has 3 unique senders -> isConfirmed = true
-    // DELTA LINE has 2 unique senders (Carl + Bob) -> isConfirmed = true
-    // LINE 10 SOLO (only Alice) and SOLO PROVISIONAL (only Bob) have 1 sender -> isConfirmed = false
-    expect(state.cMet["LINE 01"]?.isConfirmed).toBe(true);
-    expect(state.cMet["DELTA LINE"]?.isConfirmed).toBe(true);
-    expect(state.cMet["LINE 10 SOLO"]?.isConfirmed).toBe(false);
-    expect(state.cMet["SOLO PROVISIONAL"]?.isConfirmed).toBe(false);
 
     // Repeater feltLvl consensus on LINE 01 (official LVL 80):
     // Alice sent twice (84, then 86 -> deduplicated to latest 86), Bob voted 86, Carl voted 86 -> 3 unique player votes of 86
@@ -375,16 +360,14 @@ describe("ASR End-to-End Pipeline (computeAllState)", () => {
     expect(state.atPerfs["joeyjepsen"]?.[0]?.rank).toBe(1);
     expect(state.atPerfs["cosmopalmer"]?.[0]?.rank).toBe(2);
 
-    // First send video, story card opener, firstSends, and confirmSends all resolve to Joey (#1) then Cosmo (#2)
+    // First send video, story card opener, and firstSends resolve to Joey (#1) ahead of Cosmo (#2)
     const goldenSkill = state.masterSkillList.find((s) => s.name === "GOLDEN 4");
     expect(goldenSkill?.firstRunVideoUrl).toBe("https://youtube.com/shorts/aX-OSmkBz8E");
     expect(resolveProtectedFirstSender(state.skillRunsHistory["GOLDEN 4"] || [])).toBe(
       "Joey Jepsen",
     );
     expect(state.atMet["joeyjepsen"]?.firstSends).toBe(1);
-    expect(state.atMet["joeyjepsen"]?.confirmSends).toBe(0);
     expect(state.atMet["cosmopalmer"]?.firstSends).toBe(0);
-    expect(state.atMet["cosmopalmer"]?.confirmSends).toBe(1);
 
     // Recent Feed (newest-first) keeps Cosmo (entered later, higher in sheet) at index 0
     expect(state.recentFeed[0]?.name).toBe("Cosmo Palmer");

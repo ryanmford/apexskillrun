@@ -78,7 +78,6 @@ export interface PlayerLeaderboardEntry {
   sends?: number;
   challenges?: number;
   firstSends?: number;
-  confirmSends?: number;
 }
 
 export interface PlayerProfile {
@@ -111,7 +110,6 @@ export interface PlayerProfile {
   challenges?: number;
   sends: number;
   firstSends?: number;
-  confirmSends?: number;
   films?: number;
   latestRunDate?: Date;
   homeGym?: string;
@@ -166,7 +164,6 @@ export interface SkillData {
   continentFlag?: string;
   difficulty?: string;
   points?: number;
-  isConfirmed?: boolean;
   consensusLvl?: number | null;
   gradeVotesCount?: number;
   length?: string;

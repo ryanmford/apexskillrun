@@ -251,7 +251,6 @@ describe("Split-Snapshot Serialization & Lazy Payloads", () => {
     const hydrated = hydrateSnapshot(parsedWire);
 
     expect(hydrated.cMet["ALPHA LINE"]?.points).toBe(80);
-    expect(hydrated.cMet["ALPHA LINE"]?.isConfirmed).toBe(true);
     expect(hydrated.dnMap["alicefast"]).toBe("Alice Fast");
     // Exact tiebreaker preserved at 10+ qualified challenges: Alice Fast sent earlier than Bob Runner -> Rank 1
     const hydratedAlice = hydrated.playerList_M_AT.find((p) => p.name === "Alice Fast");

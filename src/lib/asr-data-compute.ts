@@ -1,6 +1,5 @@
 import type { PlayerProfile, SkillData, SetterProfile, TeamProfile, SkillSendRecord } from "../types.ts";
 import {
-  CHALLENGE_CONFIRM_PLAYERS_REQUIRED,
   CONFIG,
   computeConsensusChallengeLvl,
   fixCountryEntity,
@@ -200,7 +199,6 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
       Object.keys(lbSeason26?.F?.[normName] || {}).length;
 
     const totalUniquePlayers = filteredM.length + filteredF.length;
-    const isConfirmed = totalUniquePlayers >= CHALLENGE_CONFIRM_PLAYERS_REQUIRED;
 
     // Deduplicate repeater grade votes to 1 vote per unique verified player
     const voteByPlayer = new Map<string, number>();
@@ -219,7 +217,6 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
     );
 
     if (cMet && cMet[name as string]) {
-      cMet[name as string].isConfirmed = isConfirmed;
       cMet[name as string].consensusLvl = consensusLvl;
       cMet[name as string].gradeVotesCount = gradeVotesCount;
     }
@@ -247,7 +244,6 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
       totalAllTimeAthletes: totalUniquePlayers,
       totalAllTimeRuns: (skillRunsHistory?.[normName] || []).length || totalUniquePlayers,
       season26Runs,
-      isConfirmed,
       consensusLvl,
       gradeVotesCount,
       parsedCoords: coordsMatch

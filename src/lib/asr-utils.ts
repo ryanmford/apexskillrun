@@ -1,5 +1,5 @@
 export const CONFIG = {
-  SNAPSHOT_KEY: "asr_data_vault_v1_integrated_v66_skill_run",
+  SNAPSHOT_KEY: "asr_data_vault_v1_integrated_v67_skill_run",
   PREFS_KEY: "asr_user_prefs_v1",
   REFRESH_INTERVAL: 300000, // 5 mins
   SKOOL_LINK:
@@ -1117,7 +1117,6 @@ export const robustSort = (a: Record<string, unknown>, b: Record<string, unknown
 
 export const QUALIFICATION_CHALLENGES_REQUIRED = 10;
 export const RATING_SCORECARD_SLOTS = 10;
-export const CHALLENGE_CONFIRM_PLAYERS_REQUIRED = 2;
 export const UNRANKED_DIVIDER_LABEL = "SEND 10+ CHALLENGES TO GET RANKED";
 
 export const computePlayerRatingFromScores = (scores: number[]): number => {

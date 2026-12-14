@@ -19,7 +19,6 @@ import {
   Globe,
 } from "lucide-react";
 import {
-  CHALLENGE_CONFIRM_PLAYERS_REQUIRED,
   cn,
   CONFIG,
   computeConsensusChallengeLvl,
@@ -592,9 +591,6 @@ export const SkillDetails = React.memo(
       atRecordsM.length + atRecordsF.length,
       Number(meta.totalAllTimeAthletes ?? challenge?.totalAllTimeAthletes ?? 0) || 0,
     );
-    const isConfirmedChallenge =
-      totalAllTimePlayers >= CHALLENGE_CONFIRM_PLAYERS_REQUIRED ||
-      Boolean(meta.isConfirmed ?? challenge?.isConfirmed);
 
     const consensusGrade = useMemo(() => {
       const voteByPlayer = new Map<string, number>();
@@ -1000,12 +996,6 @@ export const SkillDetails = React.memo(
               ? `LVL ${ratingInt} · ${tierCfg.tierName}`
               : meta.difficulty || "UNRATED",
         },
-        {
-          label: "Status",
-          value: isConfirmedChallenge
-            ? "CONFIRMED (2+ PLAYERS)"
-            : `PROVISIONAL (${totalAllTimePlayers}/${CHALLENGE_CONFIRM_PLAYERS_REQUIRED} PLAYERS)`,
-        },
         ...(consensusGrade.gradeVotesCount > 0 && consensusGrade.consensusLvl !== null
           ? [
               {
@@ -1119,7 +1109,6 @@ export const SkillDetails = React.memo(
       meta.textures,
       meta.dateSet,
       totalAllTimePlayers,
-      isConfirmedChallenge,
       consensusGrade,
       allSkillRuns.length,
       hasLength,
@@ -1419,40 +1408,6 @@ export const SkillDetails = React.memo(
 
         {hasPaidSponsor && (
           <ASRPatronPill challenge={meta} theme={theme} isBanner={true} />
-        )}
-
-        {!isConfirmedChallenge && !isAwaitingDirectoryDetail && (
-          <div
-            className={cn(
-              "px-4 py-2.5 border-b text-xs flex items-center justify-between gap-2.5",
-              isDark
-                ? "bg-amber-500/10 border-amber-500/25 text-amber-200"
-                : "bg-amber-50 border-amber-500/25 text-amber-900",
-            )}
-          >
-            <div className="min-w-0">
-              <div className="font-display text-[11px] font-black uppercase tracking-wider">
-                PROVISIONAL CHALLENGE · {totalAllTimePlayers}/{CHALLENGE_CONFIRM_PLAYERS_REQUIRED} PLAYERS
-              </div>
-              <div className="text-[11px] opacity-85 truncate">
-                {totalAllTimePlayers === 1
-                  ? `Needs 1 more player to confirm${ratingInt > 0 ? ` LVL ${ratingInt}` : ""}.`
-                  : `Needs ${CHALLENGE_CONFIRM_PLAYERS_REQUIRED} players to confirm${ratingInt > 0 ? ` LVL ${ratingInt}` : ""}.`}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={handleOpenSubmit}
-              className={cn(
-                "shrink-0 min-h-[44px] px-3 rounded-lg border font-display text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer",
-                isDark
-                  ? "bg-amber-500/20 border-amber-400/40 text-amber-100 hover:bg-amber-500/30"
-                  : "bg-amber-500/15 border-amber-600/35 text-amber-950 hover:bg-amber-500/25",
-              )}
-            >
-              CONFIRM SEND
-            </button>
-          </div>
         )}
 
         {pinnedStatus && (
