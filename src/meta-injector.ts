@@ -6,8 +6,6 @@ import {
   CONFIG,
   getCombinedFlags,
   fixCountryEntity,
-  formatLocation,
-  getSkillRating,
   matchesRegionTarget,
 } from "./lib/asr-utils.ts";
 import { computeAllState } from "./lib/asr-data-compute.ts";
@@ -19,6 +17,16 @@ import {
   filterChallengesByLocationAndSetter,
   type DirectorySnapshot,
 } from "./lib/asr-snapshot.ts";
+import {
+  buildEntityBackdropLookup,
+  buildPlayerSocialCard,
+  buildChallengeSocialCard,
+  buildSetterSocialCard,
+  buildTeamSocialCard,
+  buildRegionSocialCard,
+  computeTieAwareTeamRanks,
+  type EntityBackdropLookup,
+} from "./lib/asr-seo.ts";
 import type {
   ASRDataContext,
   KpiStats,
@@ -30,7 +38,6 @@ import type {
   TeamsAggregatedMap,
 } from "./types.ts";
 
-const UPPERCASE_LOCATION_TOKENS = new Set(["USA", "UK", "UAE", "DC", "NYC", "CDMX"]);
 const SNAPSHOT_TTL_MS = 5 * 60 * 1000;
 
 function safeDecodeSegment(segment: string): string | null {
@@ -41,41 +48,15 @@ function safeDecodeSegment(segment: string): string | null {
   }
 }
 
-function titleCaseLocationPart(part: string): string {
-  return part
-    .trim()
-    .split(/\s+/)
-    .map((word) => {
-      if (!word) return "";
-      const upper = word.toUpperCase();
-      if (UPPERCASE_LOCATION_TOKENS.has(upper)) return upper;
-      return word
-        .split("-")
-        .map((seg) =>
-          seg
-            ? seg.charAt(0).toUpperCase() + seg.slice(1).toLowerCase()
-            : "",
-        )
-        .join("-");
-    })
-    .join(" ");
-}
-
-function formatLocationTitleCase(locObj: Record<string, unknown> | null | undefined): string {
-  const formatted = formatLocation(locObj);
-  if (!formatted || formatted === CONFIG.FALLBACKS.UNKNOWN_LOCATION) {
-    return "Secret Location";
-  }
-  return formatted
-    .split(",")
-    .map((part) => titleCaseLocationPart(part))
-    .filter(Boolean)
-    .join(", ");
-}
-
 export interface MetaData {
   title: string;
+  ogTitle?: string;
   description: string;
+  ogHeadline?: string;
+  ogSubline?: string;
+  ogEyebrow?: string;
+  ogAccentHex?: string;
+  ogAccentLightHex?: string;
   initialData?: ASRDataContext;
   notFound?: boolean;
   ogType?:
@@ -94,6 +75,7 @@ export interface MetaData {
 export interface ServerSnapshotBundle {
   full: ASRDataContext;
   directory: DirectorySnapshot;
+  backdropLookup: EntityBackdropLookup;
   etag: string;
   fullEtag: string;
   directoryEtag: string;
@@ -139,6 +121,7 @@ function buildSnapshotBundle(
   return {
     full: fullState,
     directory: directoryState,
+    backdropLookup: buildEntityBackdropLookup(fullState),
     etag,
     fullEtag: `"${tagCore}-full"`,
     directoryEtag: `"${tagCore}-dir"`,
@@ -367,13 +350,17 @@ export async function getPageMeta(
   if (!isKnownAppRoute(urlPath)) {
     return {
       title: "PAGE NOT FOUND — APEX SKILL RUN",
-      description: "THE REQUESTED APEX SKILL RUN PAGE COULD NOT BE FOUND.",
+      ogTitle: "PAGE NOT FOUND",
+      description: "The requested Apex Skill Run page could not be found.",
+      ogHeadline: "PAGE NOT FOUND",
+      ogSubline: "THE REQUESTED PAGE COULD NOT BE FOUND",
+      ogEyebrow: "404",
       notFound: true,
     };
   }
 
   const baseTitle = "APEX SKILL RUN";
-  const baseDesc = "FINDING THE HIGHEST SKILLED HUMANS IRL 🌎 🌍 🌏";
+  const baseDesc = "Open-source global skill parkour leaderboards, verified outdoor challenges, and GPS map.";
   const hasFilterQuery = Boolean(
     searchParams.get("setter") ||
       searchParams.get("country") ||
@@ -390,24 +377,64 @@ export async function getPageMeta(
     const parts = urlPath.replace(/^\//, "").split("/").filter(Boolean);
     const root = (parts[0] || "").toLowerCase();
     if (root === "rankings" || root === "stats") {
-      return { title: "GLOBAL RANKINGS — APEX SKILL RUN", description: baseDesc };
+      return {
+        title: "GLOBAL RANKINGS — APEX SKILL RUN",
+        ogTitle: "GLOBAL RANKINGS",
+        description: baseDesc,
+        ogHeadline: "GLOBAL RANKINGS",
+        ogSubline: "ALL-TIME & 2026 SEASON LEADERBOARDS",
+        ogEyebrow: "LEADERBOARDS",
+      };
     }
     if (root === "setters") {
-      return { title: "CHALLENGE SETTERS — APEX SKILL RUN", description: baseDesc };
+      return {
+        title: "CHALLENGE SETTERS — APEX SKILL RUN",
+        ogTitle: "CHALLENGE SETTERS",
+        description: baseDesc,
+        ogHeadline: "CHALLENGE SETTERS",
+        ogSubline: "COURSE CREATORS & COMMUNITY IMPACT",
+        ogEyebrow: "SETTERS",
+      };
     }
     if (root === "hof" || root === "wof") {
-      return { title: "HALL OF FAME — APEX SKILL RUN", description: baseDesc };
+      return {
+        title: "HALL OF FAME — APEX SKILL RUN",
+        ogTitle: "HALL OF FAME",
+        description: baseDesc,
+        ogHeadline: "HALL OF FAME",
+        ogSubline: "ALL-TIME CHAMPIONS & COUNTRY MEDAL TABLE",
+        ogEyebrow: "HALL OF FAME",
+      };
     }
     if (root === "challenges" || root === "map") {
-      return { title: "CHALLENGE MAP — APEX SKILL RUN", description: baseDesc };
+      return {
+        title: "CHALLENGE MAP — APEX SKILL RUN",
+        ogTitle: "CHALLENGE MAP",
+        description: baseDesc,
+        ogHeadline: "CHALLENGE MAP",
+        ogSubline: "VERIFIED OUTDOOR CHALLENGES WORLDWIDE",
+        ogEyebrow: "GLOBAL MAP",
+      };
     }
     if (root === "submit") {
       return {
         title: "SUBMIT A SEND — APEX SKILL RUN",
-        description: "SUBMIT VIDEO PROOF OF YOUR SEND OR PROPOSE A NEW OUTDOOR CHALLENGE.",
+        ogTitle: "SUBMIT A SEND",
+        description:
+          "Submit video proof of your verified send or propose a new outdoor challenge on Apex Skill Run.",
+        ogHeadline: "SUBMIT A SEND",
+        ogSubline: "SUBMIT VIDEO PROOF OR PROPOSE A NEW CHALLENGE",
+        ogEyebrow: "SUBMISSIONS",
       };
     }
-    return { title: baseTitle, description: baseDesc };
+    return {
+      title: baseTitle,
+      ogTitle: baseTitle,
+      description: baseDesc,
+      ogHeadline: baseTitle,
+      ogSubline: "OPEN-SOURCE GLOBAL SKILL PARKOUR LEAGUE",
+      ogEyebrow: "GLOBAL NETWORK",
+    };
   }
 
   let snapshotBundle: ServerSnapshotBundle | null = null;
@@ -418,10 +445,28 @@ export async function getPageMeta(
   }
 
   const activeData = snapshotBundle?.full || cachedData;
-  if (!activeData) return { title: baseTitle, description: baseDesc };
+  if (!activeData) {
+    return {
+      title: baseTitle,
+      ogTitle: baseTitle,
+      description: baseDesc,
+      ogHeadline: baseTitle,
+      ogSubline: "OPEN-SOURCE GLOBAL SKILL PARKOUR LEAGUE",
+      ogEyebrow: "GLOBAL NETWORK",
+    };
+  }
+
+  const backdropLookup =
+    snapshotBundle?.backdropLookup || buildEntityBackdropLookup(activeData);
 
   let title = baseTitle;
+  let ogTitle = baseTitle;
   let description = baseDesc;
+  let ogHeadline = baseTitle;
+  let ogSubline = "OPEN-SOURCE GLOBAL SKILL PARKOUR LEAGUE";
+  let ogEyebrow: string | undefined = "GLOBAL NETWORK";
+  let ogAccentHex: string | undefined;
+  let ogAccentLightHex: string | undefined;
   let notFound = false;
   let ogType: MetaData["ogType"];
   let ogStats: { value: string; label: string }[] | undefined;
@@ -429,14 +474,10 @@ export async function getPageMeta(
 
   try {
     const parts = urlPath.replace(/^\//, "").split("/").filter(Boolean);
-    const rawEventType = searchParams.get("mode") || searchParams.get("eventType");
+    const rawEventType =
+      searchParams.get("mode") || searchParams.get("eventType");
     const eventType: "all-time" | "2026" =
       rawEventType === "2026" ? "2026" : "all-time";
-
-    const masterSkillMap = new Map<string, SkillData>();
-    (activeData.masterSkillList || []).forEach((s: SkillData) => {
-      if (s?.name) masterSkillMap.set(String(s.name).toUpperCase(), s);
-    });
 
     if (parts[0] === "players" && parts[1]) {
       const decoded = safeDecodeSegment(parts[1]);
@@ -457,9 +498,6 @@ export async function getPageMeta(
         (slug ? activeData.atMet?.[slug] : undefined);
 
       if (player) {
-        const flags = getCombinedFlags(player).trim();
-        const titlePrefix = flags ? `${flags} ` : "";
-        title = `${titlePrefix}${player.name.toUpperCase()}`;
         const leaderboards = isAllTime
           ? activeData.playerLB_AT
           : activeData.playerLB_2026;
@@ -468,81 +506,34 @@ export async function getPageMeta(
         const lbBucket = leaderboards?.[gender];
         const lbEntry: PlayerLeaderboardEntry | undefined =
           lbBucket && !Array.isArray(lbBucket) ? lbBucket[pKey] : undefined;
-        const rank = lbEntry?.rank || "UR";
-        const effectiveRating = lbEntry?.rating ?? player.rating ?? 0;
-        const rating = Number(effectiveRating).toFixed(2);
-        const gym =
-          player.homeGym && player.homeGym !== CONFIG.FALLBACKS.UNAFFILIATED
-            ? player.homeGym
-            : player.location &&
-                player.location !== CONFIG.FALLBACKS.UNKNOWN_LOCATION
-              ? player.location
-              : player.countryName &&
-                  player.countryName !== CONFIG.FALLBACKS.UNKNOWN_LOCATION
-                ? player.countryName
-                : "UNAFFILIATED";
-
-        const skillsCount = lbEntry?.challenges ?? player.challenges ?? 0;
-        const runsCount = lbEntry?.sends ?? player.sends ?? 0;
-        const firstSendsCount = lbEntry?.firstSends ?? player.firstSends ?? 0;
-
-        let newDesc = `CHALLENGES: ${skillsCount} | SENDS: ${runsCount}`;
-        if (firstSendsCount > 0) newDesc += ` | 1ST SENDS: ${firstSendsCount}`;
-
-        if (isAllTime) {
-          description = newDesc.toUpperCase();
-        } else {
-          description = `2026 SEASON STATS: ${rating} RATING | 2026 RANK: ${rank || "UR"} | GYM: ${gym}`.toUpperCase();
-        }
 
         const setterData = (activeData.settersWithImpact || []).find(
           (s: SetterProfile) => normalizeName(s.name) === slug,
         );
-        const setsCount = setterData?.sets || 0;
-        const impactCount = setterData?.impact || 0;
-
-        ogType = "player";
-        ogStats = [
-          { value: rating, label: "RATING" },
-          { value: rank === "UR" ? "UR" : `${rank}`, label: "RANK" },
-        ];
-
-        if (setsCount > 0) {
-          ogStats.push({ value: String(Math.round(setsCount)), label: "SETS" });
-        }
-        if (impactCount > 0) {
-          ogStats.push({
-            value: String(Math.round(impactCount)),
-            label: "IMPACT",
-          });
-        }
-
-        const completedWithCoords: SkillData[] = [];
-        masterSkillMap.forEach((mSkill, upperName) => {
-          const hasSent =
-            activeData?.lbAT?.M?.[upperName]?.[pKey] ||
-            activeData?.lbAT?.F?.[upperName]?.[pKey] ||
-            activeData?.lbSeason26?.M?.[upperName]?.[pKey] ||
-            activeData?.lbSeason26?.F?.[upperName]?.[pKey];
-          if (
-            hasSent &&
-            Array.isArray(mSkill.parsedCoords) &&
-            mSkill.parsedCoords.length === 2
-          ) {
-            completedWithCoords.push(mSkill);
-          }
+        const card = buildPlayerSocialCard({
+          player,
+          lbEntry,
+          setsCount: setterData?.sets || 0,
+          eventType,
         });
-        completedWithCoords.sort(
-          (a, b) => (Number(b.points) || 0) - (Number(a.points) || 0),
-        );
-        ogMapCoords =
-          completedWithCoords.length > 0
-            ? completedWithCoords[0].parsedCoords ?? null
-            : null;
+
+        title = card.title;
+        ogTitle = card.ogTitle;
+        description = card.description;
+        ogHeadline = card.ogHeadline;
+        ogSubline = card.ogSubline;
+        ogEyebrow = card.ogEyebrow;
+        ogStats = card.ogStats;
+        ogType = "player";
+        ogMapCoords = backdropLookup.getPlayerCoords(pKey);
       } else {
         notFound = true;
         title = "PLAYER NOT FOUND — APEX SKILL RUN";
-        description = "THE REQUESTED PLAYER PROFILE COULD NOT BE FOUND.";
+        ogTitle = "PLAYER NOT FOUND";
+        description = "The requested player profile could not be found.";
+        ogHeadline = "PLAYER NOT FOUND";
+        ogSubline = "THE REQUESTED PLAYER PROFILE COULD NOT BE FOUND";
+        ogEyebrow = "404";
       }
     } else if (parts[0] === "setters" && parts[1]) {
       const decoded = safeDecodeSegment(parts[1]);
@@ -560,56 +551,30 @@ export async function getPageMeta(
         : undefined;
 
       if (setter || athleteMeta) {
-        const displayName = setter?.name || athleteMeta?.name || decoded || parts[1];
-        const flags = getCombinedFlags(setter || athleteMeta).trim();
-        const titlePrefix = flags ? `${flags} ` : "";
-        title = `${titlePrefix}${String(displayName).toUpperCase()}`;
-
-        const impactCount = Math.round(Number(setter?.impact || 0));
-        const setsCount = Math.round(Number(setter?.sets || 0));
-        const leadsCount = Math.round(Number(setter?.leads || 0));
-        const coins = Number(
-          athleteMeta?.contributionScore ?? setter?.contribution ?? 0,
-        );
-
-        description = `IMPACT: ${impactCount} | SETS: ${setsCount} | LEADS: ${leadsCount}`.toUpperCase();
+        const card = buildSetterSocialCard({
+          setter,
+          athleteMeta,
+          fallbackName: decoded || parts[1],
+        });
+        title = card.title;
+        ogTitle = card.ogTitle;
+        description = card.description;
+        ogHeadline = card.ogHeadline;
+        ogSubline = card.ogSubline;
+        ogEyebrow = card.ogEyebrow;
+        ogStats = card.ogStats;
         ogType = "setter";
-        ogStats = [
-          { value: String(impactCount), label: "IMPACT" },
-          { value: String(setsCount), label: "SETS" },
-        ];
-        if (leadsCount > 0) {
-          ogStats.push({ value: String(leadsCount), label: "LEADS" });
-        }
-        if (coins > 0) {
-          ogStats.push({ value: coins.toFixed(2), label: "COIN" });
-        }
-
-        const authoredWithCoords = (activeData.masterSkillList || []).filter(
-          (c: SkillData) => {
-            if (!Array.isArray(c.parsedCoords) || c.parsedCoords.length !== 2)
-              return false;
-            const leads = String(c.leadSetters || "")
-              .split(",")
-              .map((n) => normalizeName(n));
-            const assists = String(c.assistantsetters || "")
-              .split(",")
-              .map((n) => normalizeName(n));
-            return leads.includes(slug) || assists.includes(slug);
-          },
+        ogMapCoords = backdropLookup.getSetterCoords(
+          slug || setter?.name || athleteMeta?.name || "",
         );
-        authoredWithCoords.sort(
-          (a: SkillData, b: SkillData) =>
-            (Number(b.totalAllTimeRuns) || 0) - (Number(a.totalAllTimeRuns) || 0),
-        );
-        ogMapCoords =
-          authoredWithCoords.length > 0
-            ? authoredWithCoords[0].parsedCoords ?? null
-            : null;
       } else {
         notFound = true;
         title = "SETTER NOT FOUND — APEX SKILL RUN";
-        description = "THE REQUESTED SETTER PROFILE COULD NOT BE FOUND.";
+        ogTitle = "SETTER NOT FOUND";
+        description = "The requested setter profile could not be found.";
+        ogHeadline = "SETTER NOT FOUND";
+        ogSubline = "THE REQUESTED SETTER PROFILE COULD NOT BE FOUND";
+        ogEyebrow = "404";
       }
     } else if ((parts[0] === "challenges" || parts[0] === "map") && parts[1]) {
       const decoded = safeDecodeSegment(parts[1]);
@@ -639,29 +604,30 @@ export async function getPageMeta(
           activeData.cMet?.[upperSkill] ||
           activeData.cMet?.[skillStr] ||
           {};
-        const flags = getCombinedFlags(skillInfo).trim();
-        const titlePrefix = flags ? `${flags} ` : "";
-        const challengeTitle = upperSkill.endsWith("CHALLENGE")
-          ? upperSkill
-          : `${upperSkill} CHALLENGE`;
-        title = `${titlePrefix}${challengeTitle}`;
-
-        const locStr = formatLocationTitleCase(skillInfo);
-        const levelNum = Math.round(getSkillRating(skillInfo));
-
-        description = `📍 ${locStr}`;
+        const card = buildChallengeSocialCard(skillInfo, upperSkill);
+        title = card.title;
+        ogTitle = card.ogTitle;
+        description = card.description;
+        ogHeadline = card.ogHeadline;
+        ogSubline = card.ogSubline;
+        ogEyebrow = card.ogEyebrow;
+        ogAccentHex = card.ogAccentHex;
+        ogAccentLightHex = card.ogAccentLightHex;
+        ogStats = card.ogStats;
         ogType = "challenge";
-        ogStats = [
-          { value: levelNum > 0 ? String(levelNum) : "--", label: "LEVEL" },
-        ];
         ogMapCoords =
-          Array.isArray(skillInfo.parsedCoords) && skillInfo.parsedCoords.length === 2
+          Array.isArray(skillInfo.parsedCoords) &&
+          skillInfo.parsedCoords.length === 2
             ? skillInfo.parsedCoords
             : null;
       } else {
         notFound = true;
         title = "CHALLENGE NOT FOUND — APEX SKILL RUN";
-        description = "THE REQUESTED CHALLENGE COULD NOT BE FOUND.";
+        ogTitle = "CHALLENGE NOT FOUND";
+        description = "The requested challenge could not be found.";
+        ogHeadline = "CHALLENGE NOT FOUND";
+        ogSubline = "THE REQUESTED CHALLENGE COULD NOT BE FOUND";
+        ogEyebrow = "404";
       }
     } else if ((parts[0] === "gyms" || parts[0] === "teams") && parts[1]) {
       const decoded = safeDecodeSegment(parts[1]);
@@ -674,7 +640,8 @@ export async function getPageMeta(
       const findInPool = (cat: "gyms" | "teams", ctx: string) => {
         if (!slug) return null;
         const agg = activeData?.teamsAggregated;
-        const aggMap = agg && !Array.isArray(agg) ? (agg as TeamsAggregatedMap) : undefined;
+        const aggMap =
+          agg && !Array.isArray(agg) ? (agg as TeamsAggregatedMap) : undefined;
         const list: TeamProfile[] = aggMap?.[cat]?.[ctx] || [];
         const idx = list.findIndex(
           (t) =>
@@ -682,13 +649,8 @@ export async function getPageMeta(
             (rawSlug && createSlug(t?.name || "") === rawSlug),
         );
         if (idx === -1) return null;
-        let tieRank = 1;
-        for (let i = 1; i <= idx; i++) {
-          if (Math.round((list[i].pts || 0) * 100) !== Math.round((list[i - 1].pts || 0) * 100)) {
-            tieRank = i + 1;
-          }
-        }
-        return { entity: list[idx], rank: tieRank, category: cat };
+        const tieRanks = computeTieAwareTeamRanks(list);
+        return { entity: list[idx], rank: tieRanks[idx] || idx + 1, category: cat };
       };
 
       const resolved =
@@ -699,27 +661,30 @@ export async function getPageMeta(
 
       if (resolved) {
         const { entity, rank, category } = resolved;
-        const flags = getCombinedFlags(entity).trim();
-        const titlePrefix = flags && flags !== "🏳️" ? `${flags} ` : "";
-        title = `${titlePrefix}${String(entity.name).toUpperCase()}`;
-
-        const ptsStr = Number(entity.pts || 0).toFixed(2);
-        const playersCount = Number(entity.playersCount || entity.players?.length || 0);
-        const sendsCount = Number(entity.runsCount || 0);
-        const labelType = category === "gyms" ? "GYM" : "TEAM";
-
-        description = `${labelType} | POINTS: ${ptsStr} | PLAYERS: ${playersCount} | SENDS: ${sendsCount}`;
+        const card = buildTeamSocialCard({
+          entity,
+          rank,
+          category,
+          eventType,
+        });
+        title = card.title;
+        ogTitle = card.ogTitle;
+        description = card.description;
+        ogHeadline = card.ogHeadline;
+        ogSubline = card.ogSubline;
+        ogEyebrow = card.ogEyebrow;
+        ogStats = card.ogStats;
         ogType = category === "gyms" ? "gym" : "team";
-        ogStats = [
-          { value: ptsStr, label: "POINTS" },
-          { value: String(rank), label: "RANK" },
-          { value: String(playersCount), label: "PLAYERS" },
-          { value: String(sendsCount), label: "SENDS" },
-        ];
+        ogMapCoords = backdropLookup.getTeamCoords(entity);
       } else {
         notFound = true;
-        title = `${primaryCat === "gyms" ? "GYM" : "TEAM"} NOT FOUND — APEX SKILL RUN`;
-        description = "THE REQUESTED AFFILIATION COULD NOT BE FOUND.";
+        const label = primaryCat === "gyms" ? "GYM" : "TEAM";
+        title = `${label} NOT FOUND — APEX SKILL RUN`;
+        ogTitle = `${label} NOT FOUND`;
+        description = "The requested affiliation could not be found.";
+        ogHeadline = `${label} NOT FOUND`;
+        ogSubline = "THE REQUESTED AFFILIATION COULD NOT BE FOUND";
+        ogEyebrow = "404";
       }
     } else if (parts[0] === "regions" && parts[1]) {
       const rawRegion = (safeDecodeSegment(parts[1]) || "").trim();
@@ -776,7 +741,8 @@ export async function getPageMeta(
         .map((s) => s.trim())
         .filter(Boolean);
       const singleTokenIsCountry =
-        targetTokens.length === 1 && fixCountryEntity(targetTokens[0], "").flag !== "🏳️";
+        targetTokens.length === 1 &&
+        fixCountryEntity(targetTokens[0], "").flag !== "🏳️";
       const potentialCountry =
         resolvedTarget.country ||
         (targetTokens.length > 1
@@ -791,32 +757,50 @@ export async function getPageMeta(
       const flag =
         flagInfo.flag && flagInfo.flag !== "🏳️"
           ? flagInfo.flag
-          : getCombinedFlags(rawRegion, resolvedTarget.flag, matchingSkills[0]?.flag).trim();
-      const titlePrefix = flag && flag !== "🏳️" ? `${flag} ` : "";
+          : getCombinedFlags(
+              rawRegion,
+              resolvedTarget.flag,
+              matchingSkills[0]?.flag,
+            ).trim();
 
       if (matchingSkills.length === 0) {
         notFound = true;
         title = "REGION NOT FOUND — APEX SKILL RUN";
-        description = "THE REQUESTED REGION COULD NOT BE FOUND.";
+        ogTitle = "REGION NOT FOUND";
+        description = "The requested region could not be found.";
+        ogHeadline = "REGION NOT FOUND";
+        ogSubline = "THE REQUESTED REGION COULD NOT BE FOUND";
+        ogEyebrow = "404";
       } else {
         matchingSkills.sort(
           (a: SkillData, b: SkillData) =>
-            (Number(b.totalAllTimeRuns) || 0) - (Number(a.totalAllTimeRuns) || 0),
+            (Number(b.totalAllTimeRuns) || 0) -
+            (Number(a.totalAllTimeRuns) || 0),
         );
         const totalRegionSends = matchingSkills.reduce(
-          (sum: number, c: SkillData) => sum + Number(c.totalAllTimeRuns || c.totalRuns || 0),
+          (sum: number, c: SkillData) =>
+            sum + Number(c.totalAllTimeRuns || c.totalRuns || 0),
           0,
         );
 
-        title = `${titlePrefix}${regionUpper}`;
-        description = `CHALLENGES: ${matchingSkills.length} | SENDS: ${totalRegionSends} | APEX SKILL RUN`;
+        const card = buildRegionSocialCard({
+          regionUpper,
+          flag,
+          challengesCount: matchingSkills.length,
+          sendsCount: totalRegionSends,
+        });
+        title = card.title;
+        ogTitle = card.ogTitle;
+        description = card.description;
+        ogHeadline = card.ogHeadline;
+        ogSubline = card.ogSubline;
+        ogEyebrow = card.ogEyebrow;
+        ogStats = card.ogStats;
         ogType = "region";
-        ogStats = [
-          { value: String(matchingSkills.length), label: "CHALLENGES" },
-          { value: String(totalRegionSends), label: "SENDS" },
-        ];
+
         const topWithCoords = matchingSkills.find(
-          (c: SkillData) => Array.isArray(c.parsedCoords) && c.parsedCoords.length === 2,
+          (c: SkillData) =>
+            Array.isArray(c.parsedCoords) && c.parsedCoords.length === 2,
         );
         ogMapCoords = topWithCoords?.parsedCoords ?? null;
       }
@@ -833,12 +817,30 @@ export async function getPageMeta(
       parts[0] === "submit"
     ) {
       const kpi: KpiStats = activeData.kpiStats || {};
-      const totalPlayers = Number(kpi.totalAthletes || kpi.players || (activeData.data || []).length || 0);
-      const totalSkills = Number(
-        kpi.totalSkills || kpi.challenges || (activeData.masterSkillList || []).length || 0,
+      const totalPlayers = Math.round(
+        Number(
+          kpi.totalAthletes || kpi.players || (activeData.data || []).length || 0,
+        ),
       );
-      const totalRuns = Number(kpi.totalRuns || kpi.sends || 0);
-      const totalCountries = Number(kpi.totalCountries || kpi.countries || 0);
+      const totalSkills = Math.round(
+        Number(
+          kpi.totalSkills ||
+            kpi.challenges ||
+            (activeData.masterSkillList || []).length ||
+            0,
+        ),
+      );
+      const totalRuns = Math.round(Number(kpi.totalRuns || kpi.sends || 0));
+      const totalCountries = Math.round(
+        Number(kpi.totalCountries || kpi.countries || 0),
+      );
+
+      const globalStats = [
+        { value: String(totalSkills), label: "CHALLENGES" },
+        { value: String(totalPlayers), label: "PLAYERS" },
+        { value: String(totalRuns), label: "SENDS" },
+        { value: String(totalCountries), label: "COUNTRIES" },
+      ];
 
       const setterFilter = searchParams.get("setter");
       const countryFilter = searchParams.get("country");
@@ -852,9 +854,12 @@ export async function getPageMeta(
           activeData.masterSkillList || [],
           { setter: setterFilter, country: countryFilter, city: cityFilter },
         );
-        const filteredSends = filtered.reduce(
-          (sum: number, c: SkillData) => sum + Number(c.totalAllTimeRuns || c.totalRuns || 0),
-          0,
+        const filteredSends = Math.round(
+          filtered.reduce(
+            (sum: number, c: SkillData) =>
+              sum + Number(c.totalAllTimeRuns || c.totalRuns || 0),
+            0,
+          ),
         );
         const setterNorm = setterFilter ? normalizeName(setterFilter) : "";
         const setterDisplay =
@@ -868,32 +873,43 @@ export async function getPageMeta(
           cityFilter ? cityFilter.toUpperCase() : null,
           countryFilter ? countryFilter.toUpperCase() : null,
         ].filter(Boolean);
+        const scopeTitle = scopeParts.join(" · ");
 
-        title = `CHALLENGES · ${scopeParts.join(" · ")} — APEX SKILL RUN`;
-        description = `CHALLENGES: ${filtered.length} | SENDS: ${filteredSends} | APEX SKILL RUN`;
+        title = `CHALLENGES · ${scopeTitle} — APEX SKILL RUN`;
+        ogTitle = scopeTitle || "CHALLENGES";
+        description = `Challenges: ${filtered.length} · Sends: ${filteredSends} on Apex Skill Run.`;
+        ogHeadline = scopeTitle || "CHALLENGES";
+        ogSubline = "FILTERED CHALLENGE MAP & DIRECTORY";
+        ogEyebrow = "CHALLENGE MAP";
         ogType = "directory";
         ogStats = [
           { value: String(filtered.length), label: "CHALLENGES" },
           { value: String(filteredSends), label: "SENDS" },
         ];
         const firstCoords = filtered.find(
-          (c: SkillData) => Array.isArray(c.parsedCoords) && c.parsedCoords.length === 2,
+          (c: SkillData) =>
+            Array.isArray(c.parsedCoords) && c.parsedCoords.length === 2,
         );
         ogMapCoords = firstCoords?.parsedCoords ?? null;
       } else if (parts.length === 0 || parts[0] === "home") {
         title = baseTitle;
-        description = `PLAYERS: ${totalPlayers} | CHALLENGES: ${totalSkills} | SENDS: ${totalRuns} | COUNTRIES: ${totalCountries}`;
+        ogTitle = baseTitle;
+        description = `Global skill parkour leaderboards, ${totalSkills} verified challenges, ${totalPlayers} players, and ${totalRuns} sends across ${totalCountries} countries.`;
+        ogHeadline = baseTitle;
+        ogSubline = "OPEN-SOURCE GLOBAL SKILL PARKOUR LEAGUE";
+        ogEyebrow = "GLOBAL NETWORK";
         ogType = "directory";
-        ogStats = [
-          { value: String(totalSkills), label: "CHALLENGES" },
-          { value: String(totalPlayers), label: "PLAYERS" },
-          { value: String(totalRuns), label: "SENDS" },
-          { value: String(totalCountries), label: "COUNTRIES" },
-        ];
+        ogStats = globalStats;
       } else if (parts[0] === "setters") {
-        const totalSetters = Number((activeData.settersWithImpact || []).length || 0);
+        const totalSetters = Math.round(
+          Number((activeData.settersWithImpact || []).length || 0),
+        );
         title = "CHALLENGE SETTERS — APEX SKILL RUN";
-        description = `SETTERS: ${totalSetters} | CHALLENGES: ${totalSkills} | SENDS: ${totalRuns}`;
+        ogTitle = "CHALLENGE SETTERS";
+        description = `${totalSetters} challenge setters, ${totalSkills} verified challenges, and ${totalRuns} community sends across ${totalCountries} countries.`;
+        ogHeadline = "CHALLENGE SETTERS";
+        ogSubline = "COURSE CREATORS & COMMUNITY IMPACT";
+        ogEyebrow = "SETTERS";
         ogType = "directory";
         ogStats = [
           { value: String(totalSetters), label: "SETTERS" },
@@ -903,44 +919,40 @@ export async function getPageMeta(
         ];
       } else if (parts[0] === "rankings" || parts[0] === "stats") {
         title = "GLOBAL RANKINGS — APEX SKILL RUN";
-        description = `PLAYERS: ${totalPlayers} | CHALLENGES: ${totalSkills} | SENDS: ${totalRuns} | COUNTRIES: ${totalCountries}`;
+        ogTitle = "GLOBAL RANKINGS";
+        description = `All-Time & 2026 leaderboards across ${totalPlayers} players, ${totalSkills} challenges, ${totalRuns} sends, and ${totalCountries} countries.`;
+        ogHeadline = "GLOBAL RANKINGS";
+        ogSubline = "ALL-TIME & 2026 SEASON LEADERBOARDS";
+        ogEyebrow = "LEADERBOARDS";
         ogType = "directory";
-        ogStats = [
-          { value: String(totalSkills), label: "CHALLENGES" },
-          { value: String(totalPlayers), label: "PLAYERS" },
-          { value: String(totalRuns), label: "SENDS" },
-          { value: String(totalCountries), label: "COUNTRIES" },
-        ];
+        ogStats = globalStats;
       } else if (parts[0] === "hof" || parts[0] === "wof") {
         title = "HALL OF FAME — APEX SKILL RUN";
-        description = `ALL-TIME CHAMPIONS & WORLD RECORDS | PLAYERS: ${totalPlayers} | SENDS: ${totalRuns}`;
+        ogTitle = "HALL OF FAME";
+        description = `All-Time champions & country medal standings across ${totalPlayers} players and ${totalRuns} sends.`;
+        ogHeadline = "HALL OF FAME";
+        ogSubline = "ALL-TIME CHAMPIONS & COUNTRY MEDAL TABLE";
+        ogEyebrow = "HALL OF FAME";
         ogType = "directory";
-        ogStats = [
-          { value: String(totalSkills), label: "CHALLENGES" },
-          { value: String(totalPlayers), label: "PLAYERS" },
-          { value: String(totalRuns), label: "SENDS" },
-          { value: String(totalCountries), label: "COUNTRIES" },
-        ];
+        ogStats = globalStats;
       } else if (parts[0] === "submit") {
         title = "SUBMIT A SEND — APEX SKILL RUN";
-        description = `SUBMIT VIDEO PROOF OF YOUR SEND OR PROPOSE A NEW CHALLENGE | CHALLENGES: ${totalSkills} | SENDS: ${totalRuns}`;
+        ogTitle = "SUBMIT A SEND";
+        description = `Submit video proof of your send or propose a new outdoor challenge across ${totalSkills} challenges and ${totalCountries} countries.`;
+        ogHeadline = "SUBMIT A SEND";
+        ogSubline = "SUBMIT VIDEO PROOF OR PROPOSE A NEW CHALLENGE";
+        ogEyebrow = "SUBMISSIONS";
         ogType = "directory";
-        ogStats = [
-          { value: String(totalSkills), label: "CHALLENGES" },
-          { value: String(totalPlayers), label: "PLAYERS" },
-          { value: String(totalRuns), label: "SENDS" },
-          { value: String(totalCountries), label: "COUNTRIES" },
-        ];
+        ogStats = globalStats;
       } else {
         title = "CHALLENGE MAP — APEX SKILL RUN";
-        description = `CHALLENGES: ${totalSkills} | SENDS: ${totalRuns} | COUNTRIES: ${totalCountries}`;
+        ogTitle = "CHALLENGE MAP";
+        description = `Explore ${totalSkills} verified outdoor parkour challenges and ${totalRuns} sends across ${totalCountries} countries.`;
+        ogHeadline = "CHALLENGE MAP";
+        ogSubline = "VERIFIED OUTDOOR CHALLENGES WORLDWIDE";
+        ogEyebrow = "GLOBAL MAP";
         ogType = "directory";
-        ogStats = [
-          { value: String(totalSkills), label: "CHALLENGES" },
-          { value: String(totalPlayers), label: "PLAYERS" },
-          { value: String(totalRuns), label: "SENDS" },
-          { value: String(totalCountries), label: "COUNTRIES" },
-        ];
+        ogStats = globalStats;
       }
     }
   } catch (e) {
@@ -949,9 +961,17 @@ export async function getPageMeta(
 
   return {
     title,
+    ogTitle,
     description,
+    ogHeadline,
+    ogSubline,
+    ogEyebrow,
+    ogAccentHex,
+    ogAccentLightHex,
     notFound,
-    initialData: includeInitialData ? (snapshotBundle?.directory || activeData) : undefined,
+    initialData: includeInitialData
+      ? snapshotBundle?.directory || activeData
+      : undefined,
     ogType,
     ogStats,
     ogMapCoords,

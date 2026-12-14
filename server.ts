@@ -8,7 +8,11 @@ import {
   getServerSnapshot,
   getSnapshotHealth,
 } from "./src/meta-injector.ts";
-import { OgImageCache, renderOgPngBuffer } from "./src/lib/asr-og.ts";
+import {
+  OG_IMAGE_CACHE_BUST,
+  OgImageCache,
+  renderOgPngBuffer,
+} from "./src/lib/asr-og.ts";
 import {
   injectMetaTags,
   buildWebAppJsonLd,
@@ -1632,12 +1636,20 @@ async function startServer() {
 
       let stats: { value: string; label: string }[] | undefined;
       let mapCoords: [number, number] | null = null;
+      let eyebrow: string | undefined;
+      let accentHex: string | undefined;
+      let accentLightHex: string | undefined;
 
       if (reqPath) {
         const searchParams = new URLSearchParams(reqQuery);
         const meta = await getPageMeta(reqPath, searchParams, false);
-        title = meta.title?.toUpperCase() || title;
-        desc = meta.description || desc;
+        title =
+          (meta.ogHeadline || meta.ogTitle || meta.title)?.toUpperCase() ||
+          title;
+        desc = meta.ogSubline ?? meta.description ?? desc;
+        eyebrow = meta.ogEyebrow;
+        accentHex = meta.ogAccentHex;
+        accentLightHex = meta.ogAccentLightHex;
         stats = meta.ogStats?.map((s) => ({
           value: s.value?.toUpperCase(),
           label: s.label?.toUpperCase(),
@@ -1645,8 +1657,8 @@ async function startServer() {
         mapCoords = meta.ogMapCoords || null;
       }
 
-      const snapTag = getSnapshotHealth().etag || "v3";
-      const cacheDescKey = `${snapTag}||${desc}||${JSON.stringify(stats || null)}||${JSON.stringify(mapCoords)}`;
+      const snapTag = getSnapshotHealth().etag || OG_IMAGE_CACHE_BUST;
+      const cacheDescKey = `${OG_IMAGE_CACHE_BUST}||${snapTag}||${desc}||${eyebrow || ""}||${accentHex || ""}||${JSON.stringify(stats || null)}||${JSON.stringify(mapCoords)}`;
       const cachedBuffer = ogCache.get(title, cacheDescKey);
       if (cachedBuffer) {
         res.setHeader("Content-Type", "image/png");
@@ -1659,6 +1671,9 @@ async function startServer() {
         desc,
         stats,
         coords: mapCoords,
+        eyebrow,
+        accentHex,
+        accentLightHex,
       });
       ogCache.set(title, cacheDescKey, pngBuffer);
 
@@ -1695,6 +1710,7 @@ async function startServer() {
     meta: Awaited<ReturnType<typeof getPageMeta>>,
   ) => {
     const parts = reqPath.replace(/^\//, "").split("/").filter(Boolean);
+    const entityName = meta.ogTitle || meta.title;
     if ((parts[0] === "players" || parts[0] === "setters") && parts[1]) {
       let slug = parts[1];
       try {
@@ -1703,7 +1719,7 @@ async function startServer() {
         // keep raw
       }
       return buildPersonJsonLd(baseUrl, {
-        name: meta.title,
+        name: entityName,
         slug,
         role: parts[0] === "setters" ? "setter" : "player",
         description: meta.description,
@@ -1717,7 +1733,7 @@ async function startServer() {
         // keep raw
       }
       return buildChallengeJsonLd(baseUrl, {
-        name: meta.title,
+        name: entityName,
         slug,
         parsedCoords: meta.ogMapCoords || null,
         notes: meta.description,
@@ -1752,7 +1768,7 @@ async function startServer() {
       if (val) ogParams.set(key, val);
     }
     const cleanOgQuery = ogParams.toString();
-    const ogImageUrl = `${baseUrl}/api/og.png?path=${encodeURIComponent(req.path)}${cleanOgQuery ? `&query=${encodeURIComponent(cleanOgQuery)}` : ""}`;
+    const ogImageUrl = `${baseUrl}/api/og.png?v=${OG_IMAGE_CACHE_BUST}&path=${encodeURIComponent(req.path)}${cleanOgQuery ? `&query=${encodeURIComponent(cleanOgQuery)}` : ""}`;
     const ogType =
       meta.ogType === "player" || meta.ogType === "setter"
         ? "profile"
@@ -1760,6 +1776,7 @@ async function startServer() {
 
     return injectMetaTags(html, {
       title: meta.title,
+      ogTitle: meta.ogTitle,
       description: meta.description,
       canonicalUrl,
       ogImageUrl,

@@ -19,6 +19,13 @@ import {
 } from "../../components/views/map/map-utils";
 import {
   injectMetaTags,
+  buildEntityBackdropLookup,
+  buildPlayerSocialCard,
+  buildChallengeSocialCard,
+  buildSetterSocialCard,
+  buildTeamSocialCard,
+  buildRegionSocialCard,
+  computeTieAwareTeamRanks,
   buildWebAppJsonLd,
   buildPersonJsonLd,
   buildChallengeJsonLd,
@@ -26,6 +33,9 @@ import {
   buildSitemapXml,
 } from "../asr-seo";
 import {
+  OG_IMAGE_CACHE_BUST,
+  OG_SAFE_ZONE_MAX_Y,
+  resolveChallengeOgAccent,
   buildOgSvgNode,
   toCodePoint,
   isSafeSvgMarkup,
@@ -669,6 +679,254 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     expect(primitivesSrc).not.toContain("#fe732c");
     expect(playerDetailsSrc).toContain("#f4792f");
     expect(playerDetailsSrc).not.toContain("#fe732c");
+  });
+
+  it("enforces cross-platform OG safe zone (y <= 474px), pure-entity ogTitle, 1ST SENDS swap, 5-tier accents, and Mapbox backdrop parity", async () => {
+    expect(OG_SAFE_ZONE_MAX_Y).toBeLessThanOrEqual(480);
+    expect(OG_IMAGE_CACHE_BUST).toBe("v3");
+
+    // 1. Pure entity name on og:title / twitter:title while keeping branded <title>
+    const separatedHtml = injectMetaTags(sampleHtml, {
+      title: "🇺🇸 JOEY JEPSEN — APEX SKILL RUN",
+      ogTitle: "🇺🇸 JOEY JEPSEN",
+      description: "Rating: 86.00 · Rank: #1 · Challenges: 32 · Sends: 32 · 1st Sends: 14",
+      canonicalUrl: "https://apexskillrun.com/players/joey-jepsen",
+      ogImageUrl: `https://apexskillrun.com/og/players-joey-jepsen.png?v=${OG_IMAGE_CACHE_BUST}`,
+      ogType: "profile",
+    });
+    expect(separatedHtml).toContain("<title>🇺🇸 JOEY JEPSEN — APEX SKILL RUN</title>");
+    expect(separatedHtml).toContain('<meta property="og:title" content="🇺🇸 JOEY JEPSEN">');
+    expect(separatedHtml).toContain('<meta name="twitter:title" content="🇺🇸 JOEY JEPSEN">');
+    expect(separatedHtml).toContain('<meta property="og:image:alt" content="🇺🇸 JOEY JEPSEN — Apex Skill Run">');
+    expect(separatedHtml).toContain("?v=v3");
+
+    // 2. Player card swaps CHALLENGES -> 1ST SENDS when firstSends > 0 and moves CHALLENGES into ogSubline
+    const withFirstSends = buildPlayerSocialCard({
+      player: {
+        pKey: "joeyjepsen",
+        name: "Joey Jepsen",
+        gender: "M",
+        rating: 86,
+        sends: 32,
+        challenges: 32,
+        firstSends: 14,
+        flag: "🇺🇸",
+        homeGym: "Apex Denver",
+      },
+      lbEntry: {
+        rank: 1,
+        rating: 86,
+        challenges: 32,
+        sends: 32,
+        firstSends: 14,
+      },
+      setsCount: 9,
+    });
+    expect(withFirstSends.title).toBe("🇺🇸 JOEY JEPSEN — APEX SKILL RUN");
+    expect(withFirstSends.ogTitle).toBe("🇺🇸 JOEY JEPSEN");
+    expect(withFirstSends.ogHeadline).toBe("🇺🇸 JOEY JEPSEN");
+    expect(withFirstSends.ogEyebrow).toBe("PLAYER · MEN");
+    expect(withFirstSends.ogStats).toEqual([
+      { value: "86.00", label: "RATING" },
+      { value: "#1", label: "RANK" },
+      { value: "14", label: "1ST SENDS" },
+      { value: "32", label: "SENDS" },
+    ]);
+    expect(withFirstSends.ogSubline).toBe("32 CHALLENGES · APEX DENVER · 9 SETS");
+
+    // When firstSends === 0, keep CHALLENGES in the 3rd stat slot without duplicating it in ogSubline
+    const withoutFirstSends = buildPlayerSocialCard({
+      player: {
+        pKey: "marquisjohnson",
+        name: "Marquis Johnson",
+        gender: "M",
+        rating: 82,
+        sends: 12,
+        challenges: 12,
+        firstSends: 0,
+        flag: "🇺🇸",
+        homeGym: "Apex Denver",
+      },
+      lbEntry: {
+        rank: 2,
+        rating: 82,
+        challenges: 12,
+        sends: 12,
+        firstSends: 0,
+      },
+    });
+    expect(withoutFirstSends.ogTitle).toBe("🇺🇸 MARQUIS JOHNSON");
+    expect(withoutFirstSends.ogStats).toEqual([
+      { value: "82.00", label: "RATING" },
+      { value: "#2", label: "RANK" },
+      { value: "12", label: "CHALLENGES" },
+      { value: "12", label: "SENDS" },
+    ]);
+    expect(withoutFirstSends.ogSubline).toBe("APEX DENVER");
+    expect(withoutFirstSends.ogSubline).not.toContain("CHALLENGES");
+
+    // Unranked (< 10 challenges) stays "UR" without "#"
+    const unrankedCard = buildPlayerSocialCard({
+      player: {
+        pKey: "rookie",
+        name: "Rookie Runner",
+        gender: "F",
+        rating: 45,
+        sends: 4,
+        challenges: 4,
+        firstSends: 0,
+      },
+      lbEntry: { rank: "UR", rating: 45, challenges: 4, sends: 4 },
+    });
+    expect(unrankedCard.ogEyebrow).toBe("PLAYER · WOMEN");
+    expect(unrankedCard.ogStats.find((s) => s.label === "RANK")?.value).toBe("UR");
+
+    // 3. Challenge 5-tier canonical accents + pure ogTitle + integer meters
+    expect(resolveChallengeOgAccent(85).tierName).toBe("APEX");
+    expect(resolveChallengeOgAccent(85).accentHex).toBe("#a855f7");
+    expect(resolveChallengeOgAccent(68).tierName).toBe("HARD");
+    expect(resolveChallengeOgAccent(48).tierName).toBe("SOLID");
+    expect(resolveChallengeOgAccent(28).tierName).toBe("CORE");
+    expect(resolveChallengeOgAccent(12).tierName).toBe("ENTRY");
+    expect(resolveChallengeOgAccent(0).tierName).toBe("UNRATED");
+
+    const challengeCard = buildChallengeSocialCard({
+      name: "RED ROCKS TECH",
+      points: 74,
+      totalAllTimeRuns: 9,
+      city: "Morrison",
+      stateProv: "CO",
+      country: "USA",
+      flag: "🇺🇸",
+      length: "24",
+      elevation: "4",
+      leadSetters: "Ryan Ford",
+    });
+    expect(challengeCard.ogTitle).toBe("🇺🇸 RED ROCKS TECH");
+    expect(challengeCard.ogEyebrow).toBe("CHALLENGE · HARD");
+    expect(challengeCard.ogAccentHex).toBe("#f43f5e");
+    expect(challengeCard.ogStats).toEqual([
+      { value: "74", label: "LEVEL" },
+      { value: "9", label: "SENDS" },
+      { value: "24M", label: "LENGTH" },
+      { value: "+4M", label: "ELEVATION" },
+    ]);
+
+    // 4. Setter, Team tie-ranks, Region, and O(N) zero-cost Mapbox backdrop lookup
+    const setterCard = buildSetterSocialCard({
+      setter: {
+        name: "Ryan Ford",
+        leads: 18,
+        assists: 4,
+        sets: 22,
+        impact: 145,
+        contributionScore: 4.9,
+        flag: "🇺🇸",
+        homeGym: "Apex Denver",
+      },
+    });
+    expect(setterCard.ogTitle).toBe("🇺🇸 RYAN FORD");
+    expect(setterCard.ogEyebrow).toBe("SETTER · LVL 2");
+    expect(setterCard.ogStats).toContainEqual({ value: "4.90", label: "COINS" });
+
+    const teamA = {
+      name: "Apex Denver",
+      flag: "🇺🇸",
+      pts: 420.5,
+      players: [{ pKey: "joeyjepsen", name: "Joey Jepsen", gender: "M" as const, rating: 86, sends: 32 }],
+      playersCount: 12,
+      bestPlayers: [],
+      runsCount: 98,
+    };
+    const teamB = { ...teamA, name: "Apex Boulder", pts: 420.5 };
+    const teamC = { ...teamA, name: "PKGen", pts: 310.0 };
+    expect(computeTieAwareTeamRanks([teamA, teamB, teamC])).toEqual([1, 1, 3]);
+
+    const teamCard = buildTeamSocialCard({
+      entity: teamC,
+      rank: 3,
+      category: "gyms",
+    });
+    expect(teamCard.ogTitle).toBe("🇺🇸 PKGEN");
+    expect(teamCard.ogStats[1]).toEqual({ value: "#3", label: "RANK" });
+
+    const regionCard = buildRegionSocialCard({
+      regionUpper: "UNITED STATES",
+      flag: "🇺🇸",
+      challengesCount: 140,
+      sendsCount: 890,
+    });
+    expect(regionCard.ogTitle).toBe("🇺🇸 UNITED STATES");
+
+    const lookup = buildEntityBackdropLookup({
+      masterSkillList: [
+        makeSkill({
+          name: "EASY LINE",
+          points: 25,
+          totalAllTimeRuns: 40,
+          country: "USA",
+          leadSetters: "Ryan Ford",
+          parsedCoords: [39.7392, -104.9903],
+        }),
+        makeSkill({
+          name: "APEX LINE",
+          points: 88,
+          totalAllTimeRuns: 6,
+          country: "USA",
+          leadSetters: "Joey Jepsen",
+          parsedCoords: [40.015, -105.2705],
+        }),
+      ],
+      lbAT: {
+        M: {
+          "EASY LINE": { joeyjepsen: { pKey: "joeyjepsen" } },
+          "APEX LINE": { joeyjepsen: { pKey: "joeyjepsen" } },
+        },
+        F: {},
+      },
+    } as unknown as Parameters<typeof buildEntityBackdropLookup>[0]);
+
+    // Player & Gym pick highest-LVL sent challenge ([40.015, -105.2705]); Setter & Country pick most-sent ([39.7392, -104.9903])
+    expect(lookup.getPlayerCoords("joeyjepsen")).toEqual([40.015, -105.2705]);
+    expect(lookup.getTeamCoords(teamA)).toEqual([40.015, -105.2705]);
+    expect(lookup.getSetterCoords("Ryan Ford")).toEqual([39.7392, -104.9903]);
+    expect(lookup.getCountryCoords("USA")).toEqual([39.7392, -104.9903]);
+
+    // 5. Real Satori render of safe-zone 1x4 horizontal card + prerender/server alignment assertions
+    const safeNode = buildOgSvgNode(
+      withFirstSends.ogHeadline,
+      withFirstSends.ogSubline,
+      withFirstSends.ogStats,
+      null,
+      { eyebrow: withFirstSends.ogEyebrow },
+    );
+    const safeSerialized = JSON.stringify(safeNode);
+    expect(safeSerialized).toContain(`${OG_SAFE_ZONE_MAX_Y}px`);
+    expect(safeSerialized).toContain("PLAYER · MEN");
+    expect(safeSerialized).toContain("1ST SENDS");
+
+    const renderedPlayerPng = await renderOgPngBufferWithMeta({
+      title: withFirstSends.ogHeadline,
+      desc: withFirstSends.ogSubline,
+      stats: withFirstSends.ogStats,
+      eyebrow: withFirstSends.ogEyebrow,
+      skipMapbox: true,
+    });
+    expect(renderedPlayerPng.png.subarray(0, 8)).toEqual(
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    );
+
+    const [prerenderSrc, serverSrc] = await Promise.all([
+      fs.readFile(path.join(process.cwd(), "scripts", "prerender.ts"), "utf8"),
+      fs.readFile(path.join(process.cwd(), "server.ts"), "utf8"),
+    ]);
+    expect(prerenderSrc).toContain('ogFileName: "submit.png"');
+    expect(prerenderSrc).toContain("backdropLookup.getPlayerCoords");
+    expect(prerenderSrc).toContain("backdropLookup.getSetterCoords");
+    expect(prerenderSrc).toContain("backdropLookup.getTeamCoords");
+    expect(prerenderSrc).toContain("backdropLookup.getCountryCoords");
+    expect(prerenderSrc).toContain("OG_IMAGE_CACHE_BUST");
+    expect(serverSrc).toContain("OG_IMAGE_CACHE_BUST");
   });
 });
 

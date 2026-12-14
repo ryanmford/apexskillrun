@@ -6,9 +6,6 @@ import {
   isPlaceholderPlayer,
   normalizeName,
   slugify,
-  getCombinedFlags,
-  formatLocation,
-  getSkillRating,
   fixCountryEntity,
 } from "../src/lib/asr-utils.ts";
 import {
@@ -23,15 +20,24 @@ import {
   buildChallengeDetailPayload,
 } from "../src/lib/asr-snapshot.ts";
 import {
+  OG_IMAGE_CACHE_BUST,
   renderOgPngBufferWithMeta,
   pruneUnusedBackdropCacheFiles,
   pruneUnusedOgCardCacheFiles,
   type BackdropFetchMeta,
   type FlagFetchMeta,
   type OgCardCacheMeta,
+  type OgCardVisualOptions,
 } from "../src/lib/asr-og.ts";
 import {
   injectMetaTags,
+  buildEntityBackdropLookup,
+  buildPlayerSocialCard,
+  buildChallengeSocialCard,
+  buildSetterSocialCard,
+  buildTeamSocialCard,
+  buildRegionSocialCard,
+  computeTieAwareTeamRanks,
   buildWebAppJsonLd,
   buildPersonJsonLd,
   buildChallengeJsonLd,
@@ -92,6 +98,7 @@ async function renderOgPng(
   desc: string,
   stats?: { value: string; label: string }[],
   coords?: [number, number] | null,
+  visualOpts?: OgCardVisualOptions,
 ): Promise<{
   backdropMeta: BackdropFetchMeta;
   flagMeta: FlagFetchMeta;
@@ -103,6 +110,9 @@ async function renderOgPng(
       desc,
       stats,
       coords,
+      eyebrow: visualOpts?.eyebrow,
+      accentHex: visualOpts?.accentHex,
+      accentLightHex: visualOpts?.accentLightHex,
       skipMapbox: SKIP_MAPBOX_OG,
       backdropCacheDir: BACKDROP_CACHE_DIR,
       flagCacheDir: FLAG_CACHE_DIR,
@@ -136,7 +146,13 @@ interface RouteJob {
   canonicalUrl?: string;
   ogFileName: string;
   title: string;
+  ogTitle?: string;
   description: string;
+  ogHeadline?: string;
+  ogSubline?: string;
+  ogEyebrow?: string;
+  ogAccentHex?: string;
+  ogAccentLightHex?: string;
   ogType?: string;
   stats?: { value: string; label: string }[];
   coords?: [number, number] | null;
@@ -311,13 +327,24 @@ async function main() {
     totalCountries,
   });
 
+  const backdropLookup = buildEntityBackdropLookup(computed);
+  const setterSetsByNorm = new Map<string, number>();
+  for (const s of (computed.settersWithImpact || []) as SetterProfile[]) {
+    const norm = normalizeName(s?.name || "");
+    if (norm) setterSetsByNorm.set(norm, Number(s.sets || 0));
+  }
+
   const jobs: RouteJob[] = [
     {
       routePath: "/home",
       canonicalUrl: `${SITE_ORIGIN}/`,
       ogFileName: "home.png",
       title: "APEX SKILL RUN",
-      description: `PLAYERS: ${totalPlayers} | CHALLENGES: ${totalChallenges} | SENDS: ${totalSends} | COUNTRIES: ${totalCountries}`,
+      ogTitle: "APEX SKILL RUN",
+      description: `Global skill parkour leaderboards, ${totalChallenges} verified challenges, ${totalPlayers} players, and ${totalSends} sends across ${totalCountries} countries.`,
+      ogHeadline: "APEX SKILL RUN",
+      ogSubline: "OPEN-SOURCE GLOBAL SKILL PARKOUR LEAGUE",
+      ogEyebrow: "GLOBAL NETWORK",
       stats: globalStats,
       jsonLd: webAppJsonLd,
     },
@@ -326,7 +353,11 @@ async function main() {
       aliasPaths: ["/map"],
       ogFileName: "challenges.png",
       title: "CHALLENGE MAP — APEX SKILL RUN",
-      description: `CHALLENGES: ${totalChallenges} | SENDS: ${totalSends} | COUNTRIES: ${totalCountries}`,
+      ogTitle: "CHALLENGE MAP",
+      description: `Explore ${totalChallenges} verified outdoor parkour challenges and ${totalSends} sends across ${totalCountries} countries.`,
+      ogHeadline: "CHALLENGE MAP",
+      ogSubline: "VERIFIED OUTDOOR CHALLENGES WORLDWIDE",
+      ogEyebrow: "GLOBAL MAP",
       stats: globalStats,
       jsonLd: webAppJsonLd,
     },
@@ -344,95 +375,52 @@ async function main() {
       ],
       ogFileName: "rankings.png",
       title: "GLOBAL RANKINGS — APEX SKILL RUN",
-      description: `PLAYERS: ${totalPlayers} | CHALLENGES: ${totalChallenges} | SENDS: ${totalSends}`,
+      ogTitle: "GLOBAL RANKINGS",
+      description: `All-Time & 2026 leaderboards across ${totalPlayers} players, ${totalChallenges} challenges, ${totalSends} sends, and ${totalCountries} countries.`,
+      ogHeadline: "GLOBAL RANKINGS",
+      ogSubline: "ALL-TIME & 2026 SEASON LEADERBOARDS",
+      ogEyebrow: "LEADERBOARDS",
       stats: globalStats,
       jsonLd: webAppJsonLd,
     },
     {
       routePath: "/submit",
       canonicalUrl: `${SITE_ORIGIN}/submit`,
-      ogFileName: "home.png",
+      ogFileName: "submit.png",
       title: "SUBMIT A SEND — APEX SKILL RUN",
-      description: `SUBMIT VIDEO PROOF OF YOUR SEND OR PROPOSE A NEW CHALLENGE | CHALLENGES: ${totalChallenges} | SENDS: ${totalSends}`,
+      ogTitle: "SUBMIT A SEND",
+      description: `Submit video proof of your send or propose a new outdoor challenge across ${totalChallenges} challenges and ${totalCountries} countries.`,
+      ogHeadline: "SUBMIT A SEND",
+      ogSubline: "SUBMIT VIDEO PROOF OR PROPOSE A NEW CHALLENGE",
+      ogEyebrow: "SUBMISSIONS",
       stats: globalStats,
       jsonLd: webAppJsonLd,
     },
   ];
 
-  // Players (computed rankings + any additional metadata-only players/setters in atMet)
-  const seenPlayerSlugs = new Set<string>();
-  const allPrerenderPlayers: PlayerProfile[] = [
-    ...((computed.data || []) as PlayerProfile[]),
-    ...(Object.values(computed.atMet || {}) as PlayerProfile[]),
-  ];
-  for (const player of allPrerenderPlayers) {
-    if (!player?.name || isPlaceholderPlayer(player.name)) continue;
-    const slug = createSlug(player.name) || normalizeName(player.name);
-    if (!slug || seenPlayerSlugs.has(slug)) continue;
-    seenPlayerSlugs.add(slug);
-
-    const gender = player.gender || "M";
-    const pKey = player.pKey || normalizeName(player.name);
-    const lbEntry = computed.playerLB_AT?.[gender]?.[pKey];
-    const rank = lbEntry?.rank || "UR";
-    const rating = Number(lbEntry?.rating ?? player.rating ?? 0).toFixed(2);
-    const challenges = lbEntry?.challenges ?? player.challenges ?? 0;
-    const sends = lbEntry?.sends ?? player.sends ?? 0;
-    const firstSends = lbEntry?.firstSends ?? player.firstSends ?? 0;
-    const flags = getCombinedFlags(player).trim();
-    const title = `${flags ? `${flags} ` : ""}${player.name.toUpperCase()} — APEX SKILL RUN`;
-    const desc = `RATING: ${rating} | RANK: ${rank} | CHALLENGES: ${challenges} | SENDS: ${sends}${firstSends > 0 ? ` | 1ST SENDS: ${firstSends}` : ""}`;
-
-    jobs.push({
-      routePath: `/players/${encodeURIComponent(slug)}`,
-      aliasPaths: buildEntityAliasPaths("players", slug, player.name),
-      ogFileName: `players-${safeRouteSegment(slug)}.png`,
-      title,
-      description: desc,
-      ogType: "profile",
-      stats: [
-        { value: rating, label: "RATING" },
-        { value: String(rank), label: "RANK" },
-        { value: String(Math.round(challenges)), label: "CHALLENGES" },
-        { value: String(Math.round(sends)), label: "SENDS" },
-      ],
-      jsonLd: buildPersonJsonLd(SITE_ORIGIN, {
-        name: player.name,
-        slug,
-        role: "player",
-        countryName: player.countryName,
-        homeGym: player.homeGym,
-        ig: player.ig,
-        description: desc,
-      }),
-    });
-  }
-
-  // Challenges
+  // Challenges first so their Mapbox backdrop tiles populate memory/disk cache before Players/Setters/Gyms/Regions reuse them
   const seenChallengeSlugs = new Set<string>();
   for (const skill of (computed.masterSkillList || []) as SkillData[]) {
     const slug = createSlug(skill.name || "") || normalizeName(skill.name || "");
     if (!slug || seenChallengeSlugs.has(slug)) continue;
     seenChallengeSlugs.add(slug);
 
-    const flags = getCombinedFlags(skill).trim();
-    const upperName = String(skill.name || "").toUpperCase();
-    const level = Math.round(getSkillRating(skill));
-    const loc = formatLocation(skill);
-    const sends = Math.round(Number(skill.totalAllTimeRuns || 0));
-    const title = `${flags ? `${flags} ` : ""}${upperName} — LVL ${level || "--"} CHALLENGE`;
-    const desc = `${loc !== "UNKNOWN" ? `${loc} | ` : ""}LVL ${level || "--"} | SENDS: ${sends} | APEX SKILL RUN`;
+    const card = buildChallengeSocialCard(skill);
+    const level = Math.round(Number(skill.points || 0));
 
     jobs.push({
       routePath: `/challenges/${encodeURIComponent(slug)}`,
       aliasPaths: buildEntityAliasPaths("challenges", slug, skill.name || ""),
       ogFileName: `challenges-${safeRouteSegment(slug)}.png`,
-      title,
-      description: desc,
-      stats: [
-        { value: level > 0 ? String(level) : "--", label: "LEVEL" },
-        { value: String(sends), label: "SENDS" },
-      ],
+      title: card.title,
+      ogTitle: card.ogTitle,
+      description: card.description,
+      ogHeadline: card.ogHeadline,
+      ogSubline: card.ogSubline,
+      ogEyebrow: card.ogEyebrow,
+      ogAccentHex: card.ogAccentHex,
+      ogAccentLightHex: card.ogAccentLightHex,
+      stats: card.ogStats,
       coords: Array.isArray(skill.parsedCoords) ? skill.parsedCoords : null,
       jsonLd: buildChallengeJsonLd(SITE_ORIGIN, {
         name: skill.name,
@@ -449,6 +437,54 @@ async function main() {
     });
   }
 
+  // Players (computed rankings + any additional metadata-only players/setters in atMet)
+  const seenPlayerSlugs = new Set<string>();
+  const allPrerenderPlayers: PlayerProfile[] = [
+    ...((computed.data || []) as PlayerProfile[]),
+    ...(Object.values(computed.atMet || {}) as PlayerProfile[]),
+  ];
+  for (const player of allPrerenderPlayers) {
+    if (!player?.name || isPlaceholderPlayer(player.name)) continue;
+    const slug = createSlug(player.name) || normalizeName(player.name);
+    if (!slug || seenPlayerSlugs.has(slug)) continue;
+    seenPlayerSlugs.add(slug);
+
+    const gender = player.gender || "M";
+    const pKey = player.pKey || normalizeName(player.name);
+    const lbEntry = computed.playerLB_AT?.[gender]?.[pKey];
+    const setsCount = setterSetsByNorm.get(normalizeName(player.name)) || 0;
+    const card = buildPlayerSocialCard({
+      player,
+      lbEntry,
+      setsCount,
+      eventType: "all-time",
+    });
+
+    jobs.push({
+      routePath: `/players/${encodeURIComponent(slug)}`,
+      aliasPaths: buildEntityAliasPaths("players", slug, player.name),
+      ogFileName: `players-${safeRouteSegment(slug)}.png`,
+      title: card.title,
+      ogTitle: card.ogTitle,
+      description: card.description,
+      ogHeadline: card.ogHeadline,
+      ogSubline: card.ogSubline,
+      ogEyebrow: card.ogEyebrow,
+      ogType: "profile",
+      stats: card.ogStats,
+      coords: backdropLookup.getPlayerCoords(pKey),
+      jsonLd: buildPersonJsonLd(SITE_ORIGIN, {
+        name: player.name,
+        slug,
+        role: "player",
+        countryName: player.countryName,
+        homeGym: player.homeGym,
+        ig: player.ig,
+        description: card.description,
+      }),
+    });
+  }
+
   // Setters
   const seenSetterSlugs = new Set<string>();
   for (const setter of (computed.settersWithImpact || []) as SetterProfile[]) {
@@ -457,24 +493,23 @@ async function main() {
     if (!slug || seenSetterSlugs.has(slug)) continue;
     seenSetterSlugs.add(slug);
 
-    const flags = getCombinedFlags(setter).trim();
-    const impact = Math.round(Number(setter.impact || 0));
-    const sets = Math.round(Number(setter.sets || 0));
-    const leads = Math.round(Number(setter.leads || 0));
-    const title = `${flags ? `${flags} ` : ""}${String(setter.name).toUpperCase()} — SETTER`;
-    const desc = `IMPACT: ${impact} | SETS: ${sets} | LEADS: ${leads} | APEX SKILL RUN`;
+    const norm = normalizeName(setter.name);
+    const athleteMeta = norm ? computed.atMet?.[norm] : undefined;
+    const card = buildSetterSocialCard({ setter, athleteMeta });
 
     jobs.push({
       routePath: `/setters/${encodeURIComponent(slug)}`,
       aliasPaths: buildEntityAliasPaths("setters", slug, setter.name),
       ogFileName: `setters-${safeRouteSegment(slug)}.png`,
-      title,
-      description: desc,
+      title: card.title,
+      ogTitle: card.ogTitle,
+      description: card.description,
+      ogHeadline: card.ogHeadline,
+      ogSubline: card.ogSubline,
+      ogEyebrow: card.ogEyebrow,
       ogType: "profile",
-      stats: [
-        { value: String(impact), label: "IMPACT" },
-        { value: String(sets), label: "SETS" },
-      ],
+      stats: card.ogStats,
+      coords: backdropLookup.getSetterCoords(norm || setter.name),
       jsonLd: buildPersonJsonLd(SITE_ORIGIN, {
         name: setter.name,
         slug,
@@ -482,42 +517,43 @@ async function main() {
         countryName: setter.countryName,
         homeGym: setter.homeGym,
         ig: setter.ig,
-        description: desc,
+        description: card.description,
       }),
     });
   }
 
-  // Gyms & Teams
+  // Gyms & Teams (tie-aware ranks + zero-cost roster top-send Mapbox backdrop)
   for (const cat of ["gyms", "teams"] as const) {
     const teamsAgg = computed.teamsAggregated as
       | Record<string, { allTime?: TeamProfile[] }>
       | undefined;
     const list: TeamProfile[] = teamsAgg?.[cat]?.allTime || [];
+    const tieRanks = computeTieAwareTeamRanks(list);
     const seen = new Set<string>();
     list.forEach((entity, idx) => {
       const slug = createSlug(entity.name || "") || normalizeName(entity.name || "");
       if (!slug || seen.has(slug)) return;
       seen.add(slug);
-      const pts = Number(entity.pts || 0).toFixed(2);
-      const playersCount = Math.round(
-        Number(entity.playersCount || entity.players?.length || 0),
-      );
-      const sendsCount = Math.round(
-        Number((entity as unknown as { runsCount?: number }).runsCount || entity.sends || 0),
-      );
-      const label = cat === "gyms" ? "GYM" : "TEAM";
-      const title = `${String(entity.name).toUpperCase()} — ${label}`;
-      const desc = `${label} | POINTS: ${pts} | PLAYERS: ${playersCount} | SENDS: ${sendsCount}`;
+
+      const card = buildTeamSocialCard({
+        entity,
+        rank: tieRanks[idx] || idx + 1,
+        category: cat,
+        eventType: "all-time",
+      });
+
       jobs.push({
         routePath: `/${cat}/${encodeURIComponent(slug)}`,
         aliasPaths: buildEntityAliasPaths(cat, slug, entity.name || ""),
         ogFileName: `${cat}-${safeRouteSegment(slug)}.png`,
-        title,
-        description: desc,
-        stats: [
-          { value: pts, label: "POINTS" },
-          { value: String(idx + 1), label: "RANK" },
-        ],
+        title: card.title,
+        ogTitle: card.ogTitle,
+        description: card.description,
+        ogHeadline: card.ogHeadline,
+        ogSubline: card.ogSubline,
+        ogEyebrow: card.ogEyebrow,
+        stats: card.ogStats,
+        coords: backdropLookup.getTeamCoords(entity),
         jsonLd: webAppJsonLd,
       });
     });
@@ -541,8 +577,12 @@ async function main() {
       0,
     );
     const flagInfo = fixCountryEntity(upper, "");
-    const title = `${flagInfo.flag && flagInfo.flag !== "🏳️" ? `${flagInfo.flag} ` : ""}${upper} — APEX SKILL RUN`;
-    const desc = `CHALLENGES: ${countrySkills.length} | SENDS: ${Math.round(sends)} | APEX SKILL RUN`;
+    const card = buildRegionSocialCard({
+      regionUpper: upper,
+      flag: flagInfo.flag,
+      challengesCount: countrySkills.length,
+      sendsCount: sends,
+    });
 
     const regionAliases = buildEntityAliasPaths("regions", slug, upper);
     const legacyUpperPath = `/regions/${encodeURIComponent(upper)}`;
@@ -554,12 +594,14 @@ async function main() {
       routePath: `/regions/${encodeURIComponent(slug)}`,
       aliasPaths: regionAliases,
       ogFileName: `regions-${safeRouteSegment(slug)}.png`,
-      title,
-      description: desc,
-      stats: [
-        { value: String(countrySkills.length), label: "CHALLENGES" },
-        { value: String(Math.round(sends)), label: "SENDS" },
-      ],
+      title: card.title,
+      ogTitle: card.ogTitle,
+      description: card.description,
+      ogHeadline: card.ogHeadline,
+      ogSubline: card.ogSubline,
+      ogEyebrow: card.ogEyebrow,
+      stats: card.ogStats,
+      coords: backdropLookup.getCountryCoords(upper),
       jsonLd: webAppJsonLd,
     });
   }
@@ -571,11 +613,12 @@ async function main() {
   };
 
   // Update root index.html with home metadata + WebApp JSON-LD + static CSP meta
-  const homeOgUrl = `${SITE_ORIGIN}/og/home.png`;
+  const homeOgUrl = `${SITE_ORIGIN}/og/home.png?v=${OG_IMAGE_CACHE_BUST}`;
   const homeDescription = `Global skill parkour leaderboards, ${totalChallenges} verified challenges, and ${totalPlayers} players across ${totalCountries} countries.`;
   const rootHtml = injectStaticCspMetaTag(
     injectMetaTags(baseHtml, {
       title: "Apex Skill Run",
+      ogTitle: "APEX SKILL RUN",
       description: homeDescription,
       canonicalUrl: `${SITE_ORIGIN}/`,
       ogImageUrl: homeOgUrl,
@@ -592,6 +635,7 @@ async function main() {
   const notFoundHtml = injectStaticCspMetaTag(
     injectMetaTags(baseHtml, {
       title: "APEX SKILL RUN",
+      ogTitle: "APEX SKILL RUN",
       description: homeDescription,
       canonicalUrl: null,
       ogImageUrl: homeOgUrl,
@@ -626,14 +670,19 @@ async function main() {
 
   await runPool(jobs, OG_CONCURRENCY, async (job) => {
     const ogOutPath = path.join(DIST_DIR, "og", job.ogFileName);
-    const ogUrl = `${SITE_ORIGIN}/og/${job.ogFileName}`;
+    const ogUrl = `${SITE_ORIGIN}/og/${job.ogFileName}?v=${OG_IMAGE_CACHE_BUST}`;
     try {
       const { backdropMeta: meta, flagMeta, cardMeta } = await renderOgPng(
         ogOutPath,
-        job.title,
-        job.description,
+        job.ogHeadline || job.ogTitle || job.title,
+        job.ogSubline ?? job.description,
         job.stats,
         job.coords,
+        {
+          eyebrow: job.ogEyebrow,
+          accentHex: job.ogAccentHex,
+          accentLightHex: job.ogAccentLightHex,
+        },
       );
       if (meta.cacheFilename) {
         activeBackdropFilenames.add(meta.cacheFilename);
@@ -661,6 +710,7 @@ async function main() {
     const html = injectStaticCspMetaTag(
       injectMetaTags(baseHtml, {
         title: job.title,
+        ogTitle: job.ogTitle,
         description: job.description,
         canonicalUrl: job.canonicalUrl || `${SITE_ORIGIN}${job.routePath}`,
         ogImageUrl: ogUrl,

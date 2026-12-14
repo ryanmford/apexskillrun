@@ -1,8 +1,26 @@
-import { resolvePlayerCountries } from "./asr-utils.ts";
+import {
+  CONFIG,
+  formatLocation,
+  getCombinedFlags,
+  getSkillRating,
+  normalizeName,
+  resolvePlayerCountries,
+} from "./asr-utils.ts";
+import { resolveChallengeOgAccent, type OgStat } from "./asr-og.ts";
+import type {
+  ASRDataContext,
+  PlayerLeaderboardEntry,
+  PlayerProfile,
+  SetterProfile,
+  SkillData,
+  TeamProfile,
+} from "../types.ts";
 
 export interface SeoInjectionOptions {
   title: string;
+  ogTitle?: string;
   description: string;
+  ogDescription?: string;
   canonicalUrl?: string | null;
   ogImageUrl: string;
   ogImageAlt?: string;
@@ -10,6 +28,479 @@ export interface SeoInjectionOptions {
   noIndex?: boolean;
   jsonLd?: Record<string, unknown> | Record<string, unknown>[] | null;
   extraHeadTags?: string[];
+}
+
+export interface EntitySocialCardPayload {
+  title: string;
+  ogTitle: string;
+  description: string;
+  ogHeadline: string;
+  ogSubline: string;
+  ogEyebrow: string;
+  ogAccentHex?: string;
+  ogAccentLightHex?: string;
+  ogStats: OgStat[];
+}
+
+export function computeSetterCertLevel(impact: number, sets: number): 0 | 1 | 2 | 3 {
+  if (impact >= 1000 && sets >= 100) return 3;
+  if (impact >= 100 && sets >= 10) return 2;
+  if (impact >= 10 && sets >= 3) return 1;
+  return 0;
+}
+
+export function computeTieAwareTeamRanks(list: TeamProfile[]): number[] {
+  const ranks: number[] = [];
+  let tieRank = 1;
+  for (let i = 0; i < list.length; i++) {
+    if (
+      i > 0 &&
+      Math.round((list[i].pts || 0) * 100) !==
+        Math.round((list[i - 1].pts || 0) * 100)
+    ) {
+      tieRank = i + 1;
+    }
+    ranks.push(tieRank);
+  }
+  return ranks;
+}
+
+function hasValidPairCoords(coords: unknown): coords is [number, number] {
+  return (
+    Array.isArray(coords) &&
+    coords.length === 2 &&
+    Number.isFinite(coords[0]) &&
+    Number.isFinite(coords[1])
+  );
+}
+
+export interface EntityBackdropLookup {
+  getPlayerCoords: (pKeyOrName: string) => [number, number] | null;
+  getSetterCoords: (slugOrName: string) => [number, number] | null;
+  getTeamCoords: (team: TeamProfile) => [number, number] | null;
+  getCountryCoords: (countryUpper: string) => [number, number] | null;
+}
+
+export function buildEntityBackdropLookup(
+  activeData: ASRDataContext,
+): EntityBackdropLookup {
+  const playerTopByKey = new Map<
+    string,
+    { points: number; runs: number; coords: [number, number] }
+  >();
+  const setterCoordsByKey = new Map<string, [number, number]>();
+  const countryCoordsByUpper = new Map<string, [number, number]>();
+
+  const skillsWithCoords = (activeData.masterSkillList || []).filter((s) =>
+    hasValidPairCoords(s?.parsedCoords),
+  );
+
+  // 1. Highest-LVL sent Challenge per player (tie-broken by community sends)
+  const byPointsDesc = [...skillsWithCoords].sort((a, b) => {
+    const pDiff = (Number(b.points) || 0) - (Number(a.points) || 0);
+    if (pDiff !== 0) return pDiff;
+    return (Number(b.totalAllTimeRuns) || 0) - (Number(a.totalAllTimeRuns) || 0);
+  });
+
+  const lbBuckets = [
+    activeData?.lbAT?.M,
+    activeData?.lbAT?.F,
+    activeData?.lbSeason26?.M,
+    activeData?.lbSeason26?.F,
+  ];
+
+  for (const skill of byPointsDesc) {
+    const upperName = String(skill.name || "").toUpperCase();
+    if (!upperName || !hasValidPairCoords(skill.parsedCoords)) continue;
+    const pts = Number(skill.points) || 0;
+    const runs = Number(skill.totalAllTimeRuns) || 0;
+    for (const bucket of lbBuckets) {
+      const senders = bucket?.[upperName];
+      if (!senders || typeof senders !== "object") continue;
+      for (const pKey of Object.keys(senders)) {
+        if (!playerTopByKey.has(pKey)) {
+          playerTopByKey.set(pKey, {
+            points: pts,
+            runs,
+            coords: skill.parsedCoords,
+          });
+        }
+      }
+    }
+  }
+
+  // 2. Most-sent authored Challenge per setter and per country
+  const bySendsDesc = [...skillsWithCoords].sort((a, b) => {
+    const rDiff =
+      (Number(b.totalAllTimeRuns) || 0) - (Number(a.totalAllTimeRuns) || 0);
+    if (rDiff !== 0) return rDiff;
+    return (Number(b.points) || 0) - (Number(a.points) || 0);
+  });
+
+  for (const skill of bySendsDesc) {
+    if (!hasValidPairCoords(skill.parsedCoords)) continue;
+    const countryUpper = String(skill.country || "").trim().toUpperCase();
+    if (countryUpper && !countryCoordsByUpper.has(countryUpper)) {
+      countryCoordsByUpper.set(countryUpper, skill.parsedCoords);
+    }
+
+    const rawLeads = Array.isArray(skill.leadSetters)
+      ? skill.leadSetters
+      : String(skill.leadSetters || "").split(",");
+    const rawAssists = Array.isArray(skill.assistantsetters)
+      ? skill.assistantsetters
+      : String(skill.assistantsetters || "").split(",");
+    for (const rawSetter of [...rawLeads, ...rawAssists]) {
+      const norm = normalizeName(String(rawSetter || ""));
+      if (norm && !setterCoordsByKey.has(norm)) {
+        setterCoordsByKey.set(norm, skill.parsedCoords);
+      }
+    }
+  }
+
+  return {
+    getPlayerCoords: (pKeyOrName: string) => {
+      const norm = normalizeName(pKeyOrName);
+      return (
+        playerTopByKey.get(pKeyOrName)?.coords ||
+        (norm ? playerTopByKey.get(norm)?.coords : undefined) ||
+        null
+      );
+    },
+    getSetterCoords: (slugOrName: string) => {
+      const norm = normalizeName(slugOrName);
+      return (
+        (norm ? setterCoordsByKey.get(norm) : undefined) ||
+        (norm ? playerTopByKey.get(norm)?.coords : undefined) ||
+        null
+      );
+    },
+    getTeamCoords: (team: TeamProfile) => {
+      const roster = [
+        ...(Array.isArray(team?.bestPlayers) ? team.bestPlayers : []),
+        ...(Array.isArray(team?.players) ? team.players : []),
+      ];
+      let best: { points: number; runs: number; coords: [number, number] } | null =
+        null;
+      for (const member of roster) {
+        const key = member?.pKey || normalizeName(member?.name || "");
+        const hit = key ? playerTopByKey.get(key) : undefined;
+        if (!hit) continue;
+        if (
+          !best ||
+          hit.points > best.points ||
+          (hit.points === best.points && hit.runs > best.runs)
+        ) {
+          best = hit;
+        }
+      }
+      return best ? best.coords : null;
+    },
+    getCountryCoords: (countryUpper: string) =>
+      countryCoordsByUpper.get(String(countryUpper || "").trim().toUpperCase()) ||
+      null,
+  };
+}
+
+export function buildPlayerSocialCard(opts: {
+  player: PlayerProfile;
+  lbEntry?: PlayerLeaderboardEntry;
+  setsCount?: number;
+  eventType?: "all-time" | "2026";
+}): EntitySocialCardPayload {
+  const { player, lbEntry, setsCount = 0, eventType = "all-time" } = opts;
+  const isAllTime = eventType === "all-time";
+  const flags = getCombinedFlags(player).trim();
+  const flagPrefix = flags && flags !== "🏳️" ? `${flags} ` : "";
+  const upperName = String(player.name || "").trim().toUpperCase();
+  const pureName = `${flagPrefix}${upperName}`;
+
+  const rawRank = lbEntry?.rank || "UR";
+  const rankDisplay = rawRank === "UR" ? "UR" : `#${rawRank}`;
+  const rating = Number(lbEntry?.rating ?? player.rating ?? 0).toFixed(2);
+  const challenges = Math.round(
+    Number(lbEntry?.challenges ?? player.challenges ?? 0),
+  );
+  const sends = Math.round(Number(lbEntry?.sends ?? player.sends ?? 0));
+  const firstSends = Math.round(
+    Number(lbEntry?.firstSends ?? player.firstSends ?? 0),
+  );
+
+  const affilRaw =
+    player.homeGym && player.homeGym !== CONFIG.FALLBACKS.UNAFFILIATED
+      ? player.homeGym
+      : player.location && player.location !== CONFIG.FALLBACKS.UNKNOWN_LOCATION
+        ? player.location
+        : player.countryName &&
+            player.countryName !== CONFIG.FALLBACKS.UNKNOWN_LOCATION
+          ? player.countryName
+          : "";
+  const affilUpper = affilRaw.trim().toUpperCase();
+
+  const sublineParts: string[] = [];
+  if (firstSends > 0) {
+    sublineParts.push(
+      `${challenges} ${challenges === 1 ? "CHALLENGE" : "CHALLENGES"}`,
+    );
+  }
+  if (affilUpper) {
+    sublineParts.push(affilUpper);
+  }
+  const roundedSets = Math.round(setsCount);
+  if (roundedSets > 0 && sublineParts.length < 3) {
+    sublineParts.push(`${roundedSets} ${roundedSets === 1 ? "SET" : "SETS"}`);
+  }
+  if (sublineParts.length === 0) {
+    sublineParts.push(
+      isAllTime ? "ALL-TIME LEADERBOARD" : "2026 SEASON LEADERBOARD",
+    );
+  }
+
+  const ogStats: OgStat[] =
+    firstSends > 0
+      ? [
+          { value: rating, label: "RATING" },
+          { value: rankDisplay, label: "RANK" },
+          { value: String(firstSends), label: "1ST SENDS" },
+          { value: String(sends), label: "SENDS" },
+        ]
+      : [
+          { value: rating, label: "RATING" },
+          { value: rankDisplay, label: "RANK" },
+          { value: String(challenges), label: "CHALLENGES" },
+          { value: String(sends), label: "SENDS" },
+        ];
+
+  const genderLabel = (player.gender || "M") === "F" ? "WOMEN" : "MEN";
+  const ogEyebrow = isAllTime
+    ? `PLAYER · ${genderLabel}`
+    : `PLAYER · ${genderLabel} · 2026`;
+
+  const description = isAllTime
+    ? `Rating: ${rating} · Rank: ${rankDisplay} · Challenges: ${challenges} · Sends: ${sends}${firstSends > 0 ? ` · 1st Sends: ${firstSends}` : ""}`
+    : `2026 Rating: ${rating} · 2026 Rank: ${rankDisplay} · Challenges: ${challenges} · Sends: ${sends}${firstSends > 0 ? ` · 1st Sends: ${firstSends}` : ""}`;
+
+  return {
+    title: `${pureName} — APEX SKILL RUN`,
+    ogTitle: pureName,
+    description,
+    ogHeadline: pureName,
+    ogSubline: sublineParts.join(" · "),
+    ogEyebrow,
+    ogStats,
+  };
+}
+
+export function buildChallengeSocialCard(
+  skillInfo: Partial<SkillData>,
+  fallbackName?: string,
+): EntitySocialCardPayload {
+  const upperSkill = String(skillInfo.name || fallbackName || "")
+    .trim()
+    .toUpperCase();
+  const flags = getCombinedFlags(skillInfo).trim();
+  const flagPrefix = flags && flags !== "🏳️" ? `${flags} ` : "";
+  const pureName = `${flagPrefix}${upperSkill}`;
+
+  const level = Math.round(getSkillRating(skillInfo));
+  const tier = resolveChallengeOgAccent(level);
+  const sends = Math.round(
+    Number(skillInfo.totalAllTimeRuns ?? skillInfo.totalRuns ?? 0),
+  );
+
+  const locFormatted = formatLocation(skillInfo);
+  const hasKnownLoc =
+    Boolean(locFormatted) && locFormatted !== CONFIG.FALLBACKS.UNKNOWN_LOCATION;
+  const leadRaw = Array.isArray(skillInfo.leadSetters)
+    ? skillInfo.leadSetters[0]
+    : String(skillInfo.leadSetters || "").split(",")[0];
+  const leadUpper = String(leadRaw || "").trim().toUpperCase();
+
+  const sublineParts = [
+    hasKnownLoc ? `📍 ${locFormatted.toUpperCase()}` : "📍 SECRET LOCATION",
+    leadUpper ? `SET BY ${leadUpper}` : "",
+  ].filter(Boolean);
+
+  const ogStats: OgStat[] = [
+    { value: level > 0 ? String(level) : "--", label: "LEVEL" },
+    { value: String(sends), label: "SENDS" },
+  ];
+
+  const lenMeters = Math.round(Number(skillInfo.length || 0));
+  if (Number.isFinite(lenMeters) && lenMeters > 0) {
+    ogStats.push({ value: `${lenMeters}M`, label: "LENGTH" });
+  }
+  const rawElev = skillInfo.elevation;
+  if (
+    rawElev !== undefined &&
+    rawElev !== null &&
+    String(rawElev).trim() !== "" &&
+    Number.isFinite(Number(rawElev))
+  ) {
+    const elevMeters = Math.round(Number(rawElev));
+    if (elevMeters !== 0) {
+      ogStats.push({
+        value: `${elevMeters > 0 ? "+" : ""}${elevMeters}M`,
+        label: "ELEVATION",
+      });
+    }
+  }
+
+  const levelSuffix = level > 0 ? `LVL ${level}` : "UNRATED";
+  const description = `${hasKnownLoc ? `${locFormatted} · ` : ""}${levelSuffix} (${tier.tierName}) · Sends: ${sends}`;
+
+  return {
+    title: `${pureName} — ${levelSuffix} CHALLENGE — APEX SKILL RUN`,
+    ogTitle: pureName,
+    description,
+    ogHeadline: pureName,
+    ogSubline: sublineParts.join(" · "),
+    ogEyebrow: level > 0 ? `CHALLENGE · ${tier.tierName}` : "CHALLENGE",
+    ogAccentHex: level > 0 ? tier.accentHex : undefined,
+    ogAccentLightHex: level > 0 ? tier.accentLightHex : undefined,
+    ogStats,
+  };
+}
+
+export function buildSetterSocialCard(opts: {
+  setter?: SetterProfile;
+  athleteMeta?: PlayerProfile;
+  fallbackName?: string;
+}): EntitySocialCardPayload {
+  const { setter, athleteMeta, fallbackName = "" } = opts;
+  const displayName = setter?.name || athleteMeta?.name || fallbackName;
+  const flags = getCombinedFlags(setter || athleteMeta).trim();
+  const flagPrefix = flags && flags !== "🏳️" ? `${flags} ` : "";
+  const pureName = `${flagPrefix}${String(displayName).trim().toUpperCase()}`;
+
+  const impact = Math.round(Number(setter?.impact || 0));
+  const sets = Math.round(Number(setter?.sets || 0));
+  const leads = Math.round(Number(setter?.leads || 0));
+  const assists = Math.round(Number(setter?.assists || 0));
+  const coins = Number(
+    athleteMeta?.contributionScore ??
+      setter?.contributionScore ??
+      setter?.contribution ??
+      0,
+  );
+  const certLevel = computeSetterCertLevel(impact, sets);
+
+  const affilRaw =
+    setter?.homeGym && setter.homeGym !== CONFIG.FALLBACKS.UNAFFILIATED
+      ? setter.homeGym
+      : athleteMeta?.homeGym &&
+          athleteMeta.homeGym !== CONFIG.FALLBACKS.UNAFFILIATED
+        ? athleteMeta.homeGym
+        : setter?.location &&
+            setter.location !== CONFIG.FALLBACKS.UNKNOWN_LOCATION
+          ? setter.location
+          : setter?.countryName &&
+              setter.countryName !== CONFIG.FALLBACKS.UNKNOWN_LOCATION
+            ? setter.countryName
+            : "";
+
+  const sublineParts = [
+    certLevel > 0 ? `CERTIFIED LEVEL ${certLevel} SETTER` : "COURSE CREATOR",
+    affilRaw ? affilRaw.trim().toUpperCase() : "",
+  ].filter(Boolean);
+
+  const ogStats: OgStat[] = [
+    { value: String(impact), label: "IMPACT" },
+    { value: String(sets), label: "SETS" },
+    { value: String(leads), label: "LEADS" },
+  ];
+  if (coins > 0) {
+    ogStats.push({ value: coins.toFixed(2), label: "COINS" });
+  } else if (assists > 0) {
+    ogStats.push({ value: String(assists), label: "ASSISTS" });
+  }
+
+  return {
+    title: `${pureName} — CHALLENGE SETTER — APEX SKILL RUN`,
+    ogTitle: pureName,
+    description: `Impact: ${impact} · Sets: ${sets} · Leads: ${leads}${assists > 0 ? ` · Assists: ${assists}` : ""}`,
+    ogHeadline: pureName,
+    ogSubline: sublineParts.join(" · "),
+    ogEyebrow: certLevel > 0 ? `SETTER · LVL ${certLevel}` : "CHALLENGE SETTER",
+    ogStats,
+  };
+}
+
+export function buildTeamSocialCard(opts: {
+  entity: TeamProfile;
+  rank: number;
+  category: "gyms" | "teams";
+  eventType?: "all-time" | "2026";
+}): EntitySocialCardPayload {
+  const { entity, rank, category, eventType = "all-time" } = opts;
+  const isAllTime = eventType === "all-time";
+  const flags = getCombinedFlags(entity).trim();
+  const flagPrefix = flags && flags !== "🏳️" ? `${flags} ` : "";
+  const pureName = `${flagPrefix}${String(entity.name || "").trim().toUpperCase()}`;
+
+  const labelType = category === "gyms" ? "HOME GYM" : "TEAM";
+  const shortType = category === "gyms" ? "GYM" : "TEAM";
+  const ptsStr = Number(entity.pts || 0).toFixed(2);
+  const playersCount = Math.round(
+    Number(entity.playersCount || entity.players?.length || 0),
+  );
+  const sendsCount = Math.round(
+    Number(
+      entity.runsCount ||
+        (entity as unknown as { sends?: number }).sends ||
+        0,
+    ),
+  );
+
+  const locClean =
+    entity.location && entity.location !== CONFIG.FALLBACKS.UNKNOWN_LOCATION
+      ? entity.location.trim().toUpperCase()
+      : "";
+  const sublineParts = [
+    locClean,
+    isAllTime ? `ALL-TIME ${shortType} STANDINGS` : `2026 ${shortType} STANDINGS`,
+  ].filter(Boolean);
+
+  return {
+    title: `${pureName} — ${shortType} — APEX SKILL RUN`,
+    ogTitle: pureName,
+    description: `${labelType} · Rank: #${rank} · Points: ${ptsStr} · Players: ${playersCount} · Sends: ${sendsCount}`,
+    ogHeadline: pureName,
+    ogSubline: sublineParts.join(" · "),
+    ogEyebrow: isAllTime ? labelType : `${labelType} · 2026`,
+    ogStats: [
+      { value: ptsStr, label: "POINTS" },
+      { value: `#${rank}`, label: "RANK" },
+      { value: String(playersCount), label: "PLAYERS" },
+      { value: String(sendsCount), label: "SENDS" },
+    ],
+  };
+}
+
+export function buildRegionSocialCard(opts: {
+  regionUpper: string;
+  flag?: string;
+  challengesCount: number;
+  sendsCount: number;
+}): EntitySocialCardPayload {
+  const flagClean = String(opts.flag || "").trim();
+  const flagPrefix = flagClean && flagClean !== "🏳️" ? `${flagClean} ` : "";
+  const pureName = `${flagPrefix}${String(opts.regionUpper || "").trim().toUpperCase()}`;
+  const challenges = Math.round(opts.challengesCount);
+  const sends = Math.round(opts.sendsCount);
+
+  return {
+    title: `${pureName} — APEX SKILL RUN`,
+    ogTitle: pureName,
+    description: `Challenges: ${challenges} · Sends: ${sends} · Regional Leaderboard on Apex Skill Run.`,
+    ogHeadline: pureName,
+    ogSubline: "REGIONAL CHALLENGE DIRECTORY & LEADERBOARD",
+    ogEyebrow: "REGION",
+    ogStats: [
+      { value: String(challenges), label: "CHALLENGES" },
+      { value: String(sends), label: "SENDS" },
+    ],
+  };
 }
 
 export function escapeHtml(value: string): string {
@@ -50,13 +541,17 @@ export function injectMetaTags(
   opts: SeoInjectionOptions,
 ): string {
   const safeTitle = escapeHtml(opts.title);
+  const socialTitleRaw = opts.ogTitle?.trim() || opts.title;
+  const safeSocialTitle = escapeHtml(socialTitleRaw);
   const safeDesc = escapeHtml(opts.description);
+  const socialDescRaw = opts.ogDescription?.trim() || opts.description;
+  const safeSocialDesc = escapeHtml(socialDescRaw);
   const hasCanonical = Boolean(opts.canonicalUrl && opts.canonicalUrl.trim());
   const safeCanonical = hasCanonical ? escapeHtml(opts.canonicalUrl!.trim()) : "";
   const safeOgImage = escapeHtml(opts.ogImageUrl);
-  const defaultAlt = /apex skill run/i.test(opts.title)
-    ? opts.title
-    : `${opts.title} — Apex Skill Run`;
+  const defaultAlt = /apex skill run/i.test(socialTitleRaw)
+    ? socialTitleRaw
+    : `${socialTitleRaw} — Apex Skill Run`;
   const safeOgImageAlt = escapeHtml(opts.ogImageAlt || defaultAlt);
   const safeOgType = escapeHtml(opts.ogType || "website");
 
@@ -94,12 +589,12 @@ export function injectMetaTags(
   out = replaceOrInjectHeadTag(
     out,
     /<meta\s+property="og:title"[^>]*>/i,
-    `<meta property="og:title" content="${safeTitle}">`,
+    `<meta property="og:title" content="${safeSocialTitle}">`,
   );
   out = replaceOrInjectHeadTag(
     out,
     /<meta\s+property="og:description"[^>]*>/i,
-    `<meta property="og:description" content="${safeDesc}">`,
+    `<meta property="og:description" content="${safeSocialDesc}">`,
   );
   if (hasCanonical) {
     out = replaceOrInjectHeadTag(
@@ -132,12 +627,12 @@ export function injectMetaTags(
   out = replaceOrInjectHeadTag(
     out,
     /<meta\s+(?:name|property)="twitter:title"[^>]*>/i,
-    `<meta name="twitter:title" content="${safeTitle}">`,
+    `<meta name="twitter:title" content="${safeSocialTitle}">`,
   );
   out = replaceOrInjectHeadTag(
     out,
     /<meta\s+(?:name|property)="twitter:description"[^>]*>/i,
-    `<meta name="twitter:description" content="${safeDesc}">`,
+    `<meta name="twitter:description" content="${safeSocialDesc}">`,
   );
   out = replaceOrInjectHeadTag(
     out,

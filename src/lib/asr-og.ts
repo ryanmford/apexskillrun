@@ -91,7 +91,13 @@ export interface OgStat {
   label: string;
 }
 
-export interface RenderOgOptions {
+export interface OgCardVisualOptions {
+  eyebrow?: string | null;
+  accentHex?: string | null;
+  accentLightHex?: string | null;
+}
+
+export interface RenderOgOptions extends OgCardVisualOptions {
   title: string;
   desc: string;
   stats?: OgStat[];
@@ -138,7 +144,33 @@ const emojiCache = new Map<string, string>();
 const emojiInflight = new Map<string, Promise<TwemojiFetchResult>>();
 
 const SAFE_CODEPOINT_REGEX = /^[0-9a-f]+(?:-[0-9a-f]+)*$/i;
-const OG_CARD_TEMPLATE_VERSION = "v2-sg-jbm-blue";
+export const OG_CARD_TEMPLATE_VERSION = "v3-safezone-1xn-blue";
+export const OG_IMAGE_CACHE_BUST = "v3";
+export const OG_SAFE_ZONE_MAX_Y = 474;
+
+export function resolveChallengeOgAccent(level: number): {
+  tierName: string;
+  accentHex: string;
+  accentLightHex: string;
+} {
+  const n = Number(level) || 0;
+  if (n >= 80) {
+    return { tierName: "APEX", accentHex: "#a855f7", accentLightHex: "#c084fc" };
+  }
+  if (n >= 60) {
+    return { tierName: "HARD", accentHex: "#f43f5e", accentLightHex: "#fb7185" };
+  }
+  if (n >= 40) {
+    return { tierName: "SOLID", accentHex: "#f59e0b", accentLightHex: "#fbbf24" };
+  }
+  if (n >= 20) {
+    return { tierName: "CORE", accentHex: "#0ea5e9", accentLightHex: "#38bdf8" };
+  }
+  if (n >= 1) {
+    return { tierName: "ENTRY", accentHex: "#10b981", accentLightHex: "#34d399" };
+  }
+  return { tierName: "UNRATED", accentHex: "#71717a", accentLightHex: "#a1a1aa" };
+}
 
 let cachedInterFontData: Buffer | null = null;
 let cachedDisplayFontData: Buffer | null = null;
@@ -271,18 +303,33 @@ export function getOgCardCacheFilename(
   desc: string,
   stats?: OgStat[],
   backdropKey?: string | null,
+  visualOpts?: OgCardVisualOptions,
 ): string {
-  const hash = crypto
-    .createHash("sha256")
-    .update(
-      JSON.stringify([
+  const hasVisual = Boolean(
+    visualOpts &&
+      (visualOpts.eyebrow || visualOpts.accentHex || visualOpts.accentLightHex),
+  );
+  const payload = hasVisual
+    ? [
         OG_CARD_TEMPLATE_VERSION,
         title,
         desc,
         stats || [],
         backdropKey || "none",
-      ]),
-    )
+        visualOpts?.eyebrow || "",
+        visualOpts?.accentHex || "",
+        visualOpts?.accentLightHex || "",
+      ]
+    : [
+        OG_CARD_TEMPLATE_VERSION,
+        title,
+        desc,
+        stats || [],
+        backdropKey || "none",
+      ];
+  const hash = crypto
+    .createHash("sha256")
+    .update(JSON.stringify(payload))
     .digest("hex")
     .slice(0, 24);
   return `og-${hash}.png`;
@@ -508,16 +555,92 @@ export async function fetchMapboxBackdrop(
   return res.dataUri;
 }
 
+function estimateVisualCharLength(raw: string): number {
+  const str = String(raw || "").trim();
+  if (!str) return 0;
+  // Count regional-indicator flag pairs (4 UTF-16 code units) and pictographic emojis as ~2 visual chars
+  const withoutFlags = str.replace(
+    /(?:[\uD83C][\uDDE6-\uDDFF]){2}/g,
+    "@@",
+  );
+  const withoutEmoji = withoutFlags.replace(
+    /\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*/gu,
+    "@@",
+  );
+  return withoutEmoji.length;
+}
+
+function clampOgText(raw: string, maxVisualChars: number): string {
+  const trimmed = String(raw || "").replace(/\s+/g, " ").trim();
+  if (estimateVisualCharLength(trimmed) <= maxVisualChars) return trimmed;
+  const tokens = Array.from(trimmed);
+  let out = "";
+  let count = 0;
+  for (const ch of tokens) {
+    const step = /\p{Extended_Pictographic}|[\uD83C][\uDDE6-\uDDFF]/u.test(ch)
+      ? 1
+      : 1;
+    if (count + step > maxVisualChars - 1) break;
+    out += ch;
+    count += step;
+  }
+  const wordBoundary = out.lastIndexOf(" ");
+  if (wordBoundary >= Math.floor(out.length * 0.65)) {
+    out = out.slice(0, wordBoundary);
+  }
+  return `${out.replace(/[\s·|—–-]+$/g, "")}…`;
+}
+
 export function buildOgSvgNode(
   title: string,
   desc: string,
   stats?: OgStat[],
   mapImageDataUri?: string | null,
+  visualOpts?: OgCardVisualOptions,
 ): Parameters<typeof satori>[0] {
-  const hasStats = Boolean(stats && stats.length > 0);
-  const statCount = stats ? stats.length : 0;
-  const isSingleStat = statCount === 1;
-  const isGridStats = statCount > 2;
+  const cleanStats = (stats || []).filter(
+    (s) => s && String(s.value || "").trim() && String(s.label || "").trim(),
+  );
+  const hasStats = cleanStats.length > 0;
+  const statCount = cleanStats.length;
+
+  const accentHex = visualOpts?.accentHex || "#3b82f6";
+  const accentLightHex = visualOpts?.accentLightHex || "#60a5fa";
+  const eyebrowText = String(visualOpts?.eyebrow || "").trim();
+
+  const safeTitle = clampOgText(title, 54);
+  const safeDesc = clampOgText(desc, 68);
+  const titleVisLen = estimateVisualCharLength(safeTitle);
+  const descVisLen = estimateVisualCharLength(safeDesc);
+
+  const headlineFontSize = hasStats
+    ? titleVisLen <= 18
+      ? 78
+      : titleVisLen <= 24
+        ? 66
+        : titleVisLen <= 34
+          ? 54
+          : 46
+    : titleVisLen <= 20
+      ? 84
+      : titleVisLen <= 30
+        ? 68
+        : 56;
+
+  const maxStatValLen = cleanStats.reduce(
+    (max, s) => Math.max(max, String(s.value || "").length),
+    0,
+  );
+  const statValueFontSize =
+    statCount <= 2
+      ? maxStatValLen >= 8
+        ? 52
+        : 62
+      : maxStatValLen >= 8
+        ? 42
+        : maxStatValLen >= 7
+          ? 46
+          : 54;
 
   return {
     type: "div",
@@ -530,7 +653,6 @@ export function buildOgSvgNode(
         backgroundColor: "#09090b",
         color: "#ffffff",
         fontFamily: "Inter",
-        padding: "60px 80px",
         position: "relative",
         overflow: "hidden",
       },
@@ -550,7 +672,7 @@ export function buildOgSvgNode(
                     width: 1200,
                     height: 630,
                     objectFit: "cover",
-                    opacity: 0.55,
+                    opacity: 0.62,
                   },
                 },
               },
@@ -564,7 +686,7 @@ export function buildOgSvgNode(
                     width: 1200,
                     height: 630,
                     backgroundImage:
-                      "linear-gradient(to right, rgba(9, 9, 11, 0.84) 0%, rgba(9, 9, 11, 0.46) 45%, rgba(9, 9, 11, 0.2) 100%)",
+                      "linear-gradient(to right, rgba(9, 9, 11, 0.88) 0%, rgba(9, 9, 11, 0.52) 55%, rgba(9, 9, 11, 0.30) 100%)",
                   },
                 },
               },
@@ -573,18 +695,74 @@ export function buildOgSvgNode(
                 props: {
                   style: {
                     position: "absolute",
-                    right: 22,
+                    top: 0,
+                    left: 0,
+                    width: 1200,
+                    height: 630,
+                    backgroundImage:
+                      "linear-gradient(to bottom, rgba(9, 9, 11, 0.72) 0%, rgba(9, 9, 11, 0.30) 48%, rgba(9, 9, 11, 0.86) 100%)",
+                  },
+                },
+              },
+              {
+                type: "div",
+                props: {
+                  style: {
+                    position: "absolute",
+                    right: 26,
                     bottom: 14,
-                    fontSize: 15,
+                    fontSize: 14,
                     fontWeight: 700,
-                    color: "rgba(255, 255, 255, 0.45)",
+                    color: "rgba(255, 255, 255, 0.42)",
                     letterSpacing: "0.01em",
                   },
                   children: "© Mapbox © OpenStreetMap",
                 },
               },
             ]
-          : []),
+          : [
+              {
+                type: "div",
+                props: {
+                  style: {
+                    position: "absolute",
+                    top: 0,
+                    left: 0,
+                    width: 1200,
+                    height: 630,
+                    backgroundImage:
+                      "radial-gradient(circle at 86% 20%, rgba(59, 130, 246, 0.24) 0%, rgba(9, 9, 11, 0) 58%)",
+                  },
+                },
+              },
+              {
+                type: "div",
+                props: {
+                  style: {
+                    position: "absolute",
+                    top: 0,
+                    left: 0,
+                    width: 1200,
+                    height: 630,
+                    backgroundImage:
+                      "radial-gradient(circle at 12% 84%, rgba(59, 130, 246, 0.12) 0%, rgba(9, 9, 11, 0) 52%)",
+                  },
+                },
+              },
+            ]),
+        {
+          type: "div",
+          props: {
+            style: {
+              position: "absolute",
+              top: 0,
+              left: 0,
+              width: 1200,
+              height: 4,
+              backgroundColor: accentHex,
+            },
+          },
+        },
         {
           type: "div",
           props: {
@@ -593,8 +771,9 @@ export function buildOgSvgNode(
               display: "flex",
               flexDirection: "column",
               justifyContent: "space-between",
-              height: "100%",
               width: "100%",
+              height: `${OG_SAFE_ZONE_MAX_Y}px`,
+              padding: "46px 72px 0px 72px",
             },
             children: [
               {
@@ -602,46 +781,9 @@ export function buildOgSvgNode(
                 props: {
                   style: {
                     display: "flex",
-                    alignItems: "center",
-                    gap: "14px",
-                  },
-                  children: [
-                    {
-                      type: "div",
-                      props: {
-                        style: {
-                          width: 16,
-                          height: 16,
-                          borderRadius: 9999,
-                          backgroundColor: "#3b82f6",
-                        },
-                      },
-                    },
-                    {
-                      type: "div",
-                      props: {
-                        style: {
-                          fontFamily: "Space Grotesk",
-                          fontSize: 34,
-                          fontWeight: 700,
-                          color: "#ffffff",
-                          letterSpacing: "0.06em",
-                          textTransform: "uppercase",
-                        },
-                        children: "APEX SKILL RUN",
-                      },
-                    },
-                  ],
-                },
-              },
-              {
-                type: "div",
-                props: {
-                  style: {
-                    display: "flex",
                     flexDirection: "row",
+                    alignItems: "center",
                     justifyContent: "space-between",
-                    alignItems: "flex-end",
                     width: "100%",
                   },
                   children: [
@@ -650,123 +792,181 @@ export function buildOgSvgNode(
                       props: {
                         style: {
                           display: "flex",
-                          flexDirection: "column",
-                          maxWidth: hasStats
-                            ? isSingleStat
-                              ? "830px"
-                              : "660px"
-                            : "1040px",
+                          alignItems: "center",
+                          gap: "12px",
                         },
                         children: [
                           {
                             type: "div",
                             props: {
                               style: {
-                                fontFamily: "Space Grotesk",
-                                fontSize: hasStats
-                                  ? title.length > 26
-                                    ? 56
-                                    : title.length > 20
-                                      ? 64
-                                      : 72
-                                  : 92,
-                                fontWeight: 700,
-                                marginBottom: "22px",
-                                lineHeight: 1.08,
-                                color: "#ffffff",
-                                letterSpacing: "-0.04em",
-                                textTransform: "uppercase",
+                                width: 14,
+                                height: 14,
+                                borderRadius: 9999,
+                                backgroundColor: accentHex,
                               },
-                              children: title,
                             },
                           },
                           {
                             type: "div",
                             props: {
                               style: {
-                                fontSize: hasStats ? 32 : 38,
-                                color: "#e4e4e7",
-                                lineHeight: 1.25,
-                                letterSpacing: "-0.02em",
+                                fontFamily: "Space Grotesk",
+                                fontSize: 28,
                                 fontWeight: 700,
+                                color: "#ffffff",
+                                letterSpacing: "0.08em",
+                                textTransform: "uppercase",
                               },
-                              children: desc,
+                              children: "APEX SKILL RUN",
                             },
                           },
                         ],
                       },
                     },
-                    hasStats && stats
-                      ? {
+                    ...(eyebrowText
+                      ? [
+                          {
+                            type: "div",
+                            props: {
+                              style: {
+                                display: "flex",
+                                alignItems: "center",
+                                padding: "7px 16px",
+                                borderRadius: 10,
+                                backgroundColor: "rgba(9, 9, 11, 0.76)",
+                                border: "1px solid rgba(255, 255, 255, 0.14)",
+                                fontFamily: "Space Grotesk",
+                                fontSize: 17,
+                                fontWeight: 700,
+                                color: accentLightHex,
+                                letterSpacing: "0.08em",
+                                textTransform: "uppercase",
+                              },
+                              children: eyebrowText,
+                            },
+                          },
+                        ]
+                      : []),
+                  ],
+                },
+              },
+              {
+                type: "div",
+                props: {
+                  style: {
+                    display: "flex",
+                    flexDirection: "column",
+                    justifyContent: "center",
+                    flex: 1,
+                    width: "100%",
+                    paddingTop: "10px",
+                    paddingBottom: "10px",
+                  },
+                  children: [
+                    {
+                      type: "div",
+                      props: {
+                        style: {
+                          fontFamily: "Space Grotesk",
+                          fontSize: headlineFontSize,
+                          fontWeight: 700,
+                          lineHeight: 1.06,
+                          color: "#ffffff",
+                          letterSpacing: "-0.035em",
+                          textTransform: "uppercase",
+                        },
+                        children: safeTitle,
+                      },
+                    },
+                    ...(safeDesc
+                      ? [
+                          {
+                            type: "div",
+                            props: {
+                              style: {
+                                marginTop: "14px",
+                                fontSize: hasStats
+                                  ? descVisLen > 52
+                                    ? 23
+                                    : 26
+                                  : 32,
+                                color: "#d4d4d8",
+                                lineHeight: 1.25,
+                                letterSpacing: "0.01em",
+                                fontWeight: 700,
+                                textTransform: "uppercase",
+                              },
+                              children: safeDesc,
+                            },
+                          },
+                        ]
+                      : []),
+                  ],
+                },
+              },
+              ...(hasStats
+                ? [
+                    {
+                      type: "div",
+                      props: {
+                        style: {
+                          display: "flex",
+                          flexDirection: "row",
+                          alignItems: "stretch",
+                          gap: "18px",
+                          width: "100%",
+                        },
+                        children: cleanStats.map((stat) => ({
                           type: "div",
                           props: {
                             style: {
                               display: "flex",
-                              flexDirection: isGridStats ? "row" : "column",
-                              flexWrap: isGridStats ? "wrap" : "nowrap",
-                              alignItems: "flex-end",
-                              justifyContent: "flex-end",
-                              gap: isGridStats ? "0px" : "34px",
-                              width: isGridStats ? "400px" : "auto",
+                              flexDirection: "column",
+                              justifyContent: "center",
+                              flex: 1,
+                              padding: "16px 22px",
+                              borderRadius: 16,
+                              backgroundColor: "rgba(9, 9, 11, 0.78)",
+                              border: "1px solid rgba(255, 255, 255, 0.12)",
                             },
-                            children: stats.map((stat, i) => ({
-                              type: "div",
-                              props: {
-                                style: {
-                                  display: "flex",
-                                  flexDirection: "column",
-                                  alignItems: isGridStats ? "flex-start" : "flex-end",
-                                  textAlign: isGridStats ? "left" : "right",
-                                  width: isGridStats ? "50%" : "auto",
-                                  marginBottom: isGridStats && i < 2 ? "28px" : "0px",
+                            children: [
+                              {
+                                type: "div",
+                                props: {
+                                  style: {
+                                    fontFamily: "JetBrains Mono",
+                                    fontSize: statValueFontSize,
+                                    fontWeight: 700,
+                                    color: "#ffffff",
+                                    lineHeight: 1.0,
+                                    letterSpacing: "-0.04em",
+                                  },
+                                  children: stat.value,
                                 },
-                                children: [
-                                  {
-                                    type: "div",
-                                    props: {
-                                      style: {
-                                        fontFamily: "JetBrains Mono",
-                                        fontSize: isGridStats
-                                          ? 58
-                                          : isSingleStat
-                                            ? 116
-                                            : 90,
-                                        fontWeight: 700,
-                                        color: "#ffffff",
-                                        lineHeight: 0.95,
-                                        letterSpacing: "-0.05em",
-                                      },
-                                      children: stat.value,
-                                    },
-                                  },
-                                  {
-                                    type: "div",
-                                    props: {
-                                      style: {
-                                        fontFamily: "Space Grotesk",
-                                        fontSize: isGridStats
-                                          ? 20
-                                          : isSingleStat
-                                            ? 26
-                                            : 24,
-                                        fontWeight: 700,
-                                        color: "#60a5fa",
-                                        textTransform: "uppercase",
-                                        letterSpacing: "0.06em",
-                                        marginTop: isGridStats ? "8px" : "12px",
-                                      },
-                                      children: stat.label,
-                                    },
-                                  },
-                                ],
                               },
-                            })),
+                              {
+                                type: "div",
+                                props: {
+                                  style: {
+                                    fontFamily: "Space Grotesk",
+                                    fontSize: 17,
+                                    fontWeight: 700,
+                                    color: accentLightHex,
+                                    textTransform: "uppercase",
+                                    letterSpacing: "0.08em",
+                                    marginTop: "8px",
+                                  },
+                                  children: stat.label,
+                                },
+                              },
+                            ],
                           },
-                        }
-                      : null,
-                  ].filter(Boolean),
-                },
-              },
+                        })),
+                      },
+                    },
+                  ]
+                : []),
             ],
           },
         },
@@ -874,11 +1074,17 @@ export async function renderOgPngBufferWithMeta(
       : backdropMeta.dataUri
         ? `inline:${backdropMeta.dataUri.length}`
         : "none";
+  const visualOpts: OgCardVisualOptions = {
+    eyebrow: opts.eyebrow,
+    accentHex: opts.accentHex,
+    accentLightHex: opts.accentLightHex,
+  };
   const cardCacheFilename = getOgCardCacheFilename(
     opts.title,
     opts.desc,
     opts.stats,
     backdropKey,
+    visualOpts,
   );
   const flagMeta: FlagFetchMeta = { diskHits: 0, memoryHits: 0, fetched: 0 };
 
@@ -911,7 +1117,13 @@ export async function renderOgPngBufferWithMeta(
     ]);
 
   const svg = await satoriFn(
-    buildOgSvgNode(opts.title, opts.desc, opts.stats, backdropMeta.dataUri),
+    buildOgSvgNode(
+      opts.title,
+      opts.desc,
+      opts.stats,
+      backdropMeta.dataUri,
+      visualOpts,
+    ),
     {
       width: 1200,
       height: 630,
