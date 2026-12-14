@@ -1,5 +1,5 @@
 export const CONFIG = {
-  SNAPSHOT_KEY: "asr_data_vault_v1_integrated_v67_skill_run",
+  SNAPSHOT_KEY: "asr_data_vault_v1_integrated_v68_skill_run",
   PREFS_KEY: "asr_user_prefs_v1",
   REFRESH_INTERVAL: 300000, // 5 mins
   SKOOL_LINK:
@@ -1125,7 +1125,7 @@ export const computePlayerRatingFromScores = (scores: number[]): number => {
     .sort((a, b) => b - a)
     .slice(0, RATING_SCORECARD_SLOTS);
   return top10.length > 0
-    ? top10.reduce((sum, v) => sum + v, 0) / RATING_SCORECARD_SLOTS
+    ? top10.reduce((sum, v) => sum + v, 0) / top10.length
     : 0;
 };
 
@@ -2222,7 +2222,7 @@ export const computeRatingUpgradeMetrics = (
   const top10 = sorted.slice(0, RATING_SCORECARD_SLOTS);
   const currentRating =
     top10.length > 0
-      ? top10.reduce((sum, v) => sum + v, 0) / RATING_SCORECARD_SLOTS
+      ? top10.reduce((sum, v) => sum + v, 0) / top10.length
       : 0;
   const slotsRemaining = Math.max(0, RATING_SCORECARD_SLOTS - top10.length);
   const lowestTop10Score =
@@ -2230,9 +2230,11 @@ export const computeRatingUpgradeMetrics = (
       ? top10[RATING_SCORECARD_SLOTS - 1]
       : 0;
   const minLvlToRaiseRating =
-    top10.length < RATING_SCORECARD_SLOTS
+    top10.length === 0
       ? 1
-      : Math.min(100, Math.floor(lowestTop10Score) + 1);
+      : top10.length < RATING_SCORECARD_SLOTS
+        ? Math.min(100, Math.floor(currentRating) + 1)
+        : Math.min(100, Math.floor(lowestTop10Score) + 1);
 
   const simulateNewSendDelta = (challengeLvl: number): number => {
     const lvl = Number(challengeLvl);
@@ -2241,7 +2243,7 @@ export const computeRatingUpgradeMetrics = (
       .sort((a, b) => b - a)
       .slice(0, RATING_SCORECARD_SLOTS);
     const nextRating =
-      nextTop10.reduce((sum, v) => sum + v, 0) / RATING_SCORECARD_SLOTS;
+      nextTop10.reduce((sum, v) => sum + v, 0) / nextTop10.length;
     return Number((nextRating - currentRating).toFixed(4));
   };
 

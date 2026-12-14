@@ -11,7 +11,7 @@ import type {
 } from "../types.ts";
 import {
   QUALIFICATION_CHALLENGES_REQUIRED,
-  RATING_SCORECARD_SLOTS,
+  computePlayerRatingFromScores,
   normalizeName,
   fixCountryEntity,
   cleanNumeric,
@@ -937,10 +937,9 @@ export const processLiveFeedData = (
     .map((pKey) => {
       const meta = athleteMetadata[pKey];
       const perfs = result.season26Performances[pKey] || [];
-      const top10Perfs = [...perfs]
-        .sort((a, b) => (b.skillPoints || 0) - (a.skillPoints || 0))
-        .slice(0, RATING_SCORECARD_SLOTS);
-      const top10TotalPts = top10Perfs.reduce((sum: number, p: { skillPoints?: number }) => sum + (p.skillPoints || 0), 0);
+      const rating = computePlayerRatingFromScores(
+        perfs.map((p: { skillPoints?: number }) => p.skillPoints || 0),
+      );
       const totalskillPoints = perfs.reduce((sum: number, p: { skillPoints?: number }) => sum + (p.skillPoints || 0), 0);
       const latestRunDate = perfs.reduce((latest: Date, p: { date?: string | null }) => {
         if (!p.date) return latest;
@@ -951,7 +950,7 @@ export const processLiveFeedData = (
       return {
         ...meta,
         id: `season26-${pKey}`,
-        rating: top10Perfs.length > 0 ? top10TotalPts / RATING_SCORECARD_SLOTS : 0,
+        rating,
         athletes: perfs.length,
         challenges: perfs.length,
         sends: Math.max(season26AthleteTotalSubmissions[pKey] || 0, perfs.length),
@@ -984,10 +983,9 @@ export const processLiveFeedData = (
     .map((pKey) => {
       const meta = athleteMetadata[pKey];
       const perfs = result.openPerformances[pKey] || [];
-      const top10Perfs = [...perfs]
-        .sort((a, b) => (b.skillPoints || 0) - (a.skillPoints || 0))
-        .slice(0, RATING_SCORECARD_SLOTS);
-      const top10TotalPts = top10Perfs.reduce((sum: number, p: { skillPoints?: number }) => sum + (p.skillPoints || 0), 0);
+      const rating = computePlayerRatingFromScores(
+        perfs.map((p: { skillPoints?: number }) => p.skillPoints || 0),
+      );
       const totalskillPoints = perfs.reduce((sum: number, p: { skillPoints?: number }) => sum + (p.skillPoints || 0), 0);
       const latestRunDate = perfs.reduce((latest: Date, p: { date?: string | null }) => {
         if (!p.date) return latest;
@@ -998,7 +996,7 @@ export const processLiveFeedData = (
       return {
         ...meta,
         id: `open-${pKey}`,
-        rating: top10Perfs.length > 0 ? top10TotalPts / RATING_SCORECARD_SLOTS : 0,
+        rating,
         athletes: perfs.length,
         challenges: perfs.length,
         sends: Math.max(openAthleteTotalSubmissions[pKey] || 0, perfs.length),
@@ -1031,10 +1029,9 @@ export const processLiveFeedData = (
     .map((pKey) => {
       const meta = athleteMetadata[pKey];
       const perfs = result.allTimePerformances[pKey] || [];
-      const top10Perfs = [...perfs]
-        .sort((a, b) => (b.skillPoints || 0) - (a.skillPoints || 0))
-        .slice(0, RATING_SCORECARD_SLOTS);
-      const top10TotalPts = top10Perfs.reduce((sum: number, p: { skillPoints?: number }) => sum + (p.skillPoints || 0), 0);
+      const rating = computePlayerRatingFromScores(
+        perfs.map((p: { skillPoints?: number }) => p.skillPoints || 0),
+      );
       const totalskillPoints = perfs.reduce((sum: number, p: { skillPoints?: number }) => sum + (p.skillPoints || 0), 0);
       const latestRunDate = perfs.reduce((latest: Date, p: { date?: string | null }) => {
         if (!p.date) return latest;
@@ -1045,7 +1042,7 @@ export const processLiveFeedData = (
       return {
         ...meta,
         id: `at-${pKey}`,
-        rating: top10Perfs.length > 0 ? top10TotalPts / RATING_SCORECARD_SLOTS : 0,
+        rating,
         athletes: perfs.length,
         challenges: perfs.length,
         sends: Math.max(allTimeAthleteTotalSubmissions[pKey] || 0, perfs.length),

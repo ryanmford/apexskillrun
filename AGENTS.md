@@ -43,9 +43,9 @@ All ranking and stat math lives in `src/lib/asr-data.ts`, `src/lib/asr-data-comp
   * `0 / Unset`: **UNRATED** (Zinc `#a1a1aa`)
 * **Qualification Gate (`isQualifiedAthlete`):** A player must send **10+ unique Challenges** (`challenges >= 10`) in a division to earn a numerical rank. Players with `< 10` unique challenges receive `"UR"` (Unranked) and appear below the `"SEND 10+ CHALLENGES TO GET RANKED"` divider.
 * **Player Points (`pts`):** Sum of `skillPoints` (`1–100`) across all unique Challenges sent by the player in that division.
-* **Player Rating (`rating` — Pure 10-Slot Scorecard):** Sum of `skillPoints` across the player's **Top 10 highest-rated unique Challenges** sent in that division divided by `10` (`top10TotalPts / 10`; unfilled scorecard slots count as `0`, guaranteeing strict monotonicity so sending a new challenge never lowers a player's rating).
+* **Player Rating (`rating` — Top-10 Mean):** Average `skillPoints` across the player's **Top 10 highest-rated unique Challenges** sent in that division (`top10TotalPts / top10Count`, where `top10Count = Math.min(uniqueRatedChallenges, 10)`). Ranked players (`10+` unique challenges) divide by `10` (so sending an easier 11th+ challenge never lowers their rating), while unranked (`"UR"`, `< 10` unique challenges) players receive their true mean across sent rated challenges without artificial zero-slot dilution and remain gated below the `"SEND 10+ CHALLENGES TO GET RANKED"` divider.
 * **Player Leaderboard Tiebreaker Hierarchy (`sortAthletesWithTiebreakers`):**
-  1. Higher `rating` (Top-10 scorecard average, `1e-6` epsilon)
+  1. Higher `rating` (Top-10 mean, `1e-6` epsilon)
   2. Higher total `pts`
   3. Higher total `sends`
   4. Earlier `latestRunDate` (chronological priority)

@@ -3,6 +3,7 @@ import { Pin, Plus, Search, X } from "lucide-react";
 import { useAppStore } from "../../../store/useAppStore";
 import { useDataStore } from "../../../store/useDataStore";
 import {
+  QUALIFICATION_CHALLENGES_REQUIRED,
   cn,
   getCombinedFlags,
   normalizeForSearch,
@@ -94,7 +95,14 @@ export const HomePinPromptCard = React.memo(
       }
     };
 
-    const topPlayer = allPlayers[0] || null;
+    const topPlayer =
+      allPlayers.find(
+        (p) =>
+          p.currentRank !== "UR" &&
+          Number(p.challenges ?? p.sends ?? 0) >= QUALIFICATION_CHALLENGES_REQUIRED,
+      ) ||
+      allPlayers[0] ||
+      null;
     const totalPlayersCount = Number(
       kpiStats?.players || kpiStats?.totalAthletes || allPlayers.length || 0,
     );
@@ -294,7 +302,7 @@ export const HomePinPromptCard = React.memo(
                 isDark ? "text-zinc-300" : "text-zinc-600",
               )}
             >
-              Unlock Map Upgrade Radar, Top-10 Rating targets, and live 3-challenge rank progress.
+              Unlock Map Upgrade Radar, Top-10 Rating targets, and live 10-challenge rank progress.
             </p>
           </div>
 

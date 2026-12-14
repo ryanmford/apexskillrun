@@ -55,7 +55,7 @@ export function simulateMultiSendRating(
   const currentTop10 = cleanExisting.slice(0, RATING_SCORECARD_SLOTS);
   const currentRating =
     currentTop10.length > 0
-      ? currentTop10.reduce((sum, v) => sum + v, 0) / RATING_SCORECARD_SLOTS
+      ? currentTop10.reduce((sum, v) => sum + v, 0) / currentTop10.length
       : 0;
 
   const cleanAdded = addedLvls
@@ -66,7 +66,7 @@ export function simulateMultiSendRating(
   const projectedTop10 = combined.slice(0, RATING_SCORECARD_SLOTS);
   const projectedRating =
     projectedTop10.length > 0
-      ? projectedTop10.reduce((sum, v) => sum + v, 0) / RATING_SCORECARD_SLOTS
+      ? projectedTop10.reduce((sum, v) => sum + v, 0) / projectedTop10.length
       : 0;
 
   // Identify scores from currentTop10 that were pushed outside the new Top 10
@@ -590,14 +590,18 @@ export const ASRRatingSimulator = React.memo(
                       <div
                         className={cn(
                           "text-[10px] font-mono font-bold",
-                          simulation.ratingDelta > 0
+                          simulation.ratingDelta > 0.004
                             ? "text-emerald-500"
-                            : "opacity-50",
+                            : simulation.ratingDelta < -0.004
+                              ? "text-amber-500"
+                              : "opacity-50",
                         )}
                       >
-                        {simulation.ratingDelta > 0
+                        {simulation.ratingDelta > 0.004
                           ? `+${simulation.ratingDelta.toFixed(2)}`
-                          : "0.00"}
+                          : simulation.ratingDelta < -0.004
+                            ? simulation.ratingDelta.toFixed(2)
+                            : "0.00"}
                       </div>
                     </div>
 

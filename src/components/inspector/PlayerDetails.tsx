@@ -782,7 +782,7 @@ export const PlayerDetails = React.memo(
             {
               label: "RATING",
               value: stats.rating.toFixed(2),
-              hint: "10-slot scorecard average (sum of Top 10 unique challenge levels ÷ 10).",
+              hint: "Average level of Top 10 unique challenges sent (or all unique rated challenges if under 10).",
             },
             {
               label: "POINTS",

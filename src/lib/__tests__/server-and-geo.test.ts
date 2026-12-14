@@ -91,22 +91,30 @@ describe("OgImageCache LRU & Byte-Cap Eviction", () => {
 });
 
 describe("Top-10 Rating & Rank Simulator Math", () => {
-  it("simulates multi-send Pure 10-Slot rating upgrades, 10-challenge qualification gate, and displaced scores", () => {
-    // 2 sends -> unranked; adding 1 send strictly raises 10-slot rating (+7.0) without diluting, still < 10 challenges
+  it("simulates multi-send Top-10 mean rating upgrades, 10-challenge qualification gate, and displaced scores", () => {
+    // 2 sends [50, 60] -> unranked mean 55.0; adding LVL 70 raises mean to 60.0 (+5.0), still < 10 challenges
     const preTenSim = simulateMultiSendRating([50, 60], [70]);
     expect(preTenSim.isQualifiedNow).toBe(false);
     expect(preTenSim.isQualifiedAfter).toBe(false);
-    expect(preTenSim.currentRating).toBeCloseTo(11.0, 4);
-    expect(preTenSim.projectedRating).toBeCloseTo(18.0, 4);
-    expect(preTenSim.ratingDelta).toBeCloseTo(7.0, 4);
+    expect(preTenSim.currentRating).toBeCloseTo(55.0, 4);
+    expect(preTenSim.projectedRating).toBeCloseTo(60.0, 4);
+    expect(preTenSim.ratingDelta).toBeCloseTo(5.0, 4);
 
-    // 9 sends -> unranked; adding 10th send (even an easier LVL 45) strictly raises rating (+4.5) AND qualifies!
+    // 9 sends [90..50] -> unranked mean 70.0; adding 10th send (LVL 95) raises mean to 72.5 (+2.5) AND qualifies!
+    const qualifyUpSim = simulateMultiSendRating([90, 85, 80, 75, 70, 65, 60, 55, 50], [95]);
+    expect(qualifyUpSim.isQualifiedNow).toBe(false);
+    expect(qualifyUpSim.isQualifiedAfter).toBe(true);
+    expect(qualifyUpSim.currentRating).toBeCloseTo(70.0, 4);
+    expect(qualifyUpSim.projectedRating).toBeCloseTo(72.5, 4);
+    expect(qualifyUpSim.ratingDelta).toBeCloseTo(2.5, 4);
+
+    // Adding a lower 10th send (LVL 45) qualifies (10 challenges) with true 10-send mean 67.5 (-2.5)
     const qualifySim = simulateMultiSendRating([90, 85, 80, 75, 70, 65, 60, 55, 50], [45]);
     expect(qualifySim.isQualifiedNow).toBe(false);
     expect(qualifySim.isQualifiedAfter).toBe(true);
-    expect(qualifySim.currentRating).toBeCloseTo(63.0, 4);
+    expect(qualifySim.currentRating).toBeCloseTo(70.0, 4);
     expect(qualifySim.projectedRating).toBeCloseTo(67.5, 4);
-    expect(qualifySim.ratingDelta).toBeCloseTo(4.5, 4);
+    expect(qualifySim.ratingDelta).toBeCloseTo(-2.5, 4);
 
     // Full Top-10: [80, 75, 70, 65, 60, 55, 50, 45, 40, 35] -> avg = 57.5
     const fullTop10 = [80, 75, 70, 65, 60, 55, 50, 45, 40, 35];

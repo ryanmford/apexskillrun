@@ -59,20 +59,28 @@ import {
   resolveProtectedFirstSender,
 } from "../asr-story-card";
 
-describe("ASR Scoring, Pure 10-Slot Scorecard, 10+ Qualification & Repeater Consensus Math", () => {
-  it("computes Pure 10-Slot Scorecard rating and guarantees strict monotonicity when player has < 10 challenges", () => {
+describe("ASR Scoring, Top-10 Mean Rating, 10+ Qualification & Repeater Consensus Math", () => {
+  it("computes normal mean rating when player has < 10 challenges without artificial 0-slot dilution", () => {
     expect(RATING_SCORECARD_SLOTS).toBe(10);
-    expect(computePlayerRatingFromScores([60, 50, 40])).toBeCloseTo(15.0, 4);
+    expect(computePlayerRatingFromScores([])).toBe(0);
+    expect(computePlayerRatingFromScores([60, 50, 40])).toBeCloseTo(50.0, 4);
+    // Unrated (LVL 0) challenges do not dilute mean rating
+    expect(computePlayerRatingFromScores([60, 50, 40, 0])).toBeCloseTo(50.0, 4);
+
+    const emptyMetrics = computeRatingUpgradeMetrics([]);
+    expect(emptyMetrics.currentRating).toBe(0);
+    expect(emptyMetrics.minLvlToRaiseRating).toBe(1);
+    expect(emptyMetrics.simulateNewSendDelta(70)).toBeCloseTo(70.0, 4);
 
     const metrics = computeRatingUpgradeMetrics([60, 50, 40]);
-    expect(metrics.currentRating).toBeCloseTo(15.0, 4);
+    expect(metrics.currentRating).toBeCloseTo(50.0, 4);
     expect(metrics.slotsRemainingInTop10).toBe(7);
     expect(metrics.lowestTop10Score).toBe(0);
-    // Any challenge LVL 1-100 fills an empty 0-pt slot and strictly increases Rating
-    expect(metrics.minLvlToRaiseRating).toBe(1);
-    expect(metrics.simulateNewSendDelta(70)).toBeCloseTo(7.0, 4); // (60+50+40+70)/10 = 22.0 => +7.0
-    expect(metrics.simulateNewSendDelta(20)).toBeCloseTo(2.0, 4); // Sending an easier challenge NEVER lowers rating!
-    expect(metrics.simulateNewSendDelta(1)).toBeCloseTo(0.1, 4);
+    // Must beat current 50.00 average -> LVL 51+ raises rating
+    expect(metrics.minLvlToRaiseRating).toBe(51);
+    expect(metrics.simulateNewSendDelta(70)).toBeCloseTo(5.0, 4); // (60+50+40+70)/4 = 55.0 => +5.0
+    expect(metrics.simulateNewSendDelta(50)).toBeCloseTo(0.0, 4);
+    expect(metrics.simulateNewSendDelta(30)).toBeCloseTo(-5.0, 4); // (150+30)/4 = 45.0 => -5.0
   });
 
   it("computes Top-10 replacement threshold when player has >= 10 challenges", () => {
@@ -273,9 +281,13 @@ describe("ASR End-to-End Pipeline (computeAllState)", () => {
     // Alice has 10 challenges (80..35) -> Rating 57.50 -> Rank 2
     expect(alice!.currentRank).toBe(2);
     expect(alice!.rating).toBeCloseTo(57.5, 2);
-    // Carl has only 2 challenges (< 10) -> Pure 10-Slot Rating = (90 + 80) / 10 = 17.00, Rank "UR"
+    // Carl has only 2 challenges (< 10) -> Normal Mean Rating = (90 + 80) / 2 = 85.00, Rank "UR" below divider
     expect(carl!.currentRank).toBe("UR");
-    expect(carl!.rating).toBeCloseTo(17.0, 2);
+    expect(carl!.rating).toBeCloseTo(85.0, 2);
+    const dividerIdx = state.playerList_M_AT.findIndex((p) => "isDivider" in p && p.isDivider);
+    const carlIdx = state.playerList_M_AT.findIndex((p) => !("isDivider" in p) && p.name === "Carl Rookie");
+    expect(dividerIdx).toBe(2); // Right after #1 Bob and #2 Alice
+    expect(carlIdx).toBeGreaterThan(dividerIdx);
 
     // First-send attribution + legacy undated protection:
     // Alice opened LINE 01..LINE 10 SOLO (10 firstSends).

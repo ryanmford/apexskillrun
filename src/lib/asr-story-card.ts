@@ -535,7 +535,11 @@ export async function renderPlayerStoryCardBlob(
   ctx.font = '600 18px "JetBrains Mono", ui-monospace, monospace';
   ctx.fillStyle = ratingPalette.accent;
   ctx.fillText(
-    isSetter ? "VERIFIED COMMUNITY SENDS" : "MEAN OF TOP 10 CHALLENGES",
+    isSetter
+      ? "VERIFIED COMMUNITY SENDS"
+      : payload.challenges > 0 && payload.challenges < 10
+        ? `MEAN OF ${payload.challenges} ${payload.challenges === 1 ? "CHALLENGE" : "CHALLENGES"}`
+        : "MEAN OF TOP 10 CHALLENGES",
     padX + 36,
     heroY + 216,
   );
