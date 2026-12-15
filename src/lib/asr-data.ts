@@ -1,7 +1,6 @@
 import type {
   PlayerProfile,
   SkillData,
-  SetterProfile,
   TeamProfile,
   PerfRecord,
   RawBestEntry,
@@ -10,7 +9,6 @@ import type {
   SkillRecordMap,
 } from "../types.ts";
 import {
-  QUALIFICATION_CHALLENGES_REQUIRED,
   computePlayerRatingFromScores,
   normalizeName,
   fixCountryEntity,
@@ -20,50 +18,31 @@ import {
   CONFIG,
   getNormalizedNameList,
   parseSkillDifficulty,
-  normalizeCountryKey,
   normalizeForSearch,
   resolveCountryEntities,
   sanitizeFeltLvl,
-  parseCalendarDate,
   normalizeCalendarDateString,
 } from "./asr-utils.ts";
 
-export const parseSafeDate = (dStr: string | null | undefined): Date | null =>
-  parseCalendarDate(dStr);
+import {
+  calculateWofStats,
+  compareChronologicalSends,
+  isHtmlErrorPayload,
+  parseSafeDate,
+  validateMinimumFeedIntegrity,
+  validateSheetCsvPayload,
+  type FeedIntegrityResult,
+  type SheetCsvValidationResult,
+} from "./asr-client-stats.ts";
 
-/**
- * Chronological comparator for Challenge sends.
- * `LIVE FEED` inserts new submissions at the top below the header row, so for
- * sends sharing the same calendar date (`aMs === bMs`), a larger `feedOrder`
- * (further down the sheet) occurred chronologically earlier in the session.
- */
-export const compareChronologicalSends = (
-  a: {
-    date?: string | null;
-    feedOrder?: number;
-    name?: string;
-    pKey?: string;
-    isInterim?: boolean;
-  },
-  b: {
-    date?: string | null;
-    feedOrder?: number;
-    name?: string;
-    pKey?: string;
-    isInterim?: boolean;
-  },
-): number => {
-  if (a.isInterim && !b.isInterim) return -1;
-  if (!a.isInterim && b.isInterim) return 1;
-  const aMs = a.date ? (parseSafeDate(a.date)?.getTime() ?? Infinity) : Infinity;
-  const bMs = b.date ? (parseSafeDate(b.date)?.getTime() ?? Infinity) : Infinity;
-  if (aMs !== bMs) return aMs - bMs;
-  const aOrder = typeof a.feedOrder === "number" ? a.feedOrder : -1;
-  const bOrder = typeof b.feedOrder === "number" ? b.feedOrder : -1;
-  if (aOrder !== bOrder) return bOrder - aOrder;
-  const aLabel = String(a.name || a.pKey || "").toUpperCase();
-  const bLabel = String(b.name || b.pKey || "").toUpperCase();
-  return aLabel.localeCompare(bLabel);
+export {
+  calculateWofStats,
+  compareChronologicalSends,
+  parseSafeDate,
+  validateMinimumFeedIntegrity,
+  validateSheetCsvPayload,
+  type FeedIntegrityResult,
+  type SheetCsvValidationResult,
 };
 
 const shouldSelectCanonicalSend = (
@@ -676,6 +655,7 @@ export const processLiveFeedData = (
         if (!openRunsHistory[normC]) openRunsHistory[normC] = [];
         openRunsHistory[normC].push({
           pKey,
+          name: pName,
           date: isoDate,
           feedOrder,
         });
@@ -722,6 +702,7 @@ export const processLiveFeedData = (
         if (!season26RunsHistory[normC]) season26RunsHistory[normC] = [];
         season26RunsHistory[normC].push({
           pKey,
+          name: pName,
           date: isoDate,
           feedOrder,
         });
@@ -1070,113 +1051,7 @@ export const processLiveFeedData = (
   return result;
 };
 
-export const calculateWofStats = (
-  data: PlayerProfile[],
-  atPerfs: Record<string, { city?: string; country?: string; label?: string; [key: string]: unknown }[]>,
-  lbAT: { M: Record<string, unknown>; F: Record<string, unknown> },
-  atMet: Record<string, PlayerProfile>,
-  settersWithImpact: SetterProfile[],
-  cMet?: Record<string, SkillData>,
-) => {
-  try {
-    if (!data || !data.length) return null;
-    const qualifiedAthletes = data
-      .filter(
-        (p) =>
-          !isPlaceholderPlayer(p.name) &&
-          (p.challenges || 0) >= QUALIFICATION_CHALLENGES_REQUIRED,
-      )
-      .map((p) => {
-        const performances = atPerfs[p.pKey] || [];
-        const uniqueCities = new Set<string>();
-        const uniqueCountries = new Set<string>();
-        performances.forEach((run: Record<string, unknown>) => {
-          const skillKey = String(run.label || run.name || run.challenge || "").toUpperCase();
-          const skillMeta = ((cMet && skillKey && cMet[skillKey]) || {}) as Record<string, unknown>;
-          const city = String(run.city || skillMeta.city || "").trim().toUpperCase();
-          const country = normalizeCountryKey(
-            String(run.country || skillMeta.country || ""),
-          );
-          if (city && city !== "UNKNOWN" && city !== "N/A" && city !== "NONE") {
-            uniqueCities.add(city);
-          }
-          if (country) {
-            uniqueCountries.add(country);
-          }
-        });
 
-        return {
-          ...p,
-          cities: uniqueCities.size || p.cities || 0,
-          countries: uniqueCountries.size || p.countries || 0,
-        };
-      });
-    return {
-      topStats: {
-        rating: [...qualifiedAthletes]
-          .filter((a) => (a.rating || 0) > 0)
-          .sort((a, b) => {
-            if (Math.abs((b.rating || 0) - (a.rating || 0)) > 0.000001) {
-              return (b.rating || 0) - (a.rating || 0);
-            }
-            if ((b.pts || 0) !== (a.pts || 0)) {
-              return (b.pts || 0) - (a.pts || 0);
-            }
-            if ((b.sends || 0) !== (a.sends || 0)) {
-              return (b.sends || 0) - (a.sends || 0);
-            }
-            return (a.latestRunDate?.getTime() || Infinity) - (b.latestRunDate?.getTime() || Infinity);
-          })
-          .slice(0, 20),
-        pts: [...qualifiedAthletes]
-          .filter((a) => (a.pts || 0) > 0)
-          .sort((a, b) => (b.pts || 0) - (a.pts || 0) || b.sends - a.sends)
-          .slice(0, 20),
-        sends: [...qualifiedAthletes]
-          .filter((a) => (a.sends || 0) > 0)
-          .sort((a, b) => b.sends - a.sends)
-          .slice(0, 20),
-        firstSends: [...qualifiedAthletes]
-          .filter((a) => (a.firstSends || 0) > 0)
-          .sort((a, b) => (b.firstSends || 0) - (a.firstSends || 0) || b.sends - a.sends)
-          .slice(0, 20),
-        cities: [...qualifiedAthletes]
-          .filter((a) => (a.cities || 0) > 0)
-          .sort((a, b) => (b.cities || 0) - (a.cities || 0) || (b.challenges || 0) - (a.challenges || 0) || b.sends - a.sends)
-          .slice(0, 20),
-        countries: [...qualifiedAthletes]
-          .filter((a) => (a.countries || 0) > 0)
-          .sort((a, b) => (b.countries || 0) - (a.countries || 0) || (b.challenges || 0) - (a.challenges || 0) || b.sends - a.sends)
-          .slice(0, 20),
-        impact: [...(settersWithImpact || [])]
-          .filter((a) => (a.impact || 0) > 0)
-          .sort((a, b) => b.impact - a.impact)
-          .slice(0, 20),
-        sets: [...(settersWithImpact || [])]
-          .filter((a) => (a.sets || 0) > 0)
-          .sort((a, b) => b.sets - a.sets)
-          .slice(0, 20),
-        contributionScore: [...qualifiedAthletes]
-          .filter((a) => (a.contributionScore || 0) > 0)
-          .sort((a, b) => (b.contributionScore || 0) - (a.contributionScore || 0))
-          .slice(0, 20),
-      },
-    };
-  } catch (e) {
-    console.error("HOF stats calculation failed", e);
-    return null;
-  }
-};
-
-const isHtmlErrorPayload = (contentType: string, text: string): boolean => {
-  const ct = (contentType || "").toLowerCase();
-  const head = text.trimStart().slice(0, 48).toLowerCase();
-  return (
-    ct.includes("text/html") ||
-    head.startsWith("<!doctype") ||
-    head.startsWith("<html")
-  );
-};
 
 async function fetchCsvAttempt(url: string, timeoutMs: number): Promise<{ ok: boolean; status: number; text: string }> {
   try {
@@ -1235,91 +1110,7 @@ export const fetchGoogleSheetCSV = async (
   throw new Error(`Failed to fetch valid CSV for sheet gid=${gid}`);
 };
 
-export interface SheetCsvValidationResult {
-  valid: boolean;
-  reason?: string;
-}
 
-export const validateSheetCsvPayload = (
-  csvText: string | null | undefined,
-  label = "Sheet",
-): SheetCsvValidationResult => {
-  const text = String(csvText || "");
-  const trimmed = text.trim();
-  if (!trimmed) {
-    return { valid: false, reason: `${label} CSV payload is empty` };
-  }
-  if (isHtmlErrorPayload("", trimmed)) {
-    return {
-      valid: false,
-      reason: `${label} returned an HTML/CAPTCHA interstitial instead of CSV`,
-    };
-  }
-  const nonEmptyLines = trimmed
-    .split(/\r?\n/)
-    .filter((line) => line.trim().length > 0);
-  if (nonEmptyLines.length < 2) {
-    return {
-      valid: false,
-      reason: `${label} CSV has fewer than 2 non-empty rows (${nonEmptyLines.length})`,
-    };
-  }
-  return { valid: true };
-};
-
-export interface FeedIntegrityResult {
-  ok: boolean;
-  reason?: string;
-}
-
-export const validateMinimumFeedIntegrity = (
-  raw: { rM?: string | null; rF?: string | null; rLive?: string | null; rSet?: string | null },
-  computed: {
-    data?: unknown[];
-    masterSkillList?: unknown[];
-    kpiStats?: { sends?: number; totalRuns?: number; totalSkills?: number; totalAthletes?: number } | null;
-  },
-  previous?: {
-    data?: unknown[];
-    masterSkillList?: unknown[];
-    kpiStats?: { sends?: number; totalRuns?: number; totalSkills?: number; totalAthletes?: number } | null;
-  } | null,
-): FeedIntegrityResult => {
-  const liveText = String(raw.rLive || "");
-  const setText = String(raw.rSet || "");
-  if (!liveText.trim() && !setText.trim()) {
-    return { ok: false, reason: "Core LIVE and SETS feeds are both empty" };
-  }
-  if (isHtmlErrorPayload("", liveText) || isHtmlErrorPayload("", setText)) {
-    return { ok: false, reason: "Upstream returned an HTML error page instead of CSV" };
-  }
-
-  const nextPlayers = Array.isArray(computed.data) ? computed.data.length : 0;
-  const nextSkills = Array.isArray(computed.masterSkillList) ? computed.masterSkillList.length : 0;
-  const nextRuns = Number(computed.kpiStats?.sends ?? computed.kpiStats?.totalRuns ?? 0);
-
-  if (nextPlayers === 0 && nextSkills === 0) {
-    return { ok: false, reason: "Computed state produced 0 players and 0 challenges" };
-  }
-
-  if (previous) {
-    const prevPlayers = Array.isArray(previous.data) ? previous.data.length : 0;
-    const prevSkills = Array.isArray(previous.masterSkillList) ? previous.masterSkillList.length : 0;
-    const prevRuns = Number(previous.kpiStats?.sends ?? previous.kpiStats?.totalRuns ?? 0);
-
-    if (prevPlayers >= 10 && nextPlayers < Math.floor(prevPlayers * 0.5)) {
-      return { ok: false, reason: `Player count dropped sharply (${prevPlayers} -> ${nextPlayers})` };
-    }
-    if (prevSkills >= 20 && nextSkills < Math.floor(prevSkills * 0.5)) {
-      return { ok: false, reason: `Challenge count dropped sharply (${prevSkills} -> ${nextSkills})` };
-    }
-    if (prevRuns >= 50 && nextRuns < Math.floor(prevRuns * 0.5)) {
-      return { ok: false, reason: `Send count dropped sharply (${prevRuns} -> ${nextRuns})` };
-    }
-  }
-
-  return { ok: true };
-};
 
 export const validatePrerenderSnapshot = (
   raw: { rM?: string | null; rF?: string | null; rLive?: string | null; rSet?: string | null },

@@ -18,7 +18,14 @@ import {
   User,
   X,
 } from "lucide-react";
-import { appendStoredUtms, cn, CONFIG, getSkillRating } from "../../../lib/asr-utils";
+import {
+  appendStoredUtms,
+  cn,
+  CONFIG,
+  getSkillRating,
+  QUALIFICATION_CHALLENGES_REQUIRED,
+} from "../../../lib/asr-utils";
+import type { ProjectedSendImpact } from "../../../lib/asr-client-stats";
 import {
   formatLocalIsoDate,
   formatLocalYesterdayIsoDate,
@@ -60,6 +67,7 @@ interface SubmitSendFormProps {
   onPlayerCountryChange: (v: string) => void;
   canCollapseIdentity: boolean;
   alreadySentChallenge: boolean;
+  projectedImpact?: ProjectedSendImpact | null;
   videoUrl: string;
   onVideoUrlChange: (v: string) => void;
   uploadedClipMeta: UploadedClipMeta | null;
@@ -126,6 +134,7 @@ export function SubmitSendForm({
   onPlayerCountryChange,
   canCollapseIdentity,
   alreadySentChallenge,
+  projectedImpact,
   videoUrl,
   onVideoUrlChange,
   uploadedClipMeta,
@@ -331,6 +340,103 @@ export function SubmitSendForm({
                 </button>
               </div>
             </div>
+
+            {projectedImpact && (
+              <div
+                data-testid="projected-send-impact"
+                className={cn(
+                  "rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px]",
+                  projectedImpact.unlocksOfficialRank
+                    ? isDark
+                      ? "bg-emerald-500/10 border-emerald-500/35 text-emerald-200"
+                      : "bg-emerald-50 border-emerald-500/35 text-emerald-900"
+                    : projectedImpact.wasQualified &&
+                        projectedImpact.hasExactScorecard &&
+                        projectedImpact.entersTop10 &&
+                        projectedImpact.ratingDelta > 0.0005
+                      ? isDark
+                        ? "bg-blue-500/10 border-blue-500/35 text-blue-100"
+                        : "bg-blue-50 border-blue-500/35 text-blue-950"
+                      : surfaceCls,
+                )}
+              >
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Sparkles
+                    size={13}
+                    className={cn(
+                      "shrink-0",
+                      projectedImpact.unlocksOfficialRank
+                        ? "text-emerald-500"
+                        : "text-blue-500",
+                    )}
+                  />
+                  <span className="font-display font-black uppercase tracking-wider truncate">
+                    {projectedImpact.unlocksOfficialRank
+                      ? `Unlocks Official Rank (${QUALIFICATION_CHALLENGES_REQUIRED}/${QUALIFICATION_CHALLENGES_REQUIRED})`
+                      : projectedImpact.isNewPlayer
+                        ? `1st Send · Challenge 1/${QUALIFICATION_CHALLENGES_REQUIRED} Toward Ranked`
+                        : !projectedImpact.wasQualified
+                          ? `Challenge ${projectedImpact.nextChallenges}/${QUALIFICATION_CHALLENGES_REQUIRED} Toward Ranked`
+                          : projectedImpact.hasExactScorecard &&
+                              projectedImpact.entersTop10 &&
+                              projectedImpact.ratingDelta > 0.0005
+                            ? "Enters Your Top 10"
+                            : `+${projectedImpact.ptsGain.toFixed(2)} Career PTS`}
+                  </span>
+                </div>
+
+                <div className="font-mono tabular-nums font-bold text-[11px] flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  {projectedImpact.unlocksOfficialRank ? (
+                    <>
+                      <span>
+                        TOP-10 {projectedImpact.nextRating.toFixed(2)}
+                      </span>
+                      <span className="opacity-45">·</span>
+                      <span>
+                        +{projectedImpact.ptsGain.toFixed(2)} PTS ({projectedImpact.nextPts.toFixed(2)})
+                      </span>
+                    </>
+                  ) : projectedImpact.isNewPlayer ? (
+                    <>
+                      <span>RATING {projectedImpact.nextRating.toFixed(2)}</span>
+                      <span className="opacity-45">·</span>
+                      <span>+{projectedImpact.ptsGain.toFixed(2)} PTS</span>
+                    </>
+                  ) : !projectedImpact.wasQualified ? (
+                    <>
+                      <span>
+                        RATING {projectedImpact.priorRating.toFixed(2)} →{" "}
+                        {projectedImpact.nextRating.toFixed(2)}
+                      </span>
+                      <span className="opacity-45">·</span>
+                      <span>+{projectedImpact.ptsGain.toFixed(2)} PTS</span>
+                    </>
+                  ) : projectedImpact.hasExactScorecard &&
+                    projectedImpact.entersTop10 &&
+                    projectedImpact.ratingDelta > 0.0005 ? (
+                    <>
+                      <span>
+                        RATING {projectedImpact.priorRating.toFixed(2)} →{" "}
+                        {projectedImpact.nextRating.toFixed(2)} (+
+                        {projectedImpact.ratingDelta.toFixed(2)})
+                      </span>
+                      <span className="opacity-45">·</span>
+                      <span>+{projectedImpact.ptsGain.toFixed(2)} PTS</span>
+                    </>
+                  ) : projectedImpact.hasExactScorecard ? (
+                    <span className="opacity-80">
+                      {projectedImpact.nextPts.toFixed(2)} TOTAL PTS · TOP-10 PROTECTED AT{" "}
+                      {projectedImpact.priorRating.toFixed(2)}
+                    </span>
+                  ) : (
+                    <span className="opacity-80">
+                      {projectedImpact.nextPts.toFixed(2)} TOTAL PTS · CHALLENGE #
+                      {projectedImpact.nextChallenges}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
 
             {typeof selectedChallenge.lvl === "number" && selectedChallenge.lvl > 0 && (() => {
               const assignedLvl = Math.max(1, Math.min(100, Math.round(selectedChallenge.lvl)));

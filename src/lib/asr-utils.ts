@@ -2174,8 +2174,54 @@ export const getSearchShortcutLabel = (): string => {
   return /mac|iphone|ipad|ipod/.test(platform) ? "⌘K" : "Ctrl K";
 };
 
-export const copyTextWithFallback = async (text: string): Promise<boolean> => {
+const copyTextViaExecCommandSync = (text: string): boolean => {
+  try {
+    if (typeof document === "undefined" || !document.body) return false;
+    const prevActive = document.activeElement as HTMLElement | null;
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    ta.style.pointerEvents = "none";
+    ta.style.top = "0";
+    ta.style.left = "0";
+    document.body.appendChild(ta);
+    ta.focus({ preventScroll: true });
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    if (prevActive && typeof prevActive.focus === "function") {
+      try {
+        prevActive.focus({ preventScroll: true });
+      } catch {
+        // ignore focus restore failures
+      }
+    }
+    return ok;
+  } catch {
+    return false;
+  }
+};
+
+export const copyTextWithFallback = async (
+  text: string,
+  options?: { syncFirst?: boolean },
+): Promise<boolean> => {
   if (!text) return false;
+  if (options?.syncFirst) {
+    const syncOk = copyTextViaExecCommandSync(text);
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // synchronous copy already executed while tab held user-gesture focus
+    }
+    return syncOk;
+  }
   try {
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(text);
@@ -2184,22 +2230,7 @@ export const copyTextWithFallback = async (text: string): Promise<boolean> => {
   } catch {
     // fall through to textarea copy fallback
   }
-  try {
-    if (typeof document === "undefined") return false;
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    ta.setAttribute("readonly", "");
-    ta.style.position = "fixed";
-    ta.style.opacity = "0";
-    ta.style.pointerEvents = "none";
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand("copy");
-    document.body.removeChild(ta);
-    return ok;
-  } catch {
-    return false;
-  }
+  return copyTextViaExecCommandSync(text);
 };
 
 /**
@@ -2659,5 +2690,41 @@ export const computeActivityStreaks = (
   };
 };
 
+export const readExplicitStoredTheme = (
+  storageKey: string = CONFIG.PREFS_KEY,
+): "light" | "dark" | null => {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && (parsed.theme === "light" || parsed.theme === "dark")) {
+      return parsed.theme;
+    }
+  } catch {
+    // Ignore storage/JSON errors in restricted frames
+  }
+  return null;
+};
 
+export const hasExplicitStoredTheme = (
+  storageKey: string = CONFIG.PREFS_KEY,
+): boolean => readExplicitStoredTheme(storageKey) !== null;
 
+export const persistExplicitTheme = (
+  theme: "light" | "dark",
+  storageKey: string = CONFIG.PREFS_KEY,
+): void => {
+  try {
+    if (typeof localStorage === "undefined") return;
+    const raw = localStorage.getItem(storageKey);
+    const parsed = raw ? JSON.parse(raw) : {};
+    const nextObj =
+      parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? { ...parsed, theme }
+        : { theme };
+    localStorage.setItem(storageKey, JSON.stringify(nextObj));
+  } catch {
+    // Ignore storage errors in restricted frames
+  }
+};

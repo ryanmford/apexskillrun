@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from "react";
 import localforage from "localforage";
 import { CONFIG, normalizeName, slugify, trackEvent } from "../lib/asr-utils";
 import { useDataStore } from "../store/useDataStore";
-import { fetchGoogleSheetCSV, validateMinimumFeedIntegrity } from "../lib/asr-data";
+import { validateMinimumFeedIntegrity } from "../lib/asr-client-stats";
 import {
   dehydrateSnapshot,
   extractWeeklySendActivity,
@@ -1264,7 +1264,8 @@ export const useFetchASRData = () => {
           await waitForIdleSlot(1200);
         }
 
-        // Stage 5: Direct Google Sheets CSV + Web Worker fallback
+        // Stage 5: Direct Google Sheets CSV + Web Worker fallback (lazy-loaded off cold-boot main bundle)
+        const { fetchGoogleSheetCSV } = await import("../lib/asr-data");
         const safeFetch = async (gid: string, retries: number = 1) => {
           try {
             return await fetchGoogleSheetCSV(CONFIG.SPREADSHEET_ID, gid, {

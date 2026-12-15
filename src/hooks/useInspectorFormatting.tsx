@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { formatIsoCalendarDate, normalizeName } from "../lib/asr-utils";
-import { compareChronologicalSends, parseSafeDate } from "../lib/asr-data";
+import { compareChronologicalSends, parseSafeDate } from "../lib/asr-client-stats";
 import { STAT_DEFINITIONS } from "../lib/stat-definitions";
 import { Zap, Waypoints } from "lucide-react";
 import { PlayerProfile, TeamProfile, ASRDataContext, SetterProfile, SkillData, RunHistoryEntry, PerfRecord } from "../types";

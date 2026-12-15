@@ -8,7 +8,7 @@ import {
   cancelPrefetchPlayerDetail,
   promoteToFullSnapshot,
 } from "../../hooks/useASRData";
-import { calculateWofStats } from "../../lib/asr-data";
+import { calculateWofStats } from "../../lib/asr-client-stats";
 import {
   cn,
   computeActivityStreaks,

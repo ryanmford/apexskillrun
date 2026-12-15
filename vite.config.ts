@@ -1,9 +1,31 @@
 /// <reference types="vitest/config" />
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import fs from 'fs';
 import path from 'path';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+
+function stripPlatformArtifactsPlugin(): Plugin {
+  const cleanScratch = () => {
+    for (const rel of ['public/assets/aistudio', 'dist/assets/aistudio', 'bun.lock', 'bun.lockb']) {
+      try {
+        fs.rmSync(path.resolve(__dirname, rel), { recursive: true, force: true });
+      } catch {
+        // ignore
+      }
+    }
+  };
+  return {
+    name: 'asr-strip-platform-artifacts',
+    buildStart() {
+      cleanScratch();
+    },
+    closeBundle() {
+      cleanScratch();
+    },
+  };
+}
 
 function disableHmrClientWsPlugin(): Plugin {
   return {
@@ -27,6 +49,7 @@ export default defineConfig(({ mode }) => {
   return {
     base: basePath,
     plugins: [
+      stripPlatformArtifactsPlugin(),
       react(),
       tailwindcss(),
       ...(hmrDisabled ? [disableHmrClientWsPlugin()] : []),
@@ -47,6 +70,7 @@ export default defineConfig(({ mode }) => {
             '**/og/**',
             '**/data/**',
             '**/mapbox-vendor-*.js',
+            '**/asr-data-*.js',
             '**/404.html',
             '**/snapshot.json',
             '**/snapshot-directory.json',

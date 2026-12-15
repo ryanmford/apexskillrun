@@ -161,6 +161,126 @@ export function isConfiguredAppsScriptWebhook(raw?: string | null): boolean {
   }
 }
 
+const PREVIEW_IFRAME_HOST_SUFFIXES = [".run.app", ".googleusercontent.com"];
+
+function isLocalOrPreviewHostHeader(
+  rawHeader?: string | string[] | null,
+): boolean {
+  const first = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
+  const candidate = String(first || "")
+    .split(",")[0]
+    .trim()
+    .toLowerCase();
+  if (!candidate) return false;
+  const hostname = candidate.split(":")[0];
+  if (!hostname) return false;
+  if (hostname === "localhost" || hostname === "127.0.0.1") return true;
+  return PREVIEW_IFRAME_HOST_SUFFIXES.some(
+    (suffix) => hostname.length > suffix.length && hostname.endsWith(suffix),
+  );
+}
+
+/**
+ * Emits `frame-ancestors 'self'` on production custom-domain origins (e.g. apexskillrun.com)
+ * while omitting it on local dev and Cloud Run / preview iframe hosts (`.run.app`).
+ * Requires every present host header (`host` and `forwardedHost`) to be a local/preview host
+ * so a forged `X-Forwarded-Host: fake.run.app` sent to a custom domain cannot strip `frame-ancestors`.
+ */
+interface FrameAncestorsHostOptions {
+  host?: string | string[] | null;
+  forwardedHost?: string | string[] | null;
+}
+
+function isHostOptionsObj(val: unknown): val is FrameAncestorsHostOptions {
+  return typeof val === "object" && val !== null && !Array.isArray(val);
+}
+
+export function shouldIncludeFrameAncestorsForHost(
+  hostOrOpts?: string | string[] | null | FrameAncestorsHostOptions,
+  forwardedHostArg?: string | string[] | null,
+): boolean {
+  const hostVal: string | string[] | null | undefined = isHostOptionsObj(
+    hostOrOpts,
+  )
+    ? hostOrOpts.host
+    : hostOrOpts;
+  const forwardedVal: string | string[] | null | undefined = isHostOptionsObj(
+    hostOrOpts,
+  )
+    ? hostOrOpts.forwardedHost
+    : forwardedHostArg;
+
+  const hasHost = Boolean(
+    Array.isArray(hostVal) ? hostVal[0]?.trim() : String(hostVal || "").trim(),
+  );
+  const hasForwarded = Boolean(
+    Array.isArray(forwardedVal)
+      ? forwardedVal[0]?.trim()
+      : String(forwardedVal || "").trim(),
+  );
+
+  if (!hasHost && !hasForwarded) return true;
+  if (hasHost && !isLocalOrPreviewHostHeader(hostVal)) return true;
+  if (hasForwarded && !isLocalOrPreviewHostHeader(forwardedVal)) return true;
+  return false;
+}
+
+export function isPrivateOrLoopbackHost(hostname: string): boolean {
+  const raw = String(hostname || "").trim().toLowerCase();
+  const h = raw.startsWith("[") && raw.endsWith("]") ? raw.slice(1, -1) : raw;
+  if (
+    !h ||
+    h === "localhost" ||
+    h.endsWith(".localhost") ||
+    h.endsWith(".internal") ||
+    h.endsWith(".local") ||
+    h === "0.0.0.0" ||
+    h === "::" ||
+    h === "::1"
+  ) {
+    return true;
+  }
+  if (
+    /^0\./.test(h) ||
+    /^127\./.test(h) ||
+    /^10\./.test(h) ||
+    /^192\.168\./.test(h) ||
+    /^169\.254\./.test(h)
+  ) {
+    return true;
+  }
+  const m172 = h.match(/^172\.(\d{1,3})\./);
+  if (m172) {
+    const second = Number(m172[1]);
+    if (second >= 16 && second <= 31) return true;
+  }
+  const m100 = h.match(/^100\.(\d{1,3})\./);
+  if (m100) {
+    const second = Number(m100[1]);
+    if (second >= 64 && second <= 127) return true;
+  }
+  if (h.includes(":")) {
+    if (/^(?:fc|fd)[0-9a-f]{0,2}:/i.test(h) || /^fe[89ab][0-9a-f]:/i.test(h)) {
+      return true;
+    }
+    if (h.startsWith("::ffff:")) {
+      const tail = h.slice(7);
+      if (tail.includes(".")) return isPrivateOrLoopbackHost(tail);
+      const hexParts = tail.split(":");
+      if (hexParts.length === 2) {
+        const hi = parseInt(hexParts[0] || "", 16);
+        const lo = parseInt(hexParts[1] || "", 16);
+        if (Number.isFinite(hi) && Number.isFinite(lo)) {
+          const ipv4 = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+          return isPrivateOrLoopbackHost(ipv4);
+        }
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
 export interface BuildCspPolicyOptions {
   scriptHashes: string[];
   uploadPublicOrigin?: string | null;

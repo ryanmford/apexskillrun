@@ -11,11 +11,21 @@ import {
 import type { PlayerProfile } from "../../../types";
 
 const HIDE_PIN_PROMPT_STORAGE_KEY = "asr_hide_pin_prompt_v1";
+const HOME_COLLAPSE_PIN_PROMPT_KEY = "asr_collapse_home_pin_prompt_v1";
 
 function readInitialDismissed(): boolean {
   if (typeof window === "undefined") return false;
   try {
     return window.localStorage.getItem(HIDE_PIN_PROMPT_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function readInitialHomeCollapsed(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(HOME_COLLAPSE_PIN_PROMPT_KEY) === "1";
   } catch {
     return false;
   }
@@ -38,7 +48,9 @@ export const HomePinPromptCard = React.memo(
     const isLoading = useDataStore((s) => s.isLoading);
 
     const [dismissed, setDismissed] = useState<boolean>(readInitialDismissed);
+    const [homeCollapsed, setHomeCollapsed] = useState<boolean>(readInitialHomeCollapsed);
     const [query, setQuery] = useState("");
+    const homeInputRef = React.useRef<HTMLInputElement | null>(null);
 
     const allPlayers = useMemo<PlayerProfile[]>(() => {
       const seen = new Set<string>();
@@ -81,7 +93,7 @@ export const HomePinPromptCard = React.memo(
         .slice(0, 5);
     }, [allPlayers, query]);
 
-    // Scope dismissal strictly to compact mode (Rankings); Home Slot-1 stays permanently anchored
+    // Full dismissal applies only to compact mode (Rankings); Home Slot-1 collapses into a 1-line restore strip
     if ((compact && dismissed) || (isLoading && allPlayers.length === 0)) {
       return null;
     }
@@ -92,6 +104,24 @@ export const HomePinPromptCard = React.memo(
         window.localStorage.setItem(HIDE_PIN_PROMPT_STORAGE_KEY, "1");
       } catch {
         // ignore storage restrictions
+      }
+    };
+
+    const handleToggleHomeCollapse = (nextCollapsed: boolean) => {
+      setHomeCollapsed(nextCollapsed);
+      try {
+        if (nextCollapsed) {
+          window.localStorage.setItem(HOME_COLLAPSE_PIN_PROMPT_KEY, "1");
+        } else {
+          window.localStorage.removeItem(HOME_COLLAPSE_PIN_PROMPT_KEY);
+        }
+      } catch {
+        // ignore storage restrictions
+      }
+      if (!nextCollapsed) {
+        window.requestAnimationFrame(() => {
+          homeInputRef.current?.focus();
+        });
       }
     };
 
@@ -173,8 +203,8 @@ export const HomePinPromptCard = React.memo(
             </div>
           ) : (
             <div className="px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="opacity-65">
-                No player record found for "{query.trim()}".
+              <span className="opacity-75">
+                No record for &ldquo;{query.trim()}&rdquo; yet — submit your 1st send to claim your profile.
               </span>
               <div className="flex items-center gap-2 shrink-0">
                 {topPlayer && (
@@ -199,7 +229,7 @@ export const HomePinPromptCard = React.memo(
                 )}
                 <button
                   type="button"
-                  onClick={() => openSubmitModal(null)}
+                  onClick={() => openSubmitModal({ mode: "send" })}
                   className="min-h-[44px] sm:min-h-[34px] px-2.5 rounded-lg text-[10px] font-display font-black uppercase tracking-wider text-blue-500 hover:underline cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 >
                   SUBMIT 1ST SEND →
@@ -278,6 +308,52 @@ export const HomePinPromptCard = React.memo(
       );
     }
 
+    if (homeCollapsed) {
+      return (
+        <section
+          aria-label="Pin your player record"
+          className="w-full max-w-4xl mx-auto mt-3 mb-2 px-2"
+        >
+          <div
+            className={cn(
+              "rounded-2xl border px-3 py-1.5 flex items-center justify-between gap-2 transition-colors",
+              isDark
+                ? "bg-zinc-950/70 border-white/[0.08]"
+                : "bg-white border-black/[0.08]",
+            )}
+          >
+            <button
+              type="button"
+              onClick={() => handleToggleHomeCollapse(false)}
+              className={cn(
+                "min-h-[44px] px-2 -ml-1 rounded-xl inline-flex items-center gap-2 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                isDark ? "text-zinc-300 hover:text-white" : "text-zinc-700 hover:text-zinc-950",
+              )}
+            >
+              <Pin size={13} className="text-blue-500 shrink-0" />
+              <span className="text-[11px] font-display font-black uppercase tracking-wider">
+                PIN YOUR PLAYER RECORD
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openSubmitModal({ mode: "send" })}
+              className={cn(
+                "min-h-[44px] px-3 rounded-xl border text-[10px] font-display font-black uppercase tracking-wider inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
+                isDark
+                  ? "border-blue-500/35 bg-blue-500/12 text-blue-200 hover:bg-blue-500/20"
+                  : "border-blue-500/30 bg-blue-50 text-blue-800 hover:bg-blue-100",
+              )}
+            >
+              <Plus size={12} strokeWidth={2.6} />
+              <span>SUBMIT 1ST SEND</span>
+            </button>
+          </div>
+        </section>
+      );
+    }
+
     return (
       <section
         aria-label="Pin your player record"
@@ -291,19 +367,36 @@ export const HomePinPromptCard = React.memo(
               : "bg-white border-black/[0.08]",
           )}
         >
-          <div className="min-w-0">
-            <div className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-blue-500">
-              <Pin size={12} className="shrink-0" />
-              <span>PIN YOUR PLAYER RECORD</span>
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-blue-500">
+                <Pin size={12} className="shrink-0" />
+                <span>PIN YOUR PLAYER RECORD</span>
+              </div>
+              <p
+                className={cn(
+                  "mt-1 text-xs sm:text-sm font-medium leading-relaxed",
+                  isDark ? "text-zinc-300" : "text-zinc-600",
+                )}
+              >
+                On the board? Pin your name for Map Upgrade Radar and Top-10 Rating targets. New here? Submit your 1st send to create your player record.
+              </p>
             </div>
-            <p
+
+            <button
+              type="button"
+              onClick={() => handleToggleHomeCollapse(true)}
+              aria-label="Minimize pin player card"
+              title="Minimize"
               className={cn(
-                "mt-1 text-xs sm:text-sm font-medium leading-relaxed",
-                isDark ? "text-zinc-300" : "text-zinc-600",
+                "min-w-[44px] min-h-[44px] -mt-1.5 -mr-1.5 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                isDark
+                  ? "text-zinc-500 hover:text-white hover:bg-white/10"
+                  : "text-zinc-400 hover:text-zinc-900 hover:bg-black/5",
               )}
             >
-              Unlock Map Upgrade Radar, Top-10 Rating targets, and live 10-challenge rank progress.
-            </p>
+              <X size={15} strokeWidth={2.4} />
+            </button>
           </div>
 
           <div className="mt-3 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
@@ -317,6 +410,7 @@ export const HomePinPromptCard = React.memo(
             >
               <Search size={15} className="text-blue-500 shrink-0" />
               <input
+                ref={homeInputRef}
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
@@ -349,7 +443,7 @@ export const HomePinPromptCard = React.memo(
 
             <button
               type="button"
-              onClick={() => openSubmitModal(null)}
+              onClick={() => openSubmitModal({ mode: "send" })}
               className={cn(
                 "min-h-[44px] px-3.5 rounded-xl border text-[11px] font-display font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
                 isDark

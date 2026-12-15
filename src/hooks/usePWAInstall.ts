@@ -5,10 +5,27 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
 }
 
+export function detectIOSBrowserState(
+  rawUserAgent: string,
+  isStandalone = false,
+): { isIOS: boolean; isIOSNonSafari: boolean } {
+  const ua = (rawUserAgent || "").toLowerCase();
+  const isIOS = /iphone|ipad|ipod/.test(ua);
+  if (!isIOS || isStandalone) {
+    return { isIOS, isIOSNonSafari: false };
+  }
+  const isEmbeddedOrAltBrowser =
+    /crios|fxios|edgios|opios|fban|fbav|instagram|line\/|twitter|micromessenger|tiktok|skool|gsa\/|duckduckgo|wv\)/.test(
+      ua,
+    ) || !/safari/.test(ua);
+  return { isIOS, isIOSNonSafari: isEmbeddedOrAltBrowser };
+}
+
 export function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isInstalled, setIsInstalled] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
+  const [isIOSNonSafari, setIsIOSNonSafari] = useState(false);
 
   useEffect(() => {
     const isStandalone =
@@ -16,9 +33,9 @@ export function usePWAInstall() {
       (window.navigator as unknown as { standalone?: boolean }).standalone === true;
     setIsInstalled(isStandalone);
 
-    const userAgent = window.navigator.userAgent.toLowerCase();
-    const isIOSDevice = /iphone|ipad|ipod/.test(userAgent);
-    setIsIOS(isIOSDevice);
+    const detected = detectIOSBrowserState(window.navigator.userAgent, isStandalone);
+    setIsIOS(detected.isIOS);
+    setIsIOSNonSafari(detected.isIOSNonSafari);
 
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
@@ -54,6 +71,7 @@ export function usePWAInstall() {
     isInstallable: Boolean(deferredPrompt),
     isInstalled,
     isIOS,
+    isIOSNonSafari,
     install,
   };
 }

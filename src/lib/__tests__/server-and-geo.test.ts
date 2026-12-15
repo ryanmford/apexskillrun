@@ -5,9 +5,11 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   escapeHtml,
   getSafeHostFromHeaders,
+  isPrivateOrLoopbackHost,
   isTrustedRequestHost,
   isValidSheetGid,
   resolveTrustedRequestOrigin,
+  shouldIncludeFrameAncestorsForHost,
 } from "../server-utils";
 import {
   validateSheetCsvPayload,
@@ -86,6 +88,63 @@ describe("Server Utilities", () => {
         fallbackOrigin: "https://apexskillrun.com",
       }),
     ).toBe("http://localhost:3000");
+  });
+
+  it("emits frame-ancestors on custom production hosts and resists forged X-Forwarded-Host headers while allowing preview frames", () => {
+    expect(shouldIncludeFrameAncestorsForHost("apexskillrun.com")).toBe(true);
+    expect(shouldIncludeFrameAncestorsForHost("www.apexskillrun.com")).toBe(true);
+    expect(
+      shouldIncludeFrameAncestorsForHost(
+        "127.0.0.1:10000",
+        "apexskillrun.onrender.com",
+      ),
+    ).toBe(true);
+    // Forged X-Forwarded-Host must NOT strip frame-ancestors when Host is custom domain
+    expect(
+      shouldIncludeFrameAncestorsForHost(
+        "apexskillrun.com",
+        "evil-preview.a.run.app",
+      ),
+    ).toBe(true);
+
+    // Local dev & Cloud Run / AI Studio preview hosts omit frame-ancestors so preview iframe renders
+    expect(shouldIncludeFrameAncestorsForHost("localhost:3000")).toBe(false);
+    expect(shouldIncludeFrameAncestorsForHost("127.0.0.1:3000")).toBe(false);
+    expect(
+      shouldIncludeFrameAncestorsForHost(
+        "127.0.0.1:8080",
+        "asr-preview-abc.a.run.app",
+      ),
+    ).toBe(false);
+    expect(
+      shouldIncludeFrameAncestorsForHost(
+        "preview-123.googleusercontent.com",
+        undefined,
+      ),
+    ).toBe(false);
+  });
+
+  it("blocks IPv4, CGNAT, link-local metadata, and IPv6/IPv4-mapped private or loopback upstream hosts", () => {
+    expect(isPrivateOrLoopbackHost("localhost")).toBe(true);
+    expect(isPrivateOrLoopbackHost("0.0.0.0")).toBe(true);
+    expect(isPrivateOrLoopbackHost("127.0.0.1")).toBe(true);
+    expect(isPrivateOrLoopbackHost("10.0.0.5")).toBe(true);
+    expect(isPrivateOrLoopbackHost("172.16.0.1")).toBe(true);
+    expect(isPrivateOrLoopbackHost("172.31.255.254")).toBe(true);
+    expect(isPrivateOrLoopbackHost("192.168.1.10")).toBe(true);
+    expect(isPrivateOrLoopbackHost("169.254.169.254")).toBe(true);
+    expect(isPrivateOrLoopbackHost("100.64.12.3")).toBe(true);
+    expect(isPrivateOrLoopbackHost("[::1]")).toBe(true);
+    expect(isPrivateOrLoopbackHost("fd12:3456:789a::1")).toBe(true);
+    expect(isPrivateOrLoopbackHost("fe80::1")).toBe(true);
+    expect(isPrivateOrLoopbackHost("[::ffff:127.0.0.1]")).toBe(true);
+    expect(isPrivateOrLoopbackHost("::ffff:169.254.169.254")).toBe(true);
+    expect(isPrivateOrLoopbackHost("metadata.google.internal")).toBe(true);
+
+    expect(isPrivateOrLoopbackHost("apexskillrun.com")).toBe(false);
+    expect(isPrivateOrLoopbackHost("script.google.com")).toBe(false);
+    expect(isPrivateOrLoopbackHost("172.32.0.1")).toBe(false);
+    expect(isPrivateOrLoopbackHost("100.128.0.1")).toBe(false);
   });
 
   it("rejects empty, 1-line, HTML CAPTCHA, or >50%-degraded sheet/prerender payloads", () => {

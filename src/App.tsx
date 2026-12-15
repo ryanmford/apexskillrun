@@ -82,7 +82,10 @@ import {
   CONFIG,
   captureSessionUtms,
   cn,
+  hasExplicitStoredTheme,
   normalizeName,
+  persistExplicitTheme,
+  readExplicitStoredTheme,
   scrollToTopSmooth,
   slugify,
   trackPageview,
@@ -191,6 +194,7 @@ function getInitialTheme(): "light" | "dark" {
       const params = new URLSearchParams(window.location.search);
       const urlTheme = params.get("theme");
       if (urlTheme === "light" || urlTheme === "dark") {
+        persistExplicitTheme(urlTheme);
         params.delete("theme");
         const cleanSearch = params.toString();
         const nextUrl = `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ""}${window.location.hash}`;
@@ -201,16 +205,9 @@ function getInitialTheme(): "light" | "dark" {
       // ignore URL parsing errors
     }
   }
-  try {
-    if (typeof localStorage !== "undefined") {
-      const p = localStorage.getItem(CONFIG.PREFS_KEY);
-      if (p) {
-        const prefs = JSON.parse(p);
-        if (prefs.theme === "light" || prefs.theme === "dark") return prefs.theme;
-      }
-    }
-  } catch (e) {
-    console.warn("localStorage not available in current environment", e);
+  const storedTheme = readExplicitStoredTheme();
+  if (storedTheme) {
+    return storedTheme;
   }
   if (typeof window !== "undefined" && window.matchMedia) {
     if (window.matchMedia("(prefers-color-scheme: light)").matches) return "light";
@@ -219,7 +216,31 @@ function getInitialTheme(): "light" | "dark" {
 }
 
 export default function App() {
-  const [theme, setTheme] = useState<"light" | "dark">(getInitialTheme);
+  const [theme, setThemeState] = useState<"light" | "dark">(getInitialTheme);
+
+  const handleSelectTheme = useCallback((nextTheme: "light" | "dark") => {
+    persistExplicitTheme(nextTheme);
+    setThemeState(nextTheme);
+  }, []);
+
+  // Follow live OS prefers-color-scheme transitions whenever no explicit user override is stored
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const mql = window.matchMedia("(prefers-color-scheme: light)");
+    const onChange = (e: MediaQueryListEvent) => {
+      if (!hasExplicitStoredTheme()) {
+        setThemeState(e.matches ? "light" : "dark");
+      }
+    };
+    if (typeof mql.addEventListener === "function") {
+      mql.addEventListener("change", onChange);
+      return () => mql.removeEventListener("change", onChange);
+    }
+    mql.addListener(onChange);
+    return () => mql.removeListener(onChange);
+  }, []);
 
   // Initiate global data fetching
   useFetchASRData();
@@ -227,7 +248,11 @@ export default function App() {
   return (
     <GlobalErrorBoundary theme={theme}>
       <ThemeContext.Provider value={theme}>
-        <MainAppContent theme={theme} setTheme={setTheme} />
+        <MainAppContent
+          theme={theme}
+          setTheme={handleSelectTheme}
+          syncThemeFromStorage={setThemeState}
+        />
       </ThemeContext.Provider>
     </GlobalErrorBoundary>
   );
@@ -236,9 +261,11 @@ export default function App() {
 function MainAppContent({
   theme,
   setTheme,
+  syncThemeFromStorage,
 }: {
   theme: "light" | "dark";
   setTheme: (theme: "light" | "dark") => void;
+  syncThemeFromStorage: (theme: "light" | "dark") => void;
 }) {
   const isLoading = useDataStore((s) => s.isLoading);
   const snapshotKind = useDataStore((s) => s.snapshotKind);
@@ -316,15 +343,6 @@ function MainAppContent({
   }, [pinnedPlayerKey, snapshotKind, hydratedPlayers]);
 
   useEffect(() => {
-    try {
-      const p = localStorage.getItem(CONFIG.PREFS_KEY);
-      const parsed = p ? JSON.parse(p) : {};
-      parsed.theme = theme;
-      localStorage.setItem(CONFIG.PREFS_KEY, JSON.stringify(parsed));
-    } catch (e) {
-      console.warn("Could not write theme to localStorage:", e);
-    }
-
     const isDark = theme === "dark";
     const bg = isDark ? "#030303" : "#FAFAFA";
     const fg = isDark ? "#f4f4f5" : "#18181b";
@@ -345,7 +363,7 @@ function MainAppContent({
       try {
         const parsed = JSON.parse(e.newValue);
         if (parsed.theme === "light" || parsed.theme === "dark") {
-          setTheme(parsed.theme);
+          syncThemeFromStorage(parsed.theme);
         }
       } catch {
         // ignore malformed storage payloads
@@ -353,7 +371,7 @@ function MainAppContent({
     };
     window.addEventListener("storage", handleStorage);
     return () => window.removeEventListener("storage", handleStorage);
-  }, [setTheme]);
+  }, [syncThemeFromStorage]);
 
   const activeLocation = useLocation();
   const navigate = useNavigate();

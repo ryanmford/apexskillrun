@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useContext, useRef } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Compass,
   MapPin,
@@ -20,6 +21,7 @@ interface ASROnboardingProps {
 
 export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
   const theme = useContext(ThemeContext);
+  const navigate = useNavigate();
   const openSubmitModal = useAppStore((s) => s.openSubmitModal);
   const [step, setStep] = useState(0);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -45,65 +47,26 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
         Icon: Compass,
       },
       {
-        tabLabel: "1. Find",
-        title: "1. Find a challenge",
-        desc: (
-          <>
-            Use the ASR map to locate a challenge near you. Read the textures
-            and interfaces. Join{" "}
-            <a
-              href={skoolHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline text-inherit hover:text-blue-500 transition-colors"
-              onClick={() =>
-                trackEvent("outbound_click", {
-                  link_url: skoolHref,
-                  link_type: "onboarding_skool",
-                })
-              }
-            >
-              Apex Skool
-            </a>{" "}
-            to access the global player network.
-          </>
-        ),
+        tabLabel: "1. Map",
+        title: "1. Find or set",
+        desc: "Open the ASR map to locate a challenge near you. Read the textures and interfaces. Empty map in your city? Set the 1st permanent outdoor challenge.",
         Icon: MapPin,
       },
       {
         tabLabel: "2. Film",
-        title: "2. Film your send",
-        desc: (
-          <>
-            Pass or fail. You versus the challenge. Complete it cleanly on raw,
-            uncut video (4K, 24–60fps preferred) or it doesn&apos;t count. Check{" "}
-            <a
-              href={skoolHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline text-inherit hover:text-blue-500 transition-colors"
-              onClick={() =>
-                trackEvent("outbound_click", {
-                  link_url: skoolHref,
-                  link_type: "onboarding_skool",
-                })
-              }
-            >
-              Apex Skool
-            </a>{" "}
-            for official rules.
-          </>
-        ),
+        title: "2. Film & score",
+        desc: "Pass or fail. Complete the challenge cleanly on raw, uncut video (4K, 24–60fps preferred) or it doesn't count. Every challenge is LVL 1–100. Your Rating averages your Top 10 hardest sends—easier sends never lower your score.",
         Icon: Video,
       },
       {
         tabLabel: "3. Submit",
-        title: "3. Submit in app",
+        title: "3. Submit & rank",
         desc: (
           <>
             Tap <strong className="font-black">+ Submit</strong> anywhere in the
-            app. Upload your clip or paste a YouTube, Instagram, Vimeo, or
-            Drive link. Join{" "}
+            app. Upload your clip or paste a video link. Send 10+ unique
+            challenges to earn an official global rank. Community verification
+            and discussion live in{" "}
             <a
               href={skoolHref}
               target="_blank"
@@ -117,13 +80,12 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
               }
             >
               Apex Skool
-            </a>{" "}
-            for community discussion. Send 10+ unique challenges to earn your
-            official global rank.
+            </a>
+            .
           </>
         ),
         Icon: ShieldCheck,
-        action: "SUBMIT A SEND",
+        isFinalStep: true,
       },
     ],
     [skoolHref],
@@ -245,13 +207,13 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
         </div>
 
         {/* Controls */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {step > 0 && (
             <button
               type="button"
               onClick={() => goToStep(step - 1)}
               className={cn(
-                "min-h-[44px] px-4 rounded-xl border font-mono text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 active:scale-[0.98]",
+                "min-h-[44px] px-3.5 rounded-xl border font-mono text-[11px] font-black uppercase tracking-wider inline-flex items-center justify-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 active:scale-[0.98]",
                 isDark
                   ? "border-white/[0.1] bg-white/[0.03] text-zinc-200 hover:bg-white/[0.08]"
                   : "border-black/[0.1] bg-black/[0.03] text-zinc-800 hover:bg-black/[0.07]",
@@ -262,23 +224,44 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
             </button>
           )}
 
-          {current.action ? (
-            <button
-              type="button"
-              onClick={() => {
-                trackEvent("select_content", {
-                  content_type: "onboarding_submit_cta",
-                });
-                onClose();
-                openSubmitModal({ mode: "send" });
-              }}
-              className={cn(
-                "flex-1 min-h-[44px] px-4 rounded-xl font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-transform active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 bg-blue-600 hover:bg-blue-500 text-white",
-              )}
-            >
-              <Plus size={15} strokeWidth={2.75} />
-              <span>{current.action}</span>
-            </button>
+          {current.isFinalStep ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  trackEvent("select_content", {
+                    content_type: "onboarding_explore_map_cta",
+                  });
+                  onClose();
+                  navigate("/challenges");
+                }}
+                className={cn(
+                  "flex-1 min-h-[44px] px-3.5 rounded-xl border font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-transform active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
+                  isDark
+                    ? "border-white/[0.14] bg-white/[0.05] text-white hover:bg-white/[0.1]"
+                    : "border-black/[0.14] bg-zinc-900 text-white hover:bg-zinc-800",
+                )}
+              >
+                <MapPin size={14} strokeWidth={2.5} />
+                <span>EXPLORE MAP</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  trackEvent("select_content", {
+                    content_type: "onboarding_submit_cta",
+                  });
+                  onClose();
+                  openSubmitModal({ mode: "send" });
+                }}
+                className={cn(
+                  "flex-1 min-h-[44px] px-3.5 rounded-xl font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-transform active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 bg-blue-600 hover:bg-blue-500 text-white whitespace-nowrap",
+                )}
+              >
+                <Plus size={15} strokeWidth={2.75} />
+                <span>SUBMIT</span>
+              </button>
+            </>
           ) : (
             <button
               type="button"

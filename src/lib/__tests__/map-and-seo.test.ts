@@ -54,7 +54,8 @@ import {
 import { resolveInitialEntityTarget } from "../route-preload";
 import { isKnownAppRoute, getPageMeta } from "../../meta-injector";
 import { hasMapboxAccessToken, getMapboxStaticImageUrl } from "../mapbox";
-import { matchesRegionTarget } from "../asr-utils";
+import { copyTextWithFallback, matchesRegionTarget } from "../asr-utils";
+import { detectIOSBrowserState } from "../../hooks/usePWAInstall";
 import { filterChallengesByLocationAndSetter } from "../asr-snapshot";
 import {
   extractInlineScriptHashes,
@@ -1065,6 +1066,119 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     expect(serverSrc).not.toContain("req.query.title");
     expect(prerenderSrc).toContain("freshRevision");
   });
+
+  it("verifies cold-viewer empty-city map bridge, collapsible Home pin prompt, Skool iOS WebView detection, sync-first clipboard, and neutral 404 OG fallback ([SKILL-064])", async () => {
+    // 1. iOS Safari vs Skool/Embedded WKWebView vs Chrome iOS vs Standalone PWA detection
+    expect(
+      detectIOSBrowserState(
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1",
+        false,
+      ),
+    ).toEqual({ isIOS: true, isIOSNonSafari: false });
+
+    expect(
+      detectIOSBrowserState(
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+        false,
+      ),
+    ).toEqual({ isIOS: true, isIOSNonSafari: true });
+
+    expect(
+      detectIOSBrowserState(
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Skool/2.14",
+        false,
+      ),
+    ).toEqual({ isIOS: true, isIOSNonSafari: true });
+
+    expect(
+      detectIOSBrowserState(
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.6778.73 Mobile/15E148 Safari/604.1",
+        false,
+      ),
+    ).toEqual({ isIOS: true, isIOSNonSafari: true });
+
+    expect(
+      detectIOSBrowserState(
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+        true,
+      ),
+    ).toEqual({ isIOS: true, isIOSNonSafari: false });
+
+    expect(
+      detectIOSBrowserState(
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        false,
+      ),
+    ).toEqual({ isIOS: false, isIOSNonSafari: false });
+
+    // 2. Empty copyTextWithFallback returns false safely in Node without DOM
+    expect(await copyTextWithFallback("", { syncFirst: true })).toBe(false);
+
+    // 3. Cold-viewer component & SSR 404 OG contracts
+    const [
+      mapSkillsSrc,
+      pinPromptSrc,
+      onboardingSrc,
+      pwaBtnSrc,
+      navDockSrc,
+      submitModalSrc,
+      serverSrc,
+    ] = await Promise.all([
+      fs.readFile(
+        path.join(process.cwd(), "src", "components", "views", "MapSkillsView.tsx"),
+        "utf8",
+      ),
+      fs.readFile(
+        path.join(
+          process.cwd(),
+          "src",
+          "components",
+          "views",
+          "home",
+          "HomePinPromptCard.tsx",
+        ),
+        "utf8",
+      ),
+      fs.readFile(
+        path.join(process.cwd(), "src", "components", "common", "ASROnboarding.tsx"),
+        "utf8",
+      ),
+      fs.readFile(
+        path.join(process.cwd(), "src", "components", "common", "PWAInstallButton.tsx"),
+        "utf8",
+      ),
+      fs.readFile(
+        path.join(process.cwd(), "src", "components", "common", "ASRNavDock.tsx"),
+        "utf8",
+      ),
+      fs.readFile(
+        path.join(process.cwd(), "src", "components", "common", "ASRSubmitModal.tsx"),
+        "utf8",
+      ),
+      fs.readFile(path.join(process.cwd(), "server.ts"), "utf8"),
+    ]);
+
+    expect(mapSkillsSrc).toContain("SET 1ST IN ${prefillCity}");
+    expect(mapSkillsSrc).toContain("SET A CHALLENGE HERE");
+    expect(pinPromptSrc).toContain("HOME_COLLAPSE_PIN_PROMPT_KEY");
+    expect(pinPromptSrc).toContain("Minimize pin player card");
+
+    // Onboarding deduplicates Apex Skool link to 1 anchor, explains Top 10 Rating, and offers EXPLORE MAP + SUBMIT
+    expect(onboardingSrc.match(/link_type:\s*"onboarding_skool"/g)?.length).toBe(1);
+    expect(onboardingSrc).toContain("Top 10 hardest sends");
+    expect(onboardingSrc).toContain("EXPLORE MAP");
+
+    expect(pwaBtnSrc).toContain("Open in Safari first");
+    expect(navDockSrc).toContain('item.id === "submit"');
+    expect(navDockSrc).toContain("bg-blue-600 text-white");
+    expect(submitModalSrc).toContain('syncFirst: action === "open"');
+
+    // SSR 404 routes fall back to neutral APEX SKILL RUN OG metadata & 300s cache TTL
+    expect(serverSrc).toContain("isNotFoundFallback");
+    expect(serverSrc).toContain('"public, max-age=300"');
+    expect(serverSrc).toContain('ogTitle: isNotFound ? "APEX SKILL RUN" : meta.ogTitle');
+  });
 });
+
 
 

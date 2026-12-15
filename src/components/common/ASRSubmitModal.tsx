@@ -17,6 +17,11 @@ import { useDataStore } from "../../store/useDataStore";
 import { ThemeContext } from "../../theme-context";
 import { ASRModalShell } from "./ASRModalShell";
 import { hasActiveModalHistorySlot } from "../../hooks/useModalBehavior";
+import { fetchPlayerDetail } from "../../hooks/useASRData";
+import {
+  computeProjectedSendImpact,
+  type ProjectedSendImpact,
+} from "../../lib/asr-client-stats";
 import {
   appendStoredUtms,
   cn,
@@ -95,6 +100,10 @@ export function ASRSubmitModal() {
   const atMet = useDataStore((s) => s.atMet);
   const setterMet = useDataStore((s) => s.setterMet);
   const lbAT = useDataStore((s) => s.lbAT);
+  const playerLB_AT = useDataStore((s) => s.playerLB_AT);
+  const atPerfs = useDataStore((s) => s.atPerfs);
+  const snapshotKind = useDataStore((s) => s.snapshotKind);
+  const hydratedPlayers = useDataStore((s) => s.hydratedPlayers);
   const masterSkillList = useDataStore((s) => s.masterSkillList);
   const cMet = useDataStore((s) => s.cMet);
   const skillRunsHistory = useDataStore((s) => s.skillRunsHistory);
@@ -1036,6 +1045,68 @@ export function ASRSubmitModal() {
     return Boolean((lbM && lbM[pKey] !== undefined) || (lbF && lbF[pKey] !== undefined));
   }, [selectedChallenge?.name, playerName, skillRunsHistory, lbAT]);
 
+  // Ensure matched player's per-challenge send scorecard is hydrated in directory-snapshot mode
+  useEffect(() => {
+    if (
+      !isOpen ||
+      mode !== "send" ||
+      !exactMatchedPlayer ||
+      snapshotKind !== "directory"
+    ) {
+      return;
+    }
+    const pKey = exactMatchedPlayer.pKey || normalizeName(exactMatchedPlayer.name);
+    if (pKey && !hydratedPlayers[pKey]) {
+      fetchPlayerDetail(pKey);
+    }
+  }, [isOpen, mode, exactMatchedPlayer, snapshotKind, hydratedPlayers]);
+
+  const projectedSendImpact = useMemo<ProjectedSendImpact | null>(() => {
+    if (
+      !isOpen ||
+      mode !== "send" ||
+      !selectedChallenge?.lvl ||
+      alreadySentChallenge ||
+      !playerName.trim()
+    ) {
+      return null;
+    }
+    const pKey = exactMatchedPlayer
+      ? exactMatchedPlayer.pKey || normalizeName(exactMatchedPlayer.name)
+      : "";
+    const lbEntry = pKey
+      ? playerLB_AT?.M?.[pKey] || playerLB_AT?.F?.[pKey] || exactMatchedPlayer
+      : null;
+    const rawPerfs = pKey ? atPerfs?.[pKey] || [] : [];
+    const existingScores = rawPerfs
+      .map((r) => {
+        const sp = Number(r.skillPoints ?? 0);
+        if (Number.isFinite(sp) && sp > 0) return sp;
+        const metaPts = Number(
+          cMet?.[String(r.label || "").toUpperCase()]?.points ?? 0,
+        );
+        return Number.isFinite(metaPts) && metaPts > 0 ? metaPts : 0;
+      })
+      .filter((v) => v > 0);
+
+    return computeProjectedSendImpact({
+      challengeLvl: selectedChallenge.lvl,
+      alreadySent: alreadySentChallenge,
+      playerStats: lbEntry,
+      existingChallengeScores: existingScores,
+    });
+  }, [
+    isOpen,
+    mode,
+    selectedChallenge?.lvl,
+    alreadySentChallenge,
+    playerName,
+    exactMatchedPlayer,
+    playerLB_AT,
+    atPerfs,
+    cMet,
+  ]);
+
   // Handle video file metadata (auto-fill date & suggest/match spot from camera GPS)
   const handleSendVideoMetaDetected = useCallback(
     (meta: VideoMetaDetected) => {
@@ -1153,7 +1224,9 @@ export function ASRSubmitModal() {
   ]);
 
   const handleCopySkoolPost = async (action: "open" | "copy" = "copy") => {
-    const ok = await copyTextWithFallback(skoolPostText);
+    const ok = await copyTextWithFallback(skoolPostText, {
+      syncFirst: action === "open",
+    });
     if (ok) {
       setCopiedAction(action);
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
@@ -2609,6 +2682,7 @@ export function ASRSubmitModal() {
               onPlayerCountryChange={setPlayerCountry}
               canCollapseIdentity={canCollapseIdentity}
               alreadySentChallenge={alreadySentChallenge}
+              projectedImpact={projectedSendImpact}
               videoUrl={videoUrl}
               onVideoUrlChange={setVideoUrl}
               uploadedClipMeta={sendUploadedMeta}

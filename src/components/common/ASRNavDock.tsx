@@ -282,18 +282,25 @@ export const ASRNavDock = React.memo(
                 >
                   <div
                     className={cn(
-                      "relative flex items-center justify-center z-10 w-full h-full pointer-events-none transition-colors duration-150",
-                      isActive
-                        ? "text-blue-500"
-                        : theme === "dark"
-                          ? "text-zinc-400"
-                          : "text-zinc-500",
+                      "relative flex items-center justify-center z-10 pointer-events-none transition-colors duration-150",
+                      item.id === "submit"
+                        ? theme === "dark"
+                          ? "w-9 h-9 rounded-full bg-blue-600 text-white shadow-[0_2px_10px_rgba(37,99,235,0.4)]"
+                          : "w-9 h-9 rounded-full bg-blue-600 text-white shadow-[0_2px_8px_rgba(37,99,235,0.28)]"
+                        : cn(
+                            "w-full h-full",
+                            isActive
+                              ? "text-blue-500"
+                              : theme === "dark"
+                                ? "text-zinc-400"
+                                : "text-zinc-500",
+                          ),
                     )}
                   >
                     <Icon
-                      size={item.id === "submit" ? 21 : 20}
+                      size={item.id === "submit" ? 19 : 20}
                       strokeWidth={
-                        item.id === "submit" || isActive ? 2.5 : 2
+                        item.id === "submit" ? 2.75 : isActive ? 2.5 : 2
                       }
                     />
                   </div>

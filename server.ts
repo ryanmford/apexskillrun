@@ -39,8 +39,10 @@ import {
 import {
   buildCspPolicy,
   extractInlineScriptHashes,
+  isPrivateOrLoopbackHost,
   isValidSheetGid,
   resolveTrustedRequestOrigin,
+  shouldIncludeFrameAncestorsForHost,
 } from "./src/lib/server-utils.ts";
 import {
   createSubmissionId,
@@ -150,20 +152,26 @@ let upstreamCapabilitiesCache: UpstreamCapabilitiesSnapshot | null = null;
 let upstreamCapabilitiesInFlight: Promise<UpstreamCapabilitiesSnapshot["data"] | null> | null =
   null;
 
-function isPrivateOrLoopbackHost(hostname: string): boolean {
-  const h = hostname.trim().toLowerCase();
-  if (!h || h === "localhost" || h.endsWith(".localhost") || h === "::1" || h === "[::1]") {
-    return true;
+async function parseUpstreamRelayPayload(
+  upstreamResp: Response,
+  fallbackError: string,
+): Promise<Record<string, unknown>> {
+  const text = await upstreamResp.text().catch(() => "");
+  if (text.trim()) {
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const record = parsed as Record<string, unknown>;
+        if (!upstreamResp.ok && typeof record.error !== "string") {
+          return { ...record, ok: false, error: fallbackError };
+        }
+        return record;
+      }
+    } catch {
+      // Non-JSON upstream HTML error page (e.g. cold-starting gateway 502/503)
+    }
   }
-  if (/^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) || /^169\.254\./.test(h)) {
-    return true;
-  }
-  const m172 = h.match(/^172\.(\d{1,3})\./);
-  if (m172) {
-    const second = Number(m172[1]);
-    if (second >= 16 && second <= 31) return true;
-  }
-  return false;
+  return upstreamResp.ok ? { ok: true } : { ok: false, error: fallbackError };
 }
 
 function resolveUpstreamSubmitOrigin(req?: express.Request): string | null {
@@ -395,15 +403,16 @@ function sendCompressedPayload(
   res.status(200).send(rawBuf);
 }
 
-function buildProductionCsp(scriptHashes: string[]): string {
+function buildProductionCsp(
+  scriptHashes: string[],
+  includeFrameAncestors: boolean,
+): string {
   return buildCspPolicy({
     scriptHashes,
     uploadPublicOrigin: getConfiguredUploadPublicOrigin(),
-    includeFrameAncestors: true,
+    includeFrameAncestors,
   });
 }
-
-
 
 const COMPRESSIBLE_EXT_MIME: Record<string, string> = {
   ".js": "application/javascript; charset=utf-8",
@@ -427,7 +436,15 @@ async function startServer() {
   // Lazy, non-blocking production template & CSP hash loader so app.listen binds immediately
   const distPath = path.resolve(process.cwd(), "dist");
   let prodIndexHtml = "";
-  let prodCspHeader = isProd ? buildProductionCsp([]) : "";
+  let prodPreviewCspHeader = isProd ? buildProductionCsp([], false) : "";
+  let prodFrameLockedCspHeader = isProd ? buildProductionCsp([], true) : "";
+  const resolveRequestProductionCsp = (req: express.Request): string =>
+    shouldIncludeFrameAncestorsForHost(
+      req.headers["host"],
+      req.headers["x-forwarded-host"],
+    )
+      ? prodFrameLockedCspHeader
+      : prodPreviewCspHeader;
   let prodIndexLoadPromise: Promise<string | null> | null = null;
 
   const ensureProductionIndexHtml = async (): Promise<string | null> => {
@@ -437,7 +454,9 @@ async function startServer() {
       .readFile(path.join(distPath, "index.html"), "utf-8")
       .then((html) => {
         prodIndexHtml = html;
-        prodCspHeader = buildProductionCsp(extractInlineScriptHashes(html));
+        const hashes = extractInlineScriptHashes(html);
+        prodPreviewCspHeader = buildProductionCsp(hashes, false);
+        prodFrameLockedCspHeader = buildProductionCsp(hashes, true);
         return html;
       })
       .catch(() => null)
@@ -458,14 +477,19 @@ async function startServer() {
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
     res.setHeader(
       "Permissions-Policy",
-      "camera=(), microphone=(), geolocation=(self)",
+      "camera=(), microphone=(), geolocation=(self), payment=(), usb=()",
     );
 
     if (isProd) {
-      if (prodCspHeader) {
-        res.setHeader("Content-Security-Policy", prodCspHeader);
+      const cspHeader = resolveRequestProductionCsp(req);
+      if (cspHeader) {
+        res.setHeader("Content-Security-Policy", cspHeader);
       }
-      if (req.secure || req.headers["x-forwarded-proto"] === "https") {
+      const forwardedProto = String(req.headers["x-forwarded-proto"] || "")
+        .split(",")[0]
+        .trim()
+        .toLowerCase();
+      if (req.secure || forwardedProto === "https") {
         res.setHeader(
           "Strict-Transport-Security",
           "max-age=31536000; includeSubDomains",
@@ -1022,10 +1046,10 @@ async function startServer() {
         body: JSON.stringify({ fileId, uploadToken }),
         signal: AbortSignal.timeout(45_000),
       });
-      const upstreamJson = (await upstreamResp.json().catch(() => ({}))) as Record<
-        string,
-        unknown
-      >;
+      const upstreamJson = await parseUpstreamRelayPayload(
+        upstreamResp,
+        "Upload server is waking up. Tap Retry below in a moment.",
+      );
       return res.status(upstreamResp.status).json(upstreamJson);
     } catch {
       return res.status(502).json({
@@ -1353,10 +1377,10 @@ async function startServer() {
             }),
             signal: AbortSignal.timeout(55_000),
           });
-          const upstreamJson = (await upstreamResp.json().catch(() => ({}))) as Record<
-            string,
-            unknown
-          >;
+          const upstreamJson = await parseUpstreamRelayPayload(
+            upstreamResp,
+            "Submission server is waking up. Tap Submit again in a few seconds.",
+          );
           return res.status(upstreamResp.status).json(upstreamJson);
         } catch {
           return res.status(504).json({
@@ -1551,10 +1575,10 @@ async function startServer() {
             }),
             signal: AbortSignal.timeout(55_000),
           });
-          const upstreamJson = (await upstreamResp.json().catch(() => ({}))) as Record<
-            string,
-            unknown
-          >;
+          const upstreamJson = await parseUpstreamRelayPayload(
+            upstreamResp,
+            "Submission server is waking up. Tap Submit again in a few seconds.",
+          );
           return res.status(upstreamResp.status).json(upstreamJson);
         } catch {
           return res.status(504).json({
@@ -1645,7 +1669,14 @@ async function startServer() {
         typeof req.query.query === "string" ? req.query.query.slice(0, 200) : "";
 
       const searchParams = new URLSearchParams(reqQuery);
-      const meta = await getPageMeta(canonicalPath, searchParams, false);
+      const rawMeta = await getPageMeta(canonicalPath, searchParams, false);
+      const isNotFoundFallback = Boolean(rawMeta.notFound);
+      const meta = isNotFoundFallback
+        ? await getPageMeta("/", new URLSearchParams(), false)
+        : rawMeta;
+      const cacheControlHeader = isNotFoundFallback
+        ? "public, max-age=300"
+        : "public, max-age=86400";
 
       const title =
         (meta.ogHeadline || meta.ogTitle || meta.title)?.toUpperCase() ||
@@ -1668,7 +1699,7 @@ async function startServer() {
       const cachedBuffer = ogCache.get(title, cacheDescKey);
       if (cachedBuffer) {
         res.setHeader("Content-Type", "image/png");
-        res.setHeader("Cache-Control", "public, max-age=86400");
+        res.setHeader("Cache-Control", cacheControlHeader);
         return res.send(cachedBuffer);
       }
 
@@ -1684,7 +1715,7 @@ async function startServer() {
       ogCache.set(title, cacheDescKey, pngBuffer);
 
       res.setHeader("Content-Type", "image/png");
-      res.setHeader("Cache-Control", "public, max-age=86400");
+      res.setHeader("Cache-Control", cacheControlHeader);
       res.send(pngBuffer);
     } catch (error) {
       console.error("OG Image Error:", error);
@@ -1760,28 +1791,33 @@ async function startServer() {
           : req.path === "/map"
             ? "/challenges"
             : req.path;
-    const canonicalUrl = meta.notFound ? null : `${baseUrl}${canonicalPath}`;
+    const isNotFound = Boolean(meta.notFound);
+    const canonicalUrl = isNotFound ? null : `${baseUrl}${canonicalPath}`;
     const ogParams = new URLSearchParams();
     for (const key of ["mode", "eventType", "setter", "country", "city"]) {
       const val = searchParams.get(key);
       if (val) ogParams.set(key, val);
     }
     const cleanOgQuery = ogParams.toString();
-    const ogImageUrl = `${baseUrl}/api/og.png?v=${OG_IMAGE_CACHE_BUST}&path=${encodeURIComponent(req.path)}${cleanOgQuery ? `&query=${encodeURIComponent(cleanOgQuery)}` : ""}`;
+    const ogImageUrl = isNotFound
+      ? `${baseUrl}/api/og.png?v=${OG_IMAGE_CACHE_BUST}&path=%2F`
+      : `${baseUrl}/api/og.png?v=${OG_IMAGE_CACHE_BUST}&path=${encodeURIComponent(req.path)}${cleanOgQuery ? `&query=${encodeURIComponent(cleanOgQuery)}` : ""}`;
     const ogType =
-      meta.ogType === "player" || meta.ogType === "setter"
+      !isNotFound && (meta.ogType === "player" || meta.ogType === "setter")
         ? "profile"
         : "website";
 
     const withMeta = injectMetaTags(html, {
       title: meta.title,
-      ogTitle: meta.ogTitle,
-      description: meta.description,
+      ogTitle: isNotFound ? "APEX SKILL RUN" : meta.ogTitle,
+      description: isNotFound
+        ? "LVL 1-100 outdoor parkour skill challenges, global player rankings, and interactive spot map."
+        : meta.description,
       canonicalUrl,
       ogImageUrl,
       ogType,
-      noIndex: Boolean(meta.notFound),
-      jsonLd: meta.notFound ? null : buildRouteJsonLd(req.path, baseUrl, meta),
+      noIndex: isNotFound,
+      jsonLd: isNotFound ? null : buildRouteJsonLd(req.path, baseUrl, meta),
     });
     return req.path === "/" || req.path === "/home"
       ? injectHomeHeroPreload(withMeta)
@@ -2078,8 +2114,9 @@ async function startServer() {
               .send("Application bundle is warming up. Please refresh.");
             return;
           }
-          if (prodCspHeader) {
-            res.setHeader("Content-Security-Policy", prodCspHeader);
+          const activeCsp = resolveRequestProductionCsp(req);
+          if (activeCsp) {
+            res.setHeader("Content-Security-Policy", activeCsp);
           }
           const meta = await getPageMeta(req.path, searchParams, false);
           const html = applySsrMeta(templateBase, req, searchParams, meta);

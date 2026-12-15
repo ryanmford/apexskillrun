@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { createPortal } from "react-dom";
-import { Download, Share, PlusSquare } from "lucide-react";
+import { Compass, Download, Share, PlusSquare } from "lucide-react";
 import { cn } from "../../lib/asr-utils";
 import { usePWAInstall } from "../../hooks/usePWAInstall";
 import { ASRModalShell } from "./ASRModalShell";
@@ -20,7 +20,7 @@ export const PWAInstallButton = React.memo(
     compact = false,
   }: PWAInstallButtonProps) => {
     const btnTheme = surfaceTheme || theme;
-    const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+    const { isInstallable, isInstalled, isIOS, isIOSNonSafari, install } = usePWAInstall();
     const [showIOSGuide, setShowIOSGuide] = useState(false);
 
     if (isInstalled || (!isInstallable && !isIOS)) return null;
@@ -46,6 +46,27 @@ export const PWAInstallButton = React.memo(
           <p className={theme === "dark" ? "text-zinc-300" : "text-zinc-600"}>
             Install Apex Skill Run for full-screen challenge maps, instant cold loads, and offline leaderboard access.
           </p>
+          {isIOSNonSafari && (
+            <div
+              className={cn(
+                "rounded-xl border p-3 flex items-start gap-2.5 text-xs leading-relaxed",
+                theme === "dark"
+                  ? "bg-blue-500/12 border-blue-500/35 text-blue-200"
+                  : "bg-blue-50 border-blue-500/30 text-blue-900",
+              )}
+            >
+              <Compass size={16} className="text-blue-500 shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold uppercase tracking-wider text-[11px]">
+                  Open in Safari first
+                </div>
+                <p className="mt-0.5 opacity-90">
+                  Opening from Skool or another app? Tap the Safari compass or{" "}
+                  <strong>•••</strong> menu to open in Safari—iOS only installs Home Screen apps from Safari.
+                </p>
+              </div>
+            </div>
+          )}
           <ol className="space-y-4">
             <li className="flex items-start gap-3">
               <span className="w-7 h-7 rounded-lg bg-blue-500/15 text-blue-500 flex items-center justify-center shrink-0 mt-0.5">

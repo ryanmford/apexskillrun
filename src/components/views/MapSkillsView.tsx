@@ -1389,9 +1389,25 @@ export const MapSkillsView = React.memo(
             : "overflow-hidden",
         )}
       >
-        {/* Active URL Location / Setter / Min-LVL Scope Chips */}
-        {(setterParam || countryParam || cityParam || minLvlParam !== null) && (
+        {/* Active URL Location / Setter / Min-LVL / Circuit-Only Scope Chips */}
+        {(setterParam ||
+          countryParam ||
+          cityParam ||
+          minLvlParam !== null ||
+          (circuitOnlyFilter && queuedSet.size > 0)) && (
           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            {circuitOnlyFilter && queuedSet.size > 0 && (
+              <button
+                type="button"
+                onClick={() => setCircuitOnlyFilter(false)}
+                aria-label={`Disable circuit only filter (${queuedSet.size} challenges)`}
+                className="min-h-[44px] inline-flex items-center gap-1.5 px-3 rounded-full bg-blue-600 text-white text-[11px] font-mono font-black uppercase tracking-wider active:scale-95 transition-transform cursor-pointer"
+              >
+                <Bookmark size={12} className="fill-current" />
+                <span>CIRCUIT ONLY ({queuedSet.size})</span>
+                <X size={12} strokeWidth={2.8} />
+              </button>
+            )}
             {minLvlParam !== null && (
               <button
                 type="button"
@@ -1765,47 +1781,82 @@ export const MapSkillsView = React.memo(
         className="flex-1 px-0 pb-4 pt-0 overflow-y-auto overscroll-none"
         style={{ touchAction: currentSnap >= 0.45 ? 'pan-y' : 'none' }}
       >
-        {!isLoading && searchedData.length === 0 ? (
-          <div className="px-4">
-            <div
-              className={cn(
-                "flex flex-col items-center justify-center text-center p-6 mt-3 rounded-2xl border gap-3",
-                isDark
-                  ? "bg-zinc-900/40 border-white/10"
-                  : "bg-white/60 border-black/10",
-              )}
-            >
-              <Compass
+        {!isLoading && searchedData.length === 0 ? (() => {
+          const trimmedSearch = search.trim();
+          const looksLikeCitySearch =
+            !cityParam &&
+            /^[\p{L}\s.'-]{2,40}$/u.test(trimmedSearch) &&
+            !/^(lvl|level|entry|core|solid|hard|apex|unrated)$/i.test(trimmedSearch);
+          const prefillCity = cityParam.trim() || (looksLikeCitySearch ? trimmedSearch : "");
+          const prefillCoords = userLocation
+            ? `${userLocation[0].toFixed(6)}, ${userLocation[1].toFixed(6)}`
+            : undefined;
+          return (
+            <div className="px-4">
+              <div
                 className={cn(
-                  "w-7 h-7 opacity-50",
-                  isDark ? "text-white" : "text-zinc-900",
+                  "flex flex-col items-center justify-center text-center p-6 mt-3 rounded-2xl border gap-3",
+                  isDark
+                    ? "bg-zinc-900/40 border-white/10"
+                    : "bg-white/60 border-black/10",
                 )}
-              />
-              <div className="flex flex-col gap-1">
-                <span
+              >
+                <Compass
                   className={cn(
-                    "text-xs font-black uppercase tracking-widest",
+                    "w-7 h-7 opacity-50",
                     isDark ? "text-white" : "text-zinc-900",
                   )}
-                >
-                  NO MATCHING CHALLENGES
-                </span>
-                <span className="text-[11px] font-bold text-zinc-500 uppercase tracking-wider">
-                  No challenges match your active search or filters.
-                </span>
+                />
+                <div className="flex flex-col gap-1">
+                  <span
+                    className={cn(
+                      "text-xs font-black uppercase tracking-widest",
+                      isDark ? "text-white" : "text-zinc-900",
+                    )}
+                  >
+                    NO MATCHING CHALLENGES
+                  </span>
+                  <span className="text-[11px] font-bold text-zinc-500 uppercase tracking-wider max-w-xs">
+                    {prefillCity
+                      ? `No challenges mapped in ${prefillCity} yet. Set the 1st permanent outdoor challenge.`
+                      : "No challenges match your active search or filters. Unmapped spot? Set the 1st challenge."}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2 mt-0.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openSubmitModal({
+                        mode: "challenge",
+                        city: prefillCity || undefined,
+                        country: countryParam.trim() || undefined,
+                        coordinates: prefillCoords,
+                      })
+                    }
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
+                  >
+                    <Plus size={14} strokeWidth={2.75} />
+                    <span>{prefillCity ? `SET 1ST IN ${prefillCity}` : "SET A CHALLENGE"}</span>
+                  </button>
+                  {hasActiveFilter && (
+                    <button
+                      type="button"
+                      onClick={clearAllFilters}
+                      className={cn(
+                        "min-h-[44px] px-4 py-2 rounded-xl border text-xs font-black uppercase tracking-wider transition-all active:scale-95 cursor-pointer",
+                        isDark
+                          ? "bg-zinc-900 border-white/15 text-zinc-200 hover:bg-zinc-800"
+                          : "bg-white border-black/15 text-zinc-800 hover:bg-zinc-50",
+                      )}
+                    >
+                      RESET FILTERS
+                    </button>
+                  )}
+                </div>
               </div>
-              {hasActiveFilter && (
-                <button
-                  type="button"
-                  onClick={clearAllFilters}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-black uppercase tracking-wider transition-all active:scale-95 cursor-pointer"
-                >
-                  RESET FILTERS
-                </button>
-              )}
             </div>
-          </div>
-        ) : !isLoading && visibleRealSkillsCount === 0 && nearestOverallSkill ? (
+          );
+        })() : !isLoading && visibleRealSkillsCount === 0 && nearestOverallSkill ? (
           <div className="px-4">
             <div
               className={cn(
@@ -1845,25 +1896,52 @@ export const MapSkillsView = React.memo(
               >
                 {nearestOverallSkill.distanceKm.toFixed(2)} KM FROM YOUR LOCATION
               </p>
-              <div className="flex flex-col sm:flex-row items-center gap-2 w-full max-w-xs">
+              <div className="flex flex-col gap-2 w-full max-w-xs">
+                <div className="flex flex-col sm:flex-row items-center gap-2 w-full">
+                  <button
+                    type="button"
+                    onClick={handleJumpToNearest}
+                    className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-black uppercase tracking-wider transition-all active:scale-95 shadow-[0_4px_14px_rgba(59,130,246,0.4)] cursor-pointer"
+                  >
+                    SHOW NEAREST CHALLENGE
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleItemClick(nearestOverallSkill)}
+                    className={cn(
+                      "w-full sm:w-auto min-h-[44px] py-2.5 px-4 rounded-xl border text-xs font-black uppercase tracking-wider transition-all active:scale-95 cursor-pointer shrink-0",
+                      isDark
+                        ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
+                        : "bg-white border-black/10 text-zinc-800 hover:bg-zinc-50"
+                    )}
+                  >
+                    INSPECT
+                  </button>
+                </div>
                 <button
                   type="button"
-                  onClick={handleJumpToNearest}
-                  className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-black uppercase tracking-wider transition-all active:scale-95 shadow-[0_4px_14px_rgba(59,130,246,0.4)] cursor-pointer"
-                >
-                  SHOW NEAREST CHALLENGE
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleItemClick(nearestOverallSkill)}
+                  onClick={() => {
+                    const coords = userLocation
+                      ? `${userLocation[0].toFixed(6)}, ${userLocation[1].toFixed(6)}`
+                      : mapViewport?.center
+                        ? `${mapViewport.center[1].toFixed(6)}, ${mapViewport.center[0].toFixed(6)}`
+                        : undefined;
+                    openSubmitModal({
+                      mode: "challenge",
+                      coordinates: coords,
+                      city: cityParam.trim() || undefined,
+                      country: countryParam.trim() || undefined,
+                    });
+                  }}
                   className={cn(
-                    "w-full sm:w-auto min-h-[44px] py-2.5 px-4 rounded-xl border text-xs font-black uppercase tracking-wider transition-all active:scale-95 cursor-pointer shrink-0",
+                    "w-full min-h-[44px] py-2 px-4 rounded-xl border text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer",
                     isDark
-                      ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
-                      : "bg-white border-black/10 text-zinc-800 hover:bg-zinc-50"
+                      ? "bg-blue-500/12 border-blue-500/35 text-blue-200 hover:bg-blue-500/20"
+                      : "bg-blue-50 border-blue-500/30 text-blue-700 hover:bg-blue-100",
                   )}
                 >
-                  INSPECT
+                  <Plus size={14} strokeWidth={2.75} />
+                  <span>SET A CHALLENGE HERE</span>
                 </button>
               </div>
             </div>

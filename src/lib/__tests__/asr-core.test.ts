@@ -43,6 +43,9 @@ import {
   normalizeCountryKey,
   resolveCountryEntities,
   resolvePlayerCountries,
+  hasExplicitStoredTheme,
+  persistExplicitTheme,
+  readExplicitStoredTheme,
   extractUtmParams,
   captureSessionUtms,
   isUtmForwardHost,
@@ -1154,4 +1157,172 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
       matchesRegionTarget({ name: "Canada", type: "country" }, dualAthlete),
     ).toBe(false);
   });
+
+  it("computes live Send submission Top-10 Rating, Career PTS, and 10-Challenge qualification previews accurately", async () => {
+    const { computeProjectedSendImpact } = await import("../asr-client-stats");
+
+    // Unrated or already-sent challenges produce no preview
+    expect(computeProjectedSendImpact({ challengeLvl: 0 })).toBeNull();
+    expect(
+      computeProjectedSendImpact({ challengeLvl: 55, alreadySent: true }),
+    ).toBeNull();
+
+    // Brand-new player's 1st verified send (LVL 55 -> 1/10 toward Ranked, 55.00 Rating, +55.00 PTS)
+    const firstSend = computeProjectedSendImpact({ challengeLvl: 55 });
+    expect(firstSend).toMatchObject({
+      isNewPlayer: true,
+      priorChallenges: 0,
+      nextChallenges: 1,
+      priorPts: 0,
+      nextPts: 55,
+      ptsGain: 55,
+      priorRating: 0,
+      nextRating: 55,
+      wasQualified: false,
+      willQualify: false,
+      unlocksOfficialRank: false,
+    });
+
+    // 9 -> 10 unique challenges unlocks Official Rank
+    const nineScores = [80, 75, 70, 65, 60, 55, 50, 45, 40]; // sum 540, avg 60.0
+    const tenthSend = computeProjectedSendImpact({
+      challengeLvl: 90,
+      playerStats: { challenges: 9, pts: 540, rating: 60 },
+      existingChallengeScores: nineScores,
+    });
+    expect(tenthSend).toMatchObject({
+      isNewPlayer: false,
+      priorChallenges: 9,
+      nextChallenges: 10,
+      priorPts: 540,
+      nextPts: 630,
+      wasQualified: false,
+      willQualify: true,
+      unlocksOfficialRank: true,
+      entersTop10: true,
+    });
+    expect(tenthSend?.priorRating).toBeCloseTo(60.0, 4);
+    expect(tenthSend?.nextRating).toBeCloseTo(63.0, 4);
+
+    // Ranked player (10 challenges [80..35], avg 57.5): LVL 95 displaces 35 (+6.00 Top-10 Rating)
+    const tenScores = [80, 75, 70, 65, 60, 55, 50, 45, 40, 35]; // sum 575, avg 57.5
+    const top10Upgrade = computeProjectedSendImpact({
+      challengeLvl: 95,
+      playerStats: { challenges: 10, pts: 575, rating: 57.5 },
+      existingChallengeScores: tenScores,
+    });
+    expect(top10Upgrade?.wasQualified).toBe(true);
+    expect(top10Upgrade?.entersTop10).toBe(true);
+    expect(top10Upgrade?.nextRating).toBeCloseTo(63.5, 4);
+    expect(top10Upgrade?.ratingDelta).toBeCloseTo(6.0, 4);
+    expect(top10Upgrade?.nextPts).toBe(670);
+
+    // Ranked player sending an easier 11th challenge (LVL 25 <= floor 35): Career PTS grows while Top-10 Rating stays protected at 57.50
+    const easierEleventh = computeProjectedSendImpact({
+      challengeLvl: 25,
+      playerStats: { challenges: 10, pts: 575, rating: 57.5 },
+      existingChallengeScores: tenScores,
+    });
+    expect(easierEleventh?.entersTop10).toBe(false);
+    expect(easierEleventh?.nextRating).toBeCloseTo(57.5, 4);
+    expect(easierEleventh?.ratingDelta).toBeCloseTo(0, 6);
+    expect(easierEleventh?.nextPts).toBe(600);
+  });
+
+  it("persists theme preferences only on explicit user choice and keeps asr-data.ts off cold-boot main-thread modules", () => {
+    const prevLocal = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    const store = new Map<string, string>();
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          store.set(k, v);
+        },
+        removeItem: (k: string) => {
+          store.delete(k);
+        },
+        clear: () => store.clear(),
+      },
+    });
+    try {
+      const key = "asr_theme_test_prefs";
+      expect(hasExplicitStoredTheme(key)).toBe(false);
+      expect(readExplicitStoredTheme(key)).toBeNull();
+
+      // Sibling preferences without an explicit theme must not count as a locked theme override
+      store.set(key, JSON.stringify({ pinnedPlayer: "ryanford" }));
+      expect(hasExplicitStoredTheme(key)).toBe(false);
+
+      persistExplicitTheme("light", key);
+      expect(hasExplicitStoredTheme(key)).toBe(true);
+      expect(readExplicitStoredTheme(key)).toBe("light");
+      expect(JSON.parse(store.get(key) || "{}")).toEqual({
+        pinnedPlayer: "ryanford",
+        theme: "light",
+      });
+    } finally {
+      if (prevLocal) {
+        Object.defineProperty(globalThis, "localStorage", prevLocal);
+      } else {
+        delete (globalThis as { localStorage?: unknown }).localStorage;
+      }
+    }
+
+    // Architectural cold-boot guard: main-thread hooks/views must never statically import heavy asr-data.ts
+    const rootDir = process.cwd();
+    for (const relPath of [
+      "src/hooks/useASRData.ts",
+      "src/hooks/useInspectorFormatting.tsx",
+      "src/components/views/ASRWallOfFame.tsx",
+    ]) {
+      const src = fs.readFileSync(path.join(rootDir, relPath), "utf-8");
+      expect(src).not.toMatch(/^\s*import\s+.*from\s+["'](?:\.\.\/)+lib\/asr-data(?:\.ts)?["']/m);
+    }
+
+    // Workbox precache diet guard: lazy Stage-5 asr-data chunk & mapbox-vendor chunk must stay excluded from precache
+    const viteCfg = fs.readFileSync(path.join(rootDir, "vite.config.ts"), "utf-8");
+    expect(viteCfg).toContain("'**/mapbox-vendor-*.js'");
+    expect(viteCfg).toContain("'**/asr-data-*.js'");
+  });
+
+  it("awards 1ST SEND credit via newest-top LIVE FEED feedOrder when two players send on the same calendar day across All-Time and 2026", () => {
+    const rSet = [
+      "Challenge,Rating,Length,Elev,City,Country,Coordinates,Lead Setter,Assistant Setter,All-Time?,2026?,Open?",
+      'BOULDER RAIL PRECISION,55,10,0,Boulder,USA,"40.0150, -105.2705",Ryan Ford,,TRUE,TRUE,TRUE',
+    ].join("\n");
+    // Newest submissions appear at the top of LIVE FEED (lower feedOrder = later send; higher feedOrder = earlier pioneer)
+    const rLive = [
+      "Athlete,Gender,Challenge,Result,Date,Video,Filmer,Felt LVL",
+      "Alex Repeater,M,BOULDER RAIL PRECISION,55,2026-06-14,https://youtu.be/dQw4w9WgXcQ,Ryan Ford,",
+      "Zack Pioneer,M,BOULDER RAIL PRECISION,55,2026-06-14,https://youtu.be/9bZkp7q19f0,Ryan Ford,",
+    ].join("\n");
+
+    const computed = computeAllState({
+      rM: "",
+      rF: "",
+      rLive,
+      rSet,
+      hasTotalError: false,
+      hasPartialError: false,
+    });
+
+    const pioneerAT = computed.data.find((p) => p.pKey === "zackpioneer");
+    const repeaterAT = computed.data.find((p) => p.pKey === "alexrepeater");
+    expect(pioneerAT?.firstSends).toBe(1);
+    expect(repeaterAT?.firstSends).toBe(0);
+
+    const pioneer26 = computed.season26Data.find((p) => p.pKey === "zackpioneer");
+    const repeater26 = computed.season26Data.find((p) => p.pKey === "alexrepeater");
+    expect(pioneer26?.firstSends).toBe(1);
+    expect(repeater26?.firstSends).toBe(0);
+
+    // Challenge showcase video also credits Zack Pioneer's earlier send despite Alex sorting first alphabetically
+    const skill = computed.masterSkillList.find(
+      (c) => c.name === "BOULDER RAIL PRECISION",
+    );
+    expect(skill?.firstRunVideoUrl).toBe("https://youtu.be/9bZkp7q19f0");
+  });
 });
+
+
