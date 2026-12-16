@@ -1,4 +1,5 @@
 import {
+  ACTIVE_SEASON_YEAR,
   CONFIG,
   formatLocation,
   getCombinedFlags,
@@ -207,9 +208,17 @@ export function buildPlayerSocialCard(opts: {
   lbEntry?: PlayerLeaderboardEntry;
   setsCount?: number;
   eventType?: "all-time" | "2026";
+  seasonYear?: number;
 }): EntitySocialCardPayload {
-  const { player, lbEntry, setsCount = 0, eventType = "all-time" } = opts;
+  const {
+    player,
+    lbEntry,
+    setsCount = 0,
+    eventType = "all-time",
+    seasonYear,
+  } = opts;
   const isAllTime = eventType === "all-time";
+  const seasonLabel = String(seasonYear || ACTIVE_SEASON_YEAR || 2026);
   const flags = getCombinedFlags(player).trim();
   const flagPrefix = flags && flags !== "🏳️" ? `${flags} ` : "";
   const upperName = String(player.name || "").trim().toUpperCase();
@@ -252,7 +261,7 @@ export function buildPlayerSocialCard(opts: {
   }
   if (sublineParts.length === 0) {
     sublineParts.push(
-      isAllTime ? "ALL-TIME LEADERBOARD" : "2026 SEASON LEADERBOARD",
+      isAllTime ? "ALL-TIME LEADERBOARD" : `${seasonLabel} SEASON LEADERBOARD`,
     );
   }
 
@@ -274,11 +283,11 @@ export function buildPlayerSocialCard(opts: {
   const genderLabel = (player.gender || "M") === "F" ? "WOMEN" : "MEN";
   const ogEyebrow = isAllTime
     ? `PLAYER · ${genderLabel}`
-    : `PLAYER · ${genderLabel} · 2026`;
+    : `PLAYER · ${genderLabel} · ${seasonLabel}`;
 
   const description = isAllTime
     ? `Rating: ${rating} · Rank: ${rankDisplay} · Challenges: ${challenges} · Sends: ${sends}${firstSends > 0 ? ` · 1st Sends: ${firstSends}` : ""}`
-    : `2026 Rating: ${rating} · 2026 Rank: ${rankDisplay} · Challenges: ${challenges} · Sends: ${sends}${firstSends > 0 ? ` · 1st Sends: ${firstSends}` : ""}`;
+    : `${seasonLabel} Rating: ${rating} · ${seasonLabel} Rank: ${rankDisplay} · Challenges: ${challenges} · Sends: ${sends}${firstSends > 0 ? ` · 1st Sends: ${firstSends}` : ""}`;
 
   return {
     title: `${pureName} — APEX SKILL RUN`,
@@ -428,12 +437,20 @@ export function buildSetterSocialCard(opts: {
 
 export function buildTeamSocialCard(opts: {
   entity: TeamProfile;
-  rank: number;
+  rank: number | "UR";
   category: "gyms" | "teams";
   eventType?: "all-time" | "2026";
+  seasonYear?: number;
 }): EntitySocialCardPayload {
-  const { entity, rank, category, eventType = "all-time" } = opts;
+  const {
+    entity,
+    rank,
+    category,
+    eventType = "all-time",
+    seasonYear,
+  } = opts;
   const isAllTime = eventType === "all-time";
+  const seasonLabel = String(seasonYear || ACTIVE_SEASON_YEAR || 2026);
   const flags = getCombinedFlags(entity).trim();
   const flagPrefix = flags && flags !== "🏳️" ? `${flags} ` : "";
   const pureName = `${flagPrefix}${String(entity.name || "").trim().toUpperCase()}`;
@@ -451,6 +468,8 @@ export function buildTeamSocialCard(opts: {
         0,
     ),
   );
+  const rankDisplay =
+    rank === "UR" || playersCount < 3 ? "UR" : `#${rank}`;
 
   const locClean =
     entity.location && entity.location !== CONFIG.FALLBACKS.UNKNOWN_LOCATION
@@ -458,19 +477,21 @@ export function buildTeamSocialCard(opts: {
       : "";
   const sublineParts = [
     locClean,
-    isAllTime ? `ALL-TIME ${shortType} STANDINGS` : `2026 ${shortType} STANDINGS`,
+    isAllTime
+      ? `ALL-TIME ${shortType} STANDINGS`
+      : `${seasonLabel} ${shortType} STANDINGS`,
   ].filter(Boolean);
 
   return {
     title: `${pureName} — ${shortType} — APEX SKILL RUN`,
     ogTitle: pureName,
-    description: `${labelType} · Rank: #${rank} · Points: ${ptsStr} · Players: ${playersCount} · Sends: ${sendsCount}`,
+    description: `${labelType} · Rank: ${rankDisplay} · Points: ${ptsStr} · Players: ${playersCount} · Sends: ${sendsCount}`,
     ogHeadline: pureName,
     ogSubline: sublineParts.join(" · "),
-    ogEyebrow: isAllTime ? labelType : `${labelType} · 2026`,
+    ogEyebrow: isAllTime ? labelType : `${labelType} · ${seasonLabel}`,
     ogStats: [
       { value: ptsStr, label: "POINTS" },
-      { value: `#${rank}`, label: "RANK" },
+      { value: rankDisplay, label: "RANK" },
       { value: String(playersCount), label: "PLAYERS" },
       { value: String(sendsCount), label: "SENDS" },
     ],

@@ -49,7 +49,10 @@ interface RankListRowObject extends Record<string, unknown> {
   location?: string;
   countryName?: string;
   date?: string | null;
+  firstDate?: string | null;
+  latestDate?: string | null;
   dateSet?: string | null;
+  sendCount?: number;
   isUnclaimed?: boolean;
   isInterim?: boolean;
   shouldFade?: boolean;
@@ -397,6 +400,24 @@ export const ASRRankList = ({
               skillMeta.demoVideo ||
               skillMeta.videoUrl;
 
+            const repeatCount = !isArray
+              ? Math.round(Number(obj.sendCount || 0))
+              : 0;
+            const repeatBadge =
+              !isUnclaimedItem && !obj.isInterim && repeatCount > 1 ? (
+                <span
+                  title={`${repeatCount} verified sends across distinct days`}
+                  className={cn(
+                    "inline-flex items-center px-1.5 py-0.5 rounded-md border font-mono text-xs font-black tabular-nums leading-none tracking-tight",
+                    isDark
+                      ? "bg-blue-500/15 border-blue-500/35 text-blue-300"
+                      : "bg-blue-50 border-blue-500/30 text-blue-700",
+                  )}
+                >
+                  ×{repeatCount}
+                </span>
+              ) : undefined;
+
             return (
               <div
                 key={`${pKey}-${i}`}
@@ -419,6 +440,7 @@ export const ASRRankList = ({
                           (isUnclaimedItem ? i + 1 : "UR")
                   }
                   title={titleStr}
+                  badgeContent={repeatBadge}
                   isUnclaimed={isUnclaimedItem || Boolean(obj.isInterim)}
                   shouldFade={isUnclaimedItem || Boolean(obj.shouldFade)}
                   subtitle={

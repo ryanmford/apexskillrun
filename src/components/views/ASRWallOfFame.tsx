@@ -9,6 +9,7 @@ import {
   promoteToFullSnapshot,
 } from "../../hooks/useASRData";
 import { calculateWofStats } from "../../lib/asr-client-stats";
+import { sortAthletesWithTiebreakers } from "../../lib/asr-snapshot";
 import {
   cn,
   computeActivityStreaks,
@@ -453,15 +454,39 @@ export const ASRWallOfFame = React.memo(
                       );
                     }
 
-                    let currentRank = 1;
-                    let prevValKey: string | null = null;
-                    const rankedVisibleItems = items.slice(0, limit).map((a, i) => {
-                      const displayVal = formatHofVal(sec.k, a);
-                      const valKey = String(displayVal);
-                      if (i > 0 && valKey !== prevValKey) {
-                        currentRank = i + 1;
+                    const getNumericMetric = (entry: HofEntry): number => {
+                      if (sec.k === "rating") return Number(entry.rating || 0);
+                      if (sec.k === "pts") return Number(entry.pts || 0);
+                      if (sec.k === "contributionScore") {
+                        return Number(entry.contributionScore || 0);
                       }
-                      prevValKey = valKey;
+                      if (sec.k === "impact") return Number(entry.impact || 0);
+                      if (sec.k === "sets") return Number(entry.sets || 0);
+                      if (sec.k === "cities") return Number(entry.cities || 0);
+                      if (sec.k === "countries") return Number(entry.countries || 0);
+                      const raw = entry[sec.k];
+                      return typeof raw === "number" ? raw : Number(raw || 0);
+                    };
+
+                    const visibleSlice = items.slice(0, limit);
+                    let currentRank = 1;
+                    const rankedVisibleItems = visibleSlice.map((a, i) => {
+                      const displayVal = formatHofVal(sec.k, a);
+                      if (i > 0) {
+                        const prev = visibleSlice[i - 1];
+                        const isTied =
+                          sec.k === "rating"
+                            ? sortAthletesWithTiebreakers(
+                                prev as never,
+                                a as never,
+                              ) === 0
+                            : Math.abs(
+                                getNumericMetric(a) - getNumericMetric(prev),
+                              ) < 1e-6;
+                        if (!isTied) {
+                          currentRank = i + 1;
+                        }
+                      }
                       return { a, displayVal, rank: currentRank };
                     });
 

@@ -7,6 +7,7 @@ import {
   extractGoogleDriveFileId,
   findClosestPlayerMatch,
   getCachedSubmitCapabilities,
+  hasCommaSeparatedToken,
   isAllowedAppsScriptWebhookUrl,
   isAllowedGoogleMapsUrl,
   isAllowedSocialRedirectUrl,
@@ -14,11 +15,13 @@ import {
   isValidSubmissionDate,
   normalizeLocationFields,
   parseAndFormatCoordinates,
+  parseCommaSeparatedTokens,
   prefetchSubmitCapabilities,
   resolveReceiptStatus,
   sanitizeSheetCell,
   suggestNextCityChallengeName,
   summarizeReceipts,
+  toggleCommaSeparatedToken,
   validateAndNormalizeVideoUrl,
   type LocalSubmissionReceipt,
 } from "../submission-utils";
@@ -37,6 +40,7 @@ import {
   isLikelyVideoFile,
   parseIso6709Coords,
   parseMp4MoovMetadata,
+  snapDetectedVideoFps,
 } from "../video-metadata";
 import { processLiveFeedData, processSetListData } from "../asr-data";
 import { hydrateSnapshot, serializeDirectorySnapshot } from "../asr-snapshot";
@@ -656,12 +660,24 @@ describe("submission-utils validation & security helpers", () => {
     ).toBeNull();
     expect(extractGoogleDriveFileId("")).toBeNull();
 
-    // Capabilities cache safely returns unhydrated defaults when no browser storage or warm fetch exists
+    // Capabilities cache renders camera-roll upload optimistically on frame 0 on non-static hosts
     __resetSubmitCapabilitiesCacheForTests();
     const cachedCaps = getCachedSubmitCapabilities();
     expect(cachedCaps.isHydrated).toBe(false);
-    expect(cachedCaps.capabilities.directUpload).toBe(false);
+    expect(cachedCaps.capabilities.directUpload).toBe(true);
     expect(cachedCaps.capabilities.maxMb).toBe(250);
+
+    // Pure static deploys without VITE_API_ORIGIN deterministically disable directUpload
+    vi.stubEnv("VITE_STATIC_DEPLOY", "true");
+    try {
+      __resetSubmitCapabilitiesCacheForTests();
+      const staticCaps = getCachedSubmitCapabilities();
+      expect(staticCaps.isHydrated).toBe(true);
+      expect(staticCaps.capabilities.directUpload).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+      __resetSubmitCapabilitiesCacheForTests();
+    }
   });
 
   it("renders camera-roll upload optimistically on external-API builds and retries cold-starting capability fetches", async () => {
@@ -703,6 +719,84 @@ describe("submission-utils validation & security helpers", () => {
       vi.unstubAllEnvs();
       __resetSubmitCapabilitiesCacheForTests();
     }
+  });
+
+  it("toggles and deduplicates comma-separated Surface Textures tokens within the 120-char cap", () => {
+    expect(parseCommaSeparatedTokens("Concrete, Brick, concrete ,  Rail ")).toEqual([
+      "Concrete",
+      "Brick",
+      "Rail",
+    ]);
+    expect(hasCommaSeparatedToken("Concrete, Brick", "brick")).toBe(true);
+    expect(hasCommaSeparatedToken("Concrete, Brick", "Metal")).toBe(false);
+
+    let value = "";
+    value = toggleCommaSeparatedToken(value, "Concrete");
+    value = toggleCommaSeparatedToken(value, "Rail");
+    expect(value).toBe("Concrete, Rail");
+    expect(toggleCommaSeparatedToken(value, "concrete")).toBe("Rail");
+
+    // Rejects additions that exceed maxLength
+    const nearLimit = "Concrete, Brick, Metal, Rail, Stone, Wood, Painted, Sandstone, Granite";
+    expect(toggleCommaSeparatedToken(nearLimit, "Brushed Stainless Handrail", 80)).toBe(nearLimit);
+  });
+
+  it("extracts native video track FPS from MP4 mdhd + hdlr('vide') + stts atoms while ignoring audio tracks", () => {
+    expect(snapDetectedVideoFps(23.976)).toBe(24);
+    expect(snapDetectedVideoFps(29.97)).toBe(30);
+    expect(snapDetectedVideoFps(59.94)).toBe(60);
+    expect(snapDetectedVideoFps(119.88)).toBe(120);
+    expect(snapDetectedVideoFps(0)).toBeUndefined();
+    expect(snapDetectedVideoFps(999)).toBeUndefined();
+
+    const makeAtom = (type: string, payload: Uint8Array): Uint8Array => {
+      const box = new Uint8Array(8 + payload.byteLength);
+      const dv = new DataView(box.buffer);
+      dv.setUint32(0, box.byteLength, false);
+      for (let i = 0; i < 4; i++) box[4 + i] = type.charCodeAt(i);
+      box.set(payload, 8);
+      return box;
+    };
+    const concatAtoms = (...boxes: Uint8Array[]): Uint8Array => {
+      const total = boxes.reduce((acc, b) => acc + b.byteLength, 0);
+      const out = new Uint8Array(total);
+      let offset = 0;
+      for (const b of boxes) {
+        out.set(b, offset);
+        offset += b.byteLength;
+      }
+      return out;
+    };
+    const makeTrak = (handler: "soun" | "vide", timescale: number, count: number, delta: number) => {
+      // mdhd v0: 4B ver/flags + 4B create + 4B mod + 4B timescale + 4B duration = 20B
+      const mdhdBody = new Uint8Array(20);
+      new DataView(mdhdBody.buffer).setUint32(12, timescale, false);
+      // hdlr: 4B ver/flags + 4B pre_defined + 4B handler_type + 12B reserved = 24B
+      const hdlrBody = new Uint8Array(24);
+      for (let i = 0; i < 4; i++) hdlrBody[8 + i] = handler.charCodeAt(i);
+      // stts: 4B ver/flags + 4B entry_count(1) + 4B sample_count + 4B sample_delta = 16B
+      const sttsBody = new Uint8Array(16);
+      const sttsDv = new DataView(sttsBody.buffer);
+      sttsDv.setUint32(4, 1, false);
+      sttsDv.setUint32(8, count, false);
+      sttsDv.setUint32(12, delta, false);
+
+      const stbl = makeAtom("stbl", makeAtom("stts", sttsBody));
+      const minf = makeAtom("minf", stbl);
+      const mdia = makeAtom(
+        "mdia",
+        concatAtoms(makeAtom("mdhd", mdhdBody), makeAtom("hdlr", hdlrBody), minf),
+      );
+      return makeAtom("trak", mdia);
+    };
+
+    // Audio track first (48kHz, 1024 delta => ~46.875 packets/sec) + NTSC 59.94fps video track (60000 / 1001)
+    const audioTrak = makeTrak("soun", 48000, 200, 1024);
+    const videoTrak = makeTrak("vide", 60000, 180, 1001);
+    const moov = makeAtom("moov", concatAtoms(audioTrak, videoTrak));
+
+    const parsed = parseMp4MoovMetadata(moov.buffer);
+    expect(parsed.fps).toBe(60);
   });
 });
 

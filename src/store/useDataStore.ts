@@ -22,6 +22,7 @@ import type {
 
 interface ASRDataState {
   snapshotKind: "none" | "directory" | "full";
+  activeSeasonYear?: number;
   data: PlayerProfile[];
   season26Data: PlayerProfile[];
   atPerfs: Record<string, PerfRecord[]>;

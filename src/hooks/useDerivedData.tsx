@@ -7,11 +7,13 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import {
+  ACTIVE_SEASON_YEAR,
   createSlug,
   fixCountryEntity,
   formatCountryDisplayName,
   formatLocation,
   normalizeCountryKey,
+  normalizeDivisionParam,
   normalizeName,
 } from "../lib/asr-utils";
 import { buildSearchLocations } from "../lib/asr-snapshot";
@@ -29,12 +31,14 @@ let hasPrefetchedInspector = false;
 export const useURLState = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
+  const storeSeasonYear = useDataStore((s) => s.activeSeasonYear);
+  const activeSeasonYear = storeSeasonYear || ACTIVE_SEASON_YEAR;
+  const activeSeasonLabel = String(activeSeasonYear);
   const rawEventType = searchParams.get("eventType");
   const legacyMode = searchParams.get("mode");
-  const eventType: "all-time" | "2026" =
-    rawEventType === "2026" || (!rawEventType && legacyMode === "2026")
-      ? "2026"
-      : "all-time";
+  const eventType: "all-time" | "2026" = rawEventType
+    ? normalizeDivisionParam(rawEventType, activeSeasonYear)
+    : normalizeDivisionParam(legacyMode, activeSeasonYear);
   const isAllTimeContext = eventType === "all-time";
 
   const setEventType = useCallback(
@@ -46,10 +50,15 @@ export const useURLState = () => {
             if (nextType === "all-time") {
               next.delete("eventType");
             } else {
-              next.set("eventType", nextType);
+              next.set("eventType", "2026");
             }
             const prevMode = next.get("mode");
-            if (prevMode === "2026" || prevMode === "all-time") {
+            if (
+              prevMode === "2026" ||
+              prevMode === "all-time" ||
+              prevMode === "season" ||
+              prevMode === activeSeasonLabel
+            ) {
               next.delete("mode");
             }
             return next;
@@ -58,18 +67,28 @@ export const useURLState = () => {
         );
       });
     },
-    [setSearchParams, location.state],
+    [setSearchParams, location.state, activeSeasonLabel],
   );
 
   return useMemo(
     () => ({
       eventType,
       isAllTimeContext,
+      activeSeasonYear,
+      activeSeasonLabel,
       setEventType,
       searchParams,
       setSearchParams,
     }),
-    [eventType, isAllTimeContext, setEventType, searchParams, setSearchParams],
+    [
+      eventType,
+      isAllTimeContext,
+      activeSeasonYear,
+      activeSeasonLabel,
+      setEventType,
+      searchParams,
+      setSearchParams,
+    ],
   );
 };
 
@@ -338,9 +357,12 @@ export const useAppNavigation = () => {
         const entityPrefix = segments[0];
         const incomingParams = new URLSearchParams(current.search);
         const cleanParams = new URLSearchParams();
-        const incomingEventType =
-          incomingParams.get("eventType") ||
-          (incomingParams.get("mode") === "2026" ? "2026" : null);
+        const activeYear =
+          useDataStore.getState().activeSeasonYear || ACTIVE_SEASON_YEAR;
+        const incomingEventType = normalizeDivisionParam(
+          incomingParams.get("eventType") || incomingParams.get("mode"),
+          activeYear,
+        );
         if (incomingEventType === "2026") {
           cleanParams.set("eventType", "2026");
         }

@@ -236,20 +236,16 @@ export function getCachedSubmitCapabilities(): {
     }
   }
 
-  // When an explicit external API relay is configured (e.g. apexskillrun.com -> Render),
-  // render the camera-roll picker optimistically on frame 0 instead of blocking or hiding
-  // it behind a 30-50s free-tier cold start.
-  if (getSubmitApiOrigin()) {
-    return {
-      capabilities: {
-        ...DEFAULT_SUBMIT_CAPABILITIES,
-        directUpload: true,
-      },
-      isHydrated: false,
-    };
-  }
-
-  return { capabilities: DEFAULT_SUBMIT_CAPABILITIES, isHydrated: false };
+  // On any non-static deployment (same-origin Express or external API relay),
+  // render the native camera-roll upload button optimistically on frame 0 rather than
+  // flashing a disabled or link-only state during cold-start hydration.
+  return {
+    capabilities: {
+      ...DEFAULT_SUBMIT_CAPABILITIES,
+      directUpload: true,
+    },
+    isHydrated: false,
+  };
 }
 
 /**
@@ -293,11 +289,10 @@ export function prefetchSubmitCapabilities(forceRefresh = false): Promise<Submit
 
   const run = (async (): Promise<SubmitCapabilities | null> => {
     try {
-      // External hosts (e.g. Render free tier) may take 30-55s to wake from sleep;
-      // allow 60s and automatically retry once on transient wake-up timeout / 502-504.
-      const isExternalApi = Boolean(getSubmitApiOrigin());
-      const timeoutMs = isExternalApi ? 60_000 : 15_000;
-      const maxAttempts = isExternalApi ? 2 : 1;
+      // Same-origin Express or external hosts (e.g. Render free tier) may take 30-55s to wake
+      // from sleep; allow 60s and automatically retry once on transient wake-up timeout / 502-504.
+      const timeoutMs = 60_000;
+      const maxAttempts = 2;
 
       for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         try {
@@ -390,6 +385,7 @@ export interface UploadedClipMeta {
   fileName?: string;
   sizeBytes?: number;
   durationSec?: number;
+  fps?: number;
   uploadToken?: string;
 }
 
@@ -409,6 +405,7 @@ export interface LocalSubmissionReceipt {
   country?: string;
   coordinates?: string;
   challengeType?: string;
+  textures?: string;
   description?: string;
   proposedLvl?: number;
   leadSetters?: string;
@@ -1322,6 +1319,50 @@ export function summarizeReceipts(
     latestApprovedName,
     latestPendingName,
   };
+}
+
+export function parseCommaSeparatedTokens(raw: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of String(raw || "").split(",")) {
+    const clean = part.replace(/\s+/g, " ").trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+  }
+  return out;
+}
+
+export function hasCommaSeparatedToken(raw: string, token: string): boolean {
+  const target = String(token || "").replace(/\s+/g, " ").trim().toLowerCase();
+  if (!target) return false;
+  return parseCommaSeparatedTokens(raw).some((item) => item.toLowerCase() === target);
+}
+
+export function toggleCommaSeparatedToken(
+  raw: string,
+  token: string,
+  maxLen = 120,
+): string {
+  const cleanToken = String(token || "").replace(/,/g, " ").replace(/\s+/g, " ").trim();
+  if (!cleanToken) return parseCommaSeparatedTokens(raw).join(", ").slice(0, maxLen);
+  const existing = parseCommaSeparatedTokens(raw);
+  const targetKey = cleanToken.toLowerCase();
+  const hasToken = existing.some((item) => item.toLowerCase() === targetKey);
+  const nextTokens = hasToken
+    ? existing.filter((item) => item.toLowerCase() !== targetKey)
+    : [...existing, cleanToken];
+
+  const fitted: string[] = [];
+  for (const item of nextTokens) {
+    const candidate = fitted.length > 0 ? `${fitted.join(", ")}, ${item}` : item;
+    if (candidate.length <= maxLen) {
+      fitted.push(item);
+    }
+  }
+  return fitted.join(", ");
 }
 
 export interface SubmitFormDraft {

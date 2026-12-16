@@ -3,9 +3,12 @@ import { useLocation, useSearchParams } from "react-router-dom";
 import { Globe } from "lucide-react";
 import { InstagramIcon, YoutubeIcon } from "../common/SocialIcons";
 import {
+  ACTIVE_SEASON_YEAR,
+  TEAM_SQUAD_SCORING_LIMIT,
   cn,
   formatLocation,
   getCombinedFlags,
+  normalizeDivisionParam,
   normalizeName,
   normalizeSocialUrl,
   scrollToTopSmooth,
@@ -73,17 +76,18 @@ export const TeamDetails = React.memo(
     const [uiTab, setUiTab] = useState<TeamTab>(resolvedUrlTab);
     const [contentTab, setContentTab] = useState<TeamTab>(resolvedUrlTab);
 
+    const activeSeasonYear =
+      dataContext.activeSeasonYear || ACTIVE_SEASON_YEAR;
+    const activeSeasonLabel = String(activeSeasonYear);
     const urlMode = searchParams.get("mode");
     const eventTypeMode = searchParams.get("eventType");
-    const resolvedUrlMode: TeamDivision =
-      urlMode && TEAM_VALID_MODES.includes(urlMode as TeamDivision)
-        ? (urlMode as TeamDivision)
-        : eventTypeMode &&
-            TEAM_VALID_MODES.includes(eventTypeMode as TeamDivision)
-          ? (eventTypeMode as TeamDivision)
-          : initialMode && TEAM_VALID_MODES.includes(initialMode)
-            ? initialMode
-            : "all-time";
+    const resolvedUrlMode: TeamDivision = urlMode
+      ? normalizeDivisionParam(urlMode, activeSeasonYear)
+      : eventTypeMode
+        ? normalizeDivisionParam(eventTypeMode, activeSeasonYear)
+        : initialMode && TEAM_VALID_MODES.includes(initialMode)
+          ? initialMode
+          : "all-time";
 
     const [uiMode, setUiMode] = useState<TeamDivision>(resolvedUrlMode);
     const [contentMode, setContentMode] =
@@ -123,6 +127,7 @@ export const TeamDetails = React.memo(
       resolvedCategory,
       players,
       allTimePlayers,
+      allTimeTotalRosterPts,
       setters,
       playerStats,
       setterStats,
@@ -390,7 +395,7 @@ export const TeamDetails = React.memo(
                   onChange={handleModeChange}
                   options={[
                     { value: "all-time", label: "ALL-TIME" },
-                    { value: "2026", label: "2026" },
+                    { value: "2026", label: activeSeasonLabel },
                   ]}
                 />
                 <InspectorSortMenu
@@ -522,6 +527,15 @@ export const TeamDetails = React.memo(
                       label: "Players",
                       value: String(allTimePlayers.length),
                     },
+                    ...(allTimePlayers.length > TEAM_SQUAD_SCORING_LIMIT
+                      ? [
+                          {
+                            label: "Full Roster Pts",
+                            value: Number(allTimeTotalRosterPts || 0).toFixed(2),
+                            hint: `Combined points across all ${allTimePlayers.length} all-time roster players (official Team Points score Top ${TEAM_SQUAD_SCORING_LIMIT}).`,
+                          },
+                        ]
+                      : []),
                     {
                       label: "Setters",
                       value: String(setters.length),

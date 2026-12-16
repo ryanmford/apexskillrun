@@ -3,6 +3,23 @@ import { formatLocalIsoDate } from "./submission-utils";
 export interface ExtractedVideoMetadata {
   recordedDate?: string;
   coords?: { lat: number; lng: number };
+  fps?: number;
+}
+
+const STANDARD_CAMERA_FPS = [24, 25, 30, 48, 50, 60, 120, 240] as const;
+
+/**
+ * Snaps fractional NTSC/broadcast frame rates (e.g. 23.976 -> 24, 29.97 -> 30, 59.94 -> 60)
+ * to clean integer FPS values for UI badges while preserving unusual integer rates.
+ */
+export function snapDetectedVideoFps(rawFps: number): number | undefined {
+  if (!Number.isFinite(rawFps) || rawFps < 10 || rawFps > 300) return undefined;
+  for (const std of STANDARD_CAMERA_FPS) {
+    if (Math.abs(rawFps - std) <= 0.65) {
+      return std;
+    }
+  }
+  return Math.round(rawFps);
 }
 
 const MAC_EPOCH_OFFSET_SEC = 2082844800; // Seconds between 1904-01-01 and 1970-01-01
@@ -178,12 +195,29 @@ function decodeAsciiSlice(bytes: Uint8Array, start: number, end: number): string
   return out;
 }
 
-const CONTAINER_ATOMS = new Set(["moov", "udta", "meta", "ilst", "trak"]);
+const CONTAINER_ATOMS = new Set([
+  "moov",
+  "udta",
+  "meta",
+  "ilst",
+  "trak",
+  "mdia",
+  "minf",
+  "stbl",
+]);
+
+interface TrackScanContext {
+  timescale: number;
+  isVideo: boolean;
+  totalSamples: number;
+  totalDelta: number;
+}
 
 /**
  * Safely scans a bounded MP4/MOV buffer for:
  * - `mvhd` creation_time -> local YYYY-MM-DD recordedDate
  * - QuickTime `©xyz` / ISO 6709 location string -> GPS coords
+ * - Video `trak` (`mdhd` timescale + `hdlr("vide")` + `stts` sample deltas) -> native FPS
  *
  * Strictly bounded by atom count & recursion depth so corrupt/huge files never hang.
  */
@@ -194,11 +228,16 @@ export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMet
   const maxAllowedMs = Date.now() + 24 * 60 * 60 * 1000;
   let scannedAtoms = 0;
 
-  const walk = (start: number, end: number, depth: number) => {
-    if (depth > 6 || scannedAtoms > 400) return;
+  const walk = (
+    start: number,
+    end: number,
+    depth: number,
+    trackCtx?: TrackScanContext,
+  ) => {
+    if (depth > 8 || scannedAtoms > 1200) return;
     let pos = start;
 
-    while (pos + 8 <= end && scannedAtoms < 400) {
+    while (pos + 8 <= end && scannedAtoms < 1200) {
       scannedAtoms++;
       let size = view.getUint32(pos, false);
       const type = readFourCC(view, pos + 4);
@@ -217,7 +256,7 @@ export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMet
       if (size < headerLen || pos + size > end) {
         // If this is a truncated top-level `moov` inside a head/tail slice, still descend into what we have
         if (type === "moov" && pos + headerLen < end) {
-          walk(pos + headerLen, end, depth + 1);
+          walk(pos + headerLen, end, depth + 1, trackCtx);
         }
         break;
       }
@@ -250,18 +289,70 @@ export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMet
         if (coords) {
           result.coords = coords;
         }
+      } else if (type === "mdhd" && trackCtx) {
+        const version = bodyStart < bodyEnd ? view.getUint8(bodyStart) : 0;
+        if (version === 0 && bodyStart + 16 <= bodyEnd) {
+          trackCtx.timescale = view.getUint32(bodyStart + 12, false);
+        } else if (version === 1 && bodyStart + 24 <= bodyEnd) {
+          trackCtx.timescale = view.getUint32(bodyStart + 20, false);
+        }
+      } else if (type === "hdlr" && trackCtx && bodyStart + 12 <= bodyEnd) {
+        const handlerType = readFourCC(view, bodyStart + 8);
+        if (handlerType === "vide") {
+          trackCtx.isVideo = true;
+        }
+      } else if (type === "stts" && trackCtx && bodyStart + 8 <= bodyEnd) {
+        const entryCount = Math.min(view.getUint32(bodyStart + 4, false), 512);
+        let cursor = bodyStart + 8;
+        let samples = 0;
+        let deltaSum = 0;
+        for (let i = 0; i < entryCount && cursor + 8 <= bodyEnd; i++) {
+          const sampleCount = view.getUint32(cursor, false);
+          const sampleDelta = view.getUint32(cursor + 4, false);
+          if (sampleCount > 0 && sampleDelta > 0) {
+            samples += sampleCount;
+            deltaSum += sampleCount * sampleDelta;
+          }
+          cursor += 8;
+        }
+        if (samples > 0 && deltaSum > 0) {
+          trackCtx.totalSamples = samples;
+          trackCtx.totalDelta = deltaSum;
+        }
       } else if (CONTAINER_ATOMS.has(type)) {
-        // QuickTime `meta` boxes sometimes have a 4-byte full-box version/flags prefix
-        // before child boxes (`hdlr`, `keys`, `ilst`); probe both offsets safely.
-        if (type === "meta" && bodyStart + 12 <= bodyEnd) {
+        if (type === "trak") {
+          const nextTrack: TrackScanContext = {
+            timescale: 0,
+            isVideo: false,
+            totalSamples: 0,
+            totalDelta: 0,
+          };
+          walk(bodyStart, bodyEnd, depth + 1, nextTrack);
+          if (
+            !result.fps &&
+            nextTrack.isVideo &&
+            nextTrack.timescale > 0 &&
+            nextTrack.totalSamples > 0 &&
+            nextTrack.totalDelta > 0
+          ) {
+            const rawFps =
+              (nextTrack.totalSamples * nextTrack.timescale) / nextTrack.totalDelta;
+            const snapped = snapDetectedVideoFps(rawFps);
+            if (snapped) {
+              result.fps = snapped;
+            }
+          }
+        } else if (type === "meta" && bodyStart + 12 <= bodyEnd) {
+          // QuickTime `meta` boxes sometimes have a 4-byte full-box version/flags prefix
+          // before child boxes (`hdlr`, `keys`, `ilst`); probe both offsets safely.
           const maybeChild = readFourCC(view, bodyStart + 8);
           if (maybeChild === "hdlr" || maybeChild === "keys" || maybeChild === "ilst") {
-            walk(bodyStart + 4, bodyEnd, depth + 1);
+            walk(bodyStart + 4, bodyEnd, depth + 1, trackCtx);
           } else {
-            walk(bodyStart, bodyEnd, depth + 1);
+            walk(bodyStart, bodyEnd, depth + 1, trackCtx);
           }
         } else {
-          walk(bodyStart, bodyEnd, depth + 1);
+          walk(bodyStart, bodyEnd, depth + 1, trackCtx);
         }
       }
 
@@ -325,9 +416,10 @@ export async function extractVideoFileMetadata(
     const headMeta = parseMp4MoovMetadata(headBuf);
     if (headMeta.recordedDate) merged.recordedDate = headMeta.recordedDate;
     if (headMeta.coords) merged.coords = headMeta.coords;
+    if (headMeta.fps) merged.fps = headMeta.fps;
 
-    // If file is larger than head slice and we're missing either field, scan the tail where phone moov usually lives
-    if (file.size > HEAD_SLICE && (!merged.recordedDate || !merged.coords)) {
+    // If file is larger than head slice and we're missing any field, scan the tail where phone moov usually lives
+    if (file.size > HEAD_SLICE && (!merged.recordedDate || !merged.coords || !merged.fps)) {
       const tailStart = Math.max(0, file.size - TAIL_SLICE);
       const tailBuf = await file.slice(tailStart, file.size).arrayBuffer();
       const tailBytes = new Uint8Array(tailBuf);
@@ -366,6 +458,9 @@ export async function extractVideoFileMetadata(
       }
       if (!merged.coords && tailMeta.coords) {
         merged.coords = tailMeta.coords;
+      }
+      if (!merged.fps && tailMeta.fps) {
+        merged.fps = tailMeta.fps;
       }
     }
 

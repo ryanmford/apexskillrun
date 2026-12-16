@@ -36,7 +36,7 @@ export const STAT_DEFINITIONS = {
   sends: {
     title: "Verified Sends",
     description:
-      "Total video-audited challenge completions recorded on the board.",
+      "Total video-audited challenge completions recorded on distinct calendar days.",
   },
   firstSends: {
     title: "First Sends (1st)",
@@ -51,17 +51,17 @@ export const STAT_DEFINITIONS = {
   coins: {
     title: "Contribution Coins (🪙)",
     description:
-      "Ecosystem contribution score: (Sends × 0.10) + (Lead Sets × 0.20) + (Assist Sets × 0.10).",
+      "Ecosystem contribution score: (Unique Challenges Sent × 0.10) + (Lead Sets × 0.20) + (Assist Sets × 0.10).",
   },
   setterLevel: {
     title: "Setter Certification Level",
     description:
-      "Unlocked by setting volume and community sends: L1 (3+ sets, 10+ impact), L2 (10+ sets, 100+ impact), L3 (100+ sets, 1,000+ impact).",
+      "Unlocked by setting volume and community impact: L1 (3+ sets, 10+ impact), L2 (10+ sets, 100+ impact), L3 (100+ sets, 1,000+ impact).",
   },
   setterImpact: {
     title: "Setter Impact",
     description:
-      "Total verified community sends logged across every official challenge where you are credited as Lead or Assist.",
+      "Unique verified senders across every official challenge where you are credited as Lead or Assist.",
   },
   sets: {
     title: "Challenges Set",
@@ -94,9 +94,9 @@ export const STAT_DEFINITIONS = {
       "Date of your earliest verified send or challenge set recorded in Apex Skill Run.",
   },
   teamPoints: {
-    title: "Roster Points",
+    title: "Top-5 Squad Points",
     description:
-      "Combined LVL points earned across unique challenges by affiliated roster players.",
+      "Combined LVL points across the Top 5 active roster players in this division. Requires 3+ active verified players to earn a global rank.",
   },
   teamSends: {
     title: "Roster Sends",
@@ -106,7 +106,7 @@ export const STAT_DEFINITIONS = {
   teamPlayers: {
     title: "Active Players",
     description:
-      "Affiliated players with verified sends recorded on the board.",
+      "Affiliated players with verified sends recorded on the board (3+ required to rank).",
   },
   teamSetters: {
     title: "Roster Setters",
@@ -126,7 +126,7 @@ export const STAT_DEFINITIONS = {
   communityVote: {
     title: "Community Grade Consensus",
     description:
-      "Repeater felt-level consensus aggregated via ±15 LVL clamped Bayesian shrinkage (1 vote per verified sender, anchored to official LVL).",
+      "Independent repeater felt-level consensus aggregated via ±15 LVL clamped Bayesian shrinkage (2+ non-setter repeaters required, 1 latest vote per verified player).",
   },
   challengePlayers: {
     title: "All-Time Senders",
@@ -231,6 +231,9 @@ const LABEL_TO_STAT_KEY: Record<string, StatDefinitionKey> = {
   "vs assigned lvl": "vsAssignedLvl",
   "men / women split": "genderSplit",
   coordinates: "coordinates",
+  "squad pts": "teamPoints",
+  "top-5 pts": "teamPoints",
+  "community lvl": "communityVote",
 };
 
 export function isEmojiOnlyStatLabel(label: string): boolean {

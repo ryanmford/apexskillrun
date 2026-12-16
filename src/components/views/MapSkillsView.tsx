@@ -107,7 +107,7 @@ export const MapSkillsView = React.memo(
   }) => {
   const isLoading = useDataStore(s => s.isLoading);
   const { navigateToEntity } = useAppNavigation();
-  const { isAllTimeContext, eventType } = useURLState();
+  const { isAllTimeContext, eventType, activeSeasonLabel } = useURLState();
   const skillList = useSkillList();
   const isMobile = useIsMobileViewport();
   const setIsSearchOpen = useAppStore((s) => s.setIsSearchOpen);
@@ -1115,7 +1115,7 @@ export const MapSkillsView = React.memo(
       sorted.sort((a: SkillData, b: SkillData) => {
         const da = typeof a.distanceKm === "number" ? a.distanceKm : Infinity;
         const db = typeof b.distanceKm === "number" ? b.distanceKm : Infinity;
-        return da - db;
+        return da - db || String(a.name || "").localeCompare(String(b.name || ""));
       });
     } else if (sortMode === "sends_asc") {
       sorted.sort((a: SkillData, b: SkillData) => {
@@ -1124,7 +1124,7 @@ export const MapSkillsView = React.memo(
         if (sendsA !== sendsB) return sendsA - sendsB;
         const rA = Math.round(getSkillRating(a));
         const rB = Math.round(getSkillRating(b));
-        return rA - rB;
+        return rA - rB || String(a.name || "").localeCompare(String(b.name || ""));
       });
     } else if (sortMode === "easiest" || sortMode === "hardest") {
       sorted.sort((a: SkillData, b: SkillData) => {
@@ -1137,13 +1137,38 @@ export const MapSkillsView = React.memo(
         }
         const sendsA = Number(a[runKey] || 0);
         const sendsB = Number(b[runKey] || 0);
-        return sendsB - sendsA;
+        return sendsB - sendsA || String(a.name || "").localeCompare(String(b.name || ""));
+      });
+    } else {
+      // sends_desc: explicitly sort by active division runKey (totalAllTimeRuns vs season26Runs)
+      sorted.sort((a: SkillData, b: SkillData) => {
+        const sendsA = Number(a[runKey] || 0);
+        const sendsB = Number(b[runKey] || 0);
+        if (sendsB !== sendsA) return sendsB - sendsA;
+        const rA = Math.round(getSkillRating(a));
+        const rB = Math.round(getSkillRating(b));
+        return rB - rA || String(a.name || "").localeCompare(String(b.name || ""));
       });
     }
 
+    const isSamePrimaryMetric = (prev: SkillData, curr: SkillData): boolean => {
+      if (userLocation && sortMode === "nearest") {
+        const dPrev = typeof prev.distanceKm === "number" ? prev.distanceKm : Infinity;
+        const dCurr = typeof curr.distanceKm === "number" ? curr.distanceKm : Infinity;
+        return Math.abs(dPrev - dCurr) < 1e-4;
+      }
+      if (sortMode === "easiest" || sortMode === "hardest") {
+        return Math.round(getSkillRating(prev)) === Math.round(getSkillRating(curr));
+      }
+      return Number(prev[runKey] || 0) === Number(curr[runKey] || 0);
+    };
+
+    let activeRank = 1;
     return sorted.map((item: SkillData, idx: number) => {
-      const nextRank = idx + 1;
-      return item.currentRank === nextRank ? item : { ...item, currentRank: nextRank };
+      if (idx > 0 && !isSamePrimaryMetric(sorted[idx - 1], item)) {
+        activeRank = idx + 1;
+      }
+      return item.currentRank === activeRank ? item : { ...item, currentRank: activeRank };
     });
   }, [searchedData, visibleBounds, isWithinBounds, sortMode, runKey, userLocation]);
 
@@ -1693,7 +1718,7 @@ export const MapSkillsView = React.memo(
               onChange={(d) => handleDivisionChange(d as "all-time" | "2026")}
               options={[
                 { value: "all-time", label: "ALL-TIME" },
-                { value: "2026", label: "2026" },
+                { value: "2026", label: activeSeasonLabel },
               ]}
             />
 

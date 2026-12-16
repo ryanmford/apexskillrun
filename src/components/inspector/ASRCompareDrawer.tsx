@@ -16,8 +16,12 @@ import {
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
 import { fetchPlayerDetail } from "../../hooks/useASRData";
-import { extractPlayerChallengeScores } from "../../lib/asr-snapshot";
 import {
+  extractPlayerChallengeScores,
+  sortAthletesWithTiebreakers,
+} from "../../lib/asr-snapshot";
+import {
+  QUALIFICATION_CHALLENGES_REQUIRED,
   cn,
   computeRatingUpgradeMetrics,
   copyTextWithFallback,
@@ -383,11 +387,34 @@ export const ASRCompareDrawer = React.memo(
       );
       const oppRating = Number(opponent.rating || 0);
       const ratingGap = oppRating - baseRating;
+      const baseChallenges = Number(baseRecord.challenges ?? baseMap.size);
+      const oppChallenges = Number(opponent.challenges ?? oppMap.size);
+      const baseRankVal = baseRecord.currentRank ?? baseRecord.rank;
+      const oppRankVal = opponent.currentRank ?? opponent.rank;
+      const baseQualified =
+        baseChallenges >= QUALIFICATION_CHALLENGES_REQUIRED &&
+        baseRankVal !== "UR";
+      const oppQualified =
+        oppChallenges >= QUALIFICATION_CHALLENGES_REQUIRED &&
+        oppRankVal !== "UR";
+      const baseChallengesNeeded = Math.max(
+        0,
+        QUALIFICATION_CHALLENGES_REQUIRED - baseChallenges,
+      );
+      const oppChallengesNeeded = Math.max(
+        0,
+        QUALIFICATION_CHALLENGES_REQUIRED - oppChallenges,
+      );
+
+      // Only claim "1 unsent LVL X send passes Rival" if subject is already ranked, matches Rival's UR tier,
+      // or is at 9/10 challenges where that 10th send simultaneously unlocks official Rank #!
+      const canPassInOneSend =
+        baseQualified || !oppQualified || baseChallengesNeeded <= 1;
 
       let oneSendTargetLvl: number | null = null;
-      if (ratingGap > 0) {
+      if (canPassInOneSend && ratingGap > 1e-6) {
         for (let lvl = 1; lvl <= 100; lvl++) {
-          if (baseRating + baseUpgrade.simulateNewSendDelta(lvl) > oppRating) {
+          if (baseRating + baseUpgrade.simulateNewSendDelta(lvl) > oppRating + 1e-6) {
             oneSendTargetLvl = lvl;
             break;
           }
@@ -395,6 +422,21 @@ export const ASRCompareDrawer = React.memo(
       }
 
       const maxOneSendGain = baseUpgrade.simulateNewSendDelta(100);
+      const tieOrder = sortAthletesWithTiebreakers(baseRecord, opponent);
+      const tiebreakerWinnerName =
+        tieOrder < 0
+          ? baseRecord.name
+          : tieOrder > 0
+            ? opponent.name
+            : null;
+      const tiebreakerReason =
+        Number(baseRecord.pts || 0) !== Number(opponent.pts || 0)
+          ? "Total Points"
+          : Number(baseRecord.sends || 0) !== Number(opponent.sends || 0)
+            ? "Total Sends"
+            : tiebreakerWinnerName
+              ? "earlier completion date"
+              : null;
 
       const metrics = [
         {
@@ -453,6 +495,12 @@ export const ASRCompareDrawer = React.memo(
         oppMaxLvl,
         baseRating,
         oppRating,
+        baseQualified,
+        oppQualified,
+        baseChallengesNeeded,
+        oppChallengesNeeded,
+        tiebreakerWinnerName,
+        tiebreakerReason,
       };
     }, [opponent, baseRecord, getPlayerChallengeMap, setterMet, effectiveCMet]);
 
@@ -595,7 +643,10 @@ export const ASRCompareDrawer = React.memo(
                 onChange={(v) => onDivisionChange(v as "all-time" | "2026")}
                 options={[
                   { value: "all-time", label: "ALL-TIME" },
-                  { value: "2026", label: "2026" },
+                  {
+                    value: "2026",
+                    label: String(dataContext.activeSeasonYear || 2026),
+                  },
                 ]}
               />
             )}
@@ -811,7 +862,72 @@ export const ASRCompareDrawer = React.memo(
               >
                 <Target size={15} className="text-blue-500 shrink-0 mt-0.5" />
                 <div>
-                  {comparison.ratingGap <= 0 ? (
+                  {!comparison.baseQualified && comparison.oppQualified ? (
+                    comparison.baseChallengesNeeded === 1 &&
+                    comparison.oneSendTargetLvl !== null ? (
+                      <>
+                        <strong>{baseRecord.name}</strong> is provisional (
+                        <span className="font-mono font-black">UR</span>, 1
+                        challenge from Ranked). Sending one unsent{" "}
+                        <span className="font-mono font-black text-blue-500">
+                          LVL {comparison.oneSendTargetLvl}+
+                        </span>{" "}
+                        challenge qualifies and passes{" "}
+                        <strong>{opponent.name}</strong>.
+                      </>
+                    ) : (
+                      <>
+                        <strong>{opponent.name}</strong> holds official Rank{" "}
+                        <span className="font-mono font-black">
+                          #{opponent.currentRank ?? opponent.rank}
+                        </span>
+                        . <strong>{baseRecord.name}</strong> is provisional (
+                        <span className="font-mono font-black">UR</span>) and
+                        needs{" "}
+                        <span className="font-mono font-black text-blue-500">
+                          {comparison.baseChallengesNeeded}
+                        </span>{" "}
+                        more unique{" "}
+                        {comparison.baseChallengesNeeded === 1
+                          ? "challenge"
+                          : "challenges"}{" "}
+                        to qualify for official rank.
+                      </>
+                    )
+                  ) : comparison.baseQualified && !comparison.oppQualified ? (
+                    <>
+                      <strong>{baseRecord.name}</strong> holds official Rank{" "}
+                      <span className="font-mono font-black text-emerald-500">
+                        #{baseRecord.currentRank ?? baseRecord.rank}
+                      </span>{" "}
+                      ({comparison.baseRating.toFixed(2)} Rating).{" "}
+                      <strong>{opponent.name}</strong> is provisional (
+                      <span className="font-mono font-black">UR</span>,{" "}
+                      {comparison.oppChallengesNeeded} more{" "}
+                      {comparison.oppChallengesNeeded === 1
+                        ? "challenge"
+                        : "challenges"}{" "}
+                      to qualify).
+                    </>
+                  ) : Math.abs(comparison.ratingGap) < 1e-6 ? (
+                    <>
+                      Dead heat at{" "}
+                      <span className="font-mono font-black text-blue-500">
+                        {comparison.baseRating.toFixed(2)}
+                      </span>{" "}
+                      Rating.
+                      {comparison.tiebreakerWinnerName &&
+                      comparison.tiebreakerReason ? (
+                        <>
+                          {" "}
+                          <strong>{comparison.tiebreakerWinnerName}</strong>{" "}
+                          holds the tiebreaker on {comparison.tiebreakerReason}.
+                        </>
+                      ) : (
+                        " Tied across all active tiebreakers."
+                      )}
+                    </>
+                  ) : comparison.ratingGap < 0 ? (
                     <>
                       <strong>{baseRecord.name}</strong> leads{" "}
                       <strong>{opponent.name}</strong> by{" "}

@@ -91,13 +91,27 @@ export const RegionDetails = React.memo(
         ? (urlTab as RegionTab)
         : "players";
 
+    const storeSeasonYear = useDataStore((s) => s.activeSeasonYear);
+    const activeSeasonLabel = String(
+      storeSeasonYear || dataContext.activeSeasonYear || 2026,
+    );
     const eventTypeMode = searchParams.get("eventType");
     const legacyUrlMode = searchParams.get("mode");
     const resolvedUrlMode: RegionDivision =
-      eventTypeMode && REGION_VALID_MODES.includes(eventTypeMode as RegionDivision)
-        ? (eventTypeMode as RegionDivision)
-        : legacyUrlMode && REGION_VALID_MODES.includes(legacyUrlMode as RegionDivision)
-          ? (legacyUrlMode as RegionDivision)
+      eventTypeMode &&
+      (REGION_VALID_MODES.includes(eventTypeMode as RegionDivision) ||
+        eventTypeMode === activeSeasonLabel ||
+        eventTypeMode === "season")
+        ? eventTypeMode === "all-time"
+          ? "all-time"
+          : "2026"
+        : legacyUrlMode &&
+            (REGION_VALID_MODES.includes(legacyUrlMode as RegionDivision) ||
+              legacyUrlMode === activeSeasonLabel ||
+              legacyUrlMode === "season")
+          ? legacyUrlMode === "all-time"
+            ? "all-time"
+            : "2026"
           : "all-time";
 
     const rawDiv = searchParams.get("div");
@@ -702,7 +716,7 @@ export const RegionDetails = React.memo(
                 onChange={handleModeChange}
                 options={[
                   { value: "all-time", label: "ALL-TIME" },
-                  { value: "2026", label: "2026" },
+                  { value: "2026", label: activeSeasonLabel },
                 ]}
               />
 

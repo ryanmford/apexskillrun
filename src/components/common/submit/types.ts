@@ -1,4 +1,5 @@
 import { normalizeForSearch } from "../../../lib/asr-utils";
+import type { ProjectedSendImpact } from "../../../lib/asr-client-stats";
 import { computeDistanceKm } from "../../../lib/geo-utils";
 import { getMapboxAccessToken } from "../../../lib/mapbox";
 import {
@@ -26,7 +27,17 @@ export interface ConfirmationPayload {
   lvl?: number;
   feltLvl?: number | null;
   location?: string;
+  city?: string;
+  country?: string;
+  coordinates?: string;
+  challengeType?: string;
+  textures?: string;
   description?: string;
+  leadSetters?: string;
+  assistantSetters?: string;
+  filmer?: string;
+  projectedImpact?: ProjectedSendImpact | null;
+  canOpenChallenge?: boolean;
 }
 
 export interface PersonSuggestion {
@@ -46,6 +57,7 @@ export interface VideoMetaDetected {
   coords?: { lat: number; lng: number };
   durationSec?: number;
   sizeBytes?: number;
+  fps?: number;
 }
 
 export interface NearbyPinMarker {
@@ -71,6 +83,16 @@ export const DEFAULT_CHALLENGE_TYPES = [
   "Street",
   "Park",
 ];
+
+export const SURFACE_TEXTURE_PRESETS = [
+  "Concrete",
+  "Brick",
+  "Metal",
+  "Rail",
+  "Stone",
+  "Wood",
+  "Painted",
+] as const;
 
 export const LEVEL_TIER_PRESETS = [
   {

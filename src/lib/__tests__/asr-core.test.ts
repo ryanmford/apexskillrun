@@ -34,6 +34,7 @@ import {
   createSlug,
   normalizeName,
   parseCalendarDate,
+  parseCanonicalDayMs,
   normalizeCalendarDateString,
   formatIsoCalendarDate,
   normalizeSocialUrl,
@@ -50,7 +51,13 @@ import {
   captureSessionUtms,
   isUtmForwardHost,
   appendStoredUtms,
+  resolveActiveSeasonYear,
+  UNRANKED_TEAM_DIVIDER_LABEL,
 } from "../asr-utils";
+import {
+  collectChallengeConsensusVotes,
+  computeProjectedSendImpact,
+} from "../asr-client-stats";
 import { parseSafeDate, validateMinimumFeedIntegrity, calculateWofStats } from "../asr-data";
 import { computeAllState } from "../asr-data-compute";
 import { getInspectorDataForPath } from "../../hooks/useDerivedData";
@@ -1323,6 +1330,250 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
     );
     expect(skill?.firstRunVideoUrl).toBe("https://youtu.be/9bZkp7q19f0");
   });
+
+  it("enforces different-day repeat-send rules, suppresses same-day duplicates, blocks ghost/unrated challenges, fixes 1970-01-01 undated tiebreakers, and requires true all-time openers for 2026 1st Sends", () => {
+    const rSet = [
+      "Challenge,Rating,Length,Elev,City,Country,Coordinates,Lead Setter,Assistant Setter,All-Time?,2026?,Open?",
+      'CLASSIC 2024,70,12,0,Boulder,USA,"40.0150, -105.2705",Ryan Ford,,TRUE,TRUE,TRUE',
+      'FRESH 2026,65,10,0,Denver,USA,"39.7392, -104.9903",Ryan Ford,,TRUE,TRUE,TRUE',
+      'UNRATED DRAFT,0,10,0,Denver,USA,"39.7392, -104.9903",Ryan Ford,,TRUE,TRUE,TRUE',
+      'SEASONAL ONLY,60,10,0,Denver,USA,"39.7392, -104.9903",Ryan Ford,,FALSE,TRUE,FALSE',
+    ].join("\n");
+
+    const rMens = [
+      "Athlete,Country,Sets",
+      "Ryan Ford,USA,4",
+      "Dated Veteran,USA,0",
+      "Undated Legacy,USA,0",
+    ].join("\n");
+
+    const rLive = [
+      "Athlete,Gender,Challenge,Result,Date,Tag,Video,Filmer,Felt LVL",
+      // Same-day accidental duplicate on 2026-04-10 (counts as 1 send, not 2)
+      "Ryan Ford,M,CLASSIC 2024,70,2026-04-10,,https://youtu.be/resend2026,Filmer One,",
+      "Ryan Ford,M,CLASSIC 2024,70,2026-04-10,,https://youtu.be/resend2026,Filmer One,",
+      // Original 2024 pioneer send on CLASSIC 2024 (different calendar day -> total sends = 2, pts = 70, challenges = 1)
+      "Ryan Ford,M,CLASSIC 2024,70,2024-05-01,,https://youtu.be/pioneer2024,Filmer One,",
+      // Another player sends CLASSIC 2024 in Jan 2026 -> NOT a 2026 1st Send because Ryan opened it in 2024!
+      "Dated Veteran,M,CLASSIC 2024,70,2026-01-10,,https://youtu.be/vet2026,,",
+      // True 2026 opener on FRESH 2026 -> earns both All-Time and 2026 1st Send
+      "Dated Veteran,M,FRESH 2026,65,2026-03-02,,https://youtu.be/fresh2026,,",
+      // 2025-dated row tagged "2026" must NOT leak into 2026 season
+      "Ryan Ford,M,FRESH 2026,65,2025-12-31,2026,https://youtu.be/late2025,,",
+      // Ghost typo challenge absent from SETS must be strictly quarantined
+      "Ryan Ford,M,TYPO GHOST LINE,99,2026-04-11,,https://youtu.be/ghost,,",
+      // Unrated LVL 0 challenge in SETS must not grant qualification challenge count
+      "Ryan Ford,M,UNRATED DRAFT,1,2026-04-12,,https://youtu.be/unrated,,",
+      // Seasonal-only (All-Time? = FALSE, 2026? = TRUE) counts in 2026 but not All-Time
+      "Dated Veteran,M,SEASONAL ONLY,60,2026-04-15,,https://youtu.be/seasonal,,",
+      // Tiebreaker #4 test: Undated Legacy vs Dated Veteran on identical score
+      "Undated Legacy,M,CLASSIC 2024,70,,,https://youtu.be/legacy,,",
+    ].join("\n");
+
+    const state = computeAllState({
+      rM: rMens,
+      rF: "",
+      rLive,
+      rSet,
+      hasTotalError: false,
+      hasPartialError: false,
+    });
+
+    // 1. Ghost challenge absent from SETS never enters masterSkillList, recentFeed, or player stats
+    expect(state.masterSkillList.some((s) => s.name === "TYPO GHOST LINE")).toBe(false);
+    expect(state.recentFeed.some((f) => f.skillName === "TYPO GHOST LINE")).toBe(false);
+
+    // 2. Different-day repeat send vs same-day duplicate suppression & perks cap:
+    // Ryan sent CLASSIC 2024 on 2024-05-01 and 2026-04-10 (twice on 2026-04-10 -> deduplicated to 1 for that day),
+    // FRESH 2026 on 2025-12-31, and UNRATED DRAFT (LVL 0) on 2026-04-12.
+    const ryanAT = state.data.find((p) => p.pKey === "ryanford")!;
+    expect(ryanAT).toBeDefined();
+    // Rated unique challenges = 2 (CLASSIC 2024 + FRESH 2026; UNRATED DRAFT LVL 0 excluded from qualification count)
+    expect(ryanAT.challenges).toBe(2);
+    // Total sends = 4 distinct (player, challenge, day) completions (2 on CLASSIC 2024 + 1 on FRESH 2026 + 1 on UNRATED DRAFT)
+    expect(ryanAT.sends).toBe(4);
+    // Points & Top-10 Rating count CLASSIC 2024 (70) + FRESH 2026 (65) ONCE each = 135.00 pts, 67.50 rating
+    expect(ryanAT.pts).toBe(135);
+    expect(ryanAT.rating).toBeCloseTo(67.5, 4);
+    // Send date on CLASSIC 2024 updated to latest resend date (2026-04-10) while preserving #1 chronological pioneer rank!
+    const ryanClassicPerf = state.atPerfs["ryanford"]?.find((p) => p.label === "CLASSIC 2024");
+    expect(ryanClassicPerf?.date).toBe("2026-04-10");
+    expect(ryanClassicPerf?.rank).toBe(1);
+    // Contribution Coins cap send credit to unique challenges (2 * 0.1) + 4 lead sets (4 * 0.2) = 1.00 (no endless repeat-send coin farming)
+    expect(ryanAT.contributionScore).toBeCloseTo(1.0, 4);
+    // Setter Impact counts unique verified senders per challenge (CLASSIC 2024: 3 + FRESH 2026: 2 + UNRATED DRAFT: 1 = 6, not 7 raw sends)
+    const ryanSetter = state.settersWithImpact.find((s) => normalizeName(s.name) === "ryanford");
+    expect(ryanSetter?.impact).toBe(6);
+
+    // 3. 2025-12-31 send tagged "2026" excluded from 2026 season; Ryan's 2026 resend of CLASSIC 2024 counts as 2026 membership send (0 2026 1st Sends)
+    const ryan26 = state.season26Data.find((p) => p.pKey === "ryanford")!;
+    expect(ryan26.challenges).toBe(1); // CLASSIC 2024 only (UNRATED DRAFT is 0 pts, FRESH 2026 was sent in 2025)
+    expect(ryan26.pts).toBe(70);
+    expect(ryan26.firstSends).toBe(0);
+
+    // 4. Honest 2026 1st Sends: Dated Veteran's Jan 2026 send of CLASSIC 2024 is NOT a 1st Send (opened in 2024),
+    // and FRESH 2026 had a 2025-12-31 send by Ryan, so only SEASONAL ONLY (opened 2026-04-15) is a true 2026 1st Send!
+    const vet26 = state.season26Data.find((p) => p.pKey === "datedveteran")!;
+    expect(vet26.challenges).toBe(3); // CLASSIC 2024, FRESH 2026, SEASONAL ONLY
+    expect(vet26.firstSends).toBe(1); // SEASONAL ONLY only!
+
+    // 5. Undated player has undefined latestRunDate (never 1970-01-01 / ms=0) and parseCanonicalDayMs maps null & 1970-01-01 to Infinity
+    const undated = state.data.find((p) => p.pKey === "undatedlegacy")!;
+    expect(undated.latestRunDate).toBeUndefined();
+    expect(parseCanonicalDayMs(null)).toBe(Infinity);
+    expect(parseCanonicalDayMs(new Date(0))).toBe(Infinity);
+    expect(parseCanonicalDayMs("1970-01-01T00:00:00.000Z")).toBe(Infinity);
+    expect(parseCanonicalDayMs("2026-03-02")).toBe(Date.UTC(2026, 2, 2));
+    expect(parseCanonicalDayMs("2026-03-02T00:00:00Z")).toBe(Date.UTC(2026, 2, 2));
+  });
+
+  it("handles 2027+ annual season rollovers automatically, scores Top-5 Team squads with a 3-player rank gate, hardens repeater consensus against setter self-votes & newest-top overwrites, and propagates ×N repeat sendCount", () => {
+    // 1. America/Denver rollover boundary: 2026-12-31 23:30 MST -> 2026, 2027-01-01 00:05 MST -> 2027
+    expect(resolveActiveSeasonYear(new Date("2027-01-01T06:30:00Z"))).toBe(2026);
+    expect(resolveActiveSeasonYear(new Date("2027-01-01T07:05:00Z"))).toBe(2027);
+
+    // 2. SETS catalog WITHOUT a 2027? column on ALL-TIME challenges + one explicit 2027? = FALSE override
+    const rSet = [
+      "Challenge,Rating,Length,Elev,City,Country,Coordinates,Lead Setter,Assistant Setter,All-Time?,2026?,2027?",
+      'BOULDER SLAB,80,12,0,Boulder,USA,"40.0150, -105.2705",Lead Creator,Assist Helper,TRUE,TRUE,',
+      'DENVER RAIL,70,10,0,Denver,USA,"39.7392, -104.9903",Lead Creator,,TRUE,FALSE,',
+      'RETIRED 2027,60,8,0,Denver,USA,"39.7392, -104.9903",Lead Creator,,TRUE,TRUE,FALSE',
+      'FRESH 2027,75,11,0,Boulder,USA,"40.0150, -105.2705",Lead Creator,,TRUE,FALSE,',
+    ].join("\n");
+
+    // 6 players on MEGA GYM (scores Top 5, totalRosterPts keeps all 6), 3 elite players on ELITE SQUAD, 2 players on DUO CREW (< 3 -> UR)
+    const rMens = [
+      "Athlete,Country,Home Gym,Team",
+      "Lead Creator,USA,Duo Gym,Duo Crew",
+      "Assist Helper,USA,Duo Gym,Duo Crew",
+      "Elite One,USA,Elite Gym,Elite Squad",
+      "Elite Two,USA,Elite Gym,Elite Squad",
+      "Elite Three,USA,Elite Gym,Elite Squad",
+      "Mega One,USA,Mega Gym,Mega Squad",
+      "Mega Two,USA,Mega Gym,Mega Squad",
+      "Mega Three,USA,Mega Gym,Mega Squad",
+      "Mega Four,USA,Mega Gym,Mega Squad",
+      "Mega Five,USA,Mega Gym,Mega Squad",
+      "Mega Six,USA,Mega Gym,Mega Squad",
+    ].join("\n");
+
+    // Newest-top LIVE FEED ordering:
+    // Elite One sends BOULDER SLAB in 2026 (voted 75) and renews in 2027 (top of sheet, voted 84 -> latest vote 84 must win!)
+    // Lead Creator & Assist Helper vote 95 & 95 on their own set BOULDER SLAB -> setter self-votes MUST be excluded!
+    // DENVER RAIL gets only 1 non-setter vote -> < 2 votes floor returns consensusLvl: null!
+    const rLive = [
+      "Athlete,Gender,Challenge,Result,Date,Tag,Video,Filmer,Felt LVL",
+      "Elite One,M,BOULDER SLAB,80,2027-02-14,,https://youtu.be/e1_2027,,84",
+      "Elite One,M,BOULDER SLAB,80,2026-05-10,,https://youtu.be/e1_2026,,75",
+      "Elite Two,M,BOULDER SLAB,80,2027-02-15,,https://youtu.be/e2_2027,,82",
+      "Elite Three,M,BOULDER SLAB,80,2027-02-16,,https://youtu.be/e3_2027,,",
+      "Lead Creator,M,BOULDER SLAB,80,2026-04-01,,https://youtu.be/lead,,95",
+      "Assist Helper,M,BOULDER SLAB,80,2026-04-02,,https://youtu.be/assist,,95",
+      // Elite One & Two & Three also clear FRESH 2027 (opened in 2027!) and DENVER RAIL
+      "Elite One,M,FRESH 2027,75,2027-03-01,,https://youtu.be/f27_1,,",
+      "Elite Two,M,FRESH 2027,75,2027-03-02,,https://youtu.be/f27_2,,",
+      "Elite Three,M,DENVER RAIL,70,2027-03-03,,https://youtu.be/dr_3,,74",
+      // Retired 2027 sent in 2027 -> counts All-Time, excluded from 2027 active season due to explicit 2027? = FALSE
+      "Elite One,M,RETIRED 2027,60,2027-03-05,,https://youtu.be/ret27,,",
+      // Mega Gym: 6 players each send DENVER RAIL (70 pts each -> full roster 420, Top-5 squad = 350!)
+      "Mega One,M,DENVER RAIL,70,2027-01-10,,https://youtu.be/m1,,",
+      "Mega Two,M,DENVER RAIL,70,2027-01-11,,https://youtu.be/m2,,",
+      "Mega Three,M,DENVER RAIL,70,2027-01-12,,https://youtu.be/m3,,",
+      "Mega Four,M,DENVER RAIL,70,2027-01-13,,https://youtu.be/m4,,",
+      "Mega Five,M,DENVER RAIL,70,2027-01-14,,https://youtu.be/m5,,",
+      "Mega Six,M,DENVER RAIL,70,2027-01-15,,https://youtu.be/m6,,",
+      // Duo Gym: 2 players send BOULDER SLAB + FRESH 2027 + DENVER RAIL (225 pts each = 450 pts total, higher than everyone, MUST be UR < 3 players!)
+      "Lead Creator,M,FRESH 2027,75,2027-04-01,,https://youtu.be/lc2,,",
+      "Lead Creator,M,DENVER RAIL,70,2027-04-02,,https://youtu.be/lc3,,",
+      "Assist Helper,M,FRESH 2027,75,2027-04-01,,https://youtu.be/ah2,,",
+      "Assist Helper,M,DENVER RAIL,70,2027-04-02,,https://youtu.be/ah3,,",
+    ].join("\n");
+
+    const state2027 = computeAllState({
+      rM: rMens,
+      rF: "",
+      rLive,
+      rSet,
+      hasTotalError: false,
+      hasPartialError: false,
+      seasonYear: 2027,
+    });
+
+    expect(state2027.activeSeasonYear).toBe(2027);
+
+    // A. 2027 Annual Season Eligibility & Renewal without manual 2027? column:
+    // Elite One renewed BOULDER SLAB (80) in 2027 and opened FRESH 2027 (75) in 2027; RETIRED 2027 (explicit FALSE) is excluded from 2027 season!
+    const eliteOne27 = state2027.season26Data.find((p) => p.pKey === "eliteone")!;
+    expect(eliteOne27).toBeDefined();
+    expect(eliteOne27.challenges).toBe(2);
+    expect(eliteOne27.pts).toBe(155);
+    // BOULDER SLAB was opened in 2026 by Lead Creator, so only FRESH 2027 is a true 2027 1st Send!
+    expect(eliteOne27.firstSends).toBe(1);
+
+    // B. ×N sendCount & pioneer/latest date tracking on Player PerfRecord & Challenge SkillSendRecord:
+    const eliteOneAtPerf = state2027.atPerfs["eliteone"]?.find((r) => r.label === "BOULDER SLAB");
+    expect(eliteOneAtPerf?.sendCount).toBe(2);
+    expect(eliteOneAtPerf?.firstDate).toBe("2026-05-10");
+    expect(eliteOneAtPerf?.date).toBe("2027-02-14");
+
+    const boulderSlabRecord = state2027.skillRecords_M_AT["BOULDER SLAB"]?.find(
+      (r) => r.pKey === "eliteone",
+    );
+    expect(boulderSlabRecord?.sendCount).toBe(2);
+    expect(boulderSlabRecord?.date).toBe("2026-05-10"); // Pioneer date preserved on Challenge board!
+    expect(boulderSlabRecord?.latestDate).toBe("2027-02-14");
+
+    // C. Repeater Consensus Hardening:
+    // Lead Creator (95) & Assist Helper (95) excluded as setters; Elite One's newer 2027 vote (84) beats older 2026 vote (75) despite newest-top sheet order;
+    // combined with Elite Two (82) + prior weight 2 on official 80 -> round((2*80 + 84 + 82) / 4) = round(326 / 4) = 82 (2 non-setter votes!)
+    const boulderSkill = state2027.masterSkillList.find((s) => s.name === "BOULDER SLAB")!;
+    expect(boulderSkill.gradeVotesCount).toBe(2);
+    expect(boulderSkill.consensusLvl).toBe(82);
+    expect(
+      collectChallengeConsensusVotes(state2027.skillRunsHistory["BOULDER SLAB"], boulderSkill),
+    ).toEqual([84, 82]);
+
+    // DENVER RAIL has only 1 non-setter vote (Elite Three: 74) -> < 2 votes floor suppresses noisy 1-vote consensusLvl
+    const denverSkill = state2027.masterSkillList.find((s) => s.name === "DENVER RAIL")!;
+    expect(denverSkill.gradeVotesCount).toBe(1);
+    expect(denverSkill.consensusLvl).toBeNull();
+
+    // D. Top-5 Team/Gym Squad Scoring + 3-Player Qualification Gate:
+    // Mega Gym has 6 players * 70 = 420 full roster pts, capped to Top-5 = 350.00 pts (qualified: 6 >= 3)
+    // Elite Gym has 3 players: Elite One (80+75+60=215), Elite Two (80+75=155), Elite Three (80+70=150) = 520.00 pts (qualified: 3 >= 3)
+    // Duo Gym has 2 players * 225 = 450.00 pts (beats Mega Gym's 350 pts, MUST be gated as "UR" below divider because 2 < 3!)
+    const gymsAT = state2027.teamList_gyms_AT;
+    const realGyms = gymsAT.filter((g) => !g.isDivider);
+    const dividerIdx = gymsAT.findIndex((g) => g.isDivider);
+    expect(dividerIdx).toBe(2);
+    expect(gymsAT[dividerIdx]?.name).toBe(UNRANKED_TEAM_DIVIDER_LABEL);
+
+    expect(realGyms[0]?.name).toBe("Elite Gym");
+    expect(realGyms[0]?.currentRank).toBe(1);
+    expect(realGyms[0]?.pts).toBe(520);
+
+    expect(realGyms[1]?.name).toBe("Mega Gym");
+    expect(realGyms[1]?.currentRank).toBe(2);
+    expect(realGyms[1]?.pts).toBe(350);
+    expect(realGyms[1]?.totalRosterPts).toBe(420);
+
+    expect(realGyms[2]?.name).toBe("Duo Gym");
+    expect(realGyms[2]?.currentRank).toBe("UR");
+    expect(realGyms[2]?.shouldFade).toBe(true);
+
+    // E. Seasonal Renewal Impact Preview (scope: "season"):
+    const renewalImpact = computeProjectedSendImpact({
+      challengeLvl: 70,
+      alreadySent: false,
+      playerStats: eliteOne27,
+      existingChallengeScores: [80, 75],
+      scope: "season",
+      seasonLabel: "2027",
+    });
+    expect(renewalImpact?.scope).toBe("season");
+    expect(renewalImpact?.seasonLabel).toBe("2027");
+    expect(renewalImpact?.nextChallenges).toBe(3);
+    expect(renewalImpact?.nextPts).toBe(225);
+    expect(renewalImpact?.nextRating).toBeCloseTo(75, 4);
+  });
 });
-
-

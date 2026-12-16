@@ -1,6 +1,7 @@
 import type { PlayerProfile, SkillData, SetterProfile, TeamProfile, SkillSendRecord } from "../types.ts";
 import {
   CONFIG,
+  TEAM_SQUAD_SCORING_LIMIT,
   computeConsensusChallengeLvl,
   fixCountryEntity,
   getContinentData,
@@ -9,18 +10,21 @@ import {
   isQualifiedAthlete,
   normalizeCountryKey,
   normalizeForSearch,
-  sanitizeFeltLvl,
+  parseCanonicalDayMs,
+  resolveActiveSeasonYear,
 } from "./asr-utils.ts";
 import {
+  isSkillEligibleForSeason,
   processRankingData,
   processLiveFeedData,
   processSetListData,
   processSettersData,
-  parseSafeDate,
   compareChronologicalSends,
 } from "./asr-data.ts";
+import { collectChallengeConsensusVotes } from "./asr-client-stats.ts";
 import {
   sortAthletesWithTiebreakers,
+  sortTeamsWithTiebreakers,
   buildTieAwareRankMap,
   buildPlayerLeaderboardMap,
   buildPlayerList,
@@ -31,20 +35,37 @@ import {
   buildSetterMet,
 } from "./asr-snapshot.ts";
 
-export function computeAllState(payload: { rM: string; rF: string; rLive: string; rSet: string; hasTotalError: boolean; hasPartialError: boolean }) {
-  const { rM, rF, rLive, rSet, hasTotalError, hasPartialError } = payload;
+export function computeAllState(payload: {
+  rM: string;
+  rF: string;
+  rLive: string;
+  rSet: string;
+  hasTotalError: boolean;
+  hasPartialError: boolean;
+  seasonYear?: number;
+}) {
+  const { rM, rF, rLive, rSet, hasTotalError, hasPartialError, seasonYear } =
+    payload;
+  const activeSeasonYear =
+    typeof seasonYear === "number" && Number.isFinite(seasonYear)
+      ? Math.round(seasonYear)
+      : resolveActiveSeasonYear();
 
   const pM = processRankingData(rM || "", "M");
   const pF = processRankingData(rF || "", "F");
-  const initialMetadata: Record<string, PlayerProfile & { allTimeRank?: number | "UR", openRank?: number | "UR" }> = {};
+  const initialMetadata: Record<
+    string,
+    PlayerProfile & { allTimeRank?: number | "UR"; season26Rank?: number | "UR" }
+  > = {};
 
-  pM.forEach(p => initialMetadata[p.pKey] = { ...p, gender: "M" });
-  pF.forEach(p => initialMetadata[p.pKey] = { ...p, gender: "F" });
+  pM.forEach((p) => (initialMetadata[p.pKey] = { ...p, gender: "M" }));
+  pF.forEach((p) => (initialMetadata[p.pKey] = { ...p, gender: "F" }));
 
   const processed = processLiveFeedData(
     rLive || "",
     initialMetadata,
     processSetListData(rSet || ""),
+    { seasonYear: activeSeasonYear },
   );
 
   const assignRanks = (
@@ -66,22 +87,10 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
       } else if (isAllTime === "2026") {
         p.season26Rank = rankVal;
         initialMetadata[p.pKey].season26Rank = rankVal;
-      } else {
-        p.openRank = rankVal;
-        initialMetadata[p.pKey].openRank = rankVal;
       }
     });
   };
 
-  // Calculate Open Ranks after processing live feed
-  const openM = processed.openRankings.filter(
-    (p: PlayerProfile) => p.gender === "M",
-  );
-  const openF = processed.openRankings.filter(
-    (p: PlayerProfile) => p.gender === "F",
-  );
-  assignRanks(openM, "M", false);
-  assignRanks(openF, "F", false);
   const s26M = processed.season26Rankings.filter(
     (p: PlayerProfile) => p.gender === "M",
   );
@@ -107,6 +116,7 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
   ];
 
   const nextState = {
+    activeSeasonYear,
     data: processed.allTimeRankings,
     season26Data: processed.season26Rankings,
     atPerfs: processed.allTimePerformances,
@@ -194,35 +204,36 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
       .sort(compareChronologicalSends);
     const firstRunVideoUrl = datedRunsWithVideo[0]?.videoUrl || null;
 
-    const season26Runs =
+    const uniqueSeason26Senders =
       Object.keys(lbSeason26?.M?.[normName] || {}).length +
       Object.keys(lbSeason26?.F?.[normName] || {}).length;
+    const season26Runs = Math.max(
+      (processed.season26RunsHistory?.[normName] || []).length,
+      uniqueSeason26Senders,
+    );
 
     const totalUniquePlayers = filteredM.length + filteredF.length;
+    const isActiveSeasonEligible = isSkillEligibleForSeason(
+      meta as SkillData | undefined,
+      activeSeasonYear,
+    );
 
-    // Deduplicate repeater grade votes to 1 vote per unique verified player
-    const voteByPlayer = new Map<string, number>();
-    runsForSkill.forEach((r) => {
-      if (!r || r.isInterim) return;
-      const playerKey = String(r.pKey || normalizeName(r.name || ""));
-      if (!playerKey || isPlaceholderPlayer(String(r.name || playerKey))) return;
-      const vote = sanitizeFeltLvl(r.feltLvl);
-      if (vote !== null) {
-        voteByPlayer.set(playerKey, vote);
-      }
-    });
+    // Deduplicate repeater grade votes (1 latest vote per verified non-setter player; 2+ votes required for consensus)
+    const repeaterVotes = collectChallengeConsensusVotes(runsForSkill, meta);
     const { consensusLvl, gradeVotesCount } = computeConsensusChallengeLvl(
       Number(meta.points) || 0,
-      Array.from(voteByPlayer.values()),
+      repeaterVotes,
     );
 
     if (cMet && cMet[name as string]) {
       cMet[name as string].consensusLvl = consensusLvl;
       cMet[name as string].gradeVotesCount = gradeVotesCount;
+      cMet[name as string].is2026Skill = isActiveSeasonEligible;
     }
 
     return {
       ...meta,
+      is2026Skill: isActiveSeasonEligible,
       name,
       firstRunVideoUrl,
       videoUrl: firstRunVideoUrl || meta.demoVideo || meta.videoUrl,
@@ -285,10 +296,13 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
     allRuns = allRuns.concat(runsArray as RawRunRecord[]);
   });
 
-  const parsedRuns = allRuns.map((r) => ({
-    ...r,
-    timeMs: r.date ? (parseSafeDate(r.date)?.getTime() ?? NaN) : NaN
-  }));
+  const parsedRuns = allRuns.map((r) => {
+    const ms = parseCanonicalDayMs(r.date);
+    return {
+      ...r,
+      timeMs: Number.isFinite(ms) ? ms : NaN,
+    };
+  });
 
   const undatedRuns = parsedRuns.filter(r => isNaN(r.timeMs));
   const datedRuns = parsedRuns.filter(r => !isNaN(r.timeMs)).sort((a,b) => a.timeMs - b.timeMs);
@@ -422,8 +436,9 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
       const totalSkills = allSetSkills.length;
       if (totalSkills === 0) return null;
 
-      const totalRuns = allSetSkills.reduce(
-        (sum, c) => sum + (c.totalAllTimeRuns || 0),
+      // Count unique verified senders per authored challenge so self/repeat resends never farm certification badges
+      const uniqueCommunitySenders = allSetSkills.reduce(
+        (sum, c) => sum + (c.totalAllTimeAthletes || 0),
         0,
       );
 
@@ -432,7 +447,7 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
         leads: leadSkills.length,
         assists: assistSkills.length,
         sets: totalSkills,
-        impact: totalRuns,
+        impact: uniqueCommunitySenders,
         films: athleteMeta?.films || 0,
         isAthlete: !!athleteMeta,
       };
@@ -467,7 +482,7 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
   });
 
   // RECALCULATE COIN STAT IN REAL TIME
-  // Formula: (sends * 0.1) + (leads * 0.2) + (assists * 0.1)
+  // Cap send coins to 1x per unique challenge sent so different-day repeat sends never mint endless perks
   const atDataMap = new Map<string, PlayerProfile>();
   data.forEach((p: PlayerProfile) => atDataMap.set(p.pKey, p));
 
@@ -478,13 +493,19 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
 
   allKeys.forEach((pKey) => {
     const atPlayer = atDataMap.get(pKey);
-    const sends = atPlayer?.sends || atMet[pKey]?.sends || 0;
-    
+    const uniqueChallengesSent =
+      atPlayer?.challenges ??
+      atPlayer?.sends ??
+      atMet[pKey]?.challenges ??
+      atMet[pKey]?.sends ??
+      0;
+
     const setter = setterMet[pKey];
     const leads = setter?.leads || 0;
     const assists = setter?.assists || 0;
 
-    const newCoins = (sends * 0.1) + (leads * 0.2) + (assists * 0.1);
+    const newCoins =
+      uniqueChallengesSent * 0.1 + leads * 0.2 + assists * 0.1;
     const geo = playerGeoCounts.get(pKey);
 
     if (atMet[pKey]) {
@@ -616,8 +637,31 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
 
     Object.values(aggregated).forEach((t: TeamProfile & { players: (PlayerProfile & { contribution: number })[], playersCount: number, bestPlayers: PlayerProfile[] }) => {
       t.playersCount = t.players.length;
-      t.players.sort((a, b) => (b.contribution || 0) - (a.contribution || 0));
-      t.bestPlayers = t.players.slice(0, 5);
+      t.players.sort(
+        (a, b) =>
+          (b.contribution || 0) - (a.contribution || 0) ||
+          (b.rating || 0) - (a.rating || 0) ||
+          (b.sends || 0) - (a.sends || 0) ||
+          parseCanonicalDayMs(a.latestRunDate) -
+            parseCanonicalDayMs(b.latestRunDate),
+      );
+      t.bestPlayers = t.players.slice(0, TEAM_SQUAD_SCORING_LIMIT);
+      const fullRosterPts = t.players.reduce(
+        (sum, p) => sum + (p.contribution || 0),
+        0,
+      );
+      const topSquadPts = t.bestPlayers.reduce(
+        (sum, p) => sum + (p.contribution || 0),
+        0,
+      );
+      const squadRating =
+        t.bestPlayers.length > 0
+          ? t.bestPlayers.reduce((sum, p) => sum + (p.rating || 0), 0) /
+            t.bestPlayers.length
+          : 0;
+      t.totalRosterPts = fullRosterPts;
+      t.pts = topSquadPts;
+      t.squadRating = squadRating;
       if (t.playersCount > 0) {
         let majorityFlag = t.players[0].gymFlag || t.players[0].townFlag;
         for (const p of t.players) {
@@ -632,7 +676,7 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
       }
     });
 
-    return Object.values(aggregated).sort((a: TeamProfile & { pts: number }, b: TeamProfile & { pts: number }) => b.pts - a.pts);
+    return Object.values(aggregated).sort(sortTeamsWithTiebreakers);
   };
 
   const teamsAggregated = {
@@ -684,13 +728,31 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
           (
             rawBestSector?.[pKey] as Record<
               string,
-              { videoUrl?: string; date?: string | null; feedOrder?: number }
+              {
+                videoUrl?: string;
+                date?: string | null;
+                feedOrder?: number;
+                firstDate?: string | null;
+                firstFeedOrder?: number;
+                latestDate?: string | null;
+                latestVideoUrl?: string;
+                sendCount?: number;
+              }
             >
           )?.[normC] ||
           (
             rawBestSector?.[pKey] as Record<
               string,
-              { videoUrl?: string; date?: string | null; feedOrder?: number }
+              {
+                videoUrl?: string;
+                date?: string | null;
+                feedOrder?: number;
+                firstDate?: string | null;
+                firstFeedOrder?: number;
+                latestDate?: string | null;
+                latestVideoUrl?: string;
+                sendCount?: number;
+              }
             >
           )?.[cName];
 
@@ -714,19 +776,33 @@ export function computeAllState(payload: { rM: string; rF: string; rLive: string
             (r) => Math.abs(Number(r.time ?? 0) - num) < 0.001,
           ) || matchingRuns[0];
 
+        const inauguralFeedOrder = rawEntry?.firstFeedOrder ?? rawEntry?.feedOrder;
         const resolvedFeedOrder =
-          typeof rawEntry?.feedOrder === "number"
-            ? rawEntry.feedOrder
+          typeof inauguralFeedOrder === "number"
+            ? inauguralFeedOrder
             : typeof send?.feedOrder === "number"
               ? (send.feedOrder as number)
               : undefined;
+        const inauguralDate =
+          rawEntry?.firstDate !== undefined
+            ? rawEntry.firstDate
+            : (rawEntry?.date ?? (send?.date as string | null | undefined) ?? null);
+        const resolvedSendCount =
+          rawEntry?.sendCount || (rawBestSector === atRawBest ? matchingRuns.length : 0) || 1;
+        const latestDate =
+          rawEntry?.latestDate ?? rawEntry?.date ?? inauguralDate ?? null;
 
         return {
           pKey,
           time: num,
           pts: skillPoints,
-          videoUrl: rawEntry?.videoUrl || (send?.videoUrl as string | undefined),
-          date: (rawEntry?.date ?? send?.date ?? null) as string | null,
+          videoUrl:
+            rawEntry?.latestVideoUrl ||
+            rawEntry?.videoUrl ||
+            (send?.videoUrl as string | undefined),
+          date: inauguralDate,
+          latestDate,
+          sendCount: resolvedSendCount,
           ...(typeof resolvedFeedOrder === "number"
             ? { feedOrder: resolvedFeedOrder }
             : {}),

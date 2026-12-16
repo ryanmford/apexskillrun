@@ -1,5 +1,5 @@
 export const CONFIG = {
-  SNAPSHOT_KEY: "asr_data_vault_v1_integrated_v68_skill_run",
+  SNAPSHOT_KEY: "asr_data_vault_v1_integrated_v70_skill_run",
   PREFS_KEY: "asr_user_prefs_v1",
   REFRESH_INTERVAL: 300000, // 5 mins
   SKOOL_LINK:
@@ -1115,9 +1115,89 @@ export const robustSort = (a: Record<string, unknown>, b: Record<string, unknown
   return (aStr === bStr ? 0 : aStr < bStr ? -1 : 1) * dir; // Much faster than localeCompare
 };
 
+export const INAUGURAL_SEASON_YEAR = 2026;
+
+export const resolveActiveSeasonYear = (
+  now: Date | number = Date.now(),
+): number => {
+  const dt = typeof now === "number" ? new Date(now) : now;
+  if (!(dt instanceof Date) || isNaN(dt.getTime())) return INAUGURAL_SEASON_YEAR;
+  try {
+    const yearStr = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Denver",
+      year: "numeric",
+    }).format(dt);
+    const parsed = parseInt(yearStr, 10);
+    if (Number.isFinite(parsed) && parsed >= INAUGURAL_SEASON_YEAR) {
+      return parsed;
+    }
+  } catch {
+    // Fallback to UTC year if Intl timeZone is unavailable
+  }
+  return Math.max(INAUGURAL_SEASON_YEAR, dt.getUTCFullYear());
+};
+
+export const ACTIVE_SEASON_YEAR = resolveActiveSeasonYear();
+export const ACTIVE_SEASON_LABEL = String(ACTIVE_SEASON_YEAR);
+
+export const normalizeDivisionParam = (
+  raw: string | null | undefined,
+  activeYear: number = ACTIVE_SEASON_YEAR,
+): "all-time" | "2026" => {
+  const cleaned = String(raw || "").trim().toLowerCase();
+  if (!cleaned || cleaned === "all-time" || cleaned === "alltime") {
+    return "all-time";
+  }
+  if (
+    cleaned === "2026" ||
+    cleaned === "season" ||
+    cleaned === String(activeYear)
+  ) {
+    return "2026";
+  }
+  return "all-time";
+};
+
+export const formatDivisionLabel = (
+  mode: string | boolean | null | undefined,
+  activeYear: number = ACTIVE_SEASON_YEAR,
+): string => {
+  if (mode === true || mode === "all-time" || !mode) return "ALL-TIME";
+  if (mode === "2026" || mode === "season" || mode === String(activeYear)) {
+    return String(activeYear);
+  }
+  return "ALL-TIME";
+};
+
 export const QUALIFICATION_CHALLENGES_REQUIRED = 10;
 export const RATING_SCORECARD_SLOTS = 10;
 export const UNRANKED_DIVIDER_LABEL = "SEND 10+ CHALLENGES TO GET RANKED";
+
+export const TEAM_SQUAD_SCORING_LIMIT = 5;
+export const TEAM_QUALIFICATION_PLAYERS_REQUIRED = 3;
+export const UNRANKED_TEAM_DIVIDER_LABEL =
+  "FIELD 3+ ACTIVE PLAYERS TO GET RANKED";
+
+export const isQualifiedTeam = (
+  t:
+    | {
+        playersCount?: number;
+        players?: unknown[];
+        name?: string;
+        isDivider?: boolean;
+      }
+    | null
+    | undefined,
+): boolean => {
+  if (!t || t.isDivider) return false;
+  const count =
+    typeof t.playersCount === "number"
+      ? t.playersCount
+      : Array.isArray(t.players)
+        ? t.players.length
+        : 0;
+  return count >= TEAM_QUALIFICATION_PLAYERS_REQUIRED;
+};
 
 export const computePlayerRatingFromScores = (scores: number[]): number => {
   const top10 = [...scores]
@@ -1139,6 +1219,8 @@ export const sanitizeFeltLvl = (raw: unknown): number | null => {
   return rounded;
 };
 
+export const MIN_CONSENSUS_VOTES_REQUIRED = 2;
+
 export const computeConsensusChallengeLvl = (
   assignedLvl: number,
   votes: Array<number | null | undefined>,
@@ -1148,7 +1230,11 @@ export const computeConsensusChallengeLvl = (
     .filter((v): v is number => v !== null);
   const gradeVotesCount = validVotes.length;
   const base = Math.round(Number(assignedLvl) || 0);
-  if (gradeVotesCount === 0 || base < 1 || base > 100) {
+  if (
+    gradeVotesCount < MIN_CONSENSUS_VOTES_REQUIRED ||
+    base < 1 ||
+    base > 100
+  ) {
     return { consensusLvl: null, gradeVotesCount };
   }
   const minClamp = Math.max(1, base - 15);
@@ -2540,8 +2626,46 @@ export const parseCalendarDate = (
 export const normalizeCalendarDateString = (
   raw: string | number | Date | null | undefined,
 ): string => {
+  if (raw instanceof Date) {
+    const ms = raw.getTime();
+    if (Number.isNaN(ms) || ms <= 0) return "";
+    // Preserve exact UTC calendar day for UTC-midnight Dates so cross-timezone Date serialization never drifts
+    if (
+      raw.getUTCHours() === 0 &&
+      raw.getUTCMinutes() === 0 &&
+      raw.getUTCSeconds() === 0 &&
+      raw.getUTCMilliseconds() === 0
+    ) {
+      const y = raw.getUTCFullYear();
+      const m = String(raw.getUTCMonth() + 1).padStart(2, "0");
+      const d = String(raw.getUTCDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    }
+  }
   const parsed = parseCalendarDate(raw);
-  return parsed ? formatYYYYMMDD(parsed) : "";
+  if (!parsed || parsed.getTime() <= 0) return "";
+  return formatYYYYMMDD(parsed);
+};
+
+/**
+ * Timezone-invariant UTC-midnight timestamp (`Date.UTC(year, month - 1, day)`)
+ * for canonical calendar-day ordering, season window checks, and tiebreakers.
+ * Missing, invalid, or sentinel epoch (`<= 0`, e.g. `1970-01-01`) values return `Infinity`
+ * so undated legacy rows always sort after real dated sends.
+ */
+export const parseCanonicalDayMs = (raw: unknown): number => {
+  if (raw === null || raw === undefined || raw === "") return Infinity;
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) && raw > 0 ? raw : Infinity;
+  }
+  const ymd = normalizeCalendarDateString(raw as string | Date);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!m) return Infinity;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const utcMs = Date.UTC(year, month - 1, day);
+  return Number.isFinite(utcMs) && utcMs > 0 ? utcMs : Infinity;
 };
 
 export const formatIsoCalendarDate = (

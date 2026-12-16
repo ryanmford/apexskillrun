@@ -10,6 +10,8 @@ export interface PerfRecord {
   skillPoints?: number;
   videoUrl?: string;
   date?: string | null;
+  firstDate?: string | null;
+  sendCount?: number;
   feedOrder?: number;
   city?: string;
   country?: string;
@@ -23,6 +25,12 @@ export interface RawBestEntry {
   videoUrl: string;
   date: string | null;
   feedOrder?: number;
+  firstDate?: string | null;
+  firstFeedOrder?: number;
+  latestDate?: string | null;
+  latestFeedOrder?: number;
+  latestVideoUrl?: string;
+  sendCount?: number;
 }
 
 export interface RunHistoryEntry {
@@ -143,6 +151,8 @@ export interface SkillSendRecord {
   pts?: number;
   videoUrl?: string;
   date?: string | null;
+  latestDate?: string | null;
+  sendCount?: number;
   feedOrder?: number;
   isInterim?: boolean;
   name?: string;
@@ -185,6 +195,7 @@ export interface SkillData {
   isOpenSkill?: boolean;
   is2026Skill?: boolean;
   isAllTimeSkill?: boolean;
+  seasonFlags?: Record<string, boolean>;
   dateSet?: string;
   mRecord?: number | null;
   fRecord?: number | null;
@@ -242,11 +253,19 @@ export interface TeamProfile {
   instagram?: string;
   youtube?: string;
   pts: number;
+  totalRosterPts?: number;
+  squadRating?: number;
   players: PlayerProfile[];
   playersCount: number;
   bestPlayers: PlayerProfile[];
   runsCount: number;
   searchKey?: string;
+  rank?: number | string;
+  currentRank?: number | string;
+  isQualified?: boolean;
+  shouldFade?: boolean;
+  isDivider?: boolean;
+  label?: string;
 }
 
 export interface TeamsAggregatedMap {
@@ -284,6 +303,7 @@ export interface ASRDataContext {
   [key: string]: unknown;
   snapshotKind?: "none" | "directory" | "full";
   isDirectoryOnly?: boolean;
+  activeSeasonYear?: number;
   isLoading?: boolean;
   hasError?: boolean;
   hasPartialError?: boolean;

@@ -15,6 +15,8 @@ interface PersonAutocompleteInputProps {
   isDark: boolean;
   inputCls: string;
   showClear?: boolean;
+  dropdownPlacement?: "bottom" | "top";
+  className?: string;
 }
 
 export function PersonAutocompleteInput({
@@ -29,6 +31,8 @@ export function PersonAutocompleteInput({
   isDark,
   inputCls,
   showClear = true,
+  dropdownPlacement = "bottom",
+  className,
 }: PersonAutocompleteInputProps) {
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -104,7 +108,7 @@ export function PersonAutocompleteInput({
   const listboxId = `${id}-listbox`;
 
   return (
-    <div className="relative">
+    <div className={cn("relative", className)}>
       <div className="relative">
         <input
           ref={inputRef}
@@ -147,7 +151,7 @@ export function PersonAutocompleteInput({
           placeholder={placeholder}
           aria-label={ariaLabel}
           autoComplete="off"
-          className={cn(inputCls, hasClear && "pr-11")}
+          className={cn(inputCls, hasClear && "pr-10")}
         />
         {hasClear && (
           <button
@@ -159,9 +163,9 @@ export function PersonAutocompleteInput({
               inputRef.current?.focus();
             }}
             aria-label={`Clear ${ariaLabel || "name"}`}
-            className="absolute right-0 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center opacity-55 hover:opacity-100 cursor-pointer"
+            className="absolute right-0 top-1/2 -translate-y-1/2 min-w-[42px] min-h-[42px] flex items-center justify-center opacity-55 hover:opacity-100 cursor-pointer"
           >
-            <X size={16} />
+            <X size={15} />
           </button>
         )}
       </div>
@@ -171,10 +175,11 @@ export function PersonAutocompleteInput({
           id={listboxId}
           role="listbox"
           className={cn(
-            "mt-1 rounded-xl border divide-y overflow-hidden",
+            "absolute left-0 right-0 z-40 max-h-48 overflow-y-auto rounded-xl border divide-y shadow-2xl",
+            dropdownPlacement === "top" ? "bottom-full mb-1" : "top-full mt-1",
             isDark
-              ? "bg-[#09090d] border-white/[0.1] divide-white/[0.06]"
-              : "bg-white border-black/[0.1] divide-black/[0.06]",
+              ? "bg-[#09090d] border-white/[0.12] divide-white/[0.06]"
+              : "bg-white border-black/[0.12] divide-black/[0.06]",
           )}
         >
           {matches.map((p, idx) => (
@@ -188,7 +193,7 @@ export function PersonAutocompleteInput({
               onMouseEnter={() => setActiveIndex(idx)}
               onClick={() => handleSelect(p)}
               className={cn(
-                "w-full min-h-[44px] px-3 py-1.5 flex items-center justify-between gap-2 text-left cursor-pointer",
+                "w-full min-h-[42px] px-3 py-1.5 flex items-center justify-between gap-2 text-left cursor-pointer",
                 idx === activeIndex
                   ? isDark
                     ? "bg-blue-500/15"

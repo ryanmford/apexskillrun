@@ -19,14 +19,22 @@ import {
 } from "../../hooks/useDerivedData";
 import {
   QUALIFICATION_CHALLENGES_REQUIRED,
+  TEAM_QUALIFICATION_PLAYERS_REQUIRED,
   UNRANKED_DIVIDER_LABEL,
+  UNRANKED_TEAM_DIVIDER_LABEL,
   getCombinedFlags,
   getSetterLevel,
+  isQualifiedTeam,
   normalizeForSearch,
   normalizeName,
   resolvePlayerCountries,
   scrollToTopSmooth,
 } from "../../lib/asr-utils";
+import {
+  buildTieAwareRankMap,
+  sortAthletesWithTiebreakers,
+  sortTeamsWithTiebreakers,
+} from "../../lib/asr-snapshot";
 
 type RankingsMode = "players" | "setters" | "teams" | "hof";
 export type PlayerSortKey = "rating" | "pts" | "sends" | "firstSends";
@@ -42,10 +50,11 @@ const MODE_OPTIONS = [
   { label: "HOF", value: "hof" },
 ] as const;
 
-const DIVISION_OPTIONS = [
-  { label: "ALL-TIME", value: "all-time" },
-  { label: "2026", value: "2026" },
-] as const;
+const buildDivisionOptions = (seasonLabel: string) =>
+  [
+    { label: "ALL-TIME", value: "all-time" },
+    { label: seasonLabel, value: "2026" },
+  ] as const;
 
 const GENDER_OPTIONS = [
   { label: "MEN", value: "M" },
@@ -71,7 +80,7 @@ const SETTER_SORT_OPTIONS: ReadonlyArray<InspectorSortOption<SetterSortKey>> = [
 ];
 
 const TEAM_SORT_OPTIONS: ReadonlyArray<InspectorSortOption<TeamSortKey>> = [
-  { value: "pts", label: "POINTS", desc: "Combined roster points" },
+  { value: "pts", label: "POINTS", desc: "Top-5 active squad points" },
   { value: "sends", label: "SENDS", desc: "Combined verified sends" },
   { value: "roster", label: "ROSTER", desc: "Active affiliated players" },
 ];
@@ -86,6 +95,23 @@ const UNRANKED_DIVIDER_FALLBACK: PlayerProfile = {
   rating: 0,
   sends: 0,
 };
+
+const UNRANKED_TEAM_DIVIDER_FALLBACK: TeamProfile = {
+  id: "divider-unranked-teams",
+  name: UNRANKED_TEAM_DIVIDER_LABEL,
+  label: UNRANKED_TEAM_DIVIDER_LABEL,
+  flag: "",
+  isDivider: true,
+  pts: 0,
+  players: [],
+  playersCount: 0,
+  bestPlayers: [],
+  runsCount: 0,
+};
+
+function getTeamSendsCount(t: TeamProfile): number {
+  return Number(t.runsCount ?? t.sends ?? 0);
+}
 
 function resolveModeAndTeamType(
   pathname: string,
@@ -146,25 +172,23 @@ export function sortPlayersWithQualificationGate(
   let sortedUnranked: PlayerProfile[];
 
   if (playerSort === "rating") {
-    const qual = realPlayers.filter(isQualified);
-    let currentRank = 1;
+    const qual = realPlayers
+      .filter(isQualified)
+      .sort(sortAthletesWithTiebreakers);
+    const tieAwareRanks = buildTieAwareRankMap(qual);
     rankedQual = qual.map((p, idx) => {
-      if (
-        idx > 0 &&
-        Math.abs(Number(qual[idx - 1].rating || 0) - Number(p.rating || 0)) >= 1e-6
-      ) {
-        currentRank = idx + 1;
-      }
+      const computedRank = tieAwareRanks.get(p.pKey) ?? idx + 1;
       return {
         ...p,
         currentRank:
           !reRankRating && typeof p.currentRank === "number"
             ? p.currentRank
-            : currentRank,
+            : computedRank,
       };
     });
     sortedUnranked = realPlayers
       .filter((p) => !isQualified(p))
+      .sort(sortAthletesWithTiebreakers)
       .map((p) => ({ ...p, currentRank: "UR" as const }));
   } else {
     const getMetric = (p: PlayerProfile): number => {
@@ -221,6 +245,87 @@ export function sortPlayersWithQualificationGate(
   return [...finalQual, ...finalUnranked];
 }
 
+export function sortTeamsWithQualificationGate(
+  base: TeamProfile[],
+  teamSort: TeamSortKey,
+  sortDir: SortDir = "desc",
+): TeamProfile[] {
+  const existingDivider = base.find((t) => t && t.isDivider);
+  const realTeams = base.filter((t) => t && !t.isDivider);
+
+  const isQual = (t: TeamProfile): boolean =>
+    isQualifiedTeam(t) && t.currentRank !== "UR";
+
+  const getMetric = (t: TeamProfile): number => {
+    if (teamSort === "sends") return getTeamSendsCount(t);
+    if (teamSort === "roster") {
+      return Number(t.playersCount || t.players?.length || 0);
+    }
+    return Number(t.pts || 0);
+  };
+
+  const compareByMetric = (a: TeamProfile, b: TeamProfile): number => {
+    if (teamSort === "pts") return sortTeamsWithTiebreakers(a, b);
+    const diff = getMetric(b) - getMetric(a);
+    if (Math.abs(diff) > 1e-6) return diff;
+    return sortTeamsWithTiebreakers(a, b);
+  };
+
+  const sortedQual = realTeams.filter(isQual).sort(compareByMetric);
+  let currentRank = 1;
+  const rankedQual = sortedQual.map((t, idx) => {
+    if (idx > 0) {
+      const prev = sortedQual[idx - 1];
+      const sameMetric = Math.abs(getMetric(prev) - getMetric(t)) < 1e-6;
+      const sameSquadRating =
+        teamSort !== "pts" ||
+        Math.abs(Number(prev.squadRating || 0) - Number(t.squadRating || 0)) < 1e-6;
+      const sameRosterPts =
+        teamSort !== "pts" ||
+        Math.abs(
+          Number(prev.totalRosterPts ?? prev.pts ?? 0) -
+            Number(t.totalRosterPts ?? t.pts ?? 0),
+        ) < 1e-6;
+      const sameSends =
+        teamSort !== "pts" || getTeamSendsCount(prev) === getTeamSendsCount(t);
+      if (!(sameMetric && sameSquadRating && sameRosterPts && sameSends)) {
+        currentRank = idx + 1;
+      }
+    }
+    return {
+      ...t,
+      currentRank,
+      rank: currentRank,
+      isQualified: true,
+      shouldFade: false,
+    };
+  });
+
+  const sortedUnranked = realTeams
+    .filter((t) => !isQual(t))
+    .sort(compareByMetric)
+    .map((t) => ({
+      ...t,
+      currentRank: "UR" as const,
+      rank: "UR" as const,
+      isQualified: false,
+      shouldFade: true,
+    }));
+
+  const finalQual = sortDir === "asc" ? [...rankedQual].reverse() : rankedQual;
+  const finalUnranked =
+    sortDir === "asc" ? [...sortedUnranked].reverse() : sortedUnranked;
+
+  if (finalQual.length > 0 && finalUnranked.length > 0) {
+    return [
+      ...finalQual,
+      existingDivider || UNRANKED_TEAM_DIVIDER_FALLBACK,
+      ...finalUnranked,
+    ];
+  }
+  return [...finalQual, ...finalUnranked];
+}
+
 export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) => {
   const isLoading = useDataStore((s) => s.isLoading);
   const settersList = useDataStore((s) => s.settersList);
@@ -234,7 +339,17 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
   const teamCategory = useAppStore((s) => s.teamCategory);
   const setTeamCategory = useAppStore((s) => s.setTeamCategory);
   const { navigateToEntity, prefetchEntity } = useAppNavigation();
-  const { eventType, setEventType, searchParams, setSearchParams } = useURLState();
+  const {
+    eventType,
+    activeSeasonLabel,
+    setEventType,
+    searchParams,
+    setSearchParams,
+  } = useURLState();
+  const divisionOptions = useMemo(
+    () => buildDivisionOptions(activeSeasonLabel),
+    [activeSeasonLabel],
+  );
   const location = useLocation();
 
   useEffect(() => {
@@ -368,37 +483,10 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
   }, [baseSettersPool, setterSort, setterSortDir]);
 
   const sortedTeamList = useMemo<TeamProfile[]>(() => {
-    const base = (teamList || []).filter((t) => t && !t.isDivider);
     if (teamSort === "pts" && teamSortDir === "desc") {
-      return teamList;
+      return teamList || [];
     }
-
-    const getMetric = (t: TeamProfile): number => {
-      if (teamSort === "sends") return Number(t.sends || 0);
-      if (teamSort === "roster") return Number(t.playersCount || t.players?.length || 0);
-      return Number(t.pts || 0);
-    };
-
-    const sortedDesc = [...base].sort((a, b) => {
-      const diff = getMetric(b) - getMetric(a);
-      if (Math.abs(diff) > 1e-6) return diff;
-      const ptsDiff = Number(b.pts || 0) - Number(a.pts || 0);
-      if (Math.abs(ptsDiff) > 1e-6) return ptsDiff;
-      return String(a.name || "").localeCompare(String(b.name || ""));
-    });
-
-    let currentRank = 1;
-    const ranked = sortedDesc.map((t, idx) => {
-      if (idx > 0 && Math.abs(getMetric(sortedDesc[idx - 1]) - getMetric(t)) >= 1e-6) {
-        currentRank = idx + 1;
-      }
-      return {
-        ...t,
-        currentRank,
-      };
-    });
-
-    return teamSortDir === "asc" ? [...ranked].reverse() : ranked;
+    return sortTeamsWithQualificationGate(teamList || [], teamSort, teamSortDir);
   }, [teamList, teamSort, teamSortDir]);
 
   const handlePlayerClick = React.useCallback(
@@ -649,7 +737,7 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
           label: "SENDS",
           key: "sends",
           headerControl: teamSortMenu,
-          getValue: (t: TeamProfile) => String(Math.round(Number(t.sends || 0))),
+          getValue: (t: TeamProfile) => String(Math.round(getTeamSendsCount(t))),
           getSubValue: (t: TeamProfile) => `${Number(t.pts || 0).toFixed(2)} PTS`,
         },
       ];
@@ -755,13 +843,19 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
           {`* SORTED BY ${SETTER_SORT_OPTIONS.find((o) => o.value === setterSort)?.label} · CERTIFIED BY IMPACT & SETS`}
         </p>
       </div>
+    ) : contentMode === "teams" && teamSort !== "pts" ? (
+      <div className="flex flex-wrap items-center justify-between gap-2 mt-1 mb-0.5 w-full">
+        <p className="text-[10px] sm:text-[11px] font-bold text-zinc-500/80 tracking-widest uppercase">
+          {`* SORTED BY ${TEAM_SORT_OPTIONS.find((o) => o.value === teamSort)?.label} · ${TEAM_QUALIFICATION_PLAYERS_REQUIRED}+ PLAYERS TO RANK`}
+        </p>
+      </div>
     ) : undefined;
 
   const headerControls =
     uiMode === "players" ? (
       <div className="flex items-center justify-between md:justify-end gap-2 w-full md:w-auto">
         <InspectorSegmentedControl
-          options={DIVISION_OPTIONS}
+          options={divisionOptions}
           value={eventType}
           onChange={setEventType}
           theme={theme}
@@ -780,7 +874,7 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
     ) : uiMode === "teams" ? (
       <div className="flex items-center justify-between md:justify-end gap-2 w-full md:w-auto">
         <InspectorSegmentedControl
-          options={DIVISION_OPTIONS}
+          options={divisionOptions}
           value={eventType}
           onChange={setEventType}
           theme={theme}

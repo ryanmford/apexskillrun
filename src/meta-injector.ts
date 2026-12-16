@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import zlib from "zlib";
 import {
+  ACTIVE_SEASON_YEAR,
   normalizeName,
   createSlug,
   CONFIG,
@@ -474,10 +475,18 @@ export async function getPageMeta(
 
   try {
     const parts = urlPath.replace(/^\//, "").split("/").filter(Boolean);
+    const activeSeasonYear =
+      Number((activeData as { activeSeasonYear?: number })?.activeSeasonYear) ||
+      ACTIVE_SEASON_YEAR ||
+      2026;
     const rawEventType =
       searchParams.get("mode") || searchParams.get("eventType");
     const eventType: "all-time" | "2026" =
-      rawEventType === "2026" ? "2026" : "all-time";
+      rawEventType === "2026" ||
+      rawEventType === "season" ||
+      rawEventType === String(activeSeasonYear)
+        ? "2026"
+        : "all-time";
 
     if (parts[0] === "players" && parts[1]) {
       const decoded = safeDecodeSegment(parts[1]);
@@ -515,6 +524,7 @@ export async function getPageMeta(
           lbEntry,
           setsCount: setterData?.sets || 0,
           eventType,
+          seasonYear: activeSeasonYear,
         });
 
         title = card.title;
@@ -649,8 +659,18 @@ export async function getPageMeta(
             (rawSlug && createSlug(t?.name || "") === rawSlug),
         );
         if (idx === -1) return null;
-        const tieRanks = computeTieAwareTeamRanks(list);
-        return { entity: list[idx], rank: tieRanks[idx] || idx + 1, category: cat };
+        const qualifiedPool = list.filter(
+          (t) => Number(t?.playersCount || t?.players?.length || 0) >= 3,
+        );
+        const qualIdx = qualifiedPool.findIndex(
+          (t) =>
+            normalizeName(t?.name || "") === slug ||
+            (rawSlug && createSlug(t?.name || "") === rawSlug),
+        );
+        const tieRanks = computeTieAwareTeamRanks(qualifiedPool);
+        const resolvedRank: number | "UR" =
+          qualIdx !== -1 ? tieRanks[qualIdx] || qualIdx + 1 : "UR";
+        return { entity: list[idx], rank: resolvedRank, category: cat };
       };
 
       const resolved =
@@ -666,6 +686,7 @@ export async function getPageMeta(
           rank,
           category,
           eventType,
+          seasonYear: activeSeasonYear,
         });
         title = card.title;
         ogTitle = card.ogTitle;

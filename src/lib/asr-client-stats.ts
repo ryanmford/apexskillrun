@@ -7,9 +7,13 @@ import {
   QUALIFICATION_CHALLENGES_REQUIRED,
   RATING_SCORECARD_SLOTS,
   computePlayerRatingFromScores,
+  getNormalizedNameList,
   isPlaceholderPlayer,
   normalizeCountryKey,
+  normalizeName,
   parseCalendarDate,
+  parseCanonicalDayMs,
+  sanitizeFeltLvl,
 } from "./asr-utils.ts";
 
 export const parseSafeDate = (dStr: string | null | undefined): Date | null =>
@@ -39,8 +43,8 @@ export const compareChronologicalSends = (
 ): number => {
   if (a.isInterim && !b.isInterim) return -1;
   if (!a.isInterim && b.isInterim) return 1;
-  const aMs = a.date ? (parseSafeDate(a.date)?.getTime() ?? Infinity) : Infinity;
-  const bMs = b.date ? (parseSafeDate(b.date)?.getTime() ?? Infinity) : Infinity;
+  const aMs = parseCanonicalDayMs(a.date);
+  const bMs = parseCanonicalDayMs(b.date);
   if (aMs !== bMs) return aMs - bMs;
   const aOrder = typeof a.feedOrder === "number" ? a.feedOrder : -1;
   const bOrder = typeof b.feedOrder === "number" ? b.feedOrder : -1;
@@ -49,6 +53,95 @@ export const compareChronologicalSends = (
   const bLabel = String(b.name || b.pKey || "").toUpperCase();
   return aLabel.localeCompare(bLabel);
 };
+
+export function extractChallengeSetterKeys(
+  meta?: {
+    leadSettersNormalized?: string[];
+    assistantSettersNormalized?: string[];
+    leadSetters?: string | string[];
+    assistantsetters?: string | string[];
+    setter?: string;
+  } | null,
+): Set<string> {
+  const keys = new Set<string>();
+  if (!meta) return keys;
+  const addRaw = (raw: unknown) => {
+    if (!raw) return;
+    if (Array.isArray(raw)) {
+      raw.forEach(addRaw);
+      return;
+    }
+    getNormalizedNameList(String(raw)).forEach((k) => {
+      if (k) keys.add(k);
+    });
+  };
+  (meta.leadSettersNormalized || []).forEach((k) => {
+    if (k) keys.add(normalizeName(k));
+  });
+  (meta.assistantSettersNormalized || []).forEach((k) => {
+    if (k) keys.add(normalizeName(k));
+  });
+  addRaw(meta.leadSetters);
+  addRaw(meta.assistantsetters);
+  if (keys.size === 0 && meta.setter) {
+    addRaw(meta.setter);
+  }
+  return keys;
+}
+
+/**
+ * Extracts deduplicated repeater `feltLvl` votes (`1` vote per unique verified player)
+ * excluding credited Lead & Assistant Setters of the Challenge, ordered oldest -> newest
+ * so a player's most recent repeat-send vote wins regardless of newest-top `LIVE FEED` row order.
+ */
+export function collectChallengeConsensusVotes(
+  runs: ReadonlyArray<{
+    pKey?: string;
+    name?: string;
+    date?: string | null;
+    feedOrder?: number;
+    isInterim?: boolean;
+    feltLvl?: unknown;
+  }>,
+  meta?: {
+    leadSettersNormalized?: string[];
+    assistantSettersNormalized?: string[];
+    leadSetters?: string | string[];
+    assistantsetters?: string | string[];
+    setter?: string;
+  } | null,
+): number[] {
+  const setterKeys = extractChallengeSetterKeys(meta);
+  const ordered = [...(runs || [])].sort((a, b) => {
+    const aMs = parseCanonicalDayMs(a?.date);
+    const bMs = parseCanonicalDayMs(b?.date);
+    const aDated = Number.isFinite(aMs);
+    const bDated = Number.isFinite(bMs);
+    if (aDated !== bDated) {
+      // Undated legacy runs precede dated runs so a dated repeat-send vote always supersedes an undated vote
+      return aDated ? 1 : -1;
+    }
+    if (aDated && bDated && aMs !== bMs) {
+      return aMs - bMs;
+    }
+    const aOrder = typeof a?.feedOrder === "number" ? a.feedOrder : -1;
+    const bOrder = typeof b?.feedOrder === "number" ? b.feedOrder : -1;
+    return bOrder - aOrder;
+  });
+
+  const voteByPlayer = new Map<string, number>();
+  for (const r of ordered) {
+    if (!r || r.isInterim) continue;
+    const playerKey = normalizeName(String(r.pKey || r.name || ""));
+    if (!playerKey || isPlaceholderPlayer(String(r.name || playerKey))) continue;
+    if (setterKeys.has(playerKey)) continue;
+    const vote = sanitizeFeltLvl(r.feltLvl);
+    if (vote !== null) {
+      voteByPlayer.set(playerKey, vote);
+    }
+  }
+  return Array.from(voteByPlayer.values());
+}
 
 export const calculateWofStats = (
   data: PlayerProfile[],
@@ -116,8 +209,8 @@ export const calculateWofStats = (
               return (b.sends || 0) - (a.sends || 0);
             }
             return (
-              (a.latestRunDate?.getTime() || Infinity) -
-              (b.latestRunDate?.getTime() || Infinity)
+              parseCanonicalDayMs(a.latestRunDate) -
+              parseCanonicalDayMs(b.latestRunDate)
             );
           })
           .slice(0, 20),
@@ -311,6 +404,8 @@ export const validateMinimumFeedIntegrity = (
 };
 
 export interface ProjectedSendImpact {
+  scope?: "career" | "season";
+  seasonLabel?: string;
   challengeLvl: number;
   isNewPlayer: boolean;
   priorChallenges: number;
@@ -330,12 +425,14 @@ export interface ProjectedSendImpact {
 }
 
 /**
- * Pure Skill-Run Top-10 Rating, Career Points, and Qualification preview calculator
- * for an unverified first send by a player on a rated Challenge (`LVL 1–100`).
+ * Pure Skill-Run Top-10 Rating, Points, and Qualification preview calculator
+ * for a first send in Career or an Annual Season renewal on a rated Challenge (`LVL 1–100`).
  */
 export function computeProjectedSendImpact(params: {
   challengeLvl?: number | null;
   alreadySent?: boolean;
+  scope?: "career" | "season";
+  seasonLabel?: string;
   playerStats?: {
     challenges?: number;
     sends?: number;
@@ -402,6 +499,8 @@ export function computeProjectedSendImpact(params: {
   const ratingDelta = nextRating - priorRating;
 
   return {
+    scope: params.scope ?? "career",
+    ...(params.seasonLabel ? { seasonLabel: params.seasonLabel } : {}),
     challengeLvl,
     isNewPlayer,
     priorChallenges,

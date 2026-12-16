@@ -980,7 +980,9 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     expect(resolveStatDefinition("LEVEL", "challenge")?.title).toBe(
       "Challenge Level (LVL 1–100)",
     );
-    expect(resolveStatDefinition("POINTS", "team")?.title).toBe("Roster Points");
+    expect(resolveStatDefinition("POINTS", "team")?.title).toBe(
+      "Top-5 Squad Points",
+    );
 
     const [
       primitivesSrc,

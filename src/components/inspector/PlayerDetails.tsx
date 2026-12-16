@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { InstagramIcon } from "../common/SocialIcons";
 import {
+  ACTIVE_SEASON_YEAR,
   cn,
   CONFIG,
   buildApwEntityPath,
@@ -195,14 +196,26 @@ export const PlayerDetails = React.memo(
     const [uiTab, setUiTab] = useState<PlayerTab>(resolvedUrlTab);
     const [contentTab, setContentTab] = useState<PlayerTab>(resolvedUrlTab);
 
+    const activeSeasonLabel = String(
+      dataContext.activeSeasonYear || ACTIVE_SEASON_YEAR,
+    );
     const urlMode = searchParams.get("mode");
     const eventTypeMode = searchParams.get("eventType");
     const resolvedUrlMode: PlayerDivision =
-      urlMode && PLAYER_VALID_MODES.includes(urlMode as PlayerDivision)
-        ? (urlMode as PlayerDivision)
+      urlMode &&
+      (PLAYER_VALID_MODES.includes(urlMode as PlayerDivision) ||
+        urlMode === activeSeasonLabel ||
+        urlMode === "season")
+        ? urlMode === "all-time"
+          ? "all-time"
+          : "2026"
         : eventTypeMode &&
-            PLAYER_VALID_MODES.includes(eventTypeMode as PlayerDivision)
-          ? (eventTypeMode as PlayerDivision)
+            (PLAYER_VALID_MODES.includes(eventTypeMode as PlayerDivision) ||
+              eventTypeMode === activeSeasonLabel ||
+              eventTypeMode === "season")
+          ? eventTypeMode === "all-time"
+            ? "all-time"
+            : "2026"
           : "all-time";
 
     const [uiMode, setUiMode] = useState<PlayerDivision>(resolvedUrlMode);
@@ -916,7 +929,7 @@ export const PlayerDetails = React.memo(
                   onChange={handleModeChange}
                   options={[
                     { value: "all-time", label: "ALL-TIME" },
-                    { value: "2026", label: "2026" },
+                    { value: "2026", label: activeSeasonLabel },
                   ]}
                 />
               )}

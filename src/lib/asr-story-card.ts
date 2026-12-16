@@ -1,4 +1,9 @@
-import { getSkillTierConfig, parseCalendarDate } from "./asr-utils";
+import {
+  ACTIVE_SEASON_LABEL,
+  QUALIFICATION_CHALLENGES_REQUIRED,
+  getSkillTierConfig,
+  parseCanonicalDayMs,
+} from "./asr-utils";
 import { useAppStore } from "../store/useAppStore";
 
 export type StoryCardOutcome =
@@ -161,13 +166,13 @@ export function resolveProtectedFirstSender(
   }>,
 ): string | null {
   if (!Array.isArray(runs) || runs.length === 0) return null;
-  const hasUndated = runs.some((r) => !parseCalendarDate(String(r?.date || "")));
+  const hasUndated = runs.some((r) => !Number.isFinite(parseCanonicalDayMs(r?.date)));
   if (hasUndated) return null;
 
   const dated = runs
     .map((r) => ({
       rec: r,
-      ts: parseCalendarDate(String(r?.date || ""))?.getTime() ?? NaN,
+      ts: parseCanonicalDayMs(r?.date),
       feedOrder: typeof r?.feedOrder === "number" ? r.feedOrder : null,
     }))
     .filter((x) => Number.isFinite(x.ts))
@@ -202,7 +207,8 @@ export function resolveProtectedFirstSender(
 
 export function buildPlayerStoryCardSummary(payload: PlayerStoryCardPayload) {
   const isSetter = payload.focus === "setter" && (payload.sets || 0) > 0;
-  const divisionLabel = payload.division === "2026" ? "2026" : "ALL-TIME";
+  const divisionLabel =
+    payload.division === "2026" ? ACTIVE_SEASON_LABEL : "ALL-TIME";
   const rankDisplay =
     payload.rank === "UR" || !payload.rank ? "UR" : `#${payload.rank}`;
   const canonicalUrl = isSetter
@@ -251,7 +257,8 @@ export function buildPlayerStoryCardSummary(payload: PlayerStoryCardPayload) {
 export function buildChallengeStoryCardSummary(payload: ChallengeStoryCardPayload) {
   const lvlInt = Math.max(0, Math.round(Number(payload.lvl) || 0));
   const pal = getStoryTierPalette(lvlInt);
-  const divisionLabel = payload.division === "2026" ? "2026" : "ALL-TIME";
+  const divisionLabel =
+    payload.division === "2026" ? ACTIVE_SEASON_LABEL : "ALL-TIME";
   const lengthValue =
     typeof payload.lengthM === "number" && payload.lengthM > 0
       ? `${Math.round(payload.lengthM)}m`
@@ -497,7 +504,9 @@ export async function renderPlayerStoryCardBlob(
   const subParts = [
     payload.location && payload.location !== "UNKNOWN" ? payload.location : null,
     payload.genderLabel || null,
-    payload.division === "2026" ? "2026 SEASON" : "ALL-TIME DIVISION",
+    payload.division === "2026"
+      ? `${ACTIVE_SEASON_LABEL} SEASON`
+      : "ALL-TIME DIVISION",
   ].filter(Boolean);
   ctx.font = '500 24px "Inter", system-ui, sans-serif';
   ctx.fillStyle = "#a1a1aa";
@@ -1094,7 +1103,8 @@ export async function renderCompareStoryCardBlob(
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
 
-  const divisionLabel = payload.division === "2026" ? "2026" : "ALL-TIME";
+  const divisionLabel =
+    payload.division === "2026" ? ACTIVE_SEASON_LABEL : "ALL-TIME";
   const { cardY, cardH, padX, innerW } = drawCardShell(
     ctx,
     W,
@@ -1176,9 +1186,45 @@ export async function renderCompareStoryCardBlob(
   const calloutH = 92;
   fillAndStrokeCard(ctx, padX, calloutY, innerW, calloutH, 22, "#111114", "#27272a", 1.8);
   const gap = Number(payload.playerB.rating || 0) - Number(payload.playerA.rating || 0);
+  const aQual =
+    Number(payload.playerA.challenges || 0) >= QUALIFICATION_CHALLENGES_REQUIRED &&
+    payload.playerA.rank !== "UR";
+  const bQual =
+    Number(payload.playerB.challenges || 0) >= QUALIFICATION_CHALLENGES_REQUIRED &&
+    payload.playerB.rank !== "UR";
+  const aNeed = Math.max(
+    0,
+    QUALIFICATION_CHALLENGES_REQUIRED - Number(payload.playerA.challenges || 0),
+  );
+  const bNeed = Math.max(
+    0,
+    QUALIFICATION_CHALLENGES_REQUIRED - Number(payload.playerB.challenges || 0),
+  );
   let calloutText: string;
-  if (Math.abs(gap) < 1e-4) {
-    calloutText = `DEAD HEAT AT ${Number(payload.playerA.rating || 0).toFixed(2)} RATING`;
+  let calloutColor = gap <= 0 ? "#60a5fa" : "#34d399";
+  if (!aQual && bQual) {
+    calloutColor = "#34d399";
+    calloutText =
+      aNeed === 1 && payload.oneSendTargetLvl
+        ? `1 UNSENT LVL ${payload.oneSendTargetLvl}+ SEND QUALIFIES & PASSES ${payload.playerB.name.toUpperCase()}`
+        : `${payload.playerB.name.toUpperCase()} RANKED #${payload.playerB.rank} · ${payload.playerA.name.toUpperCase()} NEEDS ${aNeed} MORE TO QUALIFY`;
+  } else if (aQual && !bQual) {
+    calloutColor = "#60a5fa";
+    calloutText = `${payload.playerA.name.toUpperCase()} RANKED #${payload.playerA.rank} · ${payload.playerB.name.toUpperCase()} NEEDS ${bNeed} MORE TO QUALIFY`;
+  } else if (Math.abs(gap) < 1e-4) {
+    const ptsDiff = Number(payload.playerA.pts || 0) - Number(payload.playerB.pts || 0);
+    const sendsDiff = Number(payload.playerA.sends || 0) - Number(payload.playerB.sends || 0);
+    if (Math.abs(ptsDiff) > 1e-4) {
+      const winner = ptsDiff > 0 ? payload.playerA.name : payload.playerB.name;
+      calloutColor = ptsDiff > 0 ? "#60a5fa" : "#34d399";
+      calloutText = `DEAD HEAT AT ${Number(payload.playerA.rating || 0).toFixed(2)} · ${winner.toUpperCase()} LEADS ON POINTS`;
+    } else if (sendsDiff !== 0) {
+      const winner = sendsDiff > 0 ? payload.playerA.name : payload.playerB.name;
+      calloutColor = sendsDiff > 0 ? "#60a5fa" : "#34d399";
+      calloutText = `DEAD HEAT AT ${Number(payload.playerA.rating || 0).toFixed(2)} · ${winner.toUpperCase()} LEADS ON SENDS`;
+    } else {
+      calloutText = `DEAD HEAT AT ${Number(payload.playerA.rating || 0).toFixed(2)} RATING`;
+    }
   } else if (gap < 0) {
     calloutText = `${payload.playerA.name.toUpperCase()} LEADS BY +${Math.abs(gap).toFixed(2)} RATING`;
   } else if (payload.oneSendTargetLvl) {
@@ -1187,7 +1233,7 @@ export async function renderCompareStoryCardBlob(
     calloutText = `${payload.playerB.name.toUpperCase()} LEADS BY +${gap.toFixed(2)} RATING`;
   }
   ctx.font = '700 21px "JetBrains Mono", ui-monospace, monospace';
-  ctx.fillStyle = gap <= 0 ? "#60a5fa" : "#34d399";
+  ctx.fillStyle = calloutColor;
   const cTxt = truncateCanvasText(ctx, calloutText, innerW - 64);
   const cTxtW = ctx.measureText(cTxt).width;
   ctx.fillText(cTxt, padX + (innerW - cTxtW) / 2, calloutY + 54);
@@ -1361,11 +1407,11 @@ export async function shareOrDownloadCompareStoryCard(
   payload: CompareStoryCardPayload,
 ): Promise<StoryCardOutcome> {
   const blob = await renderCompareStoryCardBlob(payload);
-  const is2026 = payload.division === "2026";
+  const isSeason = payload.division === "2026";
   return shareOrDownloadBlob(
     blob,
-    `asr-vs-${payload.playerA.slug || "player"}-${payload.playerB.slug || "rival"}${is2026 ? "-2026" : ""}.png`,
-    `${payload.playerA.name} vs ${payload.playerB.name}${is2026 ? " (2026)" : ""} — APEX SKILL RUN`,
+    `asr-vs-${payload.playerA.slug || "player"}-${payload.playerB.slug || "rival"}${isSeason ? `-${ACTIVE_SEASON_LABEL}` : ""}.png`,
+    `${payload.playerA.name} vs ${payload.playerB.name}${isSeason ? ` (${ACTIVE_SEASON_LABEL})` : ""} — APEX SKILL RUN`,
   );
 }
 

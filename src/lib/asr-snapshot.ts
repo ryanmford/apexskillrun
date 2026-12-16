@@ -11,14 +11,19 @@ import type {
   TeamsAggregatedMap,
 } from "../types.ts";
 import {
+  ACTIVE_SEASON_YEAR,
+  TEAM_SQUAD_SCORING_LIMIT,
   UNRANKED_DIVIDER_LABEL,
+  UNRANKED_TEAM_DIVIDER_LABEL,
   getSkillRating,
   isPlaceholderPlayer,
   isQualifiedAthlete,
+  isQualifiedTeam,
   normalizeCalendarDateString,
   normalizeCountryKey,
   normalizeForSearch,
   normalizeName,
+  parseCanonicalDayMs,
   slugify,
 } from "./asr-utils.ts";
 
@@ -70,23 +75,13 @@ export interface DirectorySnapshot extends ASRDataContext {
 const DIRECTORY_RECENT_FEED_LIMIT = 60;
 
 /**
- * Safely extracts a numeric timestamp from a Date, ISO string, or epoch number
- * so tiebreakers work identically before and after JSON serialization.
+ * Safely extracts a timezone-invariant UTC-midnight timestamp from a Date,
+ * canonical YYYY-MM-DD / ISO string, or epoch number so tiebreakers work identically
+ * across timezones and after JSON serialization. Undated or 1970-01-01 sentinel
+ * values resolve to `Infinity` so undated legacy rows never beat real dated sends.
  */
-function getRunTimestamp(d: unknown): number {
-  if (!d) return Infinity;
-  if (d instanceof Date) {
-    const ms = d.getTime();
-    return Number.isNaN(ms) ? Infinity : ms;
-  }
-  if (typeof d === "number") {
-    return Number.isFinite(d) ? d : Infinity;
-  }
-  if (typeof d === "string") {
-    const ms = Date.parse(d);
-    return Number.isNaN(ms) ? Infinity : ms;
-  }
-  return Infinity;
+export function getRunTimestamp(d: unknown): number {
+  return parseCanonicalDayMs(d);
 }
 
 export const sortAthletesWithTiebreakers = (
@@ -241,6 +236,24 @@ export function buildPlayerList(
     : [...fQual, ...fUnranked];
 }
 
+export const sortTeamsWithTiebreakers = (
+  a: TeamProfile,
+  b: TeamProfile,
+): number => {
+  if (Math.abs((b.pts || 0) - (a.pts || 0)) > 1e-6) {
+    return (b.pts || 0) - (a.pts || 0);
+  }
+  if (Math.abs((b.squadRating || 0) - (a.squadRating || 0)) > 1e-6) {
+    return (b.squadRating || 0) - (a.squadRating || 0);
+  }
+  const aRoster = a.totalRosterPts ?? a.pts ?? 0;
+  const bRoster = b.totalRosterPts ?? b.pts ?? 0;
+  if (Math.abs(bRoster - aRoster) > 1e-6) {
+    return bRoster - aRoster;
+  }
+  return (b.runsCount || 0) - (a.runsCount || 0);
+};
+
 export function buildTeamList(
   teamsAggregated: TeamsAggregatedMap | TeamProfile[] | undefined,
   cat: "gyms" | "teams",
@@ -256,16 +269,62 @@ export function buildTeamList(
     teamsAggregated && !Array.isArray(teamsAggregated)
       ? (teamsAggregated as TeamsAggregatedMap)
       : undefined;
-  const arr = [...((aggMap?.[cat]?.[contextStr] || []) as TeamProfile[])].sort(
-    (a, b) =>
-      (b.pts || 0) - (a.pts || 0) || (b.runsCount || 0) - (a.runsCount || 0),
-  );
-  return assignTieRanks(
-    arr.map((t) => ({ ...t, category: cat })),
+  const arr = [...((aggMap?.[cat]?.[contextStr] || []) as TeamProfile[])]
+    .filter((t) => t && !t.isDivider)
+    .sort(sortTeamsWithTiebreakers);
+
+  const qual: TeamProfile[] = [];
+  const unranked: TeamProfile[] = [];
+  arr.forEach((t) => {
+    if (isQualifiedTeam(t)) {
+      qual.push(t);
+    } else {
+      unranked.push(t);
+    }
+  });
+
+  const fQual = assignTieRanks(
+    qual.map((t) => ({ ...t, category: cat })),
     (prev, curr) =>
       Math.abs((prev.pts || 0) - (curr.pts || 0)) < 1e-6 &&
+      Math.abs((prev.squadRating || 0) - (curr.squadRating || 0)) < 1e-6 &&
+      Math.abs(
+        (prev.totalRosterPts ?? prev.pts ?? 0) -
+          (curr.totalRosterPts ?? curr.pts ?? 0),
+      ) < 1e-6 &&
       (prev.runsCount || 0) === (curr.runsCount || 0),
-  );
+  ).map((t) => ({
+    ...t,
+    rank: t.currentRank,
+    isQualified: true,
+    shouldFade: false,
+  }));
+
+  const fUnranked: TeamProfile[] = unranked.map((t) => ({
+    ...t,
+    category: cat,
+    rank: "UR" as const,
+    currentRank: "UR" as const,
+    isQualified: false,
+    shouldFade: true,
+  }));
+
+  const dividerRow: TeamProfile = {
+    category: cat,
+    name: UNRANKED_TEAM_DIVIDER_LABEL,
+    flag: "",
+    pts: 0,
+    players: [],
+    playersCount: 0,
+    bestPlayers: [],
+    runsCount: 0,
+    isDivider: true,
+    label: UNRANKED_TEAM_DIVIDER_LABEL,
+  };
+
+  return fQual.length > 0 && fUnranked.length > 0
+    ? [...fQual, dividerRow, ...fUnranked]
+    : [...fQual, ...fUnranked];
 }
 
 export function buildSkillLists(
@@ -411,7 +470,7 @@ function hydrateTeamsAggregated(
         Array.isArray(t.bestPlayers) && t.bestPlayers.length > 0
           ? t.bestPlayers
           : Array.isArray(t.players)
-            ? t.players.slice(0, 5)
+            ? t.players.slice(0, TEAM_SQUAD_SCORING_LIMIT)
             : [],
     }));
   return {
@@ -740,6 +799,7 @@ export function hydrateSnapshot<T extends ASRDataContext>(raw: T): T {
 
   const out: Record<string, unknown> = {
     ...raw,
+    activeSeasonYear: raw.activeSeasonYear || ACTIVE_SEASON_YEAR,
     atPerfs: raw.atPerfs || {},
     season26Perfs: raw.season26Perfs || {},
     lbAT: raw.lbAT || { M: {}, F: {} },
@@ -810,6 +870,7 @@ export function serializeDirectorySnapshot(
     __compact: 1,
     __directory: 1,
     snapshotKind: "directory",
+    activeSeasonYear: state.activeSeasonYear || ACTIVE_SEASON_YEAR,
     data: state.data || [],
     season26Data: state.season26Data || [],
     lbAT: state.lbAT || { M: {}, F: {} },

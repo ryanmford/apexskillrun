@@ -3,9 +3,11 @@ import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { cn } from "../../lib/asr-utils";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
+import { useSwipeSheet } from "../../hooks/useSwipeSheet";
 
 interface ASRModalShellProps {
   isOpen: boolean;
+  isMinimized?: boolean;
   onClose: () => void;
   title?: string;
   subtitle?: string;
@@ -13,6 +15,7 @@ interface ASRModalShellProps {
   theme: "light" | "dark";
   maxWidthClass?: string;
   zLayer?: string;
+  headerLeft?: React.ReactNode;
   headerRight?: React.ReactNode;
   footer?: React.ReactNode;
   hideHeader?: boolean;
@@ -26,6 +29,7 @@ interface ASRModalShellProps {
 
 export const ASRModalShell = ({
   isOpen,
+  isMinimized = false,
   onClose,
   title,
   subtitle,
@@ -33,6 +37,7 @@ export const ASRModalShell = ({
   theme,
   maxWidthClass = "max-w-lg",
   zLayer = "z-[200]",
+  headerLeft,
   headerRight,
   footer,
   hideHeader = false,
@@ -44,15 +49,16 @@ export const ASRModalShell = ({
   children,
 }: ASRModalShellProps) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
   const scrollBodyRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
 
   useEffect(() => {
-    if (!isOpen || scrollResetKey === undefined) return;
+    if (!isOpen || isMinimized || scrollResetKey === undefined) return;
     if (scrollBodyRef.current) {
       scrollBodyRef.current.scrollTop = 0;
     }
-  }, [isOpen, scrollResetKey]);
+  }, [isOpen, isMinimized, scrollResetKey]);
 
   const handleRequestClose = () => {
     if (preventDismiss) {
@@ -62,11 +68,19 @@ export const ASRModalShell = ({
     onClose();
   };
 
-  useModalBehavior(isOpen, handleRequestClose, containerRef, {
+  useModalBehavior(isOpen && !isMinimized, handleRequestClose, containerRef, {
     allowGlobalSearch,
     enableBackClose: true,
     preventDismiss,
     onPreventedDismiss: onBlockedDismiss,
+  });
+
+  const { handleProps } = useSwipeSheet({
+    sheetRef: containerRef,
+    backdropRef,
+    scrollRef: scrollBodyRef,
+    onClose: handleRequestClose,
+    enabled: isOpen && !isMinimized && mobileSheet,
   });
 
   if (!isOpen) return null;
@@ -79,12 +93,16 @@ export const ASRModalShell = ({
           ? "items-end p-0 sm:items-center sm:p-6"
           : "items-center p-4 sm:p-6",
         zLayer,
+        isMinimized && "hidden pointer-events-none",
       )}
       role="dialog"
-      aria-modal="true"
-      aria-labelledby={title ? titleId : undefined}
+      aria-modal={!isMinimized}
+      aria-hidden={isMinimized || undefined}
+      aria-labelledby={!headerLeft && title ? titleId : undefined}
+      aria-label={headerLeft && title ? title : undefined}
     >
       <div
+        ref={backdropRef}
         className="absolute inset-0 bg-black/70 sm:backdrop-blur-sm touch-none asr-backdrop-in"
         onClick={handleRequestClose}
         aria-hidden="true"
@@ -105,11 +123,15 @@ export const ASRModalShell = ({
         )}
       >
         {mobileSheet && (
-          <div className="sm:hidden flex justify-center pt-2 pb-0.5 shrink-0" aria-hidden="true">
+          <div
+            {...handleProps}
+            className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0 touch-none cursor-grab active:cursor-grabbing select-none"
+            aria-hidden="true"
+          >
             <div
               className={cn(
                 "w-10 h-1 rounded-full",
-                theme === "dark" ? "bg-white/20" : "bg-black/15",
+                theme === "dark" ? "bg-white/25" : "bg-black/20",
               )}
             />
           </div>
@@ -117,32 +139,38 @@ export const ASRModalShell = ({
         {!hideHeader && (
           <div
             className={cn(
-              "flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b shrink-0",
+              "flex items-center justify-between gap-2.5 px-4 sm:px-5 py-2.5 border-b shrink-0",
               theme === "dark" ? "border-white/[0.08]" : "border-black/[0.08]",
             )}
           >
-            <div className="min-w-0">
-              {title && (
-                <h2
-                  id={titleId}
-                  className="font-display text-base sm:text-lg font-black tracking-tight uppercase leading-tight"
-                >
-                  {title}
-                </h2>
-              )}
-              {subtitle && (
-                <p
-                  className={cn(
-                    "text-xs mt-0.5 leading-snug",
-                    hideSubtitleOnMobile && "hidden sm:block",
-                    theme === "dark" ? "text-zinc-400" : "text-zinc-500",
+            <div className="min-w-0 flex-1">
+              {headerLeft ? (
+                headerLeft
+              ) : (
+                <>
+                  {title && (
+                    <h2
+                      id={titleId}
+                      className="font-display text-base sm:text-lg font-black tracking-tight uppercase leading-tight"
+                    >
+                      {title}
+                    </h2>
                   )}
-                >
-                  {subtitle}
-                </p>
+                  {subtitle && (
+                    <p
+                      className={cn(
+                        "text-xs mt-0.5 leading-snug",
+                        hideSubtitleOnMobile && "hidden sm:block",
+                        theme === "dark" ? "text-zinc-400" : "text-zinc-500",
+                      )}
+                    >
+                      {subtitle}
+                    </p>
+                  )}
+                </>
               )}
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 shrink-0">
               {headerRight}
               <button
                 type="button"

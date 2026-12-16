@@ -124,14 +124,23 @@ const proxyRateLimiter = new SlidingWindowRateLimiter(60, 60_000);
 const submitIpRateLimiter = new SlidingWindowRateLimiter(30, 10 * 60_000);
 const submitActorRateLimiter = new SlidingWindowRateLimiter(6, 10 * 60_000);
 const uploadInitRateLimiter = new SlidingWindowRateLimiter(15, 10 * 60_000);
-const uploadChunkRateLimiter = new SlidingWindowRateLimiter(240, 10 * 60_000);
+const uploadInvalidRelayIpLimiter = new SlidingWindowRateLimiter(40, 10 * 60_000);
+const uploadChunkRateLimiter = new SlidingWindowRateLimiter(360, 10 * 60_000);
 const uploadCompleteRateLimiter = new SlidingWindowRateLimiter(45, 10 * 60_000);
 const mapResolveRateLimiter = new SlidingWindowRateLimiter(25, 60_000);
 const videoExpandRateLimiter = new SlidingWindowRateLimiter(25, 60_000);
 
 const DEFAULT_UPSTREAM_SUBMIT_ORIGIN = "https://apexskillrun.onrender.com";
 const UPSTREAM_PRIMARY_SITE_ORIGIN = "https://apexskillrun.com";
-const CHUNK_RELAY_SECRET = crypto.randomBytes(32);
+const CHUNK_RELAY_SEED = String(
+  process.env.APPS_SCRIPT_SECRET ||
+    process.env.R2_SECRET_ACCESS_KEY ||
+    process.env.GDRIVE_CLIENT_SECRET ||
+    "",
+).trim();
+const CHUNK_RELAY_SECRET = CHUNK_RELAY_SEED
+  ? crypto.createHmac("sha256", CHUNK_RELAY_SEED).update("asr-chunk-relay-v1").digest()
+  : crypto.randomBytes(32);
 const CHUNK_RELAY_TTL_MS = 60 * 60_000;
 const UPSTREAM_CAPABILITIES_TTL_MS = 5 * 60_000;
 
@@ -741,7 +750,7 @@ async function startServer() {
   // In-App Submission Relay, Direct Video Upload & Google Maps Link Resolver
   // ---------------------------------------------------------------------------
   const submitJsonParser = express.json({ limit: "32kb" });
-  const uploadChunkRawParser = express.raw({ type: () => true, limit: "10mb" });
+  const uploadChunkRawParser = express.raw({ type: () => true, limit: "12mb" });
 
   // Strict origin allowlist so static apexskillrun.com can call our API relay cleanly
   const allowedCorsOrigins = new Set<string>([
@@ -895,6 +904,17 @@ async function startServer() {
       if (result.ok === false) {
         return res.status(result.status).json({ ok: false, error: result.error });
       }
+      if (
+        result.provider === "gdrive" &&
+        isValidGoogleDriveUploadSessionUrl(result.uploadUrl)
+      ) {
+        return res.json({
+          ...result,
+          chunkRelayUrl: "/api/submit/upload-chunk",
+          chunkRelayToken: signChunkRelayToken(result.uploadUrl),
+          preferDirectFirst: true,
+        });
+      }
       return res.json(result);
     }
 
@@ -954,21 +974,31 @@ async function startServer() {
     }
   });
 
-  // HMAC-verified Google Drive resumable chunk relay (bypasses browser Origin mismatch in preview/dev)
+  // HMAC-verified Google Drive resumable chunk relay (bypasses browser Origin/CORS blocks)
   app.put("/api/submit/upload-chunk", uploadChunkRawParser, async (req, res) => {
-    const rl = uploadChunkRateLimiter.allow(getClientIp(req));
-    if (!rl.allowed) {
-      res.setHeader("Retry-After", String(rl.retryAfterSec));
-      return res.status(429).json({ ok: false, error: "Too many upload chunks. Wait a moment." });
-    }
-
     const relayToken =
       typeof req.headers["x-upload-relay-token"] === "string"
         ? req.headers["x-upload-relay-token"].trim()
         : "";
     const targetDriveUrl = relayToken ? verifyChunkRelayToken(relayToken) : null;
     if (!targetDriveUrl) {
+      const badRl = uploadInvalidRelayIpLimiter.allow(getClientIp(req));
+      if (!badRl.allowed) {
+        res.setHeader("Retry-After", String(badRl.retryAfterSec));
+        return res.status(429).json({ ok: false, error: "Too many invalid upload attempts." });
+      }
       return res.status(403).json({ ok: false, error: "Invalid or expired upload session." });
+    }
+
+    const sessionKey = crypto
+      .createHash("sha256")
+      .update(targetDriveUrl)
+      .digest("hex")
+      .slice(0, 24);
+    const rl = uploadChunkRateLimiter.allow(sessionKey);
+    if (!rl.allowed) {
+      res.setHeader("Retry-After", String(rl.retryAfterSec));
+      return res.status(429).json({ ok: false, error: "Too many upload chunks. Wait a moment." });
     }
 
     const contentRange =

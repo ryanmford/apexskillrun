@@ -1,5 +1,9 @@
 import { useMemo } from "react";
-import { formatIsoCalendarDate, normalizeName } from "../lib/asr-utils";
+import {
+  TEAM_SQUAD_SCORING_LIMIT,
+  formatIsoCalendarDate,
+  normalizeName,
+} from "../lib/asr-utils";
 import { compareChronologicalSends, parseSafeDate } from "../lib/asr-client-stats";
 import { STAT_DEFINITIONS } from "../lib/stat-definitions";
 import { Zap, Waypoints } from "lucide-react";
@@ -443,16 +447,51 @@ export const useTeamDetailsData = (
       .sort((a: SetterProfile, b: SetterProfile) => (b.impact || 0) - (a.impact || 0));
   }, [settersWithImpact, team.name]);
 
-  const playerStats = useMemo(
-    () => ({
-      points: players.reduce((sum: number, p: PlayerProfile & { contribution?: number }) => sum + (p.contribution || 0), 0),
-      sends: players.reduce(
-        (sum: number, p: PlayerProfile & { totalAllTimeRuns?: number }) => sum + (p.sends || p.totalAllTimeRuns || 0),
+  const playerStats = useMemo(() => {
+    const squadSum = players
+      .slice(0, TEAM_SQUAD_SCORING_LIMIT)
+      .reduce(
+        (sum: number, p: PlayerProfile & { contribution?: number }) =>
+          sum + (p.contribution || 0),
         0,
-      ),
-    }),
-    [players],
-  );
+      );
+    const fullRosterSum = players.reduce(
+      (sum: number, p: PlayerProfile & { contribution?: number }) =>
+        sum + (p.contribution || 0),
+      0,
+    );
+    const sendsSum = players.reduce(
+      (sum: number, p: PlayerProfile & { totalAllTimeRuns?: number }) =>
+        sum + (p.sends || p.totalAllTimeRuns || 0),
+      0,
+    );
+    return {
+      points:
+        typeof tMeta?.pts === "number" && tMeta.pts > 0 ? tMeta.pts : squadSum,
+      totalRosterPts:
+        typeof tMeta?.totalRosterPts === "number" && tMeta.totalRosterPts > 0
+          ? tMeta.totalRosterPts
+          : fullRosterSum,
+      sends:
+        typeof tMeta?.runsCount === "number" && tMeta.runsCount > 0
+          ? tMeta.runsCount
+          : sendsSum,
+    };
+  }, [players, tMeta?.pts, tMeta?.totalRosterPts, tMeta?.runsCount]);
+
+  const allTimeTotalRosterPts = useMemo(() => {
+    if (
+      typeof allTimeTMeta?.totalRosterPts === "number" &&
+      allTimeTMeta.totalRosterPts > 0
+    ) {
+      return allTimeTMeta.totalRosterPts;
+    }
+    return allTimePlayers.reduce(
+      (sum: number, p: PlayerProfile & { contribution?: number }) =>
+        sum + (p.contribution || 0),
+      0,
+    );
+  }, [allTimePlayers, allTimeTMeta?.totalRosterPts]);
 
   const setterStats = useMemo(
     () => ({
@@ -562,6 +601,7 @@ export const useTeamDetailsData = (
     resolvedCategory,
     players,
     allTimePlayers,
+    allTimeTotalRosterPts,
     setters,
     playerStats,
     setterStats,

@@ -592,6 +592,52 @@ describe("Rankings 10+ Qualification Gate, Shareable URL Circuits & Route Optimi
       ["qualC", 2],
     ]);
     expect(reRankedCountry[countryDivIdx + 1].currentRank).toBe("UR");
+
+    // Equal Top-10 Rating separated by Total Points or dated vs undated completion must NOT collapse into false ties (#1, #1)
+    const equalRatingSubset: PlayerProfile[] = [
+      {
+        pKey: "tiePtsWinner",
+        name: "Tie Pts Winner",
+        gender: "M",
+        challenges: 11,
+        sends: 11,
+        pts: 540,
+        rating: 50,
+        latestRunDate: new Date(Date.UTC(2026, 3, 10)),
+      },
+      {
+        pKey: "tieDatedSecond",
+        name: "Tie Dated Second",
+        gender: "M",
+        challenges: 10,
+        sends: 10,
+        pts: 500,
+        rating: 50,
+        latestRunDate: new Date(Date.UTC(2026, 3, 10)),
+      },
+      {
+        pKey: "tieUndatedThird",
+        name: "Tie Undated Third",
+        gender: "M",
+        challenges: 10,
+        sends: 10,
+        pts: 500,
+        rating: 50,
+        // Even a legacy cached 1970-01-01 epoch sentinel must lose Tiebreaker #4 to a real dated send
+        latestRunDate: new Date(0),
+      },
+    ];
+    const reRankedTies = sortPlayersWithQualificationGate(
+      equalRatingSubset,
+      "rating",
+      "desc",
+      true,
+    );
+    expect(reRankedTies.map((p) => [p.pKey, p.currentRank])).toEqual([
+      ["tiePtsWinner", 1],
+      ["tieDatedSecond", 2],
+      ["tieUndatedThird", 3],
+    ]);
   });
 
   it("enforces non-destructive 12/12 Session Queue cap rejection without evicting item #1", () => {

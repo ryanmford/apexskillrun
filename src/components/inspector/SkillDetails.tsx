@@ -19,6 +19,8 @@ import {
   Globe,
 } from "lucide-react";
 import {
+  ACTIVE_SEASON_YEAR,
+  MIN_CONSENSUS_VOTES_REQUIRED,
   cn,
   CONFIG,
   computeConsensusChallengeLvl,
@@ -27,9 +29,11 @@ import {
   getSkillRating,
   getSkillTierConfig,
   isPlaceholderPlayer,
+  isQualifiedAthlete,
   computeRatingUpgradeMetrics,
   copyTextWithFallback,
   formatIsoCalendarDate,
+  normalizeDivisionParam,
   parseCalendarDate,
   resolveVideoThumbnailUrl,
   sanitizeFeltLvl,
@@ -40,6 +44,7 @@ import {
   normalizeName,
   matchesPlayerIdentity,
 } from "../../lib/asr-utils";
+import { collectChallengeConsensusVotes } from "../../lib/asr-client-stats";
 import {
   resolveProtectedFirstSender,
   shareOrDownloadChallengeStoryCard,
@@ -103,8 +108,6 @@ interface ShowcaseVideoSource {
   url: string;
   caption: string;
 }
-
-const SKILL_VALID_MODES: SkillDivision[] = ["all-time", "2026"];
 
 function resolveInitialTab(urlTab: string | null): SkillTab {
   if (urlTab === "info" || urlTab === "stats" || urlTab === "bio") return "info";
@@ -199,7 +202,10 @@ export const SkillDetails = React.memo(
     const submissionStatuses = useDataStore((s) => s.submissionStatuses);
 
     const cName = (challenge?.name || "").toUpperCase();
-    const meta = (cMet[cName] || challenge || {}) as SkillData;
+    const meta = useMemo(
+      () => (cMet[cName] || challenge || {}) as SkillData,
+      [cMet, cName, challenge],
+    );
     const cSlug = slugify(cName);
     const isHydratingChallenge = Boolean(detailLoading[`challenge:${cSlug}`]);
     const isAwaitingDirectoryDetail =
@@ -302,15 +308,20 @@ export const SkillDetails = React.memo(
     const resolvedUrlTab = resolveInitialTab(urlTab);
     const resolvedUrlGender = resolveInitialGender(urlTab, urlGender);
 
+    const activeSeasonYear =
+      dataContext.activeSeasonYear || ACTIVE_SEASON_YEAR;
+    const activeSeasonLabel = String(activeSeasonYear);
+
     const resolveMode = (
       modeParam: string | null,
       eventParam: string | null,
     ): SkillDivision => {
-      if (modeParam && SKILL_VALID_MODES.includes(modeParam as SkillDivision)) {
-        return modeParam as SkillDivision;
+      if (modeParam) {
+        const normMode = normalizeDivisionParam(modeParam, activeSeasonYear);
+        if (normMode === "2026" || modeParam === "all-time") return normMode;
       }
-      if (eventParam && SKILL_VALID_MODES.includes(eventParam as SkillDivision)) {
-        return eventParam as SkillDivision;
+      if (eventParam) {
+        return normalizeDivisionParam(eventParam, activeSeasonYear);
       }
       return "all-time";
     };
@@ -593,29 +604,29 @@ export const SkillDetails = React.memo(
     );
 
     const consensusGrade = useMemo(() => {
-      const voteByPlayer = new Map<string, number>();
-      allSkillRuns.forEach((r) => {
-        const playerKey = String(r.pKey || normalizeName(String(r.athlete || "")));
-        if (!playerKey || isPlaceholderPlayer(playerKey)) return;
-        const vote = sanitizeFeltLvl((r as { feltLvl?: unknown }).feltLvl);
-        if (vote !== null) {
-          voteByPlayer.set(playerKey, vote);
-        }
-      });
-      if (voteByPlayer.size > 0) {
-        return computeConsensusChallengeLvl(ratingInt, Array.from(voteByPlayer.values()));
+      const nonSetterVotes = collectChallengeConsensusVotes(allSkillRuns, meta);
+      if (nonSetterVotes.length > 0) {
+        return computeConsensusChallengeLvl(ratingInt, nonSetterVotes);
       }
-      const fallbackVotes = Number(meta.gradeVotesCount ?? challenge?.gradeVotesCount ?? 0) || 0;
-      const fallbackConsensus = sanitizeFeltLvl(meta.consensusLvl ?? challenge?.consensusLvl);
+      if (allSkillRuns.length > 0) {
+        return { consensusLvl: null, gradeVotesCount: 0 };
+      }
+      const fallbackVotes =
+        Number(meta.gradeVotesCount ?? challenge?.gradeVotesCount ?? 0) || 0;
+      const fallbackConsensus = sanitizeFeltLvl(
+        meta.consensusLvl ?? challenge?.consensusLvl,
+      );
       return {
-        consensusLvl: fallbackVotes > 0 ? fallbackConsensus : null,
+        consensusLvl:
+          fallbackVotes >= MIN_CONSENSUS_VOTES_REQUIRED
+            ? fallbackConsensus
+            : null,
         gradeVotesCount: fallbackVotes,
       };
     }, [
       allSkillRuns,
+      meta,
       ratingInt,
-      meta.gradeVotesCount,
-      meta.consensusLvl,
       challenge?.gradeVotesCount,
       challenge?.consensusLvl,
     ]);
@@ -756,7 +767,15 @@ export const SkillDetails = React.memo(
       const ratingByKey = new Map<string, number>();
       [...(playerList_M_AT || []), ...(playerList_F_AT || [])].forEach(
         (p: PlayerProfile) => {
-          if (p && !p.isDivider && p.pKey && Number(p.rating) > 0) {
+          if (
+            p &&
+            !p.isDivider &&
+            p.pKey &&
+            Number(p.rating) > 0 &&
+            isQualifiedAthlete(p) &&
+            p.currentRank !== "UR" &&
+            p.rank !== "UR"
+          ) {
             ratingByKey.set(p.pKey, Number(p.rating));
           }
         },
@@ -1479,7 +1498,7 @@ export const SkillDetails = React.memo(
               onChange={handleModeChange}
               options={[
                 { value: "all-time", label: "ALL-TIME" },
-                { value: "2026", label: "2026" },
+                { value: "2026", label: activeSeasonLabel },
               ]}
             />
           )}

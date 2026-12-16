@@ -591,16 +591,23 @@ async function main() {
       | Record<string, { allTime?: TeamProfile[] }>
       | undefined;
     const list: TeamProfile[] = teamsAgg?.[cat]?.allTime || [];
-    const tieRanks = computeTieAwareTeamRanks(list);
+    const qualifiedPool = list.filter(
+      (t) => Number(t?.playersCount || t?.players?.length || 0) >= 3,
+    );
+    const tieRanks = computeTieAwareTeamRanks(qualifiedPool);
+    const qualRankByName = new Map<string, number>();
+    qualifiedPool.forEach((t, qIdx) => {
+      qualRankByName.set(normalizeName(t.name || ""), tieRanks[qIdx] || qIdx + 1);
+    });
     const seen = new Set<string>();
-    list.forEach((entity, idx) => {
+    list.forEach((entity) => {
       const slug = createSlug(entity.name || "") || normalizeName(entity.name || "");
       if (!slug || seen.has(slug)) return;
       seen.add(slug);
 
       const card = buildTeamSocialCard({
         entity,
-        rank: tieRanks[idx] || idx + 1,
+        rank: qualRankByName.get(normalizeName(entity.name || "")) ?? "UR",
         category: cat,
         eventType: "all-time",
       });
