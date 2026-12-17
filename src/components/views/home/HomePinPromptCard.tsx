@@ -371,7 +371,7 @@ export const HomePinPromptCard = React.memo(
             <div className="min-w-0">
               <div className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-blue-500">
                 <Pin size={12} className="shrink-0" />
-                <span>PIN YOUR PLAYER RECORD</span>
+                <span>PIN YOUR PROFILE</span>
               </div>
               <p
                 className={cn(
@@ -379,7 +379,7 @@ export const HomePinPromptCard = React.memo(
                   isDark ? "text-zinc-300" : "text-zinc-600",
                 )}
               >
-                On the board? Pin your name for Map Upgrade Radar and Top-10 Rating targets. New here? Submit your 1st send to create your player record.
+                Unlock personalized training tools, tips, and head-to-head matchups.
               </p>
             </div>
 
