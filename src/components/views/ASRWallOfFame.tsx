@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { useLocation, useSearchParams } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 import { ChevronDown, Flame } from "lucide-react";
 import { useDataStore } from "../../store/useDataStore";
 import { useSettersDerived } from "../../hooks/useDerivedData";
@@ -14,7 +14,6 @@ import {
   cn,
   computeActivityStreaks,
   getCombinedFlags,
-  normalizeName,
   scrollToTopSmooth,
 } from "../../lib/asr-utils";
 import { useOnlineStatus } from "../../hooks/useOnlineStatus";
@@ -37,9 +36,6 @@ interface ASRWallOfFameProps {
   embedded?: boolean;
 }
 
-type HofCategory = "top" | "level" | "travel" | "volume" | "all";
-type HofDivision = "ALL" | "M" | "F";
-
 interface HofEntry extends Record<string, unknown> {
   id?: string;
   pKey?: string;
@@ -59,67 +55,16 @@ interface HofEntry extends Record<string, unknown> {
 }
 
 const HOF_SECTIONS = [
-  { l: "TOP RATED", subtitle: "AVERAGE POINTS OF TOP 10 SENDS", k: "rating" },
-  { l: "MOST POINTS", subtitle: "TOTAL POINTS FROM ALL VERIFIED SENDS", k: "pts" },
-  { l: "MOST SENDS", subtitle: "TOTAL VERIFIED SENDS", k: "sends" },
-  { l: "MOST FIRST SENDS", subtitle: "FIRST TO SEND A CHALLENGE", k: "firstSends" },
-  { l: "MOST CITIES", subtitle: "TOTAL CITIES SENT IN", k: "cities" },
-  { l: "MOST COUNTRIES", subtitle: "TOTAL COUNTRIES SENT IN", k: "countries" },
-  { l: "MOST 🪙", subtitle: "COINS EARNED FROM SENDS, LEADS, & ASSISTS", k: "contributionScore" },
-  { l: "MOST IMPACT", subtitle: "TOTAL SENDS ON ALL CHALLENGES SET", k: "impact" },
-  { l: "MOST SETS", subtitle: "TOTAL SETS", k: "sets" },
+  { l: "TOP RATED", pill: "TOP RATED", subtitle: "AVERAGE POINTS OF TOP 10 SENDS", k: "rating" },
+  { l: "MOST POINTS", pill: "POINTS", subtitle: "TOTAL POINTS FROM ALL VERIFIED SENDS", k: "pts" },
+  { l: "MOST SENDS", pill: "SENDS", subtitle: "TOTAL VERIFIED SENDS", k: "sends" },
+  { l: "MOST FIRST SENDS", pill: "1ST SENDS", subtitle: "FIRST TO SEND A CHALLENGE", k: "firstSends" },
+  { l: "MOST CITIES", pill: "CITIES", subtitle: "TOTAL CITIES SENT IN", k: "cities" },
+  { l: "MOST COUNTRIES", pill: "COUNTRIES", subtitle: "TOTAL COUNTRIES SENT IN", k: "countries" },
+  { l: "MOST 🪙", pill: "MOST 🪙", subtitle: "COINS EARNED FROM SENDS, LEADS, & ASSISTS", k: "contributionScore" },
+  { l: "MOST IMPACT", pill: "IMPACT", subtitle: "TOTAL SENDS ON ALL CHALLENGES SET", k: "impact" },
+  { l: "MOST SETS", pill: "SETS", subtitle: "TOTAL SETS", k: "sets" },
 ] as const;
-
-const HOF_CATEGORY_OPTIONS: ReadonlyArray<{ value: HofCategory; label: string }> = [
-  { value: "top", label: "TOP" },
-  { value: "level", label: "LEVEL" },
-  { value: "travel", label: "TRAVEL" },
-  { value: "volume", label: "VOLUME" },
-  { value: "all", label: "ALL" },
-];
-
-const HOF_DIVISION_OPTIONS: ReadonlyArray<{ value: HofDivision; label: string }> = [
-  { value: "ALL", label: "ALL" },
-  { value: "M", label: "MEN" },
-  { value: "F", label: "WOMEN" },
-];
-
-const CATEGORY_SECTION_KEYS: Record<HofCategory, ReadonlyArray<string>> = {
-  top: ["rating", "pts", "firstSends", "countries"],
-  level: ["rating", "pts", "firstSends"],
-  travel: ["countries", "cities"],
-  volume: ["sends", "contributionScore", "impact", "sets"],
-  all: HOF_SECTIONS.map((s) => s.k),
-};
-
-const CATEGORY_ACTIVITY_FLAGS: Record<
-  HofCategory,
-  { showActive: boolean; showConsistent: boolean }
-> = {
-  top: { showActive: false, showConsistent: true },
-  level: { showActive: false, showConsistent: false },
-  travel: { showActive: true, showConsistent: true },
-  volume: { showActive: true, showConsistent: false },
-  all: { showActive: true, showConsistent: true },
-};
-
-function parseHofCategory(raw: string | null): HofCategory {
-  if (
-    raw === "top" ||
-    raw === "level" ||
-    raw === "travel" ||
-    raw === "volume" ||
-    raw === "all"
-  ) {
-    return raw;
-  }
-  return "top";
-}
-
-function parseHofDivision(raw: string | null): HofDivision {
-  if (raw === "M" || raw === "F") return raw;
-  return "ALL";
-}
 
 function formatHofVal(secKey: string, a: HofEntry): string | number {
   if (secKey === "rating") return Number(a.rating || 0).toFixed(2);
@@ -145,14 +90,11 @@ export const ASRWallOfFame = React.memo(
     const isLoading = useDataStore((s) => s.isLoading);
     const isOnline = useOnlineStatus();
     const { settersWithImpact } = useSettersDerived();
-    const [searchParams, setSearchParams] = useSearchParams();
     const location = useLocation();
 
     const [visibleCounts, setVisibleCounts] = useState<Record<string, number>>({});
     const [activeWindow, setActiveWindow] = useState<"30d" | "year">("30d");
-
-    const hofCat = parseHofCategory(searchParams.get("cat"));
-    const hofDiv = parseHofDivision(searchParams.get("div"));
+    const [activeJumpId, setActiveJumpId] = useState<string | null>(null);
 
     useEffect(() => {
       if (snapshotKind === "directory" && isOnline) {
@@ -162,37 +104,20 @@ export const ASRWallOfFame = React.memo(
 
     const isFullSnapshot = snapshotKind === "full";
 
-    const filteredData = useMemo(() => {
-      if (!data || data.length === 0) return [];
-      if (hofDiv === "ALL") return data;
-      return data.filter((p) => p && !p.isDivider && p.gender === hofDiv);
-    }, [data, hofDiv]);
-
-    const filteredSetters = useMemo(() => {
-      if (!settersWithImpact || settersWithImpact.length === 0) return [];
-      if (hofDiv === "ALL") return settersWithImpact;
-      return settersWithImpact.filter((s) => {
-        if (!s || s.isDivider) return false;
-        const norm = normalizeName(s.name || "");
-        const resolvedGender = atMet?.[norm]?.gender || s.gender;
-        return resolvedGender === hofDiv;
-      });
-    }, [settersWithImpact, atMet, hofDiv]);
-
     const stats = useMemo(() => {
       if (!data || data.length === 0) return null;
       return calculateWofStats(
-        filteredData,
+        data,
         isFullSnapshot ? atPerfs : {},
         lbAT,
         atMet,
-        filteredSetters,
+        settersWithImpact,
         cMet,
       );
-    }, [data, filteredData, lbAT, atMet, atPerfs, isFullSnapshot, filteredSetters, cMet]);
+    }, [data, lbAT, atMet, atPerfs, isFullSnapshot, settersWithImpact, cMet]);
 
     const activityBoards = useMemo(() => {
-      if (!isFullSnapshot || !filteredData || filteredData.length === 0 || !atPerfs) {
+      if (!isFullSnapshot || !data || data.length === 0 || !atPerfs) {
         return {
           active30d: [] as Array<HofEntry & { value: number }>,
           activeYear: [] as Array<HofEntry & { value: number }>,
@@ -208,7 +133,7 @@ export const ASRWallOfFame = React.memo(
       > = [];
       const now = new Date();
 
-      for (const raw of filteredData) {
+      for (const raw of data) {
         const entry = raw as unknown as HofEntry;
         if (!entry || (entry as { isDivider?: boolean }).isDivider) continue;
         const pKey = String(entry.pKey || entry.name || "");
@@ -256,7 +181,7 @@ export const ASRWallOfFame = React.memo(
       );
 
       return { active30d, activeYear, consistent };
-    }, [filteredData, atPerfs, isFullSnapshot]);
+    }, [data, atPerfs, isFullSnapshot]);
 
     const scrollToSection = React.useCallback((id: string) => {
       const el = document.getElementById(id);
@@ -277,63 +202,17 @@ export const ASRWallOfFame = React.memo(
       scrollToTopSmooth(window, targetScrollY);
     }, []);
 
-    // Auto-expand category to "all" when deep-linking to a #hof-* board outside the active category
+    // Smooth-scroll when deep-linking directly to a #hof-* board
     useEffect(() => {
       const rawHash = location.hash?.replace(/^#/, "") || "";
       if (!rawHash.startsWith("hof-") || rawHash === "hof-top") return;
 
-      const allowedKeys = CATEGORY_SECTION_KEYS[hofCat];
-      const activityFlags = CATEGORY_ACTIVITY_FLAGS[hofCat];
-      const isVisible =
-        (rawHash === "hof-most-active" && activityFlags.showActive) ||
-        (rawHash === "hof-most-consistent" && activityFlags.showConsistent) ||
-        allowedKeys.some((k) => `hof-${k}` === rawHash);
-
-      if (!isVisible && hofCat !== "all") {
-        setSearchParams(
-          (prev) => {
-            const next = new URLSearchParams(prev);
-            next.set("cat", "all");
-            return next;
-          },
-          { replace: true, preventScrollReset: true, state: location.state },
-        );
-        return;
-      }
-
+      setActiveJumpId(rawHash);
       const raf = window.requestAnimationFrame(() => {
         scrollToSection(rawHash);
       });
       return () => window.cancelAnimationFrame(raf);
-    }, [location.hash, hofCat, setSearchParams, location.state, scrollToSection]);
-
-    const handleCategoryChange = (nextCat: HofCategory) => {
-      React.startTransition(() => {
-        setSearchParams(
-          (prev) => {
-            const next = new URLSearchParams(prev);
-            if (nextCat === "top") next.delete("cat");
-            else next.set("cat", nextCat);
-            return next;
-          },
-          { replace: true, preventScrollReset: true, state: location.state },
-        );
-      });
-    };
-
-    const handleDivisionChange = (nextDiv: HofDivision) => {
-      React.startTransition(() => {
-        setSearchParams(
-          (prev) => {
-            const next = new URLSearchParams(prev);
-            if (nextDiv === "ALL") next.delete("div");
-            else next.set("div", nextDiv);
-            return next;
-          },
-          { replace: true, preventScrollReset: true, state: location.state },
-        );
-      });
-    };
+    }, [location.hash, scrollToSection]);
 
     if (!stats) {
       if (hasError || !isOnline || !isLoading) {
@@ -356,15 +235,23 @@ export const ASRWallOfFame = React.memo(
       return <WallOfFameSkeleton />;
     }
 
-    const visibleSections = HOF_SECTIONS.filter((sec) =>
-      CATEGORY_SECTION_KEYS[hofCat].includes(sec.k),
-    );
-    const activityFlags = CATEGORY_ACTIVITY_FLAGS[hofCat];
-    const hasActiveData =
+    const showMostActive =
       activityBoards.active30d.length > 0 || activityBoards.activeYear.length > 0;
-    const hasConsistentData = activityBoards.consistent.length > 0;
-    const showMostActive = activityFlags.showActive && hasActiveData;
-    const showMostConsistent = activityFlags.showConsistent && hasConsistentData;
+    const showMostConsistent = activityBoards.consistent.length > 0;
+
+    const quickJumpItems: ReadonlyArray<{ id: string; label: string; ariaLabel: string }> = [
+      ...HOF_SECTIONS.map((sec) => ({
+        id: `hof-${sec.k}`,
+        label: sec.pill,
+        ariaLabel: `Jump to ${sec.l}`,
+      })),
+      ...(showMostActive
+        ? [{ id: "hof-most-active", label: "ACTIVE", ariaLabel: "Jump to Most Active" }]
+        : []),
+      ...(showMostConsistent
+        ? [{ id: "hof-most-consistent", label: "CONSISTENT", ariaLabel: "Jump to Most Consistent" }]
+        : []),
+    ];
 
     const cardSurface =
       theme === "dark"
@@ -377,46 +264,60 @@ export const ASRWallOfFame = React.memo(
       <div
         id="hof-top"
         className={cn(
-          "flex flex-col gap-6 sm:gap-8 animate-in fade-in duration-300 w-full mx-auto",
+          "flex flex-col gap-4 sm:gap-6 animate-in fade-in duration-300 w-full mx-auto",
           embedded ? "pb-8 max-w-5xl" : "pb-32 max-w-6xl",
         )}
       >
-        {/* Filter Toolbar: Category + Division */}
+        {/* Sleek Individual Pill Quick-Jump Rail */}
         <div
           className={cn(
-            "w-full flex flex-col gap-2.5",
+            "w-full flex flex-col gap-1.5",
             embedded ? "px-3 sm:px-4 pt-1" : "px-4 sm:px-6 pt-3",
           )}
         >
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-            <div className="overflow-x-auto overflow-y-hidden overscroll-x-contain no-scrollbar max-w-full">
-              <InspectorSegmentedControl
-                options={HOF_CATEGORY_OPTIONS}
-                value={hofCat}
-                onChange={handleCategoryChange}
-                theme={theme}
-                ariaLabel="Hall of Fame categories"
-                size="sm"
-              />
-            </div>
-
-            <div className="flex items-center justify-between sm:justify-end gap-2">
-              <p className="sm:hidden text-[10px] font-bold text-zinc-500/80 tracking-widest uppercase select-none">
-                * 10+ CHALLENGES TO QUALIFY
-              </p>
-              <InspectorSegmentedControl
-                options={HOF_DIVISION_OPTIONS}
-                value={hofDiv}
-                onChange={handleDivisionChange}
-                theme={theme}
-                ariaLabel="Hall of Fame division"
-                size="sm"
-              />
-            </div>
+          <div className="relative">
+            <nav
+              aria-label="Hall of Fame quick jumps"
+              className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto sm:overflow-visible no-scrollbar overscroll-x-contain py-1.5 pr-8 sm:pr-0"
+            >
+              {quickJumpItems.map((item) => {
+                const isSelected = activeJumpId === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-label={item.ariaLabel}
+                    onClick={() => {
+                      setActiveJumpId(item.id);
+                      scrollToSection(item.id);
+                    }}
+                    className={cn(
+                      "relative before:content-[''] before:absolute before:-inset-y-1.5 before:inset-x-0 h-8 px-3.5 rounded-full border text-[10.5px] sm:text-[11px] font-display font-black uppercase tracking-[0.07em] leading-none whitespace-nowrap shrink-0 transition-colors duration-150 active:scale-[0.97] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 select-none",
+                      isSelected
+                        ? theme === "dark"
+                          ? "bg-blue-500/15 border-blue-400/50 text-blue-300"
+                          : "bg-blue-600 border-blue-600 text-white"
+                        : theme === "dark"
+                          ? "bg-white/[0.035] border-white/[0.08] text-zinc-400 hover:text-white hover:bg-blue-500/10 hover:border-blue-400/40"
+                          : "bg-black/[0.025] border-black/[0.08] text-zinc-600 hover:text-zinc-950 hover:bg-blue-500/[0.08] hover:border-blue-500/35",
+                    )}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </nav>
+            <div
+              aria-hidden="true"
+              className={cn(
+                "pointer-events-none sm:hidden absolute right-0 inset-y-0 w-8 bg-gradient-to-l to-transparent",
+                theme === "dark" ? "from-[#030303]" : "from-[#FAFAFA]",
+              )}
+            />
           </div>
 
-          <p className="hidden sm:block text-[10px] sm:text-[11px] font-bold text-zinc-500/80 tracking-widest uppercase select-none">
-            * SEND 10+ CHALLENGES TO JOIN THE HOF
+          <p className="text-[10px] font-bold text-zinc-500/80 tracking-[0.12em] uppercase select-none">
+            * 10+ CHALLENGES TO QUALIFY
           </p>
         </div>
 
@@ -427,7 +328,7 @@ export const ASRWallOfFame = React.memo(
             embedded ? "px-3 sm:px-4" : "px-4 sm:px-6",
           )}
         >
-          {visibleSections.map((sec) => (
+          {HOF_SECTIONS.map((sec) => (
             <div
               key={sec.k}
               id={`hof-${sec.k}`}
@@ -449,7 +350,7 @@ export const ASRWallOfFame = React.memo(
                     if (items.length === 0) {
                       return (
                         <div className="py-10 px-6 text-center text-xs font-bold uppercase tracking-widest opacity-50">
-                          No qualifying records in this division yet
+                          No qualifying records yet
                         </div>
                       );
                     }
@@ -852,23 +753,6 @@ export const ASRWallOfFame = React.memo(
             </div>
           )}
         </div>
-
-        {hofCat !== "all" && (
-          <div className={cn("flex justify-center", embedded ? "px-3 sm:px-4" : "px-4 sm:px-6")}>
-            <button
-              type="button"
-              onClick={() => handleCategoryChange("all")}
-              className={cn(
-                "min-h-[44px] px-4 rounded-xl border text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                theme === "dark"
-                  ? "bg-white/[0.03] border-white/10 text-zinc-300 hover:text-white hover:bg-white/[0.07]"
-                  : "bg-zinc-50 border-black/10 text-zinc-700 hover:text-zinc-950 hover:bg-zinc-100",
-              )}
-            >
-              Show All 11 Hall of Fame Boards
-            </button>
-          </div>
-        )}
 
         {!embedded && (
           <div className="px-4 sm:px-6 mt-2">
