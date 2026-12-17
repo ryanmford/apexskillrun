@@ -140,6 +140,7 @@ const getInitialMapLayerMode = (): "street" | "satellite" => {
   }
 };
 
+
 const getInitialPinnedPlayerKey = (): string | null => {
   try {
     const val = localStorage.getItem(PINNED_PLAYER_STORAGE_KEY);
@@ -274,7 +275,8 @@ export const useAppStore = create<AppState>((set) => ({
   mapViewport: null,
   setMapViewport: (mapViewport) => set({ mapViewport }),
   mapResetTrigger: 0,
-  triggerMapReset: () => set((s) => ({ mapResetTrigger: s.mapResetTrigger + 1 })),
+  triggerMapReset: () =>
+    set((s) => ({ mapResetTrigger: s.mapResetTrigger + 1 })),
   mapLayerMode: getInitialMapLayerMode(),
   setMapLayerMode: (mapLayerMode) => {
     try {

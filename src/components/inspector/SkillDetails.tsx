@@ -17,6 +17,7 @@ import {
   ImageDown,
   Loader2,
   Globe,
+  Eye,
 } from "lucide-react";
 import {
   ACTIVE_SEASON_YEAR,
@@ -50,6 +51,7 @@ import {
   shareOrDownloadChallengeStoryCard,
 } from "../../lib/asr-story-card";
 import { extractPlayerClearedSkills } from "../../lib/asr-snapshot";
+import { buildStreetViewPanoUrl } from "../../lib/geo-utils";
 import {
   loadLocalReceipts,
   matchesChallengeReceipt,
@@ -674,6 +676,11 @@ export const SkillDetails = React.memo(
       ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destinationParam)}`
       : null;
 
+    const streetViewUrl = useMemo(
+      () => buildStreetViewPanoUrl(resolvedCoords),
+      [resolvedCoords],
+    );
+
     const { firstRunVideoUrl, showcaseVideos } = useMemo(() => {
       const hasLegacyUndated = allSkillRuns.some((r) => !r.date);
       const datedWithVideo = allSkillRuns
@@ -998,13 +1005,18 @@ export const SkillDetails = React.memo(
 
     const showInlineDemoButton = Boolean(rulesUrl && !activeShowcaseVideo);
     const actionCount =
-      1 + (showInlineDemoButton ? 1 : 0) + (directionsUrl ? 1 : 0);
+      1 +
+      (showInlineDemoButton ? 1 : 0) +
+      (directionsUrl ? 1 : 0) +
+      (streetViewUrl ? 1 : 0);
     const actionGridCls =
-      actionCount === 3
-        ? "grid-cols-3"
-        : actionCount === 2
-          ? "grid-cols-2"
-          : "grid-cols-1";
+      actionCount >= 4
+        ? "grid-cols-2 sm:grid-cols-4"
+        : actionCount === 3
+          ? "grid-cols-3"
+          : actionCount === 2
+            ? "grid-cols-2"
+            : "grid-cols-1";
 
     const specItems = useMemo<InspectorSpecItem[]>(() => {
       const items: InspectorSpecItem[] = [
@@ -1098,23 +1110,43 @@ export const SkillDetails = React.memo(
               <span className="font-mono text-xs tabular-nums truncate">
                 {destinationParam}
               </span>
-              <button
-                type="button"
-                onClick={handleCopyCoords}
-                title={`Copy GPS coordinates (${destinationParam})`}
-                aria-label="Copy GPS coordinates"
-                className={cn(
-                  "relative py-1.5 px-2.5 rounded-lg border inline-flex items-center gap-1.5 text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 after:content-[''] after:absolute after:-inset-y-2 after:-inset-x-1.5",
-                  coordsCopied
-                    ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-500"
-                    : isDark
-                      ? "bg-zinc-900 border-white/10 text-zinc-300 hover:text-white"
-                      : "bg-white border-black/10 text-zinc-700 hover:text-black",
+              <div className="flex items-center gap-1.5 shrink-0">
+                {streetViewUrl && (
+                  <a
+                    href={streetViewUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Open curb-level 360° Street View"
+                    aria-label={`Open 360 degree Street View for ${cName}`}
+                    className={cn(
+                      "relative py-1.5 px-2.5 rounded-lg border inline-flex items-center gap-1.5 text-[10px] font-mono font-black uppercase tracking-wider transition-colors shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 after:content-[''] after:absolute after:-inset-y-2 after:-inset-x-1",
+                      isDark
+                        ? "bg-zinc-900 border-white/10 text-zinc-300 hover:text-white"
+                        : "bg-white border-black/10 text-zinc-700 hover:text-black",
+                    )}
+                  >
+                    <Eye size={12} />
+                    <span>360°</span>
+                  </a>
                 )}
-              >
-                {coordsCopied ? <Check size={12} /> : <Copy size={12} />}
-                <span>{coordsCopied ? "COPIED" : "COPY GPS"}</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={handleCopyCoords}
+                  title={`Copy GPS coordinates (${destinationParam})`}
+                  aria-label="Copy GPS coordinates"
+                  className={cn(
+                    "relative py-1.5 px-2.5 rounded-lg border inline-flex items-center gap-1.5 text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 after:content-[''] after:absolute after:-inset-y-2 after:-inset-x-1",
+                    coordsCopied
+                      ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-500"
+                      : isDark
+                        ? "bg-zinc-900 border-white/10 text-zinc-300 hover:text-white"
+                        : "bg-white border-black/10 text-zinc-700 hover:text-black",
+                  )}
+                >
+                  {coordsCopied ? <Check size={12} /> : <Copy size={12} />}
+                  <span>{coordsCopied ? "COPIED" : "COPY GPS"}</span>
+                </button>
+              </div>
             </div>
           ),
         });
@@ -1136,6 +1168,8 @@ export const SkillDetails = React.memo(
       elevInt,
       telemetry,
       destinationParam,
+      streetViewUrl,
+      cName,
       coordsCopied,
       isDark,
       handleCopyCoords,
@@ -1322,7 +1356,7 @@ export const SkillDetails = React.memo(
                 <button
                   type="button"
                   onClick={handleOpenSubmit}
-                  className="min-h-[44px] px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap"
+                  className="min-h-[44px] px-2 sm:px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center gap-1 sm:gap-1.5 text-[10.5px] sm:text-[11px] font-display font-black uppercase tracking-wide sm:tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap"
                 >
                   <Plus size={14} strokeWidth={2.8} className="shrink-0" />
                   <span>SUBMIT</span>
@@ -1338,7 +1372,7 @@ export const SkillDetails = React.memo(
                       openVideo(rulesUrl, `${cName} · DEMO`);
                     }}
                     className={cn(
-                      "min-h-[44px] px-3 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
+                      "min-h-[44px] px-2 sm:px-3 rounded-xl border flex items-center justify-center gap-1 sm:gap-1.5 text-[10.5px] sm:text-[11px] font-display font-black uppercase tracking-wide sm:tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
                       isDark
                         ? "bg-zinc-900 border-white/10 text-zinc-100 hover:bg-zinc-800"
                         : "bg-zinc-100 border-black/10 text-zinc-900 hover:bg-zinc-200/80",
@@ -1355,7 +1389,7 @@ export const SkillDetails = React.memo(
                     target="_blank"
                     rel="noopener noreferrer"
                     className={cn(
-                      "min-h-[44px] px-3 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
+                      "min-h-[44px] px-2 sm:px-3 rounded-xl border flex items-center justify-center gap-1 sm:gap-1.5 text-[10.5px] sm:text-[11px] font-display font-black uppercase tracking-wide sm:tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
                       isDark
                         ? "bg-zinc-900 border-white/10 text-zinc-100 hover:bg-zinc-800"
                         : "bg-zinc-100 border-black/10 text-zinc-900 hover:bg-zinc-200/80",
@@ -1367,6 +1401,28 @@ export const SkillDetails = React.memo(
                       className="shrink-0"
                     />
                     <span>DIRECTIONS</span>
+                  </a>
+                )}
+
+                {streetViewUrl && (
+                  <a
+                    href={streetViewUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Open curb-level 360° Street View"
+                    className={cn(
+                      "min-h-[44px] px-2 sm:px-3 rounded-xl border flex items-center justify-center gap-1 sm:gap-1.5 text-[10.5px] sm:text-[11px] font-display font-black uppercase tracking-wide sm:tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
+                      isDark
+                        ? "bg-zinc-900 border-white/10 text-zinc-100 hover:bg-zinc-800"
+                        : "bg-zinc-100 border-black/10 text-zinc-900 hover:bg-zinc-200/80",
+                    )}
+                  >
+                    <Eye
+                      size={13}
+                      strokeWidth={2.5}
+                      className="shrink-0"
+                    />
+                    <span>STREET VIEW</span>
                   </a>
                 )}
               </div>

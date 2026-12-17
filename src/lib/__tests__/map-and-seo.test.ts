@@ -9,6 +9,7 @@ import {
   normalizeHeading,
   shortestAngleDelta,
   buildChallengesGeoJson,
+  buildSelectedFootprintGeoJson,
   buildSessionQueueGeoJson,
   buildUserAccuracyGeoJson,
   computeClusterExtent,
@@ -16,7 +17,15 @@ import {
   DEFAULT_WORLD_CENTER,
   DEFAULT_WORLD_ZOOM,
   SINGLE_PIN_ZOOM,
+  parseObstacleLengthMeters,
+  parseObstacleElevationMeters,
+  formatObstacleMicroSpecs,
+  buildClusterRingIconExpression,
+  parseClusterRingSpriteId,
+  renderClusterRingSprite,
+  computeCircuitTerrainStats,
 } from "../../components/views/map/map-utils";
+import { buildStreetViewPanoUrl } from "../geo-utils";
 import {
   injectMetaTags,
   injectHomeHeroPreload,
@@ -183,6 +192,228 @@ describe("Mapbox GL v3 Spatial Utilities", () => {
       [-105.2659, 40.0076],
       [-105.2797, 40.0176],
     ]);
+  });
+
+  it("emits 5-tier difficulty counts and +RATING upgrade counts for GPU cluster donut aggregations", () => {
+    const spots = [
+      makeSkill({ name: "S-ENTRY", points: 12, parsedCoords: [40.01, -105.27] }),
+      makeSkill({ name: "S-CORE", points: 28, parsedCoords: [40.01, -105.27] }),
+      makeSkill({ name: "S-SOLID", points: 50, parsedCoords: [40.02, -105.28] }),
+      makeSkill({ name: "S-HARD", points: 72, parsedCoords: [40.02, -105.28] }),
+      makeSkill({ name: "S-APEX", points: 91, parsedCoords: [40.02, -105.28] }),
+    ];
+
+    const { geojson } = buildChallengesGeoJson(spots, {
+      clearedSet: new Set(["S-ENTRY", "S-SOLID"]),
+      upgradeDeltaMap: new Map([
+        ["S-HARD", 1.2],
+        ["S-APEX", 3.1],
+      ]),
+    });
+
+    expect(geojson.features).toHaveLength(2);
+    const stackA = geojson.features.find((f) => f.properties.stackCount === 2)!;
+    const stackB = geojson.features.find((f) => f.properties.stackCount === 3)!;
+
+    expect(stackA.properties.tierEntryCount).toBe(1);
+    expect(stackA.properties.tierCoreCount).toBe(1);
+    expect(stackA.properties.tierSolidCount).toBe(0);
+    expect(stackA.properties.upgradeCount).toBe(0);
+
+    expect(stackB.properties.tierSolidCount).toBe(1);
+    expect(stackB.properties.tierHardCount).toBe(1);
+    expect(stackB.properties.tierApexCount).toBe(1);
+    expect(stackB.properties.upgradeCount).toBe(2);
+    expect(stackB.properties.raisesRating).toBe(true);
+  });
+
+  it("formats micro-obstacle specs, builds meter-accurate geodesic length footprint rings, and generates 360° Street View URLs", () => {
+    expect(parseObstacleLengthMeters("14.2")).toBe(14);
+    expect(parseObstacleLengthMeters("")).toBe(0);
+    expect(parseObstacleLengthMeters("-3")).toBe(0);
+
+    expect(parseObstacleElevationMeters("-2.6")).toBe(-3);
+    expect(parseObstacleElevationMeters("0")).toBe(0);
+    expect(parseObstacleElevationMeters("")).toBeNull();
+
+    expect(
+      formatObstacleMicroSpecs({
+        lengthMeters: 14,
+        elevationMeters: -3,
+        spotType: "Precision",
+        textures: "Concrete, Rail, Brick",
+      }),
+    ).toEqual(["14M", "-3M", "CONCRETE", "RAIL"]);
+
+    expect(
+      formatObstacleMicroSpecs({
+        lengthMeters: 6,
+        elevationMeters: 2,
+        spotType: "Wall Climb",
+        textures: "",
+      }),
+    ).toEqual(["6M", "+2M", "WALL CLIMB"]);
+
+    // Geodesic footprint ring diameter must match lengthMeters (20m challenge -> ~20m full diameter)
+    expect(buildSelectedFootprintGeoJson(null).features).toHaveLength(0);
+    expect(
+      buildSelectedFootprintGeoJson(makeSkill({ length: "" })).features,
+    ).toHaveLength(0);
+
+    const twentyMeterSkill = makeSkill({
+      name: "RAIL LINE",
+      points: 68,
+      length: "20",
+      elevation: "-2",
+      textures: "Rail, Concrete",
+      firstRunVideoUrl: "https://youtu.be/5jzrloWmMWg",
+      parsedCoords: [40.015, -105.2705],
+    });
+    const footprint = buildSelectedFootprintGeoJson(twentyMeterSkill, 48);
+    expect(footprint.features).toHaveLength(1);
+    expect(footprint.features[0].properties.lengthMeters).toBe(20);
+    const ring = footprint.features[0].geometry.coordinates[0];
+    expect(ring).toHaveLength(49);
+    // Opposite antipodal vertices on the ring (idx 0 = North, idx 24 = South) must span ~20m
+    const northPt = ring[0]; // [lng, lat]
+    const southPt = ring[24];
+    const diameterMeters =
+      haversineKm(northPt[1], northPt[0], southPt[1], southPt[0]) * 1000;
+    expect(diameterMeters).toBeGreaterThan(19.6);
+    expect(diameterMeters).toBeLessThan(20.4);
+
+    // East-West span at 40°N must also equal ~20m (validating cos(lat) longitude compensation)
+    const eastPt = ring[12];
+    const westPt = ring[36];
+    const ewDiameterMeters =
+      haversineKm(eastPt[1], eastPt[0], westPt[1], westPt[0]) * 1000;
+    expect(ewDiameterMeters).toBeGreaterThan(19.6);
+    expect(ewDiameterMeters).toBeLessThan(20.4);
+
+    // GeoJSON pin properties carry videoUrl & micro-specs for instant zero-lookup hover cards
+    const { geojson } = buildChallengesGeoJson([twentyMeterSkill]);
+    expect(geojson.features[0].properties.videoUrl).toBe(
+      "https://youtu.be/5jzrloWmMWg",
+    );
+    expect(geojson.features[0].properties.lengthMeters).toBe(20);
+    expect(geojson.features[0].properties.elevationMeters).toBe(-2);
+    expect(geojson.features[0].properties.hasElevation).toBe(true);
+    expect(geojson.features[0].properties.textures).toBe("Rail, Concrete");
+
+    // 1-tap Curb-Level 360° Street View panorama URL
+    expect(buildStreetViewPanoUrl(null)).toBeNull();
+    expect(buildStreetViewPanoUrl([NaN, -105])).toBeNull();
+    expect(buildStreetViewPanoUrl([40.015, -105.2705])).toBe(
+      "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=40.015000,-105.270500",
+    );
+  });
+
+  it("synthesizes deterministic @2x RGBA GPU cluster donut sprites for 5-tier mix and pinned progress + upgrade pip", () => {
+    const unpinnedExpr = buildClusterRingIconExpression(false, true);
+    const pinnedExpr = buildClusterRingIconExpression(true, false);
+    expect(unpinnedExpr[0]).toBe("concat");
+    expect(pinnedExpr[0]).toBe("concat");
+
+    expect(parseClusterRingSpriteId("invalid-sprite")).toBeNull();
+    expect(renderClusterRingSprite("asr-cl-p:d:9:10:1")).toBeNull();
+
+    const parsedTiers = parseClusterRingSpriteId("asr-cl-t:d:1:4:6:4:4:2");
+    expect(parsedTiers).toEqual({
+      mode: "tiers",
+      isDarkSurface: true,
+      sizeBucket: 1,
+      tierWeights: [4, 6, 4, 4, 2],
+    });
+
+    const tierSprite = renderClusterRingSprite("asr-cl-t:d:1:4:6:4:4:2")!;
+    expect(tierSprite).not.toBeNull();
+    // Bucket 1 logicalSize = 44 -> @2x = 88x88
+    expect(tierSprite.width).toBe(88);
+    expect(tierSprite.height).toBe(88);
+    expect(tierSprite.data.length).toBe(88 * 88 * 4);
+    // Center pixel must remain transparent so backing disc + count show cleanly underneath/above
+    const centerIdx = (44 * 88 + 44) * 4;
+    expect(tierSprite.data[centerIdx + 3]).toBe(0);
+
+    // Pinned mode with 50% emerald completion arc + top-right Electric Blue (#3b82f6) upgrade beacon pip
+    const pinnedWithPip = renderClusterRingSprite("asr-cl-p:d:2:10:1")!;
+    const pinnedNoPip = renderClusterRingSprite("asr-cl-p:d:2:10:0")!;
+    expect(pinnedWithPip.width).toBe(100); // Bucket 2 logicalSize = 50 -> @2x = 100
+
+    // Sample 45° NE beacon pip center (cx=50, cy=50, rMid=36 -> pipOrbit=37 -> ~[76, 24])
+    const pipX = Math.round(50 + Math.SQRT1_2 * 37);
+    const pipY = Math.round(50 - Math.SQRT1_2 * 37);
+    const pipIdx = (pipY * 100 + pipX) * 4;
+    expect(pinnedWithPip.data[pipIdx]).toBe(59);
+    expect(pinnedWithPip.data[pipIdx + 1]).toBe(130);
+    expect(pinnedWithPip.data[pipIdx + 2]).toBe(246);
+    expect(pinnedWithPip.data[pipIdx + 3]).toBe(255);
+    // Without upgrade flag, that outer 45° NE pip core is not Electric Blue
+    expect(pinnedNoPip.data[pipIdx + 2]).not.toBe(246);
+  });
+
+  it("samples DEM terrain climb and descent across Session Circuit legs with 1.5m deadband and integer meters", () => {
+    expect(computeCircuitTerrainStats([[40.0, -105.0]], () => 1600)).toBeNull();
+
+    // Flat route with +-0.8m DEM sub-meter jitter -> filtered out to 0M climb / 0M descent
+    const noisyFlat = computeCircuitTerrainStats(
+      [
+        [40.0, -105.0],
+        [40.01, -105.01],
+      ],
+      ([lng]) => 1620 + Math.sin(lng * 1000) * 0.6,
+      8,
+    );
+    expect(noisyFlat).not.toBeNull();
+    expect(noisyFlat!.gainMeters).toBe(0);
+    expect(noisyFlat!.lossMeters).toBe(0);
+    expect(noisyFlat!.sampledStops).toBe(2);
+
+    // Stop A (1600m) -> intermediate ridge peak at midpoint (1645m) -> Stop B (1615m)
+    // True climb = +45m, true descent = -30m (even though endpoints only differ by +15m)
+    const ridgeRoute = computeCircuitTerrainStats(
+      [
+        [40.0, -105.0],
+        [40.01, -105.0],
+      ],
+      ([, lat]) => {
+        const t = (lat - 40.0) / 0.01; // 0..1
+        if (t <= 0.5) return 1600 + (t / 0.5) * 45;
+        return 1645 - ((t - 0.5) / 0.5) * 30;
+      },
+      10,
+    );
+    expect(ridgeRoute).toEqual({
+      gainMeters: 45,
+      lossMeters: 30,
+      minMeters: 1600,
+      maxMeters: 1645,
+      sampledStops: 2,
+    });
+  });
+
+  it("wires metric ScaleControl, geodesic obstacle footprint ring, silent DEM circuit climb, and @2x GPU cluster donut rings in ASRMap", () => {
+    const asrMapSrc = fsSync.readFileSync(
+      path.join(process.cwd(), "src", "components", "ASRMap.tsx"),
+      "utf8",
+    );
+    expect(asrMapSrc).toContain("ScaleControl");
+    expect(asrMapSrc).toContain("asr-selected-footprint");
+    expect(asrMapSrc).toContain("mapbox://mapbox.mapbox-terrain-dem-v1");
+    expect(asrMapSrc).toContain("styleimagemissing");
+    expect(asrMapSrc).toContain("asr-cluster-ring");
+    expect(asrMapSrc).toContain("queryTerrainElevation");
+    expect(asrMapSrc).toContain("resolveVideoThumbnailUrl");
+    expect(asrMapSrc).not.toContain("asr-3d-buildings");
+    expect(asrMapSrc).not.toContain("fill-extrusion");
+
+    const sessionQueueSrc = fsSync.readFileSync(
+      path.join(process.cwd(), "src", "components", "views", "map", "SessionQueuePanel.tsx"),
+      "utf8",
+    );
+    expect(sessionQueueSrc).toContain("circuitElevation");
+    expect(sessionQueueSrc).toContain("gainMeters");
+    expect(sessionQueueSrc).toContain("lossMeters");
   });
 });
 

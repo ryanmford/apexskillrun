@@ -129,10 +129,19 @@ function writeStoredCircuitTitle(title: string): void {
   }
 }
 
+export interface CircuitElevationStats {
+  gainMeters: number;
+  lossMeters: number;
+  minMeters: number;
+  maxMeters: number;
+  sampledStops: number;
+}
+
 interface SessionQueueState {
   queuedNames: string[];
   circuitTitle: string;
   circuitOnlyFilter: boolean;
+  circuitElevation: CircuitElevationStats | null;
   maxItems: number;
   lastCapRejectedAt: number;
   toggleChallenge: (challengeName: string) => boolean;
@@ -143,6 +152,7 @@ interface SessionQueueState {
   loadCircuit: (names: string[], title?: string, activateFilter?: boolean) => void;
   setCircuitTitle: (title: string) => void;
   setCircuitOnlyFilter: (active: boolean) => void;
+  setCircuitElevation: (stats: CircuitElevationStats | null) => void;
   clearQueue: () => void;
   syncFromStorage: () => void;
 }
@@ -151,6 +161,7 @@ export const useSessionQueueStore = create<SessionQueueState>((set, get) => ({
   queuedNames: readStoredQueue(),
   circuitTitle: readStoredCircuitTitle(),
   circuitOnlyFilter: false,
+  circuitElevation: null,
   maxItems: MAX_SESSION_QUEUE_ITEMS,
   lastCapRejectedAt: 0,
 
@@ -163,6 +174,7 @@ export const useSessionQueueStore = create<SessionQueueState>((set, get) => ({
       writeStoredQueue(next);
       set({
         queuedNames: next,
+        circuitElevation: null,
         lastCapRejectedAt: 0,
         ...(next.length === 0 ? { circuitOnlyFilter: false } : {}),
       });
@@ -174,7 +186,7 @@ export const useSessionQueueStore = create<SessionQueueState>((set, get) => ({
     }
     const next = [...current, norm];
     writeStoredQueue(next);
-    set({ queuedNames: next, lastCapRejectedAt: 0 });
+    set({ queuedNames: next, circuitElevation: null, lastCapRejectedAt: 0 });
     return true;
   },
 
@@ -185,6 +197,7 @@ export const useSessionQueueStore = create<SessionQueueState>((set, get) => ({
     writeStoredQueue(next);
     set({
       queuedNames: next,
+      circuitElevation: null,
       lastCapRejectedAt: 0,
       ...(next.length === 0 ? { circuitOnlyFilter: false } : {}),
     });
@@ -202,7 +215,7 @@ export const useSessionQueueStore = create<SessionQueueState>((set, get) => ({
     const [moved] = next.splice(idx, 1);
     next.splice(targetIdx, 0, moved);
     writeStoredQueue(next);
-    set({ queuedNames: next });
+    set({ queuedNames: next, circuitElevation: null });
   },
 
   reorderQueue: (orderedNames: string[]) => {
@@ -227,7 +240,7 @@ export const useSessionQueueStore = create<SessionQueueState>((set, get) => ({
 
     const capped = next.slice(0, MAX_SESSION_QUEUE_ITEMS);
     writeStoredQueue(capped);
-    set({ queuedNames: capped });
+    set({ queuedNames: capped, circuitElevation: null });
   },
 
   setQueue: (names: string[]) => {
@@ -244,6 +257,7 @@ export const useSessionQueueStore = create<SessionQueueState>((set, get) => ({
     writeStoredQueue(next);
     set({
       queuedNames: next,
+      circuitElevation: null,
       lastCapRejectedAt: 0,
       ...(next.length === 0 ? { circuitOnlyFilter: false } : {}),
     });
@@ -266,6 +280,7 @@ export const useSessionQueueStore = create<SessionQueueState>((set, get) => ({
     set({
       queuedNames: next,
       circuitTitle: cleanTitle,
+      circuitElevation: null,
       lastCapRejectedAt: 0,
       ...(next.length === 0
         ? { circuitOnlyFilter: false }
@@ -286,6 +301,10 @@ export const useSessionQueueStore = create<SessionQueueState>((set, get) => ({
     set({ circuitOnlyFilter: Boolean(active && hasStops) });
   },
 
+  setCircuitElevation: (stats: CircuitElevationStats | null) => {
+    set({ circuitElevation: stats });
+  },
+
   clearQueue: () => {
     writeStoredQueue([]);
     writeStoredCircuitTitle("");
@@ -293,6 +312,7 @@ export const useSessionQueueStore = create<SessionQueueState>((set, get) => ({
       queuedNames: [],
       circuitTitle: "",
       circuitOnlyFilter: false,
+      circuitElevation: null,
       lastCapRejectedAt: 0,
     });
   },
@@ -302,6 +322,7 @@ export const useSessionQueueStore = create<SessionQueueState>((set, get) => ({
     set({
       queuedNames: nextQueue,
       circuitTitle: readStoredCircuitTitle(),
+      circuitElevation: null,
       ...(nextQueue.length === 0 ? { circuitOnlyFilter: false } : {}),
     });
   },

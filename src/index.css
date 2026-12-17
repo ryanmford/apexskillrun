@@ -541,7 +541,7 @@ video::-webkit-media-controls-start-playback-button {
   left: 8px;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   z-index: 15;
   transition: left 200ms ease, bottom 200ms ease;
 }
@@ -584,6 +584,32 @@ video::-webkit-media-controls-start-playback-button {
 
 .asr-mapbox-map .mapboxgl-ctrl-bottom-left .mapboxgl-ctrl {
   margin: 0;
+}
+
+/* Metric physical obstacle scale ruler (dual-theme + satellite contrast) */
+.asr-mapbox-map .mapboxgl-ctrl-scale {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1.25;
+  padding: 1px 5px;
+  border-width: 0 1.5px 1.5px 1.5px;
+  border-style: solid;
+  border-radius: 0 0 4px 4px;
+  background-color: rgba(255, 255, 255, 0.88);
+  color: #18181b;
+  border-color: #18181b;
+  box-shadow: none;
+}
+
+.dark .asr-mapbox-map .mapboxgl-ctrl-scale,
+.asr-mapbox-map.asr-map-satellite .mapboxgl-ctrl-scale {
+  background-color: rgba(9, 9, 11, 0.82);
+  color: #f4f4f5;
+  border-color: rgba(244, 244, 245, 0.85);
 }
 
 /* Subtle Mapbox wordmark across light, dark, and satellite styles */

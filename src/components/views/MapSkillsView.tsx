@@ -31,6 +31,7 @@ import {
   normalizeForSearch,
   normalizeName,
   computeRatingUpgradeMetrics,
+  resolveVideoThumbnailUrl,
   scrollToTopSmooth,
   matchesPlayerIdentity,
 } from "../../lib/asr-utils";
@@ -38,7 +39,7 @@ import {
   extractPlayerClearedSkills,
   filterChallengesByLocationAndSetter,
 } from "../../lib/asr-snapshot";
-import { computeDistanceKm } from "../../lib/geo-utils";
+import { buildStreetViewPanoUrl, computeDistanceKm } from "../../lib/geo-utils";
 import {
   ChevronLeft,
   ChevronRight,
@@ -55,6 +56,7 @@ import {
   Plus,
   Bookmark,
   Play,
+  Eye,
   ArrowRight,
   List,
 } from "lucide-react";
@@ -64,6 +66,11 @@ import {
   SessionCircuitDrawer,
   SessionQueuePanel,
 } from "./map/SessionQueuePanel";
+import {
+  formatObstacleMicroSpecs,
+  parseObstacleElevationMeters,
+  parseObstacleLengthMeters,
+} from "./map/map-utils";
 import type { ASRMapHandle } from "../ASRMap";
 
 const ASRMap = React.lazy(() => import("../ASRMap").then((m) => ({ default: m.ASRMap })));
@@ -341,6 +348,7 @@ export const MapSkillsView = React.memo(
   const atMet = useDataStore(s => s.atMet);
 
   const [stackedChallenges, setStackedChallenges] = React.useState<SkillData[]>([]);
+  const [failedPinPosterUrl, setFailedPinPosterUrl] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (!isActive) {
@@ -2073,12 +2081,36 @@ export const MapSkillsView = React.memo(
           "",
       ).trim() || null
     : null;
+  const pinPreviewPosterUrl = pinPreviewVideoUrl
+    ? resolveVideoThumbnailUrl(pinPreviewVideoUrl, "sm")
+    : null;
+  const showPinPreviewPoster = Boolean(
+    pinPreviewVideoUrl &&
+      pinPreviewPosterUrl &&
+      failedPinPosterUrl !== pinPreviewPosterUrl,
+  );
+  const pinPreviewStreetViewUrl = selectedPinChallenge
+    ? buildStreetViewPanoUrl(selectedPinChallenge.parsedCoords)
+    : null;
+  const pinPreviewMicroSpecs = selectedPinChallenge
+    ? formatObstacleMicroSpecs({
+        lengthMeters: parseObstacleLengthMeters(selectedPinChallenge.length),
+        elevationMeters: parseObstacleElevationMeters(
+          selectedPinChallenge.elevation,
+        ),
+        spotType: selectedPinChallenge.type,
+        textures: selectedPinChallenge.textures,
+      })
+    : [];
 
   const pinPreviewMetaParts: string[] = [];
   if (pinPreviewLvl > 0) {
     pinPreviewMetaParts.push(`LVL ${pinPreviewLvl} ${pinPreviewTier.tierName}`);
   } else {
     pinPreviewMetaParts.push("UNRATED");
+  }
+  if (pinPreviewMicroSpecs.length > 0) {
+    pinPreviewMetaParts.push(...pinPreviewMicroSpecs);
   }
   if (pinPreviewDistKm !== null) {
     pinPreviewMetaParts.push(`${pinPreviewDistKm.toFixed(2)} KM`);
@@ -2205,11 +2237,44 @@ export const MapSkillsView = React.memo(
                       : `max(82px, calc(env(safe-area-inset-bottom, 0px) + 60px), calc(${Math.round(Math.min(snap, 0.56) * 100)}dvh + 10px))`,
                 }}
               >
-                <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start justify-between gap-2.5">
+                  {showPinPreviewPoster && pinPreviewVideoUrl && pinPreviewPosterUrl && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openVideo(
+                          pinPreviewVideoUrl,
+                          `${selectedPinChallenge.name} · VIDEO`,
+                        )
+                      }
+                      aria-label={`Play ${selectedPinChallenge.name} video`}
+                      className="group/pinvid relative w-[84px] min-h-[47px] aspect-video rounded-lg overflow-hidden bg-zinc-900 border border-white/10 shrink-0 flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    >
+                      <img
+                        src={pinPreviewPosterUrl}
+                        alt={`${selectedPinChallenge.name} video thumbnail`}
+                        referrerPolicy="no-referrer"
+                        loading="lazy"
+                        onError={() => setFailedPinPosterUrl(pinPreviewPosterUrl)}
+                        className="absolute inset-0 w-full h-full object-cover"
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-0 bg-black/25 group-active/pinvid:bg-black/15 transition-colors"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="relative z-10 w-6 h-6 rounded-full bg-black/75 border border-white/30 flex items-center justify-center text-white shadow-md"
+                      >
+                        <Play size={11} className="fill-current ml-0.5" />
+                      </span>
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => handleItemClick(selectedPinChallenge)}
-                    className="flex-1 min-w-0 text-left outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg cursor-pointer"
+                    className="flex-1 min-w-0 min-h-[44px] text-left outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg cursor-pointer flex flex-col justify-center"
                   >
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span className="shrink-0 leading-none">
@@ -2248,13 +2313,13 @@ export const MapSkillsView = React.memo(
                   </div>
                 )}
 
-                <div className="mt-2.5 flex items-center gap-2">
+                <div className="mt-2.5 flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => handleToggleQueueItem(selectedPinChallenge)}
                     aria-pressed={pinPreviewIsQueued}
                     className={cn(
-                      "min-h-[44px] px-3 rounded-xl border inline-flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap",
+                      "min-h-[44px] px-2.5 rounded-xl border inline-flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0",
                       pinPreviewIsQueued
                         ? "bg-blue-500/15 border-blue-500/40 text-blue-400"
                         : isDarkTheme
@@ -2280,7 +2345,7 @@ export const MapSkillsView = React.memo(
                         )
                       }
                       className={cn(
-                        "min-h-[44px] px-3 rounded-xl border inline-flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap",
+                        "min-h-[44px] px-2.5 rounded-xl border inline-flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0",
                         isDarkTheme
                           ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
                           : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200/80",
@@ -2291,10 +2356,29 @@ export const MapSkillsView = React.memo(
                     </button>
                   )}
 
+                  {pinPreviewStreetViewUrl && (
+                    <a
+                      href={pinPreviewStreetViewUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Open 360 degree Street View for ${selectedPinChallenge.name}`}
+                      title="Curb-level 360° Street View"
+                      className={cn(
+                        "min-h-[44px] min-w-[44px] px-2.5 rounded-xl border inline-flex items-center justify-center gap-1 text-[11px] font-display font-black uppercase tracking-wider transition-colors whitespace-nowrap shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                        isDarkTheme
+                          ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
+                          : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200/80",
+                      )}
+                    >
+                      <Eye size={13} strokeWidth={2.4} className="shrink-0" />
+                      <span>360°</span>
+                    </a>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => handleItemClick(selectedPinChallenge)}
-                    className="flex-1 min-h-[44px] px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white inline-flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap"
+                    className="flex-1 min-h-[44px] px-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white inline-flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <span>Open</span>
                     <ArrowRight size={13} strokeWidth={2.6} />

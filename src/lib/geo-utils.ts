@@ -190,3 +190,15 @@ export function buildMultiStopWalkingUrl(
 
   return `https://www.google.com/maps/dir/?${params.toString()}`;
 }
+
+/**
+ * Builds a zero-API-cost Google Maps 360° Street View panorama URL (`map_action=pano`)
+ * anchored at a Challenge's exact [lat, lng] coordinate.
+ */
+export function buildStreetViewPanoUrl(
+  coords: [number, number] | null | undefined,
+): string | null {
+  if (!isValidCoordPair(coords)) return null;
+  const [lat, lng] = coords;
+  return `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat.toFixed(6)},${lng.toFixed(6)}`;
+}

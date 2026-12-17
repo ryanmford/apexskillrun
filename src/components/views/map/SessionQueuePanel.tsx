@@ -73,6 +73,7 @@ function useResolvedCircuitData({
   const queuedNames = useSessionQueueStore((s) => s.queuedNames);
   const circuitTitle = useSessionQueueStore((s) => s.circuitTitle);
   const circuitOnlyFilter = useSessionQueueStore((s) => s.circuitOnlyFilter);
+  const circuitElevation = useSessionQueueStore((s) => s.circuitElevation);
   const userLocation = useAppStore((s) => s.userLocation);
 
   const queuedItems = useMemo(() => {
@@ -203,6 +204,7 @@ function useResolvedCircuitData({
     queuedItems,
     circuitTitle,
     circuitOnlyFilter,
+    circuitElevation,
     userLocation,
     summary,
     routeMeta,
@@ -274,6 +276,7 @@ export const SessionQueuePanel = React.memo(
       queuedItems,
       circuitTitle,
       circuitOnlyFilter,
+      circuitElevation,
       summary,
       routeMeta,
       sim,
@@ -308,6 +311,15 @@ export const SessionQueuePanel = React.memo(
     }
     if (routeMeta.circuitKm > 0) {
       metaParts.push(`${routeMeta.circuitKm.toFixed(2)} KM`);
+    }
+    if (
+      circuitElevation &&
+      circuitElevation.sampledStops >= 2 &&
+      (circuitElevation.gainMeters > 0 || circuitElevation.lossMeters > 0)
+    ) {
+      metaParts.push(
+        `↑${Math.round(circuitElevation.gainMeters)}M ↓${Math.round(circuitElevation.lossMeters)}M`,
+      );
     }
     if (summary.clearedCount > 0) {
       metaParts.push(`${summary.clearedCount}/${queuedItems.length} SENT`);
@@ -446,6 +458,7 @@ export const SessionCircuitDrawer = React.memo(
       queuedItems,
       circuitTitle,
       circuitOnlyFilter,
+      circuitElevation,
       userLocation,
       summary,
       routeMeta,
@@ -569,6 +582,15 @@ export const SessionCircuitDrawer = React.memo(
     }
     if (routeMeta.circuitKm > 0) {
       summaryParts.push(`${routeMeta.circuitKm.toFixed(2)} KM`);
+    }
+    if (
+      circuitElevation &&
+      circuitElevation.sampledStops >= 2 &&
+      (circuitElevation.gainMeters > 0 || circuitElevation.lossMeters > 0)
+    ) {
+      summaryParts.push(
+        `↑${Math.round(circuitElevation.gainMeters)}M ↓${Math.round(circuitElevation.lossMeters)}M`,
+      );
     }
     summaryParts.push(`${summary.clearedCount}/${queuedItems.length} SENT`);
 
