@@ -244,7 +244,7 @@ export const HomePinPromptCard = React.memo(
     if (compact) {
       return (
         <div
-          aria-label="Pin your player record"
+          aria-label="Pin your profile"
           className={cn(
             "w-full rounded-xl border p-2.5 transition-colors",
             isDark
@@ -311,7 +311,7 @@ export const HomePinPromptCard = React.memo(
     if (homeCollapsed) {
       return (
         <section
-          aria-label="Pin your player record"
+          aria-label="Pin your profile"
           className="w-full max-w-4xl mx-auto mt-3 mb-2 px-2"
         >
           <div
@@ -332,7 +332,7 @@ export const HomePinPromptCard = React.memo(
             >
               <Pin size={13} className="text-blue-500 shrink-0" />
               <span className="text-[11px] font-display font-black uppercase tracking-wider">
-                PIN YOUR PLAYER RECORD
+                PIN YOUR PROFILE
               </span>
             </button>
 
@@ -356,7 +356,7 @@ export const HomePinPromptCard = React.memo(
 
     return (
       <section
-        aria-label="Pin your player record"
+        aria-label="Pin your profile"
         className="w-full max-w-4xl mx-auto mt-3 mb-2 px-2"
       >
         <div

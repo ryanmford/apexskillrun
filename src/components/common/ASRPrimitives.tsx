@@ -1,4 +1,11 @@
-import React, { useState, useEffect, useRef, useMemo } from "react";
+import React, {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useMemo,
+} from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowUpRight,
   MapPin,
@@ -41,6 +48,11 @@ export interface KpiStripItem {
   active?: boolean;
 }
 
+export function isInsideStatPopout(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  return Boolean(target.closest('[data-asr-stat-popout="true"]'));
+}
+
 export const StatHintPopout = React.memo(
   ({
     id,
@@ -49,9 +61,10 @@ export const StatHintPopout = React.memo(
     theme,
     align = "left",
     openUpward = false,
-    widthClass = "w-64 sm:w-72 max-w-full",
+    widthClass = "w-64 sm:w-72 max-w-[calc(100vw-24px)]",
     interactive = false,
     onDismiss,
+    anchorRef,
   }: {
     id?: string;
     title: string;
@@ -62,37 +75,111 @@ export const StatHintPopout = React.memo(
     widthClass?: string;
     interactive?: boolean;
     onDismiss?: () => void;
+    anchorRef?: React.RefObject<HTMLElement | null>;
   }) => {
     const isDark = theme === "dark";
-    return (
-      <div
-        id={id}
-        role="tooltip"
-        onClick={
-          interactive && onDismiss
-            ? (e) => {
-                e.stopPropagation();
-                onDismiss();
-              }
-            : undefined
+    const anchorMarkerRef = useRef<HTMLSpanElement | null>(null);
+    const popoutRef = useRef<HTMLDivElement | null>(null);
+    const onDismissRef = useRef(onDismiss);
+    onDismissRef.current = onDismiss;
+
+    const [coords, setCoords] = useState<{
+      top: number;
+      left: number;
+      ready: boolean;
+    }>({ top: -9999, left: -9999, ready: false });
+
+    const canPortal =
+      typeof document !== "undefined" && Boolean(document.body);
+
+    useLayoutEffect(() => {
+      if (!canPortal || typeof window === "undefined") return;
+
+      const computePosition = () => {
+        const anchorEl =
+          anchorRef?.current ?? anchorMarkerRef.current?.parentElement ?? null;
+        const popoutEl = popoutRef.current;
+        if (!anchorEl || !popoutEl) return;
+
+        const anchorRect = anchorEl.getBoundingClientRect();
+        if (
+          (anchorRect.width === 0 && anchorRect.height === 0) ||
+          anchorRect.bottom < -8 ||
+          anchorRect.top > window.innerHeight + 8
+        ) {
+          onDismissRef.current?.();
+          return;
         }
-        className={cn(
-          "absolute z-40 rounded-xl border px-3 py-2.5 text-left shadow-2xl asr-fade-in",
-          openUpward ? "bottom-full mb-1.5" : "top-full mt-1.5",
-          align === "left"
-            ? "left-0"
-            : align === "right"
-              ? "right-0"
-              : "left-1/2 -translate-x-1/2",
-          widthClass,
-          interactive
-            ? "pointer-events-auto cursor-pointer"
-            : "pointer-events-none",
-          isDark
-            ? "bg-zinc-950 border-white/15 text-zinc-200"
-            : "bg-white border-black/15 text-zinc-800",
-        )}
-      >
+
+        const popRect = popoutEl.getBoundingClientRect();
+        const margin = 12;
+        const gap = 6;
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const popW = popRect.width || 272;
+        const popH = popRect.height || 92;
+
+        let desiredLeft = anchorRect.left;
+        if (align === "center") {
+          desiredLeft = anchorRect.left + anchorRect.width / 2 - popW / 2;
+        } else if (align === "right") {
+          desiredLeft = anchorRect.right - popW;
+        }
+        const clampedLeft = Math.max(
+          margin,
+          Math.min(desiredLeft, vw - popW - margin),
+        );
+
+        const spaceBelow = vh - anchorRect.bottom - gap - margin;
+        const spaceAbove = anchorRect.top - gap - margin;
+        let placeAbove = openUpward;
+        if (!placeAbove && popH > spaceBelow && spaceAbove > spaceBelow) {
+          placeAbove = true;
+        } else if (placeAbove && popH > spaceAbove && spaceBelow > spaceAbove) {
+          placeAbove = false;
+        }
+
+        const rawTop = placeAbove
+          ? anchorRect.top - gap - popH
+          : anchorRect.bottom + gap;
+        const clampedTop = Math.max(
+          margin,
+          Math.min(rawTop, vh - popH - margin),
+        );
+
+        setCoords((prev) =>
+          Math.abs(prev.top - clampedTop) < 0.5 &&
+          Math.abs(prev.left - clampedLeft) < 0.5 &&
+          prev.ready
+            ? prev
+            : { top: clampedTop, left: clampedLeft, ready: true },
+        );
+      };
+
+      computePosition();
+
+      const handleViewportChange = () => {
+        computePosition();
+      };
+
+      window.addEventListener("scroll", handleViewportChange, true);
+      window.addEventListener("resize", handleViewportChange);
+      return () => {
+        window.removeEventListener("scroll", handleViewportChange, true);
+        window.removeEventListener("resize", handleViewportChange);
+      };
+    }, [
+      canPortal,
+      anchorRef,
+      align,
+      openUpward,
+      title,
+      description,
+      widthClass,
+    ]);
+
+    const popoutBody = (
+      <>
         <div
           className={cn(
             "text-[10px] font-black uppercase tracking-wider leading-tight",
@@ -109,7 +196,79 @@ export const StatHintPopout = React.memo(
         >
           {description}
         </div>
+      </>
+    );
+
+    if (!canPortal) {
+      return (
+        <div
+          id={id}
+          role="tooltip"
+          data-asr-stat-popout="true"
+          className={cn(
+            "absolute z-40 rounded-xl border px-3 py-2.5 text-left shadow-2xl",
+            openUpward ? "bottom-full mb-1.5" : "top-full mt-1.5",
+            align === "left"
+              ? "left-0"
+              : align === "right"
+                ? "right-0"
+                : "left-1/2 -translate-x-1/2",
+            widthClass,
+            isDark
+              ? "bg-zinc-950 border-white/15 text-zinc-200"
+              : "bg-white border-black/15 text-zinc-800",
+          )}
+        >
+          {popoutBody}
+        </div>
+      );
+    }
+
+    const popoutNode = (
+      <div
+        ref={popoutRef}
+        id={id}
+        role="tooltip"
+        data-asr-stat-popout="true"
+        onClick={
+          interactive && onDismiss
+            ? (e) => {
+                e.stopPropagation();
+                onDismiss();
+              }
+            : undefined
+        }
+        style={{
+          top: `${coords.top}px`,
+          left: `${coords.left}px`,
+          visibility: coords.ready ? "visible" : "hidden",
+        }}
+        className={cn(
+          "fixed z-[250] rounded-xl border px-3 py-2.5 text-left shadow-2xl max-w-[calc(100vw-24px)]",
+          coords.ready && "asr-fade-in",
+          widthClass,
+          interactive
+            ? "pointer-events-auto cursor-pointer"
+            : "pointer-events-none",
+          isDark
+            ? "bg-zinc-950 border-white/15 text-zinc-200"
+            : "bg-white border-black/15 text-zinc-800",
+        )}
+      >
+        {popoutBody}
       </div>
+    );
+
+    return (
+      <>
+        <span
+          ref={anchorMarkerRef}
+          aria-hidden="true"
+          hidden
+          className="hidden"
+        />
+        {createPortal(popoutNode, document.body)}
+      </>
     );
   },
 );
@@ -162,6 +321,7 @@ export const CompactKpiStrip = React.memo(
     useEffect(() => {
       if (!pinnedKey) return;
       const handlePointerDown = (e: PointerEvent) => {
+        if (isInsideStatPopout(e.target)) return;
         if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
           setPinnedKey(null);
         }
@@ -809,6 +969,7 @@ export const InspectorSpecGrid = React.memo(
     useEffect(() => {
       if (!pinnedKey) return;
       const handlePointerDown = (e: PointerEvent) => {
+        if (isInsideStatPopout(e.target)) return;
         if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
           setPinnedKey(null);
         }

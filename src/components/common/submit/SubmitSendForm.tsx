@@ -986,7 +986,7 @@ export function SubmitSendForm({
             )}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className={cn(labelCls, "mb-0")}>Optional Details</span>
+              <span className={cn(labelCls, "mb-0")}>Optional info</span>
               <button
                 type="button"
                 onClick={() => setShowOptionalFields(false)}

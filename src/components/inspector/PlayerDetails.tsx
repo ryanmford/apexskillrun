@@ -412,20 +412,30 @@ export const PlayerDetails = React.memo(
       );
       const sorted = [...filtered];
       sorted.sort((a: Record<string, unknown>, b: Record<string, unknown>) => {
-        const aDate = a.date ? parseCalendarDate(String(a.date))?.getTime() || 0 : 0;
-        const bDate = b.date ? parseCalendarDate(String(b.date))?.getTime() || 0 : 0;
+        const aParsed = a.date ? parseCalendarDate(String(a.date))?.getTime() : undefined;
+        const bParsed = b.date ? parseCalendarDate(String(b.date))?.getTime() : undefined;
+        const aHasDate = typeof aParsed === "number" && !Number.isNaN(aParsed) && aParsed > 0;
+        const bHasDate = typeof bParsed === "number" && !Number.isNaN(bParsed) && bParsed > 0;
+        const aDate = aHasDate ? aParsed : 0;
+        const bDate = bHasDate ? bParsed : 0;
         const aPts = Number(a.pts ?? a.points ?? 0);
         const bPts = Number(b.pts ?? b.points ?? 0);
 
         if (sortCategory === "date") {
-          const primary = aDate - bDate;
-          if (primary !== 0)
-            return sortDirection === "desc" ? -primary : primary;
+          if (aHasDate && !bHasDate) return -1;
+          if (!aHasDate && bHasDate) return 1;
+          if (aHasDate && bHasDate) {
+            const primary = aDate - bDate;
+            if (primary !== 0)
+              return sortDirection === "desc" ? -primary : primary;
+          }
           return bPts - aPts;
         }
         const primary = aPts - bPts;
         if (primary !== 0)
           return sortDirection === "desc" ? -primary : primary;
+        if (aHasDate && !bHasDate) return -1;
+        if (!aHasDate && bHasDate) return 1;
         return bDate - aDate;
       });
       return sorted;
@@ -476,25 +486,31 @@ export const PlayerDetails = React.memo(
       sorted.sort((a: Record<string, unknown>, b: Record<string, unknown>) => {
         const rawDateA = a.date || a.dateSet;
         const rawDateB = b.date || b.dateSet;
-        const aDate = rawDateA
-          ? parseCalendarDate(String(rawDateA))?.getTime() || 0
-          : 0;
-        const bDate = rawDateB
-          ? parseCalendarDate(String(rawDateB))?.getTime() || 0
-          : 0;
+        const aParsed = rawDateA ? parseCalendarDate(String(rawDateA))?.getTime() : undefined;
+        const bParsed = rawDateB ? parseCalendarDate(String(rawDateB))?.getTime() : undefined;
+        const aHasDate = typeof aParsed === "number" && !Number.isNaN(aParsed) && aParsed > 0;
+        const bHasDate = typeof bParsed === "number" && !Number.isNaN(bParsed) && bParsed > 0;
+        const aDate = aHasDate ? aParsed : 0;
+        const bDate = bHasDate ? bParsed : 0;
         const aPts = Number(a.pts ?? a.points ?? 0);
         const bPts = Number(b.pts ?? b.points ?? 0);
 
         if (sortCategory === "date") {
-          const primary = aDate - bDate;
-          if (primary !== 0)
-            return sortDirection === "desc" ? -primary : primary;
+          if (aHasDate && !bHasDate) return -1;
+          if (!aHasDate && bHasDate) return 1;
+          if (aHasDate && bHasDate) {
+            const primary = aDate - bDate;
+            if (primary !== 0)
+              return sortDirection === "desc" ? -primary : primary;
+          }
           if (bPts !== aPts) return bPts - aPts;
           return String(a.name || "").localeCompare(String(b.name || ""));
         }
         const primary = aPts - bPts;
         if (primary !== 0)
           return sortDirection === "desc" ? -primary : primary;
+        if (aHasDate && !bHasDate) return -1;
+        if (!aHasDate && bHasDate) return 1;
         if (bDate !== aDate) return bDate - aDate;
         return String(a.name || "").localeCompare(String(b.name || ""));
       });

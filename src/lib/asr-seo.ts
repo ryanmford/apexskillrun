@@ -681,6 +681,11 @@ export function injectMetaTags(
       /<script\s+type="application\/ld\+json"[^>]*data-asr-jsonld="true"[^>]*>[\s\S]*?<\/script>/i,
       jsonLdTag,
     );
+  } else if (opts.jsonLd === null || opts.noIndex) {
+    out = stripHeadTag(
+      out,
+      /\s*<script\s+type="application\/ld\+json"[^>]*data-asr-jsonld="true"[^>]*>[\s\S]*?<\/script>/i,
+    );
   }
 
   if (opts.extraHeadTags && opts.extraHeadTags.length > 0) {

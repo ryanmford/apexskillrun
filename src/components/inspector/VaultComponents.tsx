@@ -7,6 +7,7 @@ import {
 } from "../../lib/stat-definitions";
 import {
   StatHintPopout,
+  isInsideStatPopout,
   shouldFlipPopoutUpward,
 } from "../common/ASRPrimitives";
 
@@ -58,6 +59,7 @@ export const TokenChip = React.memo(
     useEffect(() => {
       if (!pinned) return;
       const handlePointerDown = (e: PointerEvent) => {
+        if (isInsideStatPopout(e.target)) return;
         if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
           setPinned(false);
         }

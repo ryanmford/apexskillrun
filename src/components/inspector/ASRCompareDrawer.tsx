@@ -40,6 +40,7 @@ import { ModalStoryActionContext } from "../common/ASRBaseModal";
 import {
   InspectorSegmentedControl,
   StatHintPopout,
+  isInsideStatPopout,
   shouldFlipPopoutUpward,
 } from "../common/ASRPrimitives";
 
@@ -108,6 +109,7 @@ export const ASRCompareDrawer = React.memo(
     useEffect(() => {
       if (!pinnedMetricHint) return;
       const handlePointerDown = (e: PointerEvent) => {
+        if (isInsideStatPopout(e.target)) return;
         if (
           metricsRootRef.current &&
           !metricsRootRef.current.contains(e.target as Node)

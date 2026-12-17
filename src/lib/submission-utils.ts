@@ -1344,7 +1344,7 @@ export function hasCommaSeparatedToken(raw: string, token: string): boolean {
 export function toggleCommaSeparatedToken(
   raw: string,
   token: string,
-  maxLen = 120,
+  maxLen = 160,
 ): string {
   const cleanToken = String(token || "").replace(/,/g, " ").replace(/\s+/g, " ").trim();
   if (!cleanToken) return parseCommaSeparatedTokens(raw).join(", ").slice(0, maxLen);

@@ -50,6 +50,9 @@ import {
 import {
   OG_IMAGE_CACHE_BUST,
   OG_SAFE_ZONE_MAX_Y,
+  OG_WIDTH,
+  OG_HEIGHT,
+  formatOgStatValue,
   resolveChallengeOgAccent,
   buildOgSvgNode,
   toCodePoint,
@@ -60,6 +63,8 @@ import {
   pruneUnusedOgCardCacheFiles,
   renderOgPngBufferWithMeta,
 } from "../asr-og";
+import { toggleCommaSeparatedToken } from "../submission-utils";
+import { buildLiveTickerEntries } from "../../components/common/ASRLiveTicker";
 import { resolveInitialEntityTarget } from "../route-preload";
 import { isKnownAppRoute, getPageMeta } from "../../meta-injector";
 import { hasMapboxAccessToken, getMapboxStaticImageUrl } from "../mapbox";
@@ -930,7 +935,7 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
 
   it("enforces cross-platform OG safe zone (y <= 474px), pure-entity ogTitle, 1ST SENDS swap, 5-tier accents, and Mapbox backdrop parity", async () => {
     expect(OG_SAFE_ZONE_MAX_Y).toBeLessThanOrEqual(480);
-    expect(OG_IMAGE_CACHE_BUST).toBe("v3");
+    expect(OG_IMAGE_CACHE_BUST).toBe("v5");
 
     // 1. Pure entity name on og:title / twitter:title while keeping branded <title>
     const separatedHtml = injectMetaTags(sampleHtml, {
@@ -945,7 +950,7 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     expect(separatedHtml).toContain('<meta property="og:title" content="🇺🇸 JOEY JEPSEN">');
     expect(separatedHtml).toContain('<meta name="twitter:title" content="🇺🇸 JOEY JEPSEN">');
     expect(separatedHtml).toContain('<meta property="og:image:alt" content="🇺🇸 JOEY JEPSEN — Apex Skill Run">');
-    expect(separatedHtml).toContain("?v=v3");
+    expect(separatedHtml).toContain("?v=v5");
 
     // 2. Player card swaps CHALLENGES -> 1ST SENDS when firstSends > 0 and moves CHALLENGES into ogSubline
     const withFirstSends = buildPlayerSocialCard({
@@ -1148,7 +1153,7 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
       { eyebrow: withFirstSends.ogEyebrow },
     );
     const safeSerialized = JSON.stringify(safeNode);
-    expect(safeSerialized).toContain(`${OG_SAFE_ZONE_MAX_Y}px`);
+    expect(safeSerialized).toContain(`"height":${OG_SAFE_ZONE_MAX_Y}`);
     expect(safeSerialized).toContain("PLAYER · MEN");
     expect(safeSerialized).toContain("1ST SENDS");
 
@@ -1411,7 +1416,147 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     expect(serverSrc).toContain('"public, max-age=300"');
     expect(serverSrc).toContain('ogTitle: isNotFound ? "APEX SKILL RUN" : meta.ogTitle');
   });
+
+  it("verifies v5 border-box OG cards, 404 JSON-LD strip, broadcast ASRLiveTicker curation, portaled StatHintPopout, undated sort guard, and dirty-gated CI snapshot cache ([SKILL-071])", async () => {
+    // 1. v5 OG border-box geometry, white stat labels, inline MapPin SVG, and year-safe stat comma formatting
+    expect(formatOgStatValue("1312", "SENDS")).toBe("1,312");
+    expect(formatOgStatValue("2026", "SEASON")).toBe("2026");
+
+    const ogNode = buildOgSvgNode(
+      "UMC RAIL LINE",
+      "📍 BOULDER, UNITED STATES | RAIL",
+      [
+        { value: "72", label: "LEVEL" },
+        { value: "1312", label: "SENDS" },
+      ],
+      null,
+      { eyebrow: "CHALLENGE", accentHex: "#f43f5e", accentLightHex: "#fb7185" },
+    ) as unknown as { props: { style: Record<string, unknown> } };
+    expect(ogNode.props.style.width).toBe(OG_WIDTH);
+    expect(ogNode.props.style.height).toBe(OG_HEIGHT);
+    expect(ogNode.props.style.boxSizing).toBe("border-box");
+
+    const serializedOg = JSON.stringify(ogNode);
+    expect(serializedOg).toContain("M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z");
+    expect(serializedOg).toContain("BOULDER, UNITED STATES · RAIL");
+    expect(serializedOg).toContain("1,312");
+    expect(serializedOg).toContain("APEXSKILLRUN.COM");
+
+    // 2. injectMetaTags strips root WebApplication JSON-LD block on 404 / noIndex / jsonLd:null pages
+    const htmlWithJsonLd = `${sampleHtml.replace(
+      "</head>",
+      '  <script type="application/ld+json" data-asr-jsonld="true">{"@type":"WebApplication"}</script>\n</head>',
+    )}`;
+    const notFoundHtml = injectMetaTags(htmlWithJsonLd, {
+      title: "APEX SKILL RUN",
+      description: "Not found",
+      canonicalUrl: null,
+      ogImageUrl: "https://apexskillrun.com/og/home.png?v=v5",
+      noIndex: true,
+    });
+    expect(notFoundHtml).not.toContain("data-asr-jsonld");
+    expect(notFoundHtml).toContain('content="noindex, nofollow"');
+
+    // 3. 160-char Surface Textures multi-chip parity
+    let textures = "";
+    for (const chip of [
+      "Concrete",
+      "Painted Metal",
+      "Brick",
+      "Granite Stone",
+      "Weathered Wood",
+      "Stainless Rail",
+      "Sandstone Ledge",
+      "Brushed Steel",
+      "Cobblestone",
+    ]) {
+      textures = toggleCommaSeparatedToken(textures, chip);
+    }
+    expect(textures.length).toBeGreaterThan(120);
+    expect(textures.length).toBeLessThanOrEqual(160);
+
+    // 4. Broadcast ASRLiveTicker curation, NEW CHALLENGE interleaving, 🏳️ stripping, and video proof gating
+    const ticker = buildLiveTickerEntries({
+      recentFeed: [
+        {
+          id: "f1",
+          name: "Joey Jepsen",
+          skillName: "UMC RAIL",
+          timeString: "2026-05-10",
+          videoUrl: "javascript:alert(1)",
+          rank: 2,
+        },
+        {
+          id: "f2",
+          name: "Joey Jepsen",
+          athlete: { pKey: "joeyjepsen", name: "Joey Jepsen", flag: "🏳️" } as never,
+          skillName: "UMC RAIL",
+          timeString: "2026-05-10",
+          videoUrl: "https://youtu.be/dQw4w9WgXcQ",
+          rank: 1,
+          isCR: true,
+        },
+      ],
+      masterSkillList: [
+        makeSkill({
+          name: "UMC RAIL",
+          points: 84,
+          flag: "🏳️",
+          city: "Boulder",
+          country: "United States",
+          dateSet: "2026-05-10",
+          leadSetters: ["Ryan Ford", "Olof Wood"],
+          demoVideo: "https://youtu.be/demo1234567",
+        }),
+      ],
+    });
+    expect(ticker.singleEntries).toHaveLength(2);
+    expect(ticker.singleEntries[0]?.kind).toBe("set");
+    expect(ticker.singleEntries[0]?.badgeText).toBe("NEW CHALLENGE");
+    expect(ticker.singleEntries[0]?.extraPersonCount).toBe(1);
+    expect(ticker.singleEntries[0]?.challengeFlag).toBe("🇺🇸");
+    expect(ticker.singleEntries[1]?.kind).toBe("send");
+    expect(ticker.singleEntries[1]?.personFlag).toBe("");
+    expect(ticker.singleEntries[1]?.badgeText).toBe("LVL 84");
+    expect(ticker.singleEntries[1]?.videoUrl).toBe("https://youtu.be/dQw4w9WgXcQ");
+
+    // 5. Portaled StatHintPopout, undated sort guard, SkillDetails video stage order, GlobalErrorBoundary, and dirty-gated CI cache
+    const [
+      primitivesSrc,
+      playerDetailsSrc,
+      skillDetailsSrc,
+      errorBoundarySrc,
+      serverSrc,
+      prerenderSrc,
+      deployYmlSrc,
+    ] = await Promise.all([
+      fs.readFile(path.join(process.cwd(), "src", "components", "common", "ASRPrimitives.tsx"), "utf8"),
+      fs.readFile(path.join(process.cwd(), "src", "components", "inspector", "PlayerDetails.tsx"), "utf8"),
+      fs.readFile(path.join(process.cwd(), "src", "components", "inspector", "SkillDetails.tsx"), "utf8"),
+      fs.readFile(path.join(process.cwd(), "src", "components", "common", "GlobalErrorBoundary.tsx"), "utf8"),
+      fs.readFile(path.join(process.cwd(), "server.ts"), "utf8"),
+      fs.readFile(path.join(process.cwd(), "scripts", "prerender.ts"), "utf8"),
+      fs.readFile(path.join(process.cwd(), ".github", "workflows", "deploy.yml"), "utf8"),
+    ]);
+
+    expect(primitivesSrc).toContain("createPortal(popoutNode, document.body)");
+    expect(primitivesSrc).toContain('data-asr-stat-popout="true"');
+    expect(primitivesSrc).toContain("isInsideStatPopout");
+    expect(playerDetailsSrc).toContain("if (aHasDate && !bHasDate) return -1;");
+    expect(
+      skillDetailsSrc.indexOf("<ChallengeVideoStage"),
+    ).toBeLessThan(skillDetailsSrc.indexOf('ariaLabel="Challenge video source"'));
+    expect(skillDetailsSrc).toContain("<span>MAP</span>");
+    expect(skillDetailsSrc).toContain("<span>360°</span>");
+    expect(errorBoundarySrc).toContain("VIEW FAILED TO LOAD");
+    expect(errorBoundarySrc).toContain("Return Home");
+    expect(serverSrc).toContain("ALLOWED_OG_QUERY_KEYS");
+    expect(serverSrc).toContain("sanitizeSheetCell(body.textures, 160)");
+    expect(prerenderSrc).toContain("healthy-snapshot.dirty");
+    expect(deployYmlSrc).toContain("hashFiles('.cache/healthy-snapshot.dirty')");
+  });
 });
+
 
 
 

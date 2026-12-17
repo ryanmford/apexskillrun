@@ -102,6 +102,7 @@ export function ASRSubmitModal() {
   const navigate = useNavigate();
   const isOpen = useAppStore((s) => s.isSubmitModalOpen);
   const setIsOpen = useAppStore((s) => s.setIsSubmitModalOpen);
+  const setStoreIsMinimized = useAppStore((s) => s.setIsSubmitMinimized);
   const context = useAppStore((s) => s.submitModalContext);
   const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
   const userLocation = useAppStore((s) => s.userLocation);
@@ -157,6 +158,11 @@ export function ASRSubmitModal() {
   // Top-level state
   const [mode, setMode] = useState<SubmitMode>("send");
   const [isMinimized, setIsMinimized] = useState(false);
+
+  useEffect(() => {
+    setStoreIsMinimized(Boolean(isOpen && isMinimized));
+    return () => setStoreIsMinimized(false);
+  }, [isOpen, isMinimized, setStoreIsMinimized]);
   const [confirmation, setConfirmation] = useState<ConfirmationPayload | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [challengeStepHint, setChallengeStepHint] = useState<string | null>(null);

@@ -612,7 +612,7 @@ export function SpotPinPicker({
                   void resolveLinkOrCoords(trimmed);
                 }
               }}
-              placeholder="Search place or paste Maps link..."
+              placeholder="search spot or paste Maps link..."
               className={cn(
                 compactInputCls,
                 "pl-9",

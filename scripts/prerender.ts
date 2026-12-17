@@ -82,6 +82,10 @@ const CARD_DIRTY_MARKER = path.join(
   path.dirname(CARD_CACHE_DIR),
   "og-cards.dirty",
 );
+const SNAPSHOT_DIRTY_MARKER = path.join(
+  path.dirname(CARD_CACHE_DIR),
+  "healthy-snapshot.dirty",
+);
 const SITE_ORIGIN = normalizeOrigin(
   process.env.SITE_ORIGIN || "https://apexskillrun.com",
 );
@@ -293,15 +297,40 @@ async function main() {
   const directoryPayload = serializeDirectorySnapshot(snapshotPayload);
   const compactSnapshotJson = JSON.stringify(compactSnapshot);
 
+  const stripVolatileTimestamp = (rawJson: string): string =>
+    rawJson.replace(/"lastUpdated":\d+,?/g, "");
+
   await fs.mkdir(path.dirname(cachedBaselinePath), { recursive: true });
+  let baselineChanged: boolean;
+  try {
+    const existingBaselineRaw = await fs.readFile(cachedBaselinePath, "utf-8");
+    baselineChanged =
+      stripVolatileTimestamp(existingBaselineRaw) !==
+      stripVolatileTimestamp(compactSnapshotJson);
+  } catch {
+    baselineChanged = true;
+  }
+
   await Promise.all([
     fs.writeFile(path.join(DIST_DIR, "snapshot.json"), compactSnapshotJson, "utf-8"),
-    fs.writeFile(cachedBaselinePath, compactSnapshotJson, "utf-8"),
     fs.writeFile(
       path.join(DIST_DIR, "snapshot-directory.json"),
       JSON.stringify(directoryPayload),
       "utf-8",
     ),
+    ...(baselineChanged
+      ? [
+          fs.writeFile(cachedBaselinePath, compactSnapshotJson, "utf-8"),
+          fs.writeFile(
+            SNAPSHOT_DIRTY_MARKER,
+            JSON.stringify({
+              baselineChanged: true,
+              at: new Date().toISOString(),
+            }),
+            "utf-8",
+          ),
+        ]
+      : [fs.unlink(SNAPSHOT_DIRTY_MARKER).catch(() => {})]),
   ]);
 
   // Write static per-entity detail JSONs so static hosting supports lazy detail hydration

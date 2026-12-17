@@ -6,6 +6,7 @@ import { FittingHeader } from "../common/FittingHeader";
 export {
   CompactKpiStrip,
   StatHintPopout,
+  isInsideStatPopout,
   shouldFlipPopoutUpward,
   AdoptChallengeStrip,
   CompactPromoFooter,

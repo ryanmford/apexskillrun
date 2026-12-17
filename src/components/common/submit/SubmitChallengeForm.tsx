@@ -503,7 +503,7 @@ export function SubmitChallengeForm({
             )}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className={cn(labelCls, "mb-0")}>Filmer (Optional)</span>
+              <span className={cn(labelCls, "mb-0")}>Optional info</span>
               <button
                 type="button"
                 onClick={() => setShowStep1Optional(false)}
@@ -875,7 +875,7 @@ export function SubmitChallengeForm({
                   onChange={onAssistantSettersChange}
                   people={allPeople}
                   multi
-                  placeholder="Optional"
+                  placeholder="Co-setters"
                   dropdownPlacement="top"
                   isDark={isDark}
                   inputCls={compactInputCls}

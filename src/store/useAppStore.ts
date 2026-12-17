@@ -44,8 +44,10 @@ export interface AppState {
   showOnboarding: boolean;
   setShowOnboarding: (show: boolean) => void;
   isSubmitModalOpen: boolean;
+  isSubmitMinimized: boolean;
   submitModalContext: SubmitModalContext | null;
   setIsSubmitModalOpen: (val: boolean) => void;
+  setIsSubmitMinimized: (val: boolean) => void;
   openSubmitModal: (context?: SubmitModalContext | null) => void;
   storyCardPreview: StoryCardPreviewPayload | null;
   openStoryCardPreview: (payload: StoryCardPreviewPayload) => void;
@@ -198,14 +200,21 @@ export const useAppStore = create<AppState>((set) => ({
   showOnboarding: false,
   setShowOnboarding: (showOnboarding) => set({ showOnboarding }),
   isSubmitModalOpen: false,
+  isSubmitMinimized: false,
   submitModalContext: null,
   setIsSubmitModalOpen: (isSubmitModalOpen) =>
     set((prev) => ({
       isSubmitModalOpen,
+      isSubmitMinimized: isSubmitModalOpen ? prev.isSubmitMinimized : false,
       submitModalContext: isSubmitModalOpen ? prev.submitModalContext : null,
     })),
+  setIsSubmitMinimized: (isSubmitMinimized) => set({ isSubmitMinimized }),
   openSubmitModal: (context = null) =>
-    set({ isSubmitModalOpen: true, submitModalContext: context }),
+    set({
+      isSubmitModalOpen: true,
+      isSubmitMinimized: false,
+      submitModalContext: context,
+    }),
   storyCardPreview: null,
   openStoryCardPreview: (storyCardPreview) => set({ storyCardPreview }),
   closeStoryCardPreview: () => set({ storyCardPreview: null }),

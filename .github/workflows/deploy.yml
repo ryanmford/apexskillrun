@@ -96,8 +96,8 @@ jobs:
         with:
           path: .cache/og-cards
           key: asr-og-cards-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Save last healthy snapshot baseline
-        if: hashFiles('.cache/last-healthy-snapshot.json') != ''
+      - name: Save last healthy snapshot baseline (only when updated)
+        if: hashFiles('.cache/healthy-snapshot.dirty') != ''
         uses: actions/cache/save@v5
         with:
           path: .cache/last-healthy-snapshot.json

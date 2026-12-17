@@ -1319,6 +1319,19 @@ export const SkillDetails = React.memo(
             <div className="flex flex-col gap-3">
               {activeShowcaseVideo && (
                 <div className="flex flex-col gap-1.5">
+                  <ChallengeVideoStage
+                    videoUrl={activeShowcaseVideo.url}
+                    ariaLabel={`Play ${cName} ${activeShowcaseVideo.label} video`}
+                    onPlay={() =>
+                      openVideo(
+                        activeShowcaseVideo.url,
+                        `${cName} · ${activeShowcaseVideo.label}`,
+                      )
+                    }
+                  />
+                  <div className="text-[10px] font-mono font-bold uppercase tracking-wider opacity-65 truncate px-0.5">
+                    {activeShowcaseVideo.caption}
+                  </div>
                   {showcaseVideos.length > 1 && (
                     <InspectorSegmentedControl
                       ariaLabel="Challenge video source"
@@ -1336,19 +1349,6 @@ export const SkillDetails = React.memo(
                       }))}
                     />
                   )}
-                  <ChallengeVideoStage
-                    videoUrl={activeShowcaseVideo.url}
-                    ariaLabel={`Play ${cName} ${activeShowcaseVideo.label} video`}
-                    onPlay={() =>
-                      openVideo(
-                        activeShowcaseVideo.url,
-                        `${cName} · ${activeShowcaseVideo.label}`,
-                      )
-                    }
-                  />
-                  <div className="text-[10px] font-mono font-bold uppercase tracking-wider opacity-65 truncate px-0.5">
-                    {activeShowcaseVideo.caption}
-                  </div>
                 </div>
               )}
 
@@ -1388,6 +1388,8 @@ export const SkillDetails = React.memo(
                     href={directionsUrl}
                     target="_blank"
                     rel="noopener noreferrer"
+                    title="Open in Google Maps"
+                    aria-label={`Open ${cName} in Google Maps`}
                     className={cn(
                       "min-h-[44px] px-2 sm:px-3 rounded-xl border flex items-center justify-center gap-1 sm:gap-1.5 text-[10.5px] sm:text-[11px] font-display font-black uppercase tracking-wide sm:tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
                       isDark
@@ -1400,7 +1402,7 @@ export const SkillDetails = React.memo(
                       strokeWidth={2.5}
                       className="shrink-0"
                     />
-                    <span>DIRECTIONS</span>
+                    <span>MAP</span>
                   </a>
                 )}
 
@@ -1410,6 +1412,7 @@ export const SkillDetails = React.memo(
                     target="_blank"
                     rel="noopener noreferrer"
                     title="Open curb-level 360° Street View"
+                    aria-label={`Open 360 degree Street View for ${cName}`}
                     className={cn(
                       "min-h-[44px] px-2 sm:px-3 rounded-xl border flex items-center justify-center gap-1 sm:gap-1.5 text-[10.5px] sm:text-[11px] font-display font-black uppercase tracking-wide sm:tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
                       isDark
@@ -1422,7 +1425,7 @@ export const SkillDetails = React.memo(
                       strokeWidth={2.5}
                       className="shrink-0"
                     />
-                    <span>STREET VIEW</span>
+                    <span>360°</span>
                   </a>
                 )}
               </div>
