@@ -22,7 +22,7 @@ import {
   ShoppingBag,
   Compass,
 } from "lucide-react";
-import { cn, trackEvent } from "../../lib/asr-utils";
+import { ACTIVE_SEASON_LABEL, cn, trackEvent } from "../../lib/asr-utils";
 import {
   getAdoptChallengeHref,
   getEligiblePromos,
@@ -845,26 +845,31 @@ export function InspectorSegmentedControl<T extends string>({
   ariaLabel,
   className,
   fullWidth = false,
+  equalWidth = true,
   roleVariant = "group",
   tone = "primary",
   size = "md",
+  highlightUnselected = false,
 }: {
   options: ReadonlyArray<SegmentedOption<T>>;
-  value: T;
+  value: T | "";
   onChange: (next: NoInfer<T>) => void;
   theme: "light" | "dark";
   ariaLabel: string;
   className?: string;
   fullWidth?: boolean;
+  equalWidth?: boolean;
   roleVariant?: "group" | "tablist";
   tone?: "primary" | "subtle";
   size?: "sm" | "md";
+  highlightUnselected?: boolean;
 }) {
   const isDark = theme === "dark";
   const isTablist = roleVariant === "tablist";
   const isSubtle = tone === "subtle";
   const isSmall = size === "sm";
   const btnRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const isUnselected = !options.some((opt) => opt.value === value);
 
   const handleKeyDown = (e: React.KeyboardEvent, idx: number) => {
     if (!isTablist || options.length < 2) return;
@@ -886,11 +891,19 @@ export function InspectorSegmentedControl<T extends string>({
       role={isTablist ? "tablist" : "group"}
       aria-label={ariaLabel}
       className={cn(
-        "items-center rounded-xl p-0.5 border",
-        fullWidth ? "flex w-full" : "inline-flex",
-        isDark
-          ? "bg-zinc-900 border-white/[0.08]"
-          : "bg-zinc-100 border-black/[0.08]",
+        "items-center rounded-xl p-0.5 border transition-colors",
+        fullWidth
+          ? "flex w-full"
+          : equalWidth
+            ? "inline-grid grid-flow-col auto-cols-fr"
+            : "inline-flex",
+        highlightUnselected && isUnselected
+          ? isDark
+            ? "bg-blue-500/10 border-blue-500/65 ring-1 ring-blue-500/35"
+            : "bg-blue-50/80 border-blue-500/65 ring-1 ring-blue-500/30"
+          : isDark
+            ? "bg-zinc-900 border-white/[0.08]"
+            : "bg-zinc-100 border-black/[0.08]",
         className,
       )}
     >
@@ -906,16 +919,22 @@ export function InspectorSegmentedControl<T extends string>({
             role={isTablist ? "tab" : undefined}
             aria-selected={isTablist ? isActive : undefined}
             aria-pressed={!isTablist ? isActive : undefined}
-            tabIndex={isTablist ? (isActive ? 0 : -1) : undefined}
+            tabIndex={
+              isTablist ? (isActive || (isUnselected && idx === 0) ? 0 : -1) : undefined
+            }
             aria-label={opt.ariaLabel}
             onClick={() => onChange(opt.value)}
             onKeyDown={(e) => handleKeyDown(e, idx)}
             className={cn(
               isSmall
-                ? "px-2 sm:px-2.5 min-h-[44px] sm:min-h-[30px] rounded-[9px]"
-                : "px-2 sm:px-3 min-h-[44px] sm:min-h-[36px] rounded-[10px]",
-              "text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-blue-500 truncate",
-              fullWidth && "flex-1 min-w-0 flex items-center justify-center",
+                ? "px-2 sm:px-2.5 h-[44px] sm:h-[30px] rounded-[9px]"
+                : "px-2 sm:px-3 h-[44px] sm:h-[36px] rounded-[10px]",
+              !fullWidth &&
+                (isSmall
+                  ? "min-w-[38px] sm:min-w-[32px]"
+                  : "min-w-[44px] sm:min-w-[36px]"),
+              "flex items-center justify-center text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-blue-500 truncate",
+              fullWidth && "flex-1 min-w-0",
               isActive
                 ? isSubtle
                   ? isDark
@@ -934,6 +953,149 @@ export function InspectorSegmentedControl<T extends string>({
         );
       })}
     </div>
+  );
+}
+
+export function SeasonSegmentedControl({
+  value,
+  onChange,
+  theme,
+  ariaLabel = "Season",
+  allTimeAriaLabel = "All-Time",
+  seasonLabel = ACTIVE_SEASON_LABEL,
+  seasonAriaLabel,
+  className,
+  size = "md",
+  tone = "primary",
+  fullWidth = false,
+}: {
+  value: "all-time" | "2026";
+  onChange: (next: "all-time" | "2026") => void;
+  theme: "light" | "dark";
+  ariaLabel?: string;
+  allTimeAriaLabel?: string;
+  seasonLabel?: string;
+  seasonAriaLabel?: string;
+  className?: string;
+  size?: "sm" | "md";
+  tone?: "primary" | "subtle";
+  fullWidth?: boolean;
+}) {
+  return (
+    <InspectorSegmentedControl<"all-time" | "2026">
+      ariaLabel={ariaLabel}
+      roleVariant="tablist"
+      equalWidth
+      fullWidth={fullWidth}
+      size={size}
+      tone={tone}
+      theme={theme}
+      value={value}
+      onChange={onChange}
+      className={cn(!fullWidth && "shrink-0", className)}
+      options={[
+        { value: "all-time", label: "ALL-TIME", ariaLabel: allTimeAriaLabel },
+        {
+          value: "2026",
+          label: seasonLabel,
+          ariaLabel: seasonAriaLabel || `${seasonLabel} season`,
+        },
+      ]}
+    />
+  );
+}
+
+type DivisionSegmentedControlProps =
+  | {
+      includeAll: true;
+      value: "ALL" | "M" | "F" | "";
+      onChange: (next: "ALL" | "M" | "F") => void;
+      theme: "light" | "dark";
+      ariaLabel?: string;
+      highlightUnselected?: boolean;
+      className?: string;
+      size?: "sm" | "md";
+      tone?: "primary" | "subtle";
+      maleCount?: number;
+      femaleCount?: number;
+    }
+  | {
+      includeAll?: false;
+      value: "M" | "F" | "";
+      onChange: (next: "M" | "F") => void;
+      theme: "light" | "dark";
+      ariaLabel?: string;
+      highlightUnselected?: boolean;
+      className?: string;
+      size?: "sm" | "md";
+      tone?: "primary" | "subtle";
+      maleCount?: number;
+      femaleCount?: number;
+    };
+
+export function DivisionSegmentedControl(props: DivisionSegmentedControlProps) {
+  const {
+    theme,
+    ariaLabel = "Division",
+    highlightUnselected = false,
+    className,
+    size = "md",
+    tone = "primary",
+    maleCount,
+    femaleCount,
+  } = props;
+
+  const maleLabel = typeof maleCount === "number" ? `M (${maleCount})` : "M";
+  const femaleLabel =
+    typeof femaleCount === "number" ? `F (${femaleCount})` : "F";
+  const maleAria =
+    typeof maleCount === "number"
+      ? `Men's division (${maleCount})`
+      : "Men's division";
+  const femaleAria =
+    typeof femaleCount === "number"
+      ? `Women's division (${femaleCount})`
+      : "Women's division";
+
+  if (props.includeAll === true) {
+    return (
+      <InspectorSegmentedControl<"ALL" | "M" | "F">
+        ariaLabel={ariaLabel}
+        roleVariant="tablist"
+        equalWidth
+        size={size}
+        tone={tone}
+        theme={theme}
+        value={props.value}
+        onChange={props.onChange}
+        highlightUnselected={highlightUnselected}
+        className={cn("shrink-0", className)}
+        options={[
+          { value: "ALL", label: "ALL", ariaLabel: "All divisions" },
+          { value: "M", label: maleLabel, ariaLabel: maleAria },
+          { value: "F", label: femaleLabel, ariaLabel: femaleAria },
+        ]}
+      />
+    );
+  }
+
+  return (
+    <InspectorSegmentedControl<"M" | "F">
+      ariaLabel={ariaLabel}
+      roleVariant="tablist"
+      equalWidth
+      size={size}
+      tone={tone}
+      theme={theme}
+      value={props.value}
+      onChange={props.onChange}
+      highlightUnselected={highlightUnselected}
+      className={cn("shrink-0", className)}
+      options={[
+        { value: "M", label: maleLabel, ariaLabel: maleAria },
+        { value: "F", label: femaleLabel, ariaLabel: femaleAria },
+      ]}
+    />
   );
 }
 

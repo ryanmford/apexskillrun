@@ -202,17 +202,17 @@ export const ASRWallOfFame = React.memo(
       scrollToTopSmooth(window, targetScrollY);
     }, []);
 
-    // Smooth-scroll when deep-linking directly to a #hof-* board
+    // Smooth-scroll when deep-linking directly to a #hof-* board (re-runs after stats / full-snapshot hydration)
     useEffect(() => {
       const rawHash = location.hash?.replace(/^#/, "") || "";
-      if (!rawHash.startsWith("hof-") || rawHash === "hof-top") return;
+      if (!rawHash.startsWith("hof-") || rawHash === "hof-top" || !stats) return;
 
       setActiveJumpId(rawHash);
       const raf = window.requestAnimationFrame(() => {
         scrollToSection(rawHash);
       });
       return () => window.cancelAnimationFrame(raf);
-    }, [location.hash, scrollToSection]);
+    }, [location.hash, stats, isFullSnapshot, scrollToSection]);
 
     if (!stats) {
       if (hasError || !isOnline || !isLoading) {

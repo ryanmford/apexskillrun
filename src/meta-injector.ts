@@ -331,7 +331,23 @@ export function isKnownAppRoute(urlPath: string): boolean {
     return KNOWN_SINGLE_SEGMENT_ROUTES.has(root) || KNOWN_ENTITY_ROUTES.has(root);
   }
   if (parts.length === 2) {
-    return KNOWN_ENTITY_ROUTES.has(root);
+    if (!KNOWN_ENTITY_ROUTES.has(root)) return false;
+    try {
+      const decodedSlug = decodeURIComponent(parts[1]).trim();
+      if (
+        !decodedSlug ||
+        decodedSlug === "." ||
+        decodedSlug === ".." ||
+        decodedSlug.includes("..") ||
+        decodedSlug.includes("/") ||
+        decodedSlug.includes("\\")
+      ) {
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
   }
   return false;
 }

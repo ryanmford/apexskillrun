@@ -12,6 +12,8 @@ export {
   CompactPromoFooter,
   SectionTitle,
   InspectorSegmentedControl,
+  SeasonSegmentedControl,
+  DivisionSegmentedControl,
   InspectorSpecGrid,
   InspectorSortMenu,
 } from "../common/ASRPrimitives";

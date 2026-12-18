@@ -3,7 +3,7 @@ import { useSearchParams, useLocation, useNavigate } from "react-router-dom";
 import { ASRDataTable, type ASRDataTableRef } from "../list/ASRDataTable";
 import { ErrorBoundary } from "../common/ErrorBoundary";
 import { ASRBottomSheet } from "../common/ASRBottomSheet";
-import { InspectorSegmentedControl } from "../common/ASRPrimitives";
+import { SeasonSegmentedControl } from "../common/ASRPrimitives";
 import { PlayerProfile, SkillData } from "../../types";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppNavigation, useSkillList, useURLState } from "../../hooks/useDerivedData";
@@ -1742,17 +1742,16 @@ export const MapSkillsView = React.memo(
           )}
 
           <div className="flex items-center gap-1.5 ml-auto shrink-0">
-            <InspectorSegmentedControl
-              ariaLabel="Challenge division"
+            <SeasonSegmentedControl
+              ariaLabel="Challenge season filter"
               theme={theme}
               tone="subtle"
               size="sm"
+              seasonLabel={activeSeasonLabel}
+              allTimeAriaLabel="All-Time challenges"
+              seasonAriaLabel={`${activeSeasonLabel} season challenges`}
               value={eventType === "2026" ? "2026" : "all-time"}
-              onChange={(d) => handleDivisionChange(d as "all-time" | "2026")}
-              options={[
-                { value: "all-time", label: "ALL-TIME" },
-                { value: "2026", label: activeSeasonLabel },
-              ]}
+              onChange={handleDivisionChange}
             />
 
             <button

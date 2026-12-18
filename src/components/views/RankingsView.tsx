@@ -1,10 +1,13 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useLocation } from "react-router-dom";
+import { Pin } from "lucide-react";
 import { AnimatedListView, type AnimatedListViewHandle } from "../common/AnimatedListView";
 import {
   CompactPromoFooter,
+  DivisionSegmentedControl,
   InspectorSegmentedControl,
   InspectorSortMenu,
+  SeasonSegmentedControl,
   type InspectorSortOption,
 } from "../common/ASRPrimitives";
 import { ASRWallOfFame } from "./ASRWallOfFame";
@@ -22,9 +25,11 @@ import {
   TEAM_QUALIFICATION_PLAYERS_REQUIRED,
   UNRANKED_DIVIDER_LABEL,
   UNRANKED_TEAM_DIVIDER_LABEL,
+  cn,
   getCombinedFlags,
   getSetterLevel,
   isQualifiedTeam,
+  matchesPlayerIdentity,
   normalizeForSearch,
   normalizeName,
   resolvePlayerCountries,
@@ -48,17 +53,6 @@ const MODE_OPTIONS = [
   { label: "SETTERS", value: "setters" },
   { label: "TEAMS", value: "teams" },
   { label: "HOF", value: "hof" },
-] as const;
-
-const buildDivisionOptions = (seasonLabel: string) =>
-  [
-    { label: "ALL-TIME", value: "all-time" },
-    { label: seasonLabel, value: "2026" },
-  ] as const;
-
-const GENDER_OPTIONS = [
-  { label: "MEN", value: "M" },
-  { label: "WOMEN", value: "F" },
 ] as const;
 
 const TEAM_TYPE_OPTIONS = [
@@ -327,15 +321,29 @@ export function sortTeamsWithQualificationGate(
 }
 
 export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) => {
+  const isDark = theme === "dark";
   const isLoading = useDataStore((s) => s.isLoading);
   const settersList = useDataStore((s) => s.settersList);
   const settersWithImpact = useDataStore((s) => s.settersWithImpact);
+  const teamList_gyms_AT = useDataStore((s) => s.teamList_gyms_AT);
+  const teamList_teams_AT = useDataStore((s) => s.teamList_teams_AT);
+  const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
+  const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
+  const playerList_M_2026 = useDataStore((s) => s.playerList_M_2026);
+  const playerList_F_2026 = useDataStore((s) => s.playerList_F_2026);
   const atMet = useDataStore((s) => s.atMet);
   const kpiStats = useDataStore((s) => s.kpiStats);
   const totalPlayersCount = Number(kpiStats?.players || kpiStats?.totalAthletes || 0);
+  const totalClubCount = useMemo(
+    () =>
+      (teamList_gyms_AT || []).filter((t) => !t.isDivider).length +
+      (teamList_teams_AT || []).filter((t) => !t.isDivider).length,
+    [teamList_gyms_AT, teamList_teams_AT],
+  );
 
   const gen = useAppStore((s) => s.gen);
   const setGen = useAppStore((s) => s.setGen);
+  const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
   const teamCategory = useAppStore((s) => s.teamCategory);
   const setTeamCategory = useAppStore((s) => s.setTeamCategory);
   const { navigateToEntity, prefetchEntity } = useAppNavigation();
@@ -346,10 +354,6 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
     searchParams,
     setSearchParams,
   } = useURLState();
-  const divisionOptions = useMemo(
-    () => buildDivisionOptions(activeSeasonLabel),
-    [activeSeasonLabel],
-  );
   const location = useLocation();
 
   useEffect(() => {
@@ -420,11 +424,10 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
         const assists = Math.round(Number(s.assists || 0));
         const impact = Math.round(Number(s.impact || 0));
         const certLvl = getSetterLevel(impact, sets);
-        const roleParts = [
-          certLvl ? `CERT L${certLvl}` : null,
-          leads > 0 ? `${leads} ${leads === 1 ? "LEAD" : "LEADS"}` : null,
-          assists > 0 ? `${assists} ${assists === 1 ? "ASSIST" : "ASSISTS"}` : null,
-        ].filter(Boolean);
+        const baseSetsLabel = `${sets} ${sets === 1 ? "SET" : "SETS"} (${leads}L · ${assists}A)`;
+        const subtitle = certLvl
+          ? `${baseSetsLabel} · CERT L${certLvl}`
+          : baseSetsLabel;
         const countryTerms = resolvePlayerCountries(athlete || s)
           .map((c) => `${c.key} ${c.name}`)
           .join(" ");
@@ -432,13 +435,15 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
         return {
           ...s,
           flag: getCombinedFlags(s, athlete) || "",
-          subtitle: roleParts.join(" · ") || `${sets} SETS`,
+          subtitle,
           searchKey: normalizeForSearch(
             `${s.searchKey || ""} ${s.name || ""} ${s.location || athlete?.location || ""} ${athlete?.countryName || ""} ${countryTerms}`,
           ),
         };
       });
   }, [settersList, settersWithImpact, atMet]);
+
+  const totalSetterCount = baseSettersPool.length;
 
   const filteredAndSortedPlayers = useMemo<PlayerProfile[]>(() => {
     if (playerSort === "rating" && playerSortDir === "desc") {
@@ -808,18 +813,105 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
     [contentMode, handlePlayerClick, handleSetterClick, handleTeamClick],
   );
 
+  const [highlightedKey, setHighlightedKey] = useState<string | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+  const pendingJumpKeyRef = useRef<string | null>(null);
+
+  const triggerPinnedFlash = useCallback((key: string) => {
+    setHighlightedKey(key);
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+    }
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedKey(null);
+      highlightTimerRef.current = null;
+    }, 2200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+    };
+  }, []);
+
+  const pinnedEntry = useMemo(() => {
+    if (!pinnedPlayerKey) return null;
+    const isSeason = eventType === "2026";
+    const listM = (isSeason ? playerList_M_2026 : playerList_M_AT) || [];
+    const listF = (isSeason ? playerList_F_2026 : playerList_F_AT) || [];
+
+    const matchInCurrent = filteredAndSortedPlayers.find(
+      (p) => p && !p.isDivider && matchesPlayerIdentity(p, pinnedPlayerKey),
+    );
+    if (matchInCurrent) {
+      return {
+        pKey: matchInCurrent.pKey || matchInCurrent.name,
+        name: matchInCurrent.name,
+        rank: matchInCurrent.currentRank ?? matchInCurrent.rank ?? "UR",
+        targetGen: uiGen,
+        inCurrentDiv: true,
+      };
+    }
+
+    const otherGen: "M" | "F" = uiGen === "M" ? "F" : "M";
+    const otherList = otherGen === "M" ? listM : listF;
+    const matchInOther = otherList.find(
+      (p) => p && !p.isDivider && matchesPlayerIdentity(p, pinnedPlayerKey),
+    );
+    if (matchInOther) {
+      return {
+        pKey: matchInOther.pKey || matchInOther.name,
+        name: matchInOther.name,
+        rank: matchInOther.currentRank ?? matchInOther.rank ?? "UR",
+        targetGen: otherGen,
+        inCurrentDiv: false,
+      };
+    }
+
+    return null;
+  }, [
+    pinnedPlayerKey,
+    eventType,
+    playerList_M_AT,
+    playerList_F_AT,
+    playerList_M_2026,
+    playerList_F_2026,
+    filteredAndSortedPlayers,
+    uiGen,
+  ]);
+
+  // Execute deferred pinned jump after division switch or search clear settles
+  useEffect(() => {
+    const targetKey = pendingJumpKeyRef.current;
+    if (!targetKey || contentMode !== "players") return;
+    const matched = listRef.current?.scrollToMatch(
+      (row) =>
+        !row.isDivider &&
+        matchesPlayerIdentity(row as PlayerProfile, targetKey),
+      "center",
+    );
+    if (matched) {
+      pendingJumpKeyRef.current = null;
+      triggerPinnedFlash(targetKey);
+    }
+  }, [filteredAndSortedPlayers, contentMode, uiGen, triggerPinnedFlash]);
+
   const searchPlaceholder =
     contentMode === "hof"
       ? undefined
       : contentMode === "players"
         ? totalPlayersCount > 0
-          ? `search ${totalPlayersCount.toLocaleString()} players, teams, cities...`
-          : "search players, teams, cities, etc..."
+          ? `search ${totalPlayersCount.toLocaleString()} players...`
+          : "search players..."
         : contentMode === "setters"
-          ? "search setters, cities, etc..."
-          : uiTeamType === "gyms"
-            ? "search gyms, cities, etc..."
-            : "search teams, cities, etc...";
+          ? totalSetterCount > 0
+            ? `search ${totalSetterCount.toLocaleString()} setters...`
+            : "search setters..."
+          : totalClubCount > 0
+            ? `search ${totalClubCount.toLocaleString()} gyms & teams...`
+            : "search gyms & teams...";
 
   const middleLabel =
     contentMode === "players"
@@ -830,56 +922,138 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
           ? "GYM"
           : "TEAM";
 
-  const searchSubtext =
-    contentMode === "players" && playerSort !== "rating" ? (
-      <div className="flex flex-wrap items-center justify-between gap-2 mt-1 mb-0.5 w-full">
-        <p className="text-[10px] sm:text-[11px] font-bold text-zinc-500/80 tracking-widest uppercase">
-          {`* SORTED BY ${PLAYER_SORT_OPTIONS.find((o) => o.value === playerSort)?.label} · 10+ CHALLENGES TO RANK`}
-        </p>
-      </div>
-    ) : contentMode === "setters" && setterSort !== "impact" ? (
-      <div className="flex flex-wrap items-center justify-between gap-2 mt-1 mb-0.5 w-full">
-        <p className="text-[10px] sm:text-[11px] font-bold text-zinc-500/80 tracking-widest uppercase">
-          {`* SORTED BY ${SETTER_SORT_OPTIONS.find((o) => o.value === setterSort)?.label} · CERTIFIED BY IMPACT & SETS`}
-        </p>
-      </div>
-    ) : contentMode === "teams" && teamSort !== "pts" ? (
-      <div className="flex flex-wrap items-center justify-between gap-2 mt-1 mb-0.5 w-full">
-        <p className="text-[10px] sm:text-[11px] font-bold text-zinc-500/80 tracking-widest uppercase">
-          {`* SORTED BY ${TEAM_SORT_OPTIONS.find((o) => o.value === teamSort)?.label} · ${TEAM_QUALIFICATION_PLAYERS_REQUIRED}+ PLAYERS TO RANK`}
-        </p>
-      </div>
-    ) : undefined;
+  const sortNoticeText =
+    contentMode === "players" && playerSort !== "rating"
+      ? `* SORTED BY ${PLAYER_SORT_OPTIONS.find((o) => o.value === playerSort)?.label} · 10+ CHALLENGES TO RANK`
+      : contentMode === "setters" && setterSort !== "impact"
+        ? `* SORTED BY ${SETTER_SORT_OPTIONS.find((o) => o.value === setterSort)?.label} · CERTIFIED BY IMPACT & SETS`
+        : contentMode === "teams" && teamSort !== "pts"
+          ? `* SORTED BY ${TEAM_SORT_OPTIONS.find((o) => o.value === teamSort)?.label} · ${TEAM_QUALIFICATION_PLAYERS_REQUIRED}+ PLAYERS TO RANK`
+          : null;
+
+  const renderSearchSubtext = useCallback(
+    ({
+      searchedData,
+      search,
+      clearSearch,
+    }: {
+      searchedData: RankingsRow[];
+      search: string;
+      clearSearch: () => void;
+    }) => {
+      const showPinnedBtn =
+        uiMode === "players" && Boolean(pinnedEntry && pinnedPlayerKey);
+      if (!sortNoticeText && !showPinnedBtn) return null;
+
+      const handleJumpToPinned = () => {
+        if (!pinnedEntry) return;
+        const targetKey = pinnedEntry.pKey;
+        if (!pinnedEntry.inCurrentDiv) {
+          pendingJumpKeyRef.current = targetKey;
+          if (search.trim()) clearSearch();
+          handleGenChange(pinnedEntry.targetGen);
+          return;
+        }
+        const inFiltered = searchedData.some(
+          (item) =>
+            !item.isDivider &&
+            matchesPlayerIdentity(item as PlayerProfile, targetKey),
+        );
+        if (!inFiltered && search.trim()) {
+          pendingJumpKeyRef.current = targetKey;
+          clearSearch();
+          return;
+        }
+        const scrolled = listRef.current?.scrollToMatch(
+          (row) =>
+            !row.isDivider &&
+            matchesPlayerIdentity(row as PlayerProfile, targetKey),
+          "center",
+        );
+        if (scrolled) {
+          triggerPinnedFlash(targetKey);
+        } else {
+          pendingJumpKeyRef.current = targetKey;
+        }
+      };
+
+      return (
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-2 mt-0.5 w-full",
+            sortNoticeText ? "justify-between" : "justify-end",
+          )}
+        >
+          {sortNoticeText && (
+            <p className="text-[10px] sm:text-[11px] font-bold text-zinc-500/80 tracking-widest uppercase">
+              {sortNoticeText}
+            </p>
+          )}
+          {showPinnedBtn && pinnedEntry && (
+            <button
+              type="button"
+              onClick={handleJumpToPinned}
+              className={cn(
+                "inline-flex items-center gap-1.5 px-2.5 min-h-[44px] sm:min-h-[32px] rounded-lg border text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ml-auto",
+                isDark
+                  ? "bg-blue-500/10 border-blue-500/25 text-blue-400 hover:bg-blue-500/20"
+                  : "bg-blue-50 border-blue-500/25 text-blue-700 hover:bg-blue-100/80",
+              )}
+            >
+              <Pin size={12} strokeWidth={2.5} className="fill-current shrink-0" />
+              <span className="truncate max-w-[180px]">
+                {pinnedEntry.name}
+                {pinnedEntry.rank && pinnedEntry.rank !== "UR"
+                  ? ` (#${pinnedEntry.rank})`
+                  : !pinnedEntry.inCurrentDiv
+                    ? ` (${pinnedEntry.targetGen === "F" ? "F" : "M"})`
+                    : ""}
+              </span>
+            </button>
+          )}
+        </div>
+      );
+    },
+    [
+      uiMode,
+      pinnedEntry,
+      pinnedPlayerKey,
+      sortNoticeText,
+      handleGenChange,
+      triggerPinnedFlash,
+      isDark,
+    ],
+  );
 
   const headerControls =
     uiMode === "players" ? (
-      <div className="flex items-center justify-between md:justify-end gap-2 w-full md:w-auto">
-        <InspectorSegmentedControl
-          options={divisionOptions}
+      <div className="flex items-center justify-between md:justify-end gap-1.5 w-full md:w-auto shrink-0">
+        <SeasonSegmentedControl
           value={eventType}
           onChange={setEventType}
           theme={theme}
-          ariaLabel="Leaderboard division"
-          size="sm"
+          seasonLabel={activeSeasonLabel}
+          ariaLabel="Season filter"
+          allTimeAriaLabel="All-Time rankings"
+          seasonAriaLabel={`${activeSeasonLabel} season rankings`}
         />
-        <InspectorSegmentedControl
-          options={GENDER_OPTIONS}
+        <DivisionSegmentedControl
           value={uiGen}
           onChange={handleGenChange}
           theme={theme}
-          ariaLabel="Player gender"
-          size="sm"
+          ariaLabel="Gender division"
         />
       </div>
     ) : uiMode === "teams" ? (
-      <div className="flex items-center justify-between md:justify-end gap-2 w-full md:w-auto">
-        <InspectorSegmentedControl
-          options={divisionOptions}
+      <div className="flex items-center justify-between md:justify-end gap-1.5 w-full md:w-auto shrink-0">
+        <SeasonSegmentedControl
           value={eventType}
           onChange={setEventType}
           theme={theme}
-          ariaLabel="Team division"
-          size="sm"
+          seasonLabel={activeSeasonLabel}
+          ariaLabel="Team season filter"
+          allTimeAriaLabel="All-Time team rankings"
+          seasonAriaLabel={`${activeSeasonLabel} season team rankings`}
         />
         <InspectorSegmentedControl
           options={TEAM_TYPE_OPTIONS}
@@ -887,7 +1061,7 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
           onChange={handleTeamTypeChange}
           theme={theme}
           ariaLabel="Teams or Gyms"
-          size="sm"
+          roleVariant="tablist"
         />
       </div>
     ) : undefined;
@@ -895,12 +1069,13 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
   return (
     <AnimatedListView<RankingsRow>
       listRef={listRef}
+      highlightItemKey={highlightedKey}
       title="RANKINGS"
       hideTitle={true}
       theme={theme}
       data={listData}
       searchPlaceholder={searchPlaceholder}
-      searchSubtext={searchSubtext}
+      searchSubtext={renderSearchSubtext}
       isLoading={isLoading}
       onItemClick={itemClick}
       middleLabel={middleLabel}

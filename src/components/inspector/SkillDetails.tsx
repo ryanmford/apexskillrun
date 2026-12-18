@@ -75,6 +75,8 @@ import {
   CompactKpiStrip,
   CompactPromoFooter,
   InspectorSegmentedControl,
+  SeasonSegmentedControl,
+  DivisionSegmentedControl,
   InspectorSpecGrid,
   InspectorSortMenu,
   SectionTitle,
@@ -1183,7 +1185,7 @@ export const SkillDetails = React.memo(
 
     const divisionExcludedMessage =
       contentMode === "2026" && !meta.is2026Skill
-        ? "This challenge is not included in the 2026 Season."
+        ? `This challenge is not included in the ${activeSeasonLabel} Season.`
         : null;
 
     const headerUtilityActions = (
@@ -1553,18 +1555,14 @@ export const SkillDetails = React.memo(
             ]}
           />
           {uiTab === "leaderboards" && (
-            <InspectorSegmentedControl
-              ariaLabel="Challenge division"
+            <SeasonSegmentedControl
+              ariaLabel="Challenge season"
               theme={theme}
               tone="subtle"
               size="sm"
-              className="shrink-0"
+              seasonLabel={activeSeasonLabel}
               value={uiMode}
               onChange={handleModeChange}
-              options={[
-                { value: "all-time", label: "ALL-TIME" },
-                { value: "2026", label: activeSeasonLabel },
-              ]}
             />
           )}
         </div>
@@ -1616,16 +1614,14 @@ export const SkillDetails = React.memo(
               )}
 
               <div className="flex items-center justify-between gap-2">
-                <InspectorSegmentedControl
+                <DivisionSegmentedControl
                   ariaLabel="Gender division"
                   theme={theme}
                   size="sm"
                   value={uiGender}
                   onChange={handleGenderChange}
-                  options={[
-                    { value: "M", label: `MEN (${sortedRecordsM.length})` },
-                    { value: "F", label: `WOMEN (${sortedRecordsF.length})` },
-                  ]}
+                  maleCount={sortedRecordsM.length}
+                  femaleCount={sortedRecordsF.length}
                 />
 
                 <InspectorSortMenu

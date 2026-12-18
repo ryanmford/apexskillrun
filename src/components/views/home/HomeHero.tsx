@@ -12,33 +12,20 @@ interface HeroVideoAsset {
 }
 
 const HERO_ASSET_REV = "?v=2";
+const RAW_HERO_BASE =
+  "https://raw.githubusercontent.com/ryanmford/apexskillrun/main/public";
 
 const ALL_HERO_VIDEOS: HeroVideoAsset[] = [
-  {
-    src: `/hero-clip-0060.mp4${HERO_ASSET_REV}`,
-    poster: `/posters/hero-clip-0060.webp${HERO_ASSET_REV}`,
-  },
-  {
-    src: `/hero-clip-2066.mp4${HERO_ASSET_REV}`,
-    poster: `/posters/hero-clip-2066.webp${HERO_ASSET_REV}`,
-  },
-  {
-    src: `/hero-clip-7801.mp4${HERO_ASSET_REV}`,
-    poster: `/posters/hero-clip-7801.webp${HERO_ASSET_REV}`,
-  },
-  {
-    src: `/jason-bergeron-UMC-1.mp4${HERO_ASSET_REV}`,
-    fallbackSrc:
-      "https://raw.githubusercontent.com/ryanmford/apexskillrun-old/main/public/jason-bergeron-UMC-1.mp4",
-    poster: `/posters/jason-bergeron-UMC-1.webp${HERO_ASSET_REV}`,
-  },
-  {
-    src: `/olof-wood-tac-stride-plyo-stick.mp4${HERO_ASSET_REV}`,
-    fallbackSrc:
-      "https://raw.githubusercontent.com/ryanmford/apexskillrun-old/main/public/olof-wood-tac-stride-plyo-stick.mp4",
-    poster: `/posters/olof-wood-tac-stride-plyo-stick.webp${HERO_ASSET_REV}`,
-  },
-];
+  "hero-clip-0060",
+  "hero-clip-2066",
+  "hero-clip-7801",
+  "jason-bergeron-UMC-1",
+  "olof-wood-tac-stride-plyo-stick",
+].map((slug) => ({
+  src: `/${slug}.mp4${HERO_ASSET_REV}`,
+  fallbackSrc: `${RAW_HERO_BASE}/${slug}.mp4`,
+  poster: `/posters/${slug}.webp${HERO_ASSET_REV}`,
+}));
 
 interface WorkingHeroEntry {
   index: number;

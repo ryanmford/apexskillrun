@@ -2,15 +2,13 @@ import React, { useContext, useState } from "react";
 import { cn, CONFIG, buildSisterAppUrl } from "../../lib/asr-utils";
 import { ThemeContext } from "../../theme-context";
 import { useDataStore } from "../../store/useDataStore";
-import { Link, RefreshCw, CheckCircle2, ArrowUpRight } from "lucide-react";
+import { Link2, ArrowUpRight } from "lucide-react";
 import { InstagramIcon, YoutubeIcon } from "./SocialIcons";
 import { ASRModalShell } from "./ASRModalShell";
 
 export const ASRFooter = React.memo(() => {
   const theme = useContext(ThemeContext) as "light" | "dark";
   const [activeModal, setActiveModal] = useState<"about" | "privacy" | "terms" | null>(null);
-  const lastUpdated = useDataStore((s) => s.lastUpdated);
-  const isLoading = useDataStore((s) => s.isLoading);
   const kpiStats = useDataStore((s) => s.kpiStats) as {
     countries?: number;
     challenges?: number;
@@ -111,7 +109,7 @@ export const ASRFooter = React.memo(() => {
               aria-label="Apex Skill Run Links"
               className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
-              <Link className="w-5 h-5" />
+              <Link2 className="w-5 h-5" strokeWidth={2} />
             </a>
           </div>
 
@@ -168,23 +166,9 @@ export const ASRFooter = React.memo(() => {
           </div>
         </div>
 
-        <div className="w-full max-w-7xl flex flex-col-reverse md:flex-row items-center justify-between pt-6 border-t border-current/10 text-[10px] font-bold uppercase tracking-widest opacity-50 gap-4">
+        <div className="w-full max-w-7xl flex items-center justify-center md:justify-between pt-6 border-t border-current/10 text-[10px] font-bold uppercase tracking-widest opacity-50 gap-4">
           <div className="flex items-center gap-2">
             <span>© {new Date().getFullYear()} APEX SKILL RUN</span>
-          </div>
-
-          <div className="flex items-center gap-2 font-mono">
-            {isLoading ? (
-              <span className="inline-flex items-center gap-1.5">
-                <RefreshCw className="w-3 h-3 animate-spin" />
-                Syncing Live Data
-              </span>
-            ) : lastUpdated ? (
-              <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="w-3 h-3" />
-                Updated {new Date(lastUpdated).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-              </span>
-            ) : null}
           </div>
         </div>
       </footer>

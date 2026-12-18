@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  ACTIVE_SEASON_LABEL,
   appendStoredUtms,
   cn,
   CONFIG,
@@ -30,15 +31,10 @@ import {
 } from "../../../lib/submission-utils";
 import type { PlayerProfile, SkillData } from "../../../types";
 import type { SlotUploadController } from "../../../lib/use-direct-video-upload";
-import { InspectorSegmentedControl } from "../ASRPrimitives";
+import { DivisionSegmentedControl } from "../ASRPrimitives";
 import { PersonAutocompleteInput } from "./PersonAutocompleteInput";
 import { VideoProofField } from "./VideoProofField";
 import type { PersonSuggestion, UploadCapabilities, VideoMetaDetected } from "./types";
-
-const DIVISION_SEGMENT_OPTIONS = [
-  { value: "M" as const, label: "MEN", ariaLabel: "Men's division" },
-  { value: "F" as const, label: "WOMEN", ariaLabel: "Women's division" },
-] as const;
 
 interface SubmitSendFormProps {
   honeypot: string;
@@ -281,9 +277,8 @@ export function SubmitSendForm({
 
     const seasonPrefix =
       projectedImpact.scope === "season"
-        ? `${projectedImpact.seasonLabel || "2026"} `
+        ? `${projectedImpact.seasonLabel || ACTIVE_SEASON_LABEL} `
         : "";
-
     let summaryText: string;
     if (projectedImpact.unlocksOfficialRank) {
       summaryText = `${seasonPrefix}UNLOCKS RANK ${QUALIFICATION_CHALLENGES_REQUIRED}/${QUALIFICATION_CHALLENGES_REQUIRED} · TOP-10 ${projectedImpact.nextRating.toFixed(2)}`;
@@ -296,7 +291,7 @@ export function SubmitSendForm({
     ) {
       summaryText = `${seasonPrefix}TOP-10 ${projectedImpact.nextRating.toFixed(2)} (+${projectedImpact.ratingDelta.toFixed(2)})`;
     } else if (projectedImpact.scope === "season") {
-      summaryText = `${projectedImpact.seasonLabel || "2026"} RENEWAL · +${projectedImpact.ptsGain.toFixed(2)} PTS`;
+      summaryText = `${projectedImpact.seasonLabel || ACTIVE_SEASON_LABEL} RENEWAL · +${projectedImpact.ptsGain.toFixed(2)} PTS`;
     } else if (projectedImpact.hasExactScorecard) {
       summaryText = `+${projectedImpact.ptsGain.toFixed(2)} PTS · TOP-10 ${projectedImpact.priorRating.toFixed(2)}`;
     } else {
@@ -915,23 +910,13 @@ export function SubmitSendForm({
             className="flex-1 min-w-0"
           />
 
-          <InspectorSegmentedControl<"M" | "F" | "">
-            options={DIVISION_SEGMENT_OPTIONS}
-            value={resolvedDiv}
-            onChange={(next) => {
-              if (next === "M" || next === "F") {
-                onDivisionChange(next);
-              }
-            }}
-            theme={isDark ? "dark" : "light"}
+          <DivisionSegmentedControl
             ariaLabel="Player division"
+            theme={isDark ? "dark" : "light"}
             tone="subtle"
-            className={cn(
-              "shrink-0",
-              !resolvedDiv &&
-                playerName.trim().length >= 2 &&
-                "ring-1 ring-blue-500/50",
-            )}
+            value={resolvedDiv}
+            onChange={onDivisionChange}
+            highlightUnselected={playerName.trim().length >= 2}
           />
         </div>
 

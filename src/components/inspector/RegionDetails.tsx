@@ -16,6 +16,8 @@ import {
   CompactKpiStrip,
   CompactPromoFooter,
   InspectorSegmentedControl,
+  SeasonSegmentedControl,
+  DivisionSegmentedControl,
   InspectorSortMenu,
   InspectorTabContainer,
   SectionTitle,
@@ -708,16 +710,13 @@ export const RegionDetails = React.memo(
           }
           extra={
             <div className="flex flex-col gap-3">
-              <InspectorSegmentedControl
-                ariaLabel="Regional division"
+              <SeasonSegmentedControl
+                ariaLabel="Regional season"
                 theme={theme}
                 fullWidth
+                seasonLabel={activeSeasonLabel}
                 value={uiMode}
                 onChange={handleModeChange}
-                options={[
-                  { value: "all-time", label: "ALL-TIME" },
-                  { value: "2026", label: activeSeasonLabel },
-                ]}
               />
 
               <CompactKpiStrip
@@ -775,17 +774,13 @@ export const RegionDetails = React.memo(
             <InspectorTabContainer tight>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 {hasBothGenders ? (
-                  <InspectorSegmentedControl
+                  <DivisionSegmentedControl
+                    includeAll
                     ariaLabel="Filter regional players by division"
                     theme={theme}
                     size="sm"
                     value={playerDiv}
                     onChange={handleDivChange}
-                    options={[
-                      { value: "ALL", label: "ALL" },
-                      { value: "M", label: "MEN" },
-                      { value: "F", label: "WOMEN" },
-                    ]}
                   />
                 ) : (
                   <SectionTitle noPadding>PLAYERS</SectionTitle>

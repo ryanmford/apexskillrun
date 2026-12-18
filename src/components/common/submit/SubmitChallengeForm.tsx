@@ -21,7 +21,7 @@ import {
   type VideoProofValidationResult,
 } from "../../../lib/submission-utils";
 import type { SlotUploadController } from "../../../lib/use-direct-video-upload";
-import { InspectorSegmentedControl } from "../ASRPrimitives";
+import { DivisionSegmentedControl } from "../ASRPrimitives";
 import { PersonAutocompleteInput } from "./PersonAutocompleteInput";
 import { SpotPinPicker } from "./SpotPinPicker";
 import { VideoProofField } from "./VideoProofField";
@@ -35,11 +35,6 @@ import {
   type UploadCapabilities,
   type VideoMetaDetected,
 } from "./types";
-
-const DIVISION_SEGMENT_OPTIONS = [
-  { value: "M" as const, label: "MEN", ariaLabel: "Men's division" },
-  { value: "F" as const, label: "WOMEN", ariaLabel: "Women's division" },
-] as const;
 
 interface SubmitChallengeFormProps {
   honeypot: string;
@@ -412,22 +407,16 @@ export function SubmitChallengeForm({
               className="flex-1 min-w-0"
             />
 
-            <InspectorSegmentedControl<"M" | "F" | "">
-              options={DIVISION_SEGMENT_OPTIONS}
+            <DivisionSegmentedControl
+              ariaLabel="1st send division"
+              theme={isDark ? "dark" : "light"}
+              tone="subtle"
               value={firstSenderDivision}
               onChange={(next) => {
-                if (next === "M" || next === "F") {
-                  onFirstSenderDivisionChange(next);
-                  onStepHintChange(null);
-                }
+                onFirstSenderDivisionChange(next);
+                onStepHintChange(null);
               }}
-              theme={isDark ? "dark" : "light"}
-              ariaLabel="1st send division"
-              tone="subtle"
-              className={cn(
-                "shrink-0",
-                !firstSenderDivision && "ring-1 ring-blue-500/50",
-              )}
+              highlightUnselected
             />
           </div>
         </div>

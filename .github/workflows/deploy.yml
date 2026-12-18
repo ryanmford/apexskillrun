@@ -36,10 +36,15 @@ jobs:
         run: |
           for file in hero-clip-0060.mp4 hero-clip-2066.mp4 hero-clip-7801.mp4 jason-bergeron-UMC-1.mp4 olof-wood-tac-stride-plyo-stick.mp4; do
             if [ ! -s "public/$file" ]; then
-              echo "Warning: local hero clip public/$file is missing or empty; poster/remote fallback will be used"
+              echo "Hydrating missing hero video: public/$file"
+              curl -fsSL --retry 3 --retry-delay 2 "https://raw.githubusercontent.com/ryanmford/apexskillrun/main/public/$file" -o "public/$file" || {
+                rm -f "public/$file"
+                echo "::warning::Failed to hydrate public/$file; continuing with poster fallback"
+              }
             fi
           done
       - name: Restore Mapbox OG backdrop cache
+        continue-on-error: true
         uses: actions/cache/restore@v5
         with:
           path: .cache/og-backdrops
@@ -47,6 +52,7 @@ jobs:
           restore-keys: |
             asr-og-backdrops-
       - name: Restore Twemoji OG flag cache
+        continue-on-error: true
         uses: actions/cache/restore@v5
         with:
           path: .cache/og-flags
@@ -54,6 +60,7 @@ jobs:
           restore-keys: |
             asr-og-flags-
       - name: Restore rendered OG card cache
+        continue-on-error: true
         uses: actions/cache/restore@v5
         with:
           path: .cache/og-cards
@@ -61,6 +68,7 @@ jobs:
           restore-keys: |
             asr-og-cards-
       - name: Restore last healthy snapshot baseline
+        continue-on-error: true
         uses: actions/cache/restore@v5
         with:
           path: .cache/last-healthy-snapshot.json
@@ -80,24 +88,28 @@ jobs:
           MAPBOX_OG_STYLE: ${{ secrets.MAPBOX_OG_STYLE }}
       - name: Save Mapbox OG backdrop cache (only when updated)
         if: hashFiles('.cache/og-backdrops.dirty') != ''
+        continue-on-error: true
         uses: actions/cache/save@v5
         with:
           path: .cache/og-backdrops
           key: asr-og-backdrops-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Save Twemoji OG flag cache (only when updated)
         if: hashFiles('.cache/og-flags.dirty') != ''
+        continue-on-error: true
         uses: actions/cache/save@v5
         with:
           path: .cache/og-flags
           key: asr-og-flags-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Save rendered OG card cache (only when updated)
         if: hashFiles('.cache/og-cards.dirty') != ''
+        continue-on-error: true
         uses: actions/cache/save@v5
         with:
           path: .cache/og-cards
           key: asr-og-cards-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Save last healthy snapshot baseline (only when updated)
         if: hashFiles('.cache/healthy-snapshot.dirty') != ''
+        continue-on-error: true
         uses: actions/cache/save@v5
         with:
           path: .cache/last-healthy-snapshot.json

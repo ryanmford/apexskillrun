@@ -59,6 +59,7 @@ import {
   CompactKpiStrip,
   CompactPromoFooter,
   InspectorSegmentedControl,
+  SeasonSegmentedControl,
   InspectorSpecGrid,
   InspectorSortMenu,
   SectionTitle,
@@ -1020,18 +1021,14 @@ export const PlayerDetails = React.memo(
                 options={tabOptions}
               />
               {uiTab === "sends" && (
-                <InspectorSegmentedControl
-                  ariaLabel="Player division"
+                <SeasonSegmentedControl
+                  ariaLabel="Player season"
                   theme={theme}
                   tone="subtle"
                   size="sm"
-                  className="shrink-0"
+                  seasonLabel={activeSeasonLabel}
                   value={uiMode}
                   onChange={handleModeChange}
-                  options={[
-                    { value: "all-time", label: "ALL-TIME" },
-                    { value: "2026", label: activeSeasonLabel },
-                  ]}
                 />
               )}
             </div>

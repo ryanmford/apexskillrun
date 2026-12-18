@@ -22,6 +22,7 @@ import {
   CompactKpiStrip,
   CompactPromoFooter,
   InspectorSegmentedControl,
+  SeasonSegmentedControl,
   InspectorSpecGrid,
   InspectorSortMenu,
   InspectorTabContainer,
@@ -157,19 +158,38 @@ export const TeamDetails = React.memo(
       }
     }, [isWaitingHydration, setters.length, uiTab, contentTab]);
 
-    // Canonical ranks computed on default descending metric before applying user sort/direction
-    const sortedPlayerTuples = useMemo(() => {
+    // Canonical ranks & Top-5 Active Squad scoring cutoff computed on default descending points before applying user sort/direction
+    const sortedPlayerRows = useMemo(() => {
+      const byPoints = [...players].sort(
+        (a, b) =>
+          Number(b.contribution || 0) - Number(a.contribution || 0) ||
+          Number(b.rating || 0) - Number(a.rating || 0) ||
+          Number(b.sends || 0) - Number(a.sends || 0) ||
+          String(a.name || "").localeCompare(String(b.name || "")),
+      );
       const canonicalRanks = new Map<string, number>();
       let cRank = 1;
-      players.forEach((p, i) => {
+      byPoints.forEach((p, i) => {
         const val = Math.round((p.contribution || 0) * 100);
         const prevVal =
-          i > 0 ? Math.round((players[i - 1].contribution || 0) * 100) : val;
+          i > 0 ? Math.round((byPoints[i - 1].contribution || 0) * 100) : val;
         if (i > 0 && val !== prevVal) cRank = i + 1;
         canonicalRanks.set(p.pKey || normalizeName(p.name), cRank);
       });
 
-      const list = [...players];
+      const hasOverflowSquad = byPoints.length > TEAM_SQUAD_SCORING_LIMIT;
+      const topSquadSlice = hasOverflowSquad
+        ? byPoints.slice(0, TEAM_SQUAD_SCORING_LIMIT)
+        : [];
+      const topSquadKeys = new Set(
+        topSquadSlice.map((p) => p.pKey || normalizeName(p.name)),
+      );
+      const topSquadPts = topSquadSlice.reduce(
+        (sum, p) => sum + Number(p.contribution || 0),
+        0,
+      );
+
+      const list = [...byPoints];
       list.sort((a, b) => {
         const getVal = (p: (typeof players)[number]) =>
           playerSort === "sends"
@@ -179,10 +199,13 @@ export const TeamDetails = React.memo(
               : Number(p.contribution || 0);
         const diff = getVal(a) - getVal(b);
         if (Math.abs(diff) > 1e-6) return sortDir === "desc" ? -diff : diff;
+        const ptsDiff =
+          Number(b.contribution || 0) - Number(a.contribution || 0);
+        if (Math.abs(ptsDiff) > 1e-6) return ptsDiff;
         return String(a.name || "").localeCompare(String(b.name || ""));
       });
 
-      return list.map((p) => {
+      const rows: Array<Record<string, unknown>> = list.map((p) => {
         const key = p.pKey || normalizeName(p.name);
         const metricVal =
           playerSort === "sends"
@@ -190,13 +213,38 @@ export const TeamDetails = React.memo(
             : playerSort === "rating"
               ? Number(p.rating || 0)
               : Number(p.contribution || 0);
-        return [key, metricVal, undefined, canonicalRanks.get(key) || 1] as [
-          string,
-          number,
-          undefined,
-          number,
-        ];
+        const inTopSquad = hasOverflowSquad && topSquadKeys.has(key);
+        return {
+          pKey: key,
+          name: p.name,
+          rank: canonicalRanks.get(key) || 1,
+          value: metricVal,
+          accentRail: inTopSquad,
+          accentRailTitle: inTopSquad
+            ? `Counts toward Top ${TEAM_SQUAD_SCORING_LIMIT} squad points`
+            : undefined,
+          mutePrimaryStat: hasOverflowSquad && !inTopSquad,
+        };
       });
+
+      if (
+        hasOverflowSquad &&
+        playerSort === "points" &&
+        sortDir === "desc" &&
+        rows.length > TEAM_SQUAD_SCORING_LIMIT
+      ) {
+        const remainingCount = list.length - TEAM_SQUAD_SCORING_LIMIT;
+        rows.splice(TEAM_SQUAD_SCORING_LIMIT, 0, {
+          id: "top-5-squad-divider",
+          isDivider: true,
+          label: `TOP ${TEAM_SQUAD_SCORING_LIMIT} SQUAD`,
+          dividerValue: `${topSquadPts.toFixed(2)} PTS`,
+          dividerMeta: `${remainingCount} MORE`,
+          dividerAriaLabel: `Top ${TEAM_SQUAD_SCORING_LIMIT} squad cutoff: ${topSquadPts.toFixed(2)} points, ${remainingCount} more on roster`,
+        });
+      }
+
+      return rows;
     }, [players, playerSort, sortDir]);
 
     const sortedSetterTuples = useMemo(() => {
@@ -303,14 +351,15 @@ export const TeamDetails = React.memo(
         <ProfileHeader
           theme={theme}
           avatar={<FallbackAvatar name={entityName} sizeCls="text-xl" />}
-          title={
-            <span className="flex items-center gap-2">
-              <span className="shrink-0 leading-none">
-                {getCombinedFlags(tMeta || team) || "🏳️"}
+          title={(() => {
+            const flags = getCombinedFlags(tMeta || team);
+            return (
+              <span className="flex items-center gap-2">
+                {flags && <span className="shrink-0 leading-none">{flags}</span>}
+                <span className="truncate">{entityName}</span>
               </span>
-              <span className="truncate">{entityName}</span>
-            </span>
-          }
+            );
+          })()}
           subtitle={
             <div className="flex items-center gap-1.5 opacity-60 font-black text-[11px] uppercase tracking-widest mt-0.5 w-full min-w-0">
               <Globe size={12} className="shrink-0" />
@@ -386,17 +435,14 @@ export const TeamDetails = React.memo(
           {contentTab === "players" && (
             <InspectorTabContainer tight>
               <div className="flex items-center justify-between gap-2">
-                <InspectorSegmentedControl
-                  ariaLabel="Division"
+                <SeasonSegmentedControl
+                  ariaLabel="Season"
                   theme={theme}
                   tone="subtle"
                   size="sm"
+                  seasonLabel={activeSeasonLabel}
                   value={uiMode}
                   onChange={handleModeChange}
-                  options={[
-                    { value: "all-time", label: "ALL-TIME" },
-                    { value: "2026", label: activeSeasonLabel },
-                  ]}
                 />
                 <InspectorSortMenu
                   theme={theme}
@@ -430,9 +476,9 @@ export const TeamDetails = React.memo(
 
               {isWaitingHydration ? (
                 <ListSkeleton count={4} />
-              ) : sortedPlayerTuples.length > 0 ? (
+              ) : sortedPlayerRows.length > 0 ? (
                 <ASRRankList
-                  athletes={sortedPlayerTuples}
+                  athletes={sortedPlayerRows}
                   valueLabel={
                     playerSort === "sends"
                       ? "SENDS"

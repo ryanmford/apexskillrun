@@ -40,7 +40,13 @@ interface AnimatedListViewProps<T extends ListItemBase> {
   theme: "light" | "dark";
   data: T[];
   searchPlaceholder?: string;
-  searchSubtext?: React.ReactNode;
+  searchSubtext?:
+    | React.ReactNode
+    | ((props: {
+        searchedData: T[];
+        search: string;
+        clearSearch: () => void;
+      }) => React.ReactNode);
   headerControls?: React.ReactNode;
   topControls?: React.ReactNode;
   footer?: React.ReactNode;
@@ -158,7 +164,17 @@ function AnimatedListViewInner<T extends ListItemBase>({
               )}
             </div>
           )}
-          {searchSubtext && <div>{searchSubtext}</div>}
+          {(() => {
+            const resolvedSubtext =
+              typeof searchSubtext === "function"
+                ? searchSubtext({
+                    searchedData,
+                    search,
+                    clearSearch: () => setSearch(""),
+                  })
+                : searchSubtext;
+            return resolvedSubtext ? <div>{resolvedSubtext}</div> : null;
+          })()}
           {searchPlaceholder && (
             <ASRSearchInput
               value={search}

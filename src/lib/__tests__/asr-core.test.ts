@@ -697,25 +697,24 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
       path.join(repoRoot, "src", "components", "views", "home", "HomeHero.tsx"),
       "utf-8",
     );
+    expect(heroSource).not.toContain("apexskillrun-old");
+    expect(heroSource).toContain(
+      "https://raw.githubusercontent.com/ryanmford/apexskillrun/main/public",
+    );
+    expect(heroSource).toContain("/${slug}.mp4");
+    expect(heroSource).toContain("/posters/${slug}.webp");
+
     for (const base of [
+      "hero-clip-0060",
+      "hero-clip-2066",
+      "hero-clip-7801",
       "jason-bergeron-UMC-1",
       "olof-wood-tac-stride-plyo-stick",
     ]) {
       expect(
         fs.existsSync(path.join(repoRoot, "public", "posters", `${base}.webp`)),
       ).toBe(true);
-      expect(heroSource).toContain(`/${base}.mp4`);
-      expect(heroSource).toContain(
-        `https://raw.githubusercontent.com/ryanmford/apexskillrun-old/main/public/${base}.mp4`,
-      );
-    }
-
-    for (const base of ["hero-clip-0060", "hero-clip-2066", "hero-clip-7801"]) {
-      expect(
-        fs.existsSync(path.join(repoRoot, "public", "posters", `${base}.webp`)),
-      ).toBe(true);
-      expect(heroSource).toContain(`/${base}.mp4`);
-      expect(heroSource).toContain(`/posters/${base}.webp`);
+      expect(heroSource).toContain(`"${base}"`);
     }
 
     for (const iconFile of [

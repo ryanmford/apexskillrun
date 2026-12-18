@@ -39,6 +39,7 @@ import { resolveStatDefinition } from "../../lib/stat-definitions";
 import { ModalStoryActionContext } from "../common/ASRBaseModal";
 import {
   InspectorSegmentedControl,
+  SeasonSegmentedControl,
   StatHintPopout,
   isInsideStatPopout,
   shouldFlipPopoutUpward,
@@ -635,21 +636,19 @@ export const ASRCompareDrawer = React.memo(
               Head-to-Head
             </span>
             {onDivisionChange && (
-              <InspectorSegmentedControl
-                ariaLabel="Compare division"
+              <SeasonSegmentedControl
+                ariaLabel="Compare season"
                 theme={theme}
                 tone="subtle"
                 size="sm"
-                className="shrink-0 ml-1"
+                className="ml-1"
+                seasonLabel={
+                  dataContext.activeSeasonYear
+                    ? String(dataContext.activeSeasonYear)
+                    : undefined
+                }
                 value={division}
-                onChange={(v) => onDivisionChange(v as "all-time" | "2026")}
-                options={[
-                  { value: "all-time", label: "ALL-TIME" },
-                  {
-                    value: "2026",
-                    label: String(dataContext.activeSeasonYear || 2026),
-                  },
-                ]}
+                onChange={onDivisionChange}
               />
             )}
           </div>
