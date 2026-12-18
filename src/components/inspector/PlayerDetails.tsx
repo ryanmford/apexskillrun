@@ -20,6 +20,7 @@ import {
 import { InstagramIcon } from "../common/SocialIcons";
 import {
   ACTIVE_SEASON_YEAR,
+  RATING_SCORECARD_SLOTS,
   cn,
   CONFIG,
   buildApwEntityPath,
@@ -38,6 +39,11 @@ import {
   fixCountryEntity,
   scrollToTopSmooth,
 } from "../../lib/asr-utils";
+import {
+  comparePlayerSendsByLevelDesc,
+  computeTop10ScorecardSummary,
+  resolveRunScorecardKey,
+} from "../../lib/asr-client-stats";
 import {
   computeTierBreakdownFromScores,
   shareOrDownloadPlayerStoryCard,
@@ -431,12 +437,16 @@ export const PlayerDetails = React.memo(
           }
           return bPts - aPts;
         }
+        if (sortCategory === "points" && sortDirection === "desc") {
+          return comparePlayerSendsByLevelDesc(a, b);
+        }
         const primary = aPts - bPts;
         if (primary !== 0)
           return sortDirection === "desc" ? -primary : primary;
         if (aHasDate && !bHasDate) return -1;
         if (!aHasDate && bHasDate) return 1;
-        return bDate - aDate;
+        if (bDate !== aDate) return bDate - aDate;
+        return resolveRunScorecardKey(a).localeCompare(resolveRunScorecardKey(b));
       });
       return sorted;
     }, [rankListRuns, matchesLocationFilter, sortCategory, sortDirection]);
@@ -585,6 +595,76 @@ export const PlayerDetails = React.memo(
     const hasActiveLocationFilter = Boolean(
       locationFilter.country || locationFilter.city,
     );
+
+    const top10Summary = useMemo(
+      () =>
+        computeTop10ScorecardSummary(
+          rankListRuns as ReadonlyArray<Record<string, unknown>>,
+        ),
+      [rankListRuns],
+    );
+
+    const displayRankListRuns = useMemo(() => {
+      if (!top10Summary.hasCutoff || sortedRankListRuns.length === 0) {
+        return sortedRankListRuns;
+      }
+
+      const annotated = sortedRankListRuns.map((item) => {
+        const rec = item as Record<string, unknown>;
+        const key = resolveRunScorecardKey(rec);
+        const isInTop10 = Boolean(key && top10Summary.top10Keys.has(key));
+        return {
+          ...rec,
+          accentRail: isInTop10,
+          accentRailTitle: isInTop10
+            ? "Counts toward Top-10 Rating"
+            : undefined,
+          mutePrimaryStat: !isInTop10,
+        };
+      });
+
+      const isDefaultLevelDesc =
+        sortCategory === "points" &&
+        sortDirection === "desc" &&
+        !hasActiveLocationFilter;
+
+      if (
+        isDefaultLevelDesc &&
+        annotated.length > RATING_SCORECARD_SLOTS &&
+        annotated
+          .slice(0, RATING_SCORECARD_SLOTS)
+          .every((r) => Boolean(r.accentRail))
+      ) {
+        const avgStr = top10Summary.top10Average.toFixed(2);
+        const hasRange =
+          top10Summary.ceilingLvl !== null && top10Summary.floorLvl !== null;
+        const rangeMeta = hasRange
+          ? `${top10Summary.ceilingLvl} CEILING · ${top10Summary.floorLvl} FLOOR`
+          : undefined;
+        return [
+          ...annotated.slice(0, RATING_SCORECARD_SLOTS),
+          {
+            id: "top-10-rating-cutoff",
+            isDivider: true,
+            label: "TOP 10 AVG",
+            dividerValue: avgStr,
+            dividerMeta: rangeMeta,
+            dividerAriaLabel: hasRange
+              ? `Top 10 Average ${avgStr}, ${top10Summary.ceilingLvl} ceiling, ${top10Summary.floorLvl} floor`
+              : `Top 10 Average ${avgStr}`,
+          },
+          ...annotated.slice(RATING_SCORECARD_SLOTS),
+        ];
+      }
+
+      return annotated;
+    }, [
+      top10Summary,
+      sortedRankListRuns,
+      sortCategory,
+      sortDirection,
+      hasActiveLocationFilter,
+    ]);
 
     const apwUrl = pSlug
       ? buildSisterAppUrl(CONFIG.LINKS.APW, {
@@ -1098,7 +1178,7 @@ export const PlayerDetails = React.memo(
 
                     {sortedRankListRuns.length > 0 ? (
                       <ASRRankList
-                        athletes={sortedRankListRuns}
+                        athletes={displayRankListRuns}
                         valueLabel="LVL"
                         onEntityClick={onEntityClick}
                         dataContext={dataContext}

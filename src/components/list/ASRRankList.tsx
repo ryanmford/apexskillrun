@@ -55,6 +55,13 @@ interface RankListRowObject extends Record<string, unknown> {
   sendCount?: number;
   isUnclaimed?: boolean;
   isInterim?: boolean;
+  isDivider?: boolean;
+  dividerValue?: string;
+  dividerMeta?: string;
+  dividerAriaLabel?: string;
+  accentRail?: boolean;
+  accentRailTitle?: string;
+  mutePrimaryStat?: boolean;
   shouldFade?: boolean;
   skillMeta?: RankListSkillRef;
   rawSkill?: RankListSkillRef;
@@ -137,7 +144,7 @@ export const ASRRankList = ({
         const pKey = String(item[0] ?? "");
         const sk = cMet[pKey.toUpperCase()] as RankListSkillRef | undefined;
         if (sk?.demoVideo || sk?.videoUrl) return true;
-      } else if (item) {
+      } else if (item && !item.isDivider) {
         const pKey = String(item.pKey || item.label || item.id || "");
         const sk =
           (cMet[pKey.toUpperCase()] as RankListSkillRef | undefined) ||
@@ -313,6 +320,79 @@ export const ASRRankList = ({
             const item = rawItem as RankListItem;
             const isArray = Array.isArray(item);
             const obj: RankListRowObject = isArray ? {} : item;
+
+            if (!isArray && obj.isDivider) {
+              return (
+                <div
+                  key={`divider-${obj.id || i}`}
+                  data-index={i}
+                  role="separator"
+                  aria-label={String(
+                    obj.dividerAriaLabel || obj.label || "Section divider",
+                  )}
+                  className={cn(
+                    "flex items-center gap-3 px-4 py-2 select-none",
+                    isDark ? "bg-white/[0.02]" : "bg-black/[0.02]",
+                  )}
+                >
+                  <div
+                    className={cn(
+                      "h-[1px] flex-1 min-w-[16px]",
+                      isDark ? "bg-blue-500/25" : "bg-blue-600/20",
+                    )}
+                  />
+                  <div className="flex flex-col sm:flex-row items-center justify-center gap-y-0.5 sm:gap-x-2 text-[10px] font-mono font-black uppercase tracking-[0.13em] text-center">
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                      <span
+                        className={cn(
+                          isDark ? "text-blue-400/90" : "text-blue-700/90",
+                        )}
+                      >
+                        {String(obj.label || "")}
+                      </span>
+                      {obj.dividerValue && (
+                        <span
+                          className={cn(
+                            "tabular-nums",
+                            isDark ? "text-zinc-100" : "text-zinc-900",
+                          )}
+                        >
+                          {String(obj.dividerValue)}
+                        </span>
+                      )}
+                    </span>
+                    {obj.dividerMeta && (
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            "hidden sm:inline",
+                            isDark ? "text-zinc-600" : "text-zinc-400",
+                          )}
+                        >
+                          ·
+                        </span>
+                        <span
+                          className={cn(
+                            "tabular-nums whitespace-nowrap",
+                            isDark ? "text-zinc-400" : "text-zinc-500",
+                          )}
+                        >
+                          {String(obj.dividerMeta)}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  <div
+                    className={cn(
+                      "h-[1px] flex-1 min-w-[16px]",
+                      isDark ? "bg-blue-500/25" : "bg-blue-600/20",
+                    )}
+                  />
+                </div>
+              );
+            }
+
             const pKey = isArray
               ? String(item[0] ?? "")
               : String(obj.pKey || obj.label || obj.id || "");
@@ -443,6 +523,9 @@ export const ASRRankList = ({
                   badgeContent={repeatBadge}
                   isUnclaimed={isUnclaimedItem || Boolean(obj.isInterim)}
                   shouldFade={isUnclaimedItem || Boolean(obj.shouldFade)}
+                  accentRail={!isArray && Boolean(obj.accentRail)}
+                  accentRailTitle={!isArray ? obj.accentRailTitle : undefined}
+                  mutePrimaryStat={!isArray && Boolean(obj.mutePrimaryStat)}
                   subtitle={
                     isUnclaimedItem ? (
                       "--"

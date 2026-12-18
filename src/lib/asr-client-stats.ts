@@ -519,3 +519,116 @@ export function computeProjectedSendImpact(params: {
     top10FloorBefore,
   };
 }
+
+export interface Top10ScorecardSummary {
+  hasCutoff: boolean;
+  top10Keys: Set<string>;
+  top10Average: number;
+  ceilingLvl: number | null;
+  floorLvl: number | null;
+  ratedCount: number;
+}
+
+export function resolveRunScorecardKey(item: Record<string, unknown>): string {
+  return String(item?.pKey || item?.label || item?.challenge || item?.name || "")
+    .trim()
+    .toUpperCase();
+}
+
+/**
+ * Deterministic comparator matching PlayerDetails default `LEVEL ↓` ordering:
+ * higher Challenge LVL first, then dated before undated, then newer date first,
+ * then canonical challenge key ascending so ties at slot #10 never split inconsistently.
+ */
+export function comparePlayerSendsByLevelDesc(
+  a: Record<string, unknown>,
+  b: Record<string, unknown>,
+): number {
+  const aPts = Number(a?.pts ?? a?.skillPoints ?? a?.points ?? 0);
+  const bPts = Number(b?.pts ?? b?.skillPoints ?? b?.points ?? 0);
+  if (bPts !== aPts) return bPts - aPts;
+
+  const aParsed = a?.date ? parseCalendarDate(String(a.date))?.getTime() : undefined;
+  const bParsed = b?.date ? parseCalendarDate(String(b.date))?.getTime() : undefined;
+  const aHasDate = typeof aParsed === "number" && !Number.isNaN(aParsed) && aParsed > 0;
+  const bHasDate = typeof bParsed === "number" && !Number.isNaN(bParsed) && bParsed > 0;
+
+  if (aHasDate && !bHasDate) return -1;
+  if (!aHasDate && bHasDate) return 1;
+  if (aHasDate && bHasDate && bParsed !== aParsed) {
+    return bParsed - aParsed;
+  }
+  return resolveRunScorecardKey(a).localeCompare(resolveRunScorecardKey(b));
+}
+
+/**
+ * Computes which unique rated Challenges (`LVL > 0`) form a player's Top-10 Rating
+ * scorecard for a division (`ALL-TIME` or active season), independent of view sort
+ * or location filters. `hasCutoff` activates only when the player has a full 10-slot
+ * rated scorecard AND additional sends sitting outside the Top 10.
+ */
+export function computeTop10ScorecardSummary(
+  runs: ReadonlyArray<Record<string, unknown>>,
+): Top10ScorecardSummary {
+  if (!Array.isArray(runs) || runs.length === 0) {
+    return {
+      hasCutoff: false,
+      top10Keys: new Set<string>(),
+      top10Average: 0,
+      ceilingLvl: null,
+      floorLvl: null,
+      ratedCount: 0,
+    };
+  }
+
+  const ordered = [...runs].sort(comparePlayerSendsByLevelDesc);
+  const seenKeys = new Set<string>();
+  const uniqueRuns: Record<string, unknown>[] = [];
+  for (const run of ordered) {
+    const key = resolveRunScorecardKey(run);
+    if (!key || seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    uniqueRuns.push(run);
+  }
+
+  const ratedRuns = uniqueRuns.filter((r) => {
+    const pts = Number(r?.pts ?? r?.skillPoints ?? r?.points ?? 0);
+    return Number.isFinite(pts) && pts > 0;
+  });
+
+  const ratedCount = ratedRuns.length;
+  const top10 = ratedRuns.slice(0, RATING_SCORECARD_SLOTS);
+  const top10Scores = top10.map((r) =>
+    Number(r?.pts ?? r?.skillPoints ?? r?.points ?? 0),
+  );
+  const top10Average =
+    top10Scores.length > 0
+      ? top10Scores.reduce((sum, v) => sum + v, 0) / top10Scores.length
+      : 0;
+  const ceilingLvl =
+    top10Scores.length > 0 ? Math.round(top10Scores[0]) : null;
+  const floorLvl =
+    top10Scores.length >= RATING_SCORECARD_SLOTS
+      ? Math.round(top10Scores[RATING_SCORECARD_SLOTS - 1])
+      : null;
+
+  const hasCutoff =
+    ratedCount >= RATING_SCORECARD_SLOTS &&
+    uniqueRuns.length > RATING_SCORECARD_SLOTS;
+
+  const top10Keys = new Set<string>();
+  if (hasCutoff) {
+    for (const run of top10) {
+      top10Keys.add(resolveRunScorecardKey(run));
+    }
+  }
+
+  return {
+    hasCutoff,
+    top10Keys,
+    top10Average,
+    ceilingLvl,
+    floorLvl,
+    ratedCount,
+  };
+}

@@ -56,7 +56,10 @@ import {
 } from "../asr-utils";
 import {
   collectChallengeConsensusVotes,
+  comparePlayerSendsByLevelDesc,
   computeProjectedSendImpact,
+  computeTop10ScorecardSummary,
+  resolveRunScorecardKey,
 } from "../asr-client-stats";
 import { parseSafeDate, validateMinimumFeedIntegrity, calculateWofStats } from "../asr-data";
 import { computeAllState } from "../asr-data-compute";
@@ -1575,5 +1578,61 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
     expect(renewalImpact?.nextChallenges).toBe(3);
     expect(renewalImpact?.nextPts).toBe(225);
     expect(renewalImpact?.nextRating).toBeCloseTo(75, 4);
+  });
+
+  it("computes Top-10 Rating scorecard cutoff deterministically across ties, <=10 sends, and unrated LVL 0 rows", () => {
+    // 1. <= 10 unique sends never activate a cutoff or highlight noise
+    const tenRuns = Array.from({ length: 10 }, (_, idx) => ({
+      pKey: `CHALLENGE ${idx + 1}`,
+      pts: 50 + idx,
+      date: "2026-05-01",
+    }));
+    const tenSummary = computeTop10ScorecardSummary(tenRuns);
+    expect(tenSummary.hasCutoff).toBe(false);
+    expect(tenSummary.top10Keys.size).toBe(0);
+    expect(tenSummary.ratedCount).toBe(10);
+    expect(tenSummary.ceilingLvl).toBe(59);
+    expect(tenSummary.floorLvl).toBe(50);
+
+    // 2. 12 sends with a 3-way tie at LVL 45 on the same calendar date aligns 1:1 with LEVEL ↓ sort
+    const twelveRuns = [
+      { pKey: "BOULDER 12", pts: 75, date: "2022-11-02" },
+      { pKey: "BOULDER 11", pts: 70, date: "2022-10-19" },
+      { pKey: "MILL VALLEY 1", pts: 60, date: "2023-06-09" },
+      { pKey: "SAN FRANCISCO 1", pts: 60, date: "2023-06-05" },
+      { pKey: "KAILUA 3", pts: 55, date: "2026-12-16" },
+      { pKey: "KAILUA 7", pts: 50, date: "2026-12-16" },
+      { pKey: "KAILUA 2", pts: 50, date: "2026-12-16" },
+      { pKey: "BRIGHTON 1", pts: 50, date: "2022-07-12" },
+      { pKey: "KAILUA 6", pts: 45, date: "2026-12-16" },
+      { pKey: "KAILUA 5", pts: 45, date: "2026-12-16" },
+      { pKey: "KAILUA 1", pts: 45, date: "2026-12-16" },
+      { pKey: "KAILUA 4", pts: 35, date: "2026-12-16" },
+    ];
+    const sorted = [...twelveRuns].sort(comparePlayerSendsByLevelDesc);
+    const summary = computeTop10ScorecardSummary(twelveRuns);
+
+    expect(summary.hasCutoff).toBe(true);
+    expect(summary.top10Keys.size).toBe(10);
+    expect(summary.top10Average).toBeCloseTo(56.0, 4);
+    expect(summary.ceilingLvl).toBe(75);
+    expect(summary.floorLvl).toBe(45);
+    // Exact 1:1 match with the first 10 rows of LEVEL ↓ sort (no rail mismatch across the divider)
+    expect(
+      sorted.slice(0, 10).every((r) => summary.top10Keys.has(resolveRunScorecardKey(r))),
+    ).toBe(true);
+    expect(
+      sorted.slice(10).every((r) => !summary.top10Keys.has(resolveRunScorecardKey(r))),
+    ).toBe(true);
+
+    // 3. 10 rated sends + 1 unrated (LVL 0) send activates cutoff excluding the LVL 0 row
+    const tenPlusUnrated = [
+      ...tenRuns,
+      { pKey: "UNRATED SPOT", pts: 0, date: "2026-06-01" },
+    ];
+    const unratedSummary = computeTop10ScorecardSummary(tenPlusUnrated);
+    expect(unratedSummary.hasCutoff).toBe(true);
+    expect(unratedSummary.top10Keys.size).toBe(10);
+    expect(unratedSummary.top10Keys.has("UNRATED SPOT")).toBe(false);
   });
 });
