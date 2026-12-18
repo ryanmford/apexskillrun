@@ -3,10 +3,10 @@ import { useNavigate } from "react-router-dom";
 import {
   User,
   MapPin,
-  ArrowUpRight,
+  ArrowRight,
   Globe,
   Target,
-  Flame,
+  CheckCircle2,
 } from "lucide-react";
 import { useDataStore } from "../../../store/useDataStore";
 import { useAppStore } from "../../../store/useAppStore";
@@ -106,7 +106,7 @@ export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
         target: MISSION_TARGETS.sends,
         barClass: "bg-amber-500",
         textClass: "text-amber-500",
-        icon: <Flame className="w-3.5 h-3.5 text-amber-500" />,
+        icon: <CheckCircle2 className="w-3.5 h-3.5 text-amber-500" />,
         to: "/rankings",
       },
     ].map((m) => ({
@@ -308,7 +308,7 @@ export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
                     )}
                   >
                     <span>{link.label}</span>
-                    <ArrowUpRight size={11} className="opacity-60" />
+                    <ArrowRight size={11} className="opacity-60" />
                   </button>
                 ))}
               </div>
@@ -330,7 +330,7 @@ export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
               >
                 <div className="w-full flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-zinc-500">
                   <span>{cell.label}</span>
-                  <ArrowUpRight
+                  <ArrowRight
                     size={12}
                     className="opacity-40 group-hover:opacity-100 group-hover:text-blue-500 transition-opacity"
                   />

@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertCircle,
+  AlertTriangle,
+  ArrowRight,
+  ArrowUpRight,
   Check,
   ClipboardPaste,
-  Crosshair,
-  ExternalLink,
   Layers,
   Loader2,
+  LocateFixed,
   MapPin,
   Pencil,
   Search,
@@ -34,6 +35,7 @@ import {
   type NearbyPinMarker,
   type PlaceSearchResult,
 } from "./types";
+import { getSoftProximityAnchor } from "../../views/map/map-utils";
 
 interface SpotPinPickerProps {
   coordsInput: string;
@@ -199,7 +201,11 @@ export function SpotPinPicker({
           }, 6000)
         : null;
       try {
-        const results = await forwardGeocodeMapbox(q, userLocation, controller?.signal);
+        const softAnchor = getSoftProximityAnchor(userLocation);
+        const proximity: [number, number] | null = parsedCoords
+          ? [parsedCoords.lat, parsedCoords.lng]
+          : softAnchor.coords;
+        const results = await forwardGeocodeMapbox(q, proximity, controller?.signal);
         if (reqSeq !== geocodeSeqRef.current) return;
         setPlaceResults(results);
         setIsSearchingPlaces(false);
@@ -215,18 +221,30 @@ export function SpotPinPicker({
         geocodeAbortRef.current = null;
       }
     };
-  }, [searchOrLink, userLocation]);
+  }, [searchOrLink, userLocation, parsedCoords]);
 
-  const initialMapCoordsRef = useRef<{ lat: number; lng: number; zoom: number }>({
-    lat: 39.7392,
-    lng: -104.9903,
-    zoom: 3,
-  });
+  const initialMapCoordsRef = useRef<{ lat: number; lng: number; zoom: number }>(
+    (() => {
+      const anchor = getSoftProximityAnchor(userLocation);
+      return {
+        lat: anchor.coords[0],
+        lng: anchor.coords[1],
+        zoom: anchor.source === "gps" ? 13 : anchor.source === "anchor" ? 10 : 3.5,
+      };
+    })(),
+  );
   if (!showInteractiveMap) {
+    const anchor = getSoftProximityAnchor(userLocation);
     initialMapCoordsRef.current = {
-      lat: parsedCoords?.lat ?? userLocation?.[0] ?? 39.7392,
-      lng: parsedCoords?.lng ?? userLocation?.[1] ?? -104.9903,
-      zoom: parsedCoords ? 18 : userLocation ? 16 : 3,
+      lat: parsedCoords?.lat ?? anchor.coords[0],
+      lng: parsedCoords?.lng ?? anchor.coords[1],
+      zoom: parsedCoords
+        ? 18
+        : anchor.source === "gps"
+          ? 15
+          : anchor.source === "anchor"
+            ? 10
+            : 3.5,
     };
   }
 
@@ -514,7 +532,7 @@ export function SpotPinPicker({
                 : "bg-amber-50 border-amber-500/40 text-amber-950",
             )}
           >
-            <AlertCircle size={13} className="text-amber-500 shrink-0" />
+            <AlertTriangle size={13} className="text-amber-500 shrink-0" />
             <span className="truncate">
               {closestExistingSpot.meters}m from{" "}
               <strong className="font-display uppercase">{closestExistingSpot.name}</strong>
@@ -549,7 +567,7 @@ export function SpotPinPicker({
           {isLocatingGps ? (
             <Loader2 size={14} className="animate-spin shrink-0" />
           ) : (
-            <Crosshair size={14} className="shrink-0" />
+            <LocateFixed size={14} className="shrink-0" />
           )}
           <span>{isLocatingGps ? "LOCATING..." : "CURRENT GPS"}</span>
         </button>
@@ -716,7 +734,7 @@ export function SpotPinPicker({
             className="min-w-0 inline-flex items-center gap-1.5 text-left cursor-pointer hover:underline"
           >
             {coordsFromVideoMeta ? (
-              <AlertCircle size={13} className="text-amber-500 shrink-0" />
+              <AlertTriangle size={13} className="text-amber-500 shrink-0" />
             ) : (
               <Check size={13} className="text-emerald-500 shrink-0" />
             )}
@@ -743,7 +761,7 @@ export function SpotPinPicker({
                 className="min-h-[30px] px-1.5 rounded-lg font-mono text-[11px] font-black uppercase opacity-75 hover:opacity-100 inline-flex items-center gap-0.5"
               >
                 <span>MAPS</span>
-                <ExternalLink size={11} />
+                <ArrowUpRight size={11} />
               </a>
             )}
           </div>
@@ -797,7 +815,7 @@ export function SpotPinPicker({
               : "bg-amber-50 border-amber-500/40 text-amber-950",
           )}
         >
-          <AlertCircle size={13} className="text-amber-500 shrink-0" />
+          <AlertTriangle size={13} className="text-amber-500 shrink-0" />
           <span className="truncate">
             Existing challenge {closestExistingSpot.meters}m away:{" "}
             <strong className="font-display uppercase">{closestExistingSpot.name}</strong>
@@ -896,17 +914,25 @@ export function SpotPinPicker({
           <button
             type="button"
             onClick={() => setShowManualCoords(true)}
-            className={cn("font-mono hover:text-blue-500 cursor-pointer", bodyTextCls)}
+            className={cn(
+              "font-mono hover:text-blue-500 inline-flex items-center gap-1 cursor-pointer",
+              bodyTextCls,
+            )}
           >
-            Enter raw Lat, Lng →
+            <span>Enter raw Lat, Lng</span>
+            <ArrowRight size={11} strokeWidth={2.5} className="shrink-0" />
           </button>
           {!hasAutoLocation && !showCityInputs && (
             <button
               type="button"
               onClick={() => setShowManualCityFields(true)}
-              className={cn("font-mono hover:text-blue-500 cursor-pointer", bodyTextCls)}
+              className={cn(
+                "font-mono hover:text-blue-500 inline-flex items-center gap-1 cursor-pointer",
+                bodyTextCls,
+              )}
             >
-              Type City / Country →
+              <span>Type City / Country</span>
+              <ArrowRight size={11} strokeWidth={2.5} className="shrink-0" />
             </button>
           )}
         </div>

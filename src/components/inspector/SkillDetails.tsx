@@ -193,6 +193,9 @@ export const SkillDetails = React.memo(
     const openSubmitModal = useAppStore((s) => s.openSubmitModal);
     const userLocation = useAppStore((s) => s.userLocation);
     const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
+    const setLastViewedChallengeName = useAppStore(
+      (s) => s.setLastViewedChallengeName,
+    );
     const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
     const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
     const atPerfsStore = useDataStore((s) => s.atPerfs);
@@ -238,7 +241,10 @@ export const SkillDetails = React.memo(
 
     useEffect(() => {
       setSelectedVideoId(null);
-    }, [cName]);
+      if (meta?.name || challenge?.name) {
+        setLastViewedChallengeName(String(meta?.name || challenge?.name).trim());
+      }
+    }, [cName, meta?.name, challenge?.name, setLastViewedChallengeName]);
 
     useEffect(() => {
       const syncReceipts = () => setLocalReceipts(loadLocalReceipts());
@@ -1358,7 +1364,7 @@ export const SkillDetails = React.memo(
                   onClick={handleOpenSubmit}
                   className="min-h-[44px] px-2 sm:px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center gap-1 sm:gap-1.5 text-[10.5px] sm:text-[11px] font-display font-black uppercase tracking-wide sm:tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap"
                 >
-                  <Plus size={14} strokeWidth={2.8} className="shrink-0" />
+                  <Plus size={14} strokeWidth={2.5} className="shrink-0" />
                   <span>SUBMIT</span>
                 </button>
 

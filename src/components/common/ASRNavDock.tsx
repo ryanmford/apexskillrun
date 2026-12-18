@@ -300,7 +300,7 @@ export const ASRNavDock = React.memo(
                     <Icon
                       size={item.id === "submit" ? 19 : 20}
                       strokeWidth={
-                        item.id === "submit" ? 2.75 : isActive ? 2.5 : 2
+                        item.id === "submit" || isActive ? 2.5 : 2
                       }
                     />
                   </div>

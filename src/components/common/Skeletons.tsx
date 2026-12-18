@@ -83,21 +83,21 @@ export const WallOfFameSkeleton = () => {
 
   return (
     <div className="flex flex-col gap-8 pb-32 asr-fade-in w-full max-w-6xl mx-auto">
-      <div className="px-4 sm:px-6 w-full flex flex-col gap-3 pt-2">
-        <div className={cn("h-3 w-40 rounded-full animate-pulse", bgClass)} />
-        <div className={cn("p-2.5 rounded-2xl border", bgClass, borderClass)}>
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
-            {[1, 2, 3, 4, 5, 6].map((i) => (
-              <div
-                key={i}
-                className={cn(
-                  "h-9 sm:w-28 rounded-xl animate-pulse",
-                  isDark ? "bg-white/[0.06]" : "bg-black/[0.06]",
-                )}
-              />
-            ))}
-          </div>
+      <div className="px-4 sm:px-6 w-full flex flex-col gap-1.5 pt-3">
+        <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-hidden py-1.5">
+          {[76, 84, 72, 92, 68, 86, 78, 96].map((w, i) => (
+            <div
+              key={i}
+              style={{ width: `${w}px` }}
+              className={cn(
+                "h-8 rounded-full border shrink-0 animate-pulse",
+                bgClass,
+                borderClass,
+              )}
+            />
+          ))}
         </div>
+        <div className={cn("h-2.5 w-40 rounded-full animate-pulse", bgClass)} />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 px-4 sm:px-6">

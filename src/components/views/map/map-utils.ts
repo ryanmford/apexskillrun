@@ -5,7 +5,579 @@ import { computeDistanceKm } from "../../../lib/geo-utils";
 
 export const DEFAULT_WORLD_CENTER: [number, number] = [-104.9903, 39.7392]; // Denver, CO [lng, lat] — Apex Movement roots
 export const DEFAULT_WORLD_ZOOM = 2.2;
+export const DEFAULT_WORLD_MOBILE_ZOOM = 1.8;
 export const SINGLE_PIN_ZOOM = 17.5;
+
+export type WorldRegionId =
+  | "north_america"
+  | "south_america"
+  | "europe"
+  | "middle_east"
+  | "south_asia"
+  | "east_se_asia"
+  | "oceania"
+  | "africa";
+
+export interface WorldRegionPreset {
+  regionId: WorldRegionId;
+  center: [number, number]; // [lng, lat]
+  zoomDesktop: number;
+  zoomMobile: number;
+}
+
+export interface ResolvedWorldView {
+  regionId: WorldRegionId;
+  center: [number, number]; // [lng, lat]
+  zoom: number;
+}
+
+/**
+ * Macro-region globe presets calibrated to replicate North America's Denver framing
+ * across every continent with subtle per-region zoom adjustments.
+ */
+export const WORLD_REGION_PRESETS: Readonly<
+  Record<WorldRegionId, WorldRegionPreset>
+> = {
+  north_america: {
+    regionId: "north_america",
+    center: DEFAULT_WORLD_CENTER,
+    zoomDesktop: DEFAULT_WORLD_ZOOM,
+    zoomMobile: DEFAULT_WORLD_MOBILE_ZOOM,
+  },
+  south_america: {
+    regionId: "south_america",
+    center: [-60.0, -18.0],
+    zoomDesktop: 2.2,
+    zoomMobile: 1.8,
+  },
+  europe: {
+    regionId: "europe",
+    center: [10.5, 50.5],
+    zoomDesktop: 2.5,
+    zoomMobile: 2.1,
+  },
+  middle_east: {
+    regionId: "middle_east",
+    center: [42.0, 27.0],
+    zoomDesktop: 2.4,
+    zoomMobile: 2.0,
+  },
+  south_asia: {
+    regionId: "south_asia",
+    center: [79.0, 22.0],
+    zoomDesktop: 2.4,
+    zoomMobile: 2.0,
+  },
+  east_se_asia: {
+    regionId: "east_se_asia",
+    center: [116.0, 24.0],
+    zoomDesktop: 2.3,
+    zoomMobile: 1.9,
+  },
+  oceania: {
+    regionId: "oceania",
+    center: [144.0, -28.0],
+    zoomDesktop: 2.35,
+    zoomMobile: 1.95,
+  },
+  africa: {
+    regionId: "africa",
+    center: [20.0, 2.0],
+    zoomDesktop: 2.1,
+    zoomMobile: 1.7,
+  },
+};
+
+const SOUTH_AMERICA_TZ_CITIES = new Set([
+  "araguaina",
+  "asuncion",
+  "bahia",
+  "belem",
+  "boa_vista",
+  "bogota",
+  "buenos_aires",
+  "campo_grande",
+  "caracas",
+  "catamarca",
+  "cayenne",
+  "cordoba",
+  "cuiaba",
+  "eirunepe",
+  "fortaleza",
+  "guayaquil",
+  "guyana",
+  "jujuy",
+  "la_paz",
+  "lima",
+  "maceio",
+  "manaus",
+  "mendoza",
+  "montevideo",
+  "noronha",
+  "paramaribo",
+  "porto_acre",
+  "porto_velho",
+  "recife",
+  "rio_branco",
+  "rosario",
+  "santarem",
+  "santiago",
+  "sao_paulo",
+]);
+
+const MIDDLE_EAST_TZ_CITIES = new Set([
+  "aden",
+  "amman",
+  "baghdad",
+  "bahrain",
+  "baku",
+  "beirut",
+  "damascus",
+  "dubai",
+  "gaza",
+  "hebron",
+  "istanbul",
+  "jerusalem",
+  "kuwait",
+  "muscat",
+  "nicosia",
+  "qatar",
+  "riyadh",
+  "tbilisi",
+  "tehran",
+  "tel_aviv",
+  "yerevan",
+]);
+
+const SOUTH_ASIA_TZ_CITIES = new Set([
+  "almaty",
+  "aqtau",
+  "aqtobe",
+  "ashgabat",
+  "ashkhabad",
+  "atyrau",
+  "bishkek",
+  "calcutta",
+  "colombo",
+  "dacca",
+  "dhaka",
+  "dushanbe",
+  "kabul",
+  "karachi",
+  "kathmandu",
+  "katmandu",
+  "kolkata",
+  "oral",
+  "qostanay",
+  "qyzylorda",
+  "samarkand",
+  "tashkent",
+  "thimbu",
+  "thimphu",
+]);
+
+const LEGACY_TZ_REGION_MAP: Readonly<Record<string, WorldRegionId>> = {
+  est: "north_america",
+  est5edt: "north_america",
+  cst6cdt: "north_america",
+  mst: "north_america",
+  mst7mdt: "north_america",
+  pst8pdt: "north_america",
+  hst: "north_america",
+  cuba: "north_america",
+  jamaica: "north_america",
+  navajo: "north_america",
+  gb: "europe",
+  "gb-eire": "europe",
+  eire: "europe",
+  cet: "europe",
+  met: "europe",
+  eet: "europe",
+  wet: "europe",
+  iceland: "europe",
+  poland: "europe",
+  portugal: "europe",
+  "w-su": "europe",
+  israel: "middle_east",
+  turkey: "middle_east",
+  iran: "middle_east",
+  egypt: "africa",
+  libya: "africa",
+  japan: "east_se_asia",
+  rok: "east_se_asia",
+  hongkong: "east_se_asia",
+  singapore: "east_se_asia",
+  prc: "east_se_asia",
+  roc: "east_se_asia",
+  nz: "oceania",
+  "nz-chat": "oceania",
+};
+
+const SOUTH_AMERICA_ISO_CODES = new Set([
+  "AR", "BO", "BR", "CL", "CO", "EC", "FK", "GF", "GY", "PE", "PY", "SR", "UY", "VE",
+]);
+
+const EUROPE_ISO_CODES = new Set([
+  "AD", "AL", "AT", "AX", "BA", "BE", "BG", "BY", "CH", "CZ", "DE", "DK", "EE",
+  "ES", "FI", "FO", "FR", "GB", "GG", "GI", "GR", "HR", "HU", "IE", "IM", "IS",
+  "IT", "JE", "LI", "LT", "LU", "LV", "MC", "MD", "ME", "MK", "MT", "NL", "NO",
+  "PL", "PT", "RO", "RS", "RU", "SE", "SI", "SJ", "SK", "SM", "UA", "VA", "XK",
+]);
+
+const MIDDLE_EAST_ISO_CODES = new Set([
+  "AE", "AM", "AZ", "BH", "CY", "GE", "IL", "IQ", "IR", "JO", "KW", "LB", "OM",
+  "PS", "QA", "SA", "SY", "TR", "YE",
+]);
+
+const SOUTH_ASIA_ISO_CODES = new Set([
+  "AF", "BD", "BT", "IN", "KG", "KZ", "LK", "MV", "NP", "PK", "TJ", "TM", "UZ",
+]);
+
+const EAST_SE_ASIA_ISO_CODES = new Set([
+  "BN", "CN", "HK", "ID", "JP", "KH", "KP", "KR", "LA", "MM", "MN", "MO", "MY",
+  "PH", "SG", "TH", "TL", "TW", "VN",
+]);
+
+const OCEANIA_ISO_CODES = new Set([
+  "AS", "AU", "CK", "FJ", "FM", "GU", "KI", "MH", "MP", "NC", "NF", "NR", "NU",
+  "NZ", "PF", "PG", "PN", "PW", "SB", "TK", "TO", "TV", "VU", "WF", "WS",
+]);
+
+const AFRICA_ISO_CODES = new Set([
+  "AO", "BF", "BI", "BJ", "BW", "CD", "CF", "CG", "CI", "CM", "CV", "DJ", "DZ",
+  "EG", "EH", "ER", "ET", "GA", "GH", "GM", "GN", "GQ", "GW", "KE", "KM", "LR",
+  "LS", "LY", "MA", "MG", "ML", "MR", "MU", "MW", "MZ", "NA", "NE", "NG", "RE",
+  "RW", "SC", "SD", "SL", "SN", "SO", "SS", "ST", "SZ", "TD", "TG", "TN", "TZ",
+  "UG", "YT", "ZA", "ZM", "ZW",
+]);
+
+const NORTH_AMERICA_ISO_CODES = new Set([
+  "AG", "AI", "AW", "BB", "BL", "BM", "BQ", "BS", "BZ", "CA", "CR", "CU", "CW",
+  "DM", "DO", "GD", "GL", "GP", "GT", "HN", "HT", "JM", "KN", "KY", "LC", "MF",
+  "MQ", "MS", "MX", "NI", "PA", "PM", "PR", "SV", "SX", "TC", "TT", "US", "VC",
+  "VG", "VI",
+]);
+
+export function classifyCoordsToWorldRegion(
+  coords: [number, number] | null | undefined,
+): WorldRegionId | null {
+  if (
+    !Array.isArray(coords) ||
+    coords.length !== 2 ||
+    !Number.isFinite(coords[0]) ||
+    !Number.isFinite(coords[1])
+  ) {
+    return null;
+  }
+  const [lat, rawLng] = coords;
+  const lng = ((((rawLng + 180) % 360) + 360) % 360) - 180;
+
+  // Western Hemisphere & South Pacific
+  if (lng < -25) {
+    if (lat < 0 && lng < -110) return "oceania";
+    if ((lat < 13 && lng >= -82) || (lat < 5 && lng >= -95)) {
+      return "south_america";
+    }
+    return "north_america";
+  }
+
+  // Eastern Hemisphere
+  if ((lat < -10.5 && lng >= 110) || (lat < 0 && lng >= 140) || (lat < 20 && lng >= 140)) {
+    return "oceania";
+  }
+  if (lng > 93) {
+    return "east_se_asia";
+  }
+  if (lng > 63 && lat >= 5 && lat <= 55) {
+    return "south_asia";
+  }
+  if (lat >= 12 && lat < 41 && lng >= 32 && lng <= 63) {
+    return "middle_east";
+  }
+  if ((lat >= 35 && lng < 32) || (lat >= 41 && lng <= 63)) {
+    return "europe";
+  }
+  if (lat >= -40 && lat < 36 && lng <= 63) {
+    return "africa";
+  }
+  return "north_america";
+}
+
+export function classifyTimeZoneToWorldRegion(
+  timeZone: string | null | undefined,
+): WorldRegionId | null {
+  const raw = String(timeZone || "").trim();
+  if (!raw) return null;
+  const lower = raw.toLowerCase();
+
+  // Privacy-spoofed / ambiguous UTC zones return null so caller can fall through
+  if (
+    lower === "utc" ||
+    lower === "gmt" ||
+    lower === "gmt0" ||
+    lower === "gmt+0" ||
+    lower === "gmt-0" ||
+    lower === "uct" ||
+    lower === "universal" ||
+    lower === "zulu" ||
+    lower.startsWith("etc/")
+  ) {
+    return null;
+  }
+
+  if (LEGACY_TZ_REGION_MAP[lower]) {
+    return LEGACY_TZ_REGION_MAP[lower];
+  }
+
+  const parts = lower.split("/");
+  const area = parts[0];
+  const sub = parts[1] || "";
+  const leaf = parts[parts.length - 1] || "";
+
+  if (area === "us" || area === "canada" || area === "mexico") {
+    return "north_america";
+  }
+  if (area === "brazil" || area === "chile") {
+    return "south_america";
+  }
+  if (area === "america") {
+    if (
+      sub === "argentina" ||
+      SOUTH_AMERICA_TZ_CITIES.has(sub) ||
+      SOUTH_AMERICA_TZ_CITIES.has(leaf)
+    ) {
+      return "south_america";
+    }
+    return "north_america";
+  }
+  if (area === "europe") {
+    return "europe";
+  }
+  if (area === "africa") {
+    return "africa";
+  }
+  if (area === "australia") {
+    return "oceania";
+  }
+  if (area === "pacific") {
+    if (sub === "honolulu" || sub === "johnston" || sub === "midway") {
+      return "north_america";
+    }
+    if (sub === "galapagos" || sub === "easter") {
+      return "south_america";
+    }
+    return "oceania";
+  }
+  if (area === "atlantic") {
+    if (sub === "bermuda") return "north_america";
+    if (sub === "stanley" || sub === "south_georgia") return "south_america";
+    if (sub === "cape_verde" || sub === "st_helena") return "africa";
+    return "europe";
+  }
+  if (area === "indian") {
+    if (sub === "maldives" || sub === "chagos") return "south_asia";
+    if (sub === "christmas" || sub === "cocos") return "oceania";
+    return "africa";
+  }
+  if (area === "asia") {
+    if (MIDDLE_EAST_TZ_CITIES.has(sub) || MIDDLE_EAST_TZ_CITIES.has(leaf)) {
+      return "middle_east";
+    }
+    if (SOUTH_ASIA_TZ_CITIES.has(sub) || SOUTH_ASIA_TZ_CITIES.has(leaf)) {
+      return "south_asia";
+    }
+    return "east_se_asia";
+  }
+
+  return null;
+}
+
+export function classifyLanguagesToWorldRegion(
+  languages: readonly string[] | null | undefined,
+): WorldRegionId | null {
+  if (!languages || languages.length === 0) return null;
+  for (const tag of languages) {
+    const clean = String(tag || "").trim();
+    if (!clean) continue;
+    const subtags = clean.split(/[-_]/);
+    if (subtags.length < 2) continue;
+    for (let i = 1; i < subtags.length; i++) {
+      const part = subtags[i];
+      if (part === "419") return "south_america";
+      if (/^[A-Za-z]{2}$/.test(part)) {
+        const code = part.toUpperCase();
+        if (NORTH_AMERICA_ISO_CODES.has(code)) return "north_america";
+        if (SOUTH_AMERICA_ISO_CODES.has(code)) return "south_america";
+        if (EUROPE_ISO_CODES.has(code)) return "europe";
+        if (MIDDLE_EAST_ISO_CODES.has(code)) return "middle_east";
+        if (SOUTH_ASIA_ISO_CODES.has(code)) return "south_asia";
+        if (EAST_SE_ASIA_ISO_CODES.has(code)) return "east_se_asia";
+        if (OCEANIA_ISO_CODES.has(code)) return "oceania";
+        if (AFRICA_ISO_CODES.has(code)) return "africa";
+      }
+    }
+  }
+  return null;
+}
+
+export interface ResolveRegionalWorldViewOptions {
+  isMobile?: boolean;
+  userLocation?: [number, number] | null; // [lat, lng]
+  timeZone?: string | null;
+  languages?: readonly string[] | null;
+}
+
+/**
+ * Synchronously resolves the user's macro-region globe framing with zero network I/O
+ * and zero permission prompts:
+ * 1. In-session GPS or cached coarse anchor (`userLocation`) if available
+ * 2. Browser IANA timezone (`Intl.DateTimeFormat().resolvedOptions().timeZone`)
+ * 3. Browser BCP-47 region subtags (`navigator.languages`) when timezone is UTC/unknown
+ * 4. Canonical North America / Denver fallback
+ */
+export function resolveRegionalWorldView(
+  options: ResolveRegionalWorldViewOptions = {},
+): ResolvedWorldView {
+  const isMobile =
+    typeof options.isMobile === "boolean"
+      ? options.isMobile
+      : typeof window !== "undefined" && window.innerWidth < 768;
+
+  let regionId: WorldRegionId | null = classifyCoordsToWorldRegion(
+    options.userLocation,
+  );
+
+  if (!regionId) {
+    let tz = options.timeZone;
+    if (tz === undefined) {
+      try {
+        tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      } catch {
+        tz = null;
+      }
+    }
+    regionId = classifyTimeZoneToWorldRegion(tz);
+  }
+
+  if (!regionId) {
+    let langs = options.languages;
+    if (langs === undefined && typeof navigator !== "undefined") {
+      langs =
+        Array.isArray(navigator.languages) && navigator.languages.length > 0
+          ? navigator.languages
+          : navigator.language
+            ? [navigator.language]
+            : null;
+    }
+    regionId = classifyLanguagesToWorldRegion(langs);
+  }
+
+  const preset = WORLD_REGION_PRESETS[regionId || "north_america"];
+  return {
+    regionId: preset.regionId,
+    center: preset.center,
+    zoom: isMobile ? preset.zoomMobile : preset.zoomDesktop,
+  };
+}
+
+export const COARSE_HOME_ANCHOR_STORAGE_KEY = "asr_coarse_home_anchor_v1";
+const COARSE_HOME_ANCHOR_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+const COARSE_GRID_DEG = 0.05; // ~5.5 km coarse rounding for privacy & cache stability
+
+/**
+ * Rounds coordinates to ~5.5 km and persists a coarse regional anchor in localStorage
+ * so reopening the PWA keeps nearest-challenge and geocoding biases warm without re-prompting GPS.
+ */
+export function saveCoarseHomeAnchor(
+  coords: [number, number] | null | undefined,
+): void {
+  if (
+    typeof window === "undefined" ||
+    !Array.isArray(coords) ||
+    coords.length !== 2 ||
+    !Number.isFinite(coords[0]) ||
+    !Number.isFinite(coords[1])
+  ) {
+    return;
+  }
+  const lat = Math.round(coords[0] / COARSE_GRID_DEG) * COARSE_GRID_DEG;
+  const lng = Math.round(coords[1] / COARSE_GRID_DEG) * COARSE_GRID_DEG;
+  try {
+    window.localStorage.setItem(
+      COARSE_HOME_ANCHOR_STORAGE_KEY,
+      JSON.stringify({
+        lat: Number(lat.toFixed(4)),
+        lng: Number(lng.toFixed(4)),
+        savedAt: Date.now(),
+      }),
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadCoarseHomeAnchor(
+  nowMs: number = Date.now(),
+): [number, number] | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(COARSE_HOME_ANCHOR_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      lat?: unknown;
+      lng?: unknown;
+      savedAt?: unknown;
+    };
+    if (
+      typeof parsed?.lat !== "number" ||
+      typeof parsed?.lng !== "number" ||
+      !Number.isFinite(parsed.lat) ||
+      !Number.isFinite(parsed.lng) ||
+      parsed.lat < -90 ||
+      parsed.lat > 90 ||
+      parsed.lng < -180 ||
+      parsed.lng > 180
+    ) {
+      return null;
+    }
+    if (
+      typeof parsed.savedAt === "number" &&
+      nowMs - parsed.savedAt > COARSE_HOME_ANCHOR_TTL_MS
+    ) {
+      return null;
+    }
+    return [parsed.lat, parsed.lng];
+  } catch {
+    return null;
+  }
+}
+
+export interface SoftProximityAnchor {
+  coords: [number, number]; // [lat, lng]
+  source: "gps" | "anchor" | "region";
+}
+
+export function getSoftProximityAnchor(
+  liveUserLocation?: [number, number] | null,
+): SoftProximityAnchor {
+  if (
+    Array.isArray(liveUserLocation) &&
+    liveUserLocation.length === 2 &&
+    Number.isFinite(liveUserLocation[0]) &&
+    Number.isFinite(liveUserLocation[1])
+  ) {
+    return { coords: liveUserLocation, source: "gps" };
+  }
+  const cached = loadCoarseHomeAnchor();
+  if (cached) {
+    return { coords: cached, source: "anchor" };
+  }
+  const regional = resolveRegionalWorldView();
+  return {
+    coords: [regional.center[1], regional.center[0]],
+    source: "region",
+  };
+}
 
 export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
   return computeDistanceKm([lat1, lon1], [lat2, lon2]);

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Copy, Download, Share2 } from "lucide-react";
+import { Check, Copy, Download, Share } from "lucide-react";
 import { ASRModalShell } from "./ASRModalShell";
 import { useAppStore } from "../../store/useAppStore";
 import {
@@ -131,7 +131,7 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
                 disabled={isSharing}
                 className={primaryBtnClass}
               >
-                <Share2 size={15} strokeWidth={2.4} />
+                <Share size={15} strokeWidth={2.5} />
                 <span>{isSharing ? "Sharing..." : "Share Story"}</span>
               </button>
               {canCopy && (
@@ -145,7 +145,7 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
                   {copyState === "copied" ? (
                     <Check size={15} strokeWidth={2.5} className="text-emerald-500" />
                   ) : (
-                    <Copy size={15} strokeWidth={2.2} />
+                    <Copy size={15} strokeWidth={2} />
                   )}
                   <span>{copyState === "copied" ? "Copied" : "Copy"}</span>
                 </button>
@@ -160,7 +160,7 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
                 {downloadDone ? (
                   <Check size={15} strokeWidth={2.5} className="text-emerald-500" />
                 ) : (
-                  <Download size={15} strokeWidth={2.2} />
+                  <Download size={15} strokeWidth={2} />
                 )}
                 <span className="sr-only sm:not-sr-only">
                   {downloadDone ? "Saved" : "PNG"}
@@ -177,7 +177,7 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
                 {downloadDone ? (
                   <Check size={15} strokeWidth={2.5} />
                 ) : (
-                  <Download size={15} strokeWidth={2.4} />
+                  <Download size={15} strokeWidth={2.5} />
                 )}
                 <span>{downloadDone ? "Saved PNG" : "Download PNG"}</span>
               </button>
@@ -190,7 +190,7 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
                   {copyState === "copied" ? (
                     <Check size={15} strokeWidth={2.5} className="text-emerald-500" />
                   ) : (
-                    <Copy size={15} strokeWidth={2.2} />
+                    <Copy size={15} strokeWidth={2} />
                   )}
                   <span>
                     {copyState === "copied"

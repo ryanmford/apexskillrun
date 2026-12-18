@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback, useRef, useId } from "react";
 import { createPortal } from "react-dom";
 import {
   X,
-  ExternalLink,
+  ArrowUpRight,
   Loader2,
   AlertTriangle,
   RotateCcw,
@@ -265,7 +265,7 @@ export const ASRVideoModal = () => {
                   className="min-w-[44px] min-h-[44px] px-3 rounded-xl border border-white/15 bg-white/5 hover:bg-white/15 text-zinc-200 hover:text-white text-[11px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap"
                 >
                   <span className="hidden sm:inline">Open source</span>
-                  <ExternalLink size={14} />
+                  <ArrowUpRight size={14} />
                 </a>
               )}
               <button
@@ -310,7 +310,7 @@ export const ASRVideoModal = () => {
                           ? "Open in Drive"
                           : "Open source directly"}
                       </span>
-                      <ExternalLink size={13} />
+                      <ArrowUpRight size={13} />
                     </a>
                   )}
               </div>
@@ -397,7 +397,7 @@ export const ASRVideoModal = () => {
               </a>
             ) : (
               <div className="w-14 h-14 rounded-2xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-center text-blue-300 mb-5">
-                {safeExternalUrl ? <ExternalLink size={24} /> : <AlertTriangle size={24} />}
+                {safeExternalUrl ? <ArrowUpRight size={24} /> : <AlertTriangle size={24} />}
               </div>
             )}
             <h3 className="font-display text-lg font-black uppercase tracking-wide text-white mb-2">
@@ -426,7 +426,7 @@ export const ASRVideoModal = () => {
                   <span>
                     {providerLabel ? `Open on ${providerLabel}` : "Open in Browser"}
                   </span>
-                  <ExternalLink size={14} />
+                  <ArrowUpRight size={14} />
                 </a>
                 <button
                   type="button"

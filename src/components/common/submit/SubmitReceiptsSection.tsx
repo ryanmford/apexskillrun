@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
+  ArrowRight,
   Check,
   ChevronDown,
   Clock,
   Copy,
-  ExternalLink,
   RotateCcw,
   X,
 } from "lucide-react";
@@ -188,7 +188,7 @@ export function SubmitReceiptsSection({
                       )}
                     >
                       <span>VIEW ON BOARD</span>
-                      <ExternalLink size={12} />
+                      <ArrowRight size={12} />
                     </button>
                   ) : null}
                   <button

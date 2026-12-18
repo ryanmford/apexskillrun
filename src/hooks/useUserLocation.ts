@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppStore } from "../store/useAppStore";
-import { normalizeHeading } from "../components/views/map/map-utils";
+import {
+  normalizeHeading,
+  saveCoarseHomeAnchor,
+} from "../components/views/map/map-utils";
 
 export type TrackingMode = "idle" | "follow" | "compass";
 
@@ -137,6 +140,7 @@ export function useUserLocation(options: UseUserLocationOptions = {}) {
             pos.coords.longitude,
           ];
           setUserLocation(coords);
+          saveCoarseHomeAnchor(coords);
           setUserLocationAccuracy(pos.coords.accuracy || null);
           setGeoError(null);
 
@@ -189,6 +193,7 @@ export function useUserLocation(options: UseUserLocationOptions = {}) {
           pos.coords.longitude,
         ];
         setUserLocation(coords);
+        saveCoarseHomeAnchor(coords);
         setUserLocationAccuracy(pos.coords.accuracy || null);
         setSkillSortMode("nearest");
         setIsMapLocating(false);

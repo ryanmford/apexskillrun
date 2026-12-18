@@ -52,7 +52,7 @@ import {
   Sliders,
   Pin,
   ArrowUpRight,
-  Sparkles,
+  TrendingUp,
   Plus,
   Bookmark,
   Play,
@@ -243,6 +243,8 @@ export const MapSkillsView = React.memo(
   const listRefMobile = useRef<ASRDataTableRef | null>(null);
   const scrollContainerRefDesktop = React.useRef<HTMLDivElement>(null);
   const scrollContainerRefMobile = React.useRef<HTMLDivElement>(null);
+  const savedScrollTopDesktopRef = React.useRef<number>(0);
+  const savedScrollTopMobileRef = React.useRef<number>(0);
   const mapRef = useRef<ASRMapHandle | null>(null);
   const [visibleBounds, setVisibleBounds] = React.useState<MapBounds | null>(null);
   const [snap, setSnap] = React.useState<number>(DEFAULT_MAP_SHEET_SNAP);
@@ -273,6 +275,25 @@ export const MapSkillsView = React.memo(
   React.useEffect(() => {
     setConfirmUnpin(false);
   }, [pinnedPlayerKey]);
+
+  // Preserve desktop & mobile list scrollTop across tab switches and SessionCircuitDrawer toggles
+  React.useLayoutEffect(() => {
+    if (!isActive || isCircuitDrawerOpen) return;
+    if (
+      scrollContainerRefDesktop.current &&
+      savedScrollTopDesktopRef.current > 0
+    ) {
+      scrollContainerRefDesktop.current.scrollTop =
+        savedScrollTopDesktopRef.current;
+    }
+    if (
+      scrollContainerRefMobile.current &&
+      savedScrollTopMobileRef.current > 0
+    ) {
+      scrollContainerRefMobile.current.scrollTop =
+        savedScrollTopMobileRef.current;
+    }
+  }, [isActive, isCircuitDrawerOpen]);
 
   const rawFilterParam = activeSearchParams.get("filter");
   const rawUnsentShorthand = activeSearchParams.get("unsent");
@@ -724,6 +745,8 @@ export const MapSkillsView = React.memo(
       setSelectedPinChallenge(null);
       setSnap(prevSnap => (prevSnap < 0.52 ? 0.52 : prevSnap));
     }
+    savedScrollTopDesktopRef.current = 0;
+    savedScrollTopMobileRef.current = 0;
     if (scrollContainerRefDesktop.current) {
       scrollToTopSmooth(scrollContainerRefDesktop.current);
     }
@@ -866,6 +889,8 @@ export const MapSkillsView = React.memo(
       if (mapRef.current?.resetView) {
         mapRef.current.resetView();
       }
+      savedScrollTopDesktopRef.current = 0;
+      savedScrollTopMobileRef.current = 0;
       if (scrollContainerRefDesktop.current) {
         scrollToTopSmooth(scrollContainerRefDesktop.current);
       }
@@ -1438,7 +1463,7 @@ export const MapSkillsView = React.memo(
               >
                 <Bookmark size={12} className="fill-current" />
                 <span>CIRCUIT ONLY ({queuedSet.size})</span>
-                <X size={12} strokeWidth={2.8} />
+                <X size={12} strokeWidth={2.5} />
               </button>
             )}
             {minLvlParam !== null && (
@@ -1449,7 +1474,7 @@ export const MapSkillsView = React.memo(
               >
                 <Sliders size={12} />
                 <span>LVL {minLvlParam}+</span>
-                <X size={12} strokeWidth={2.8} />
+                <X size={12} strokeWidth={2.5} />
               </button>
             )}
             {setterParam && (
@@ -1460,7 +1485,7 @@ export const MapSkillsView = React.memo(
               >
                 <User size={12} />
                 <span>SETTER: {setterDisplayName}</span>
-                <X size={12} strokeWidth={2.8} />
+                <X size={12} strokeWidth={2.5} />
               </button>
             )}
             {countryParam && (
@@ -1476,7 +1501,7 @@ export const MapSkillsView = React.memo(
               >
                 <MapPin size={12} />
                 <span>{countryParam.toUpperCase()}</span>
-                <X size={12} strokeWidth={2.8} />
+                <X size={12} strokeWidth={2.5} />
               </button>
             )}
             {cityParam && (
@@ -1492,7 +1517,7 @@ export const MapSkillsView = React.memo(
               >
                 <MapPin size={12} />
                 <span>{cityParam.toUpperCase()}</span>
-                <X size={12} strokeWidth={2.8} />
+                <X size={12} strokeWidth={2.5} />
               </button>
             )}
           </div>
@@ -1647,7 +1672,7 @@ export const MapSkillsView = React.memo(
                 )}
               >
                 <div className="flex items-center gap-2 min-w-0">
-                  <Sparkles size={13} className="text-blue-500 shrink-0" />
+                  <TrendingUp size={13} strokeWidth={2.5} className="text-blue-500 shrink-0" />
                   <div className="min-w-0">
                     <div className="text-[10px] font-mono font-black uppercase tracking-widest text-blue-500 leading-none">
                       {userLocation && typeof bestNextUpgrade.distanceKm === "number"
@@ -1706,7 +1731,7 @@ export const MapSkillsView = React.memo(
               <span>{visibleRealSkillsCount}</span>
               <span aria-hidden="true">·</span>
               <span>RESET</span>
-              <X size={11} strokeWidth={2.6} className="shrink-0" />
+              <X size={11} strokeWidth={2.5} className="shrink-0" />
             </button>
           ) : eventType === "2026" ? (
             <span className="text-[10px] font-mono font-black uppercase tracking-wider opacity-55 tabular-nums whitespace-nowrap">
@@ -1795,7 +1820,7 @@ export const MapSkillsView = React.memo(
                   : "bg-blue-50 border-blue-500/35 text-blue-700 hover:bg-blue-100"
               )}
             >
-              <Plus size={11} strokeWidth={2.8} />
+              <Plus size={11} strokeWidth={2.5} />
               <span>SPOT</span>
             </button>
           </div>
@@ -1806,8 +1831,13 @@ export const MapSkillsView = React.memo(
         ref={scrollRef}
         data-sheet-scrollable="true"
         onScroll={(e) => {
+          const target = e.target as HTMLDivElement;
+          if (scrollRef === scrollContainerRefDesktop) {
+            savedScrollTopDesktopRef.current = target.scrollTop;
+          } else if (scrollRef === scrollContainerRefMobile) {
+            savedScrollTopMobileRef.current = target.scrollTop;
+          }
           if (window.innerWidth < 768) {
-            const target = e.target as HTMLDivElement;
             window.dispatchEvent(new CustomEvent("asr-scroll", { detail: { scrollTop: target.scrollTop } }));
           }
         }}
@@ -1868,7 +1898,7 @@ export const MapSkillsView = React.memo(
                     }
                     className="min-h-[44px] px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
                   >
-                    <Plus size={14} strokeWidth={2.75} />
+                    <Plus size={14} strokeWidth={2.5} />
                     <span>{prefillCity ? `SET 1ST IN ${prefillCity}` : "SET A CHALLENGE"}</span>
                   </button>
                   {hasActiveFilter && (
@@ -1973,7 +2003,7 @@ export const MapSkillsView = React.memo(
                       : "bg-blue-50 border-blue-500/30 text-blue-700 hover:bg-blue-100",
                   )}
                 >
-                  <Plus size={14} strokeWidth={2.75} />
+                  <Plus size={14} strokeWidth={2.5} />
                   <span>SET A CHALLENGE HERE</span>
                 </button>
               </div>
@@ -2370,7 +2400,7 @@ export const MapSkillsView = React.memo(
                           : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200/80",
                       )}
                     >
-                      <Eye size={13} strokeWidth={2.4} className="shrink-0" />
+                      <Eye size={13} strokeWidth={2} className="shrink-0" />
                       <span>360°</span>
                     </a>
                   )}
@@ -2381,7 +2411,7 @@ export const MapSkillsView = React.memo(
                     className="flex-1 min-h-[44px] px-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white inline-flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <span>Open</span>
-                    <ArrowRight size={13} strokeWidth={2.6} />
+                    <ArrowRight size={13} strokeWidth={2.5} />
                   </button>
                 </div>
               </div>

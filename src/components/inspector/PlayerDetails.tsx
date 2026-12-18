@@ -3,7 +3,6 @@ import { createPortal } from "react-dom";
 import { useSearchParams, useLocation, useNavigate } from "react-router-dom";
 import {
   Calendar,
-  ShieldAlert,
   Building2,
   Users,
   MapPin,
@@ -329,7 +328,13 @@ export const PlayerDetails = React.memo(
       if (isPinned) {
         setPinnedPlayerKey(null);
       } else {
-        setPinnedPlayerKey(canonicalPinKey);
+        const resolvedGender =
+          meta?.gender === "F" || player.gender === "F"
+            ? "F"
+            : meta?.gender === "M" || player.gender === "M"
+              ? "M"
+              : undefined;
+        setPinnedPlayerKey(canonicalPinKey, resolvedGender);
       }
       setPinToast(nextState);
       if (pinToastTimerRef.current !== null) {
@@ -1121,7 +1126,7 @@ export const PlayerDetails = React.memo(
                                   : "bg-zinc-100/90 border-black/10 text-zinc-700 hover:text-black",
                             )}
                           >
-                            <Globe size={12} strokeWidth={2.4} />
+                            <Globe size={12} strokeWidth={2.5} />
                             {hasActiveLocationFilter && (
                               <span className="max-w-[84px] truncate">
                                 {locationFilter.city || locationFilter.country}
@@ -1271,7 +1276,7 @@ export const PlayerDetails = React.memo(
                                   : "bg-zinc-100/90 border-black/10 text-zinc-700 hover:text-black",
                             )}
                           >
-                            <Globe size={12} strokeWidth={2.4} />
+                            <Globe size={12} strokeWidth={2.5} />
                             {hasActiveLocationFilter && (
                               <span className="max-w-[84px] truncate">
                                 {locationFilter.city || locationFilter.country}
@@ -1472,7 +1477,7 @@ export const PlayerDetails = React.memo(
                             meta.homeGym === "UNAFFILIATED") && (
                             <BioRow
                               theme={theme}
-                              icon={<ShieldAlert size={16} />}
+                              icon={<Users size={16} />}
                               label="STATUS"
                               value="UNAFFILIATED"
                             />

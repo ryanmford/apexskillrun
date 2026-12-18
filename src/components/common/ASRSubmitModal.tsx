@@ -3,11 +3,11 @@ import { useNavigate } from "react-router-dom";
 import {
   AlertCircle,
   ArrowRight,
+  ArrowUpRight,
   ChevronLeft,
   ChevronRight,
   Clock,
   Copy,
-  ExternalLink,
   Loader2,
   Minimize2,
   RotateCcw,
@@ -19,6 +19,7 @@ import { ASRModalShell } from "./ASRModalShell";
 import { InspectorSegmentedControl } from "./ASRPrimitives";
 import { hasActiveModalHistorySlot } from "../../hooks/useModalBehavior";
 import { fetchPlayerDetail } from "../../hooks/useASRData";
+import { saveCoarseHomeAnchor } from "../views/map/map-utils";
 import {
   computeProjectedSendImpact,
   extractChallengeSetterKeys,
@@ -458,7 +459,9 @@ export function ASRSubmitModal() {
           last.division ||
           (matched?.gender === "F" ? "F" : matched?.gender === "M" ? "M" : ("" as const)),
         country: last.country || matched?.countryName || "",
-        shoe: matched?.shoe || "",
+        shoe: last.shoes || matched?.shoe || "",
+        camera: last.camera || "",
+        filmer: last.filmer || "",
         hasSavedSubmitter: true,
       };
     }
@@ -467,7 +470,9 @@ export function ASRSubmitModal() {
         name: pinnedPlayer.name,
         div: pinnedPlayer.gender === "F" ? ("F" as const) : ("M" as const),
         country: pinnedPlayer.countryName || "",
-        shoe: pinnedPlayer.shoe || "",
+        shoe: last?.shoes || pinnedPlayer.shoe || "",
+        camera: last?.camera || "",
+        filmer: last?.filmer || "",
         hasSavedSubmitter: false,
       };
     }
@@ -475,7 +480,9 @@ export function ASRSubmitModal() {
       name: "",
       div: "" as const,
       country: "",
-      shoe: "",
+      shoe: last?.shoes || "",
+      camera: last?.camera || "",
+      filmer: last?.filmer || "",
       hasSavedSubmitter: false,
     };
   }, [atMet, pinnedPlayer]);
@@ -517,10 +524,10 @@ export function ASRSubmitModal() {
     setDescription("");
     setProposedLvl(null);
     setAssistantSetters("");
-    setFilmer("");
-    setChallengeFilmer("");
+    setFilmer(id.filmer);
+    setChallengeFilmer(id.filmer);
     setShoes(id.shoe);
-    setCamera("");
+    setCamera(id.camera);
     setFeltLvl(null);
     setChallengeStep(1);
     setChallengeStepHint(null);
@@ -650,9 +657,9 @@ export function ASRSubmitModal() {
       sendControllerRef.current.hydrateExternalMeta(savedDraft.sendUploadedMeta || null);
       setStartAtText(savedDraft.startAtText || "");
       setSendDate(resolvedSendDate);
-      setFilmer(savedDraft.filmer || "");
+      setFilmer(savedDraft.filmer || id.filmer);
       setShoes(savedDraft.shoes ?? id.shoe);
-      setCamera(savedDraft.camera || "");
+      setCamera(savedDraft.camera || id.camera);
       setFeltLvl(sanitizeFeltLvl(savedDraft.feltLvl));
       setCoordsInput(savedDraft.coordsInput || "");
       setCoordsFromVideoMeta(false);
@@ -726,10 +733,10 @@ export function ASRSubmitModal() {
     setDescription("");
     setProposedLvl(null);
     setAssistantSetters("");
-    setFilmer("");
-    setChallengeFilmer("");
+    setFilmer(id.filmer);
+    setChallengeFilmer(id.filmer);
     setShoes(id.shoe);
-    setCamera("");
+    setCamera(id.camera);
     setFeltLvl(null);
     hydratedOpenRef.current = true;
 
@@ -926,6 +933,17 @@ export function ASRSubmitModal() {
       if (dismissNoticeTimerRef.current !== null) window.clearTimeout(dismissNoticeTimerRef.current);
     };
   }, []);
+
+  const lastViewedChallengeName = useAppStore((s) => s.lastViewedChallengeName);
+  const lastViewedChallenge = useMemo<SkillData | null>(() => {
+    if (!lastViewedChallengeName) return null;
+    const upper = lastViewedChallengeName.toUpperCase();
+    return (
+      cMet?.[upper] ||
+      (masterSkillList || []).find((c) => c && !c.isDivider && c.name?.toUpperCase() === upper) ||
+      null
+    );
+  }, [lastViewedChallengeName, cMet, masterSkillList]);
 
   // Computed suggestions
   const nearestChallenges = useMemo<Array<{ skill: SkillData; distKm: number }>>(() => {
@@ -1352,6 +1370,7 @@ export function ASRSubmitModal() {
         setSendDateAutoFromClip(true);
       }
       if (meta.coords) {
+        saveCoarseHomeAnchor([meta.coords.lat, meta.coords.lng]);
         if (!userLocation) {
           setUserLocation([meta.coords.lat, meta.coords.lng]);
         }
@@ -1388,6 +1407,9 @@ export function ASRSubmitModal() {
       if (meta.recordedDate && dateSet === today && meta.recordedDate !== today) {
         setDateSet(meta.recordedDate);
         setChallengeDateAutoFromClip(true);
+      }
+      if (meta.coords) {
+        saveCoarseHomeAnchor([meta.coords.lat, meta.coords.lng]);
       }
       if (meta.coords && !coordsInput.trim()) {
         if (!userLocation) {
@@ -1580,7 +1602,9 @@ export function ASRSubmitModal() {
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setIsLocatingNearby(false);
-        setUserLocation([pos.coords.latitude, pos.coords.longitude]);
+        const coords: [number, number] = [pos.coords.latitude, pos.coords.longitude];
+        setUserLocation(coords);
+        saveCoarseHomeAnchor(coords);
         setUserLocationAccuracy(pos.coords.accuracy || null);
       },
       () => {
@@ -1603,7 +1627,9 @@ export function ASRSubmitModal() {
 
     const onSuccess = async (pos: GeolocationPosition) => {
       setIsLocatingGps(false);
-      setUserLocation([pos.coords.latitude, pos.coords.longitude]);
+      const coords: [number, number] = [pos.coords.latitude, pos.coords.longitude];
+      setUserLocation(coords);
+      saveCoarseHomeAnchor(coords);
       setUserLocationAccuracy(pos.coords.accuracy || null);
       await applyCoordsAndGeocode(pos.coords.latitude, pos.coords.longitude, {
         accuracyMeters: pos.coords.accuracy,
@@ -1884,6 +1910,9 @@ export function ASRSubmitModal() {
         playerName: cleanPlayer,
         division: resolvedDiv,
         country: exactMatchedPlayer?.countryName || playerCountry.trim() || undefined,
+        shoes: shoes.trim(),
+        camera: camera.trim(),
+        ...(filmer.trim() ? { filmer: filmer.trim() } : {}),
       });
       clearSubmitDraft();
       setSendUploadedMeta(null);
@@ -2167,6 +2196,7 @@ export function ASRSubmitModal() {
         playerName: cleanSender,
         division: firstSenderDivision,
         country: normLoc.country || undefined,
+        ...(challengeFilmer.trim() ? { filmer: challengeFilmer.trim() } : {}),
       });
       clearSubmitDraft();
       setChallengeUploadedMeta(null);
@@ -2921,7 +2951,7 @@ export function ASRSubmitModal() {
               >
                 <Copy size={11} />
                 <span>{copiedAction === "open" ? "COPIED" : "SKOOL"}</span>
-                <ExternalLink size={11} />
+                <ArrowUpRight size={11} />
               </a>
             </div>
           )}
@@ -3006,6 +3036,7 @@ export function ASRSubmitModal() {
               onAutoMatchChallengeQuery={handleAutoMatchChallengeQuery}
               matchedChallenges={matchedChallenges}
               nearestChallenges={nearestChallenges}
+              lastViewedChallenge={lastViewedChallenge}
               userLocation={userLocation}
               isLocatingNearby={isLocatingNearby}
               nearbyError={nearbyError}

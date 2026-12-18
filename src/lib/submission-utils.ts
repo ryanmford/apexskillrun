@@ -1180,23 +1180,57 @@ export function removeLocalReceipt(sendId: string): LocalSubmissionReceipt[] {
   return next;
 }
 
+export const SESSION_FILMER_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours (same-day training / jam buddy)
+
 export interface LastSubmitterPrefs {
   playerName: string;
   division: "M" | "F";
   country?: string;
+  shoes?: string;
+  camera?: string;
+  filmer?: string;
+  filmerSavedAt?: number;
 }
 
-export function loadLastSubmitter(): LastSubmitterPrefs | null {
+export function loadLastSubmitter(
+  nowMs: number = Date.now(),
+): LastSubmitterPrefs | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(LAST_SUBMITTER_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed.playerName === "string" && parsed.playerName.trim()) {
+      const cleanShoes =
+        typeof parsed.shoes === "string" && parsed.shoes.trim()
+          ? parsed.shoes.trim()
+          : undefined;
+      const cleanCamera =
+        typeof parsed.camera === "string" && parsed.camera.trim()
+          ? parsed.camera.trim()
+          : undefined;
+      const rawFilmer =
+        typeof parsed.filmer === "string" && parsed.filmer.trim()
+          ? parsed.filmer.trim()
+          : undefined;
+      const filmerSavedAt =
+        typeof parsed.filmerSavedAt === "number" &&
+        Number.isFinite(parsed.filmerSavedAt)
+          ? parsed.filmerSavedAt
+          : undefined;
+      const filmerFresh =
+        Boolean(rawFilmer) &&
+        typeof filmerSavedAt === "number" &&
+        nowMs - filmerSavedAt >= 0 &&
+        nowMs - filmerSavedAt <= SESSION_FILMER_TTL_MS;
+
       return {
         playerName: parsed.playerName.trim(),
         division: parsed.division === "F" ? "F" : "M",
         country: typeof parsed.country === "string" ? parsed.country : undefined,
+        ...(cleanShoes ? { shoes: cleanShoes } : {}),
+        ...(cleanCamera ? { camera: cleanCamera } : {}),
+        ...(filmerFresh && rawFilmer ? { filmer: rawFilmer, filmerSavedAt } : {}),
       };
     }
     return null;
@@ -1208,7 +1242,36 @@ export function loadLastSubmitter(): LastSubmitterPrefs | null {
 export function saveLastSubmitter(prefs: LastSubmitterPrefs): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(LAST_SUBMITTER_STORAGE_KEY, JSON.stringify(prefs));
+    const prev = loadLastSubmitter();
+    const shoes =
+      prefs.shoes !== undefined
+        ? prefs.shoes.trim() || undefined
+        : prev?.shoes;
+    const camera =
+      prefs.camera !== undefined
+        ? prefs.camera.trim() || undefined
+        : prev?.camera;
+    const nextFilmer =
+      prefs.filmer !== undefined
+        ? prefs.filmer.trim() || undefined
+        : prev?.filmer;
+    const nextFilmerSavedAt = nextFilmer
+      ? prefs.filmer !== undefined
+        ? (prefs.filmerSavedAt ?? Date.now())
+        : prev?.filmerSavedAt
+      : undefined;
+
+    const merged: LastSubmitterPrefs = {
+      playerName: prefs.playerName.trim(),
+      division: prefs.division === "F" ? "F" : "M",
+      ...(prefs.country ? { country: prefs.country } : {}),
+      ...(shoes ? { shoes } : {}),
+      ...(camera ? { camera } : {}),
+      ...(nextFilmer && nextFilmerSavedAt
+        ? { filmer: nextFilmer, filmerSavedAt: nextFilmerSavedAt }
+        : {}),
+    };
+    window.localStorage.setItem(LAST_SUBMITTER_STORAGE_KEY, JSON.stringify(merged));
   } catch {
     // ignore storage errors
   }

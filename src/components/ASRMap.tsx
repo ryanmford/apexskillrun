@@ -11,7 +11,7 @@ import React, {
 import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import {
-  Crosshair,
+  LocateFixed,
   Compass,
   Navigation,
   Layers,
@@ -41,9 +41,9 @@ import {
   getMapboxGlStyleUrl,
 } from "../lib/mapbox";
 import {
-  DEFAULT_WORLD_CENTER,
-  DEFAULT_WORLD_ZOOM,
   SINGLE_PIN_ZOOM,
+  loadCoarseHomeAnchor,
+  resolveRegionalWorldView,
   getAtmosphereFog,
   buildChallengesGeoJson,
   buildSelectedGeoJson,
@@ -269,6 +269,9 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
 
     const stopTrackingRef = useRef(stopTracking);
     stopTrackingRef.current = stopTracking;
+
+    const userLocationRef = useRef(userLocation);
+    userLocationRef.current = userLocation;
 
     // Refs to keep Mapbox event listeners fresh without re-binding
     const callbacksRef = useRef({
@@ -861,10 +864,16 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         initLayerMode === "satellite" ? "satellite" : initTheme;
       currentStyleKeyRef.current = initialStyleKey;
 
+      const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
+      const regionalView = resolveRegionalWorldView({
+        isMobile,
+        userLocation:
+          useAppStore.getState().userLocation ?? loadCoarseHomeAnchor(),
+      });
       const initialCenter: [number, number] = initViewport
         ? [initViewport.center[1], initViewport.center[0]]
-        : DEFAULT_WORLD_CENTER;
-      const initialZoom = initViewport ? initViewport.zoom : DEFAULT_WORLD_ZOOM;
+        : regionalView.center;
+      const initialZoom = initViewport ? initViewport.zoom : regionalView.zoom;
 
       const map = new mapboxgl.Map({
         container: containerRef.current,
@@ -1494,9 +1503,15 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         }
       }
       if (coords.length === 0) {
+        const isMobile =
+          typeof window !== "undefined" && window.innerWidth < 768;
+        const regionalView = resolveRegionalWorldView({
+          isMobile,
+          userLocation: userLocationRef.current ?? loadCoarseHomeAnchor(),
+        });
         map.flyTo({
-          center: DEFAULT_WORLD_CENTER,
-          zoom: DEFAULT_WORLD_ZOOM,
+          center: regionalView.center,
+          zoom: regionalView.zoom,
           bearing: 0,
           pitch: 0,
           duration: 600,
@@ -1533,16 +1548,22 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
     const resetView = useCallback(() => {
       stopTracking();
       programmaticCameraRef.current = true;
+      const isMobile =
+        typeof window !== "undefined" && window.innerWidth < 768;
+      const regionalView = resolveRegionalWorldView({
+        isMobile,
+        userLocation: userLocationRef.current ?? loadCoarseHomeAnchor(),
+      });
       mapRef.current?.flyTo({
-        center: DEFAULT_WORLD_CENTER,
-        zoom: DEFAULT_WORLD_ZOOM,
+        center: regionalView.center,
+        zoom: regionalView.zoom,
         bearing: 0,
         pitch: 0,
         duration: 650,
       });
       setMapViewportRef.current({
-        center: [DEFAULT_WORLD_CENTER[1], DEFAULT_WORLD_CENTER[0]],
-        zoom: DEFAULT_WORLD_ZOOM,
+        center: [regionalView.center[1], regionalView.center[0]],
+        zoom: regionalView.zoom,
       });
     }, [stopTracking]);
 
@@ -1829,11 +1850,11 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             )}
           >
             {trackingMode === "compass" ? (
-              <Compass size={19} strokeWidth={2.3} />
+              <Compass size={19} strokeWidth={2} />
             ) : trackingMode === "follow" ? (
-              <Navigation size={18} strokeWidth={2.3} className="fill-current" />
+              <Navigation size={18} strokeWidth={2} className="fill-current" />
             ) : (
-              <Crosshair size={18} strokeWidth={2.3} />
+              <LocateFixed size={18} strokeWidth={2} />
             )}
           </button>
 
@@ -1886,7 +1907,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
                   : "bg-white/95 border-black/10 text-zinc-800 hover:text-black",
             )}
           >
-            <Layers size={18} strokeWidth={2.3} />
+            <Layers size={18} strokeWidth={2} />
           </button>
 
           <button
@@ -1901,7 +1922,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
                 : "bg-white/95 border-black/10 text-zinc-800 hover:text-black",
             )}
           >
-            <RotateCcw size={17} strokeWidth={2.3} />
+            <RotateCcw size={17} strokeWidth={2} />
           </button>
 
           {onOpenMobileSheet && (
@@ -1917,7 +1938,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
                   : "bg-white/95 border-black/10 text-zinc-800 hover:text-black",
               )}
             >
-              <List size={18} strokeWidth={2.3} />
+              <List size={18} strokeWidth={2} />
             </button>
           )}
         </div>

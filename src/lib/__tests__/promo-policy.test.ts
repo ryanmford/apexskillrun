@@ -207,4 +207,51 @@ describe("promo-policy (Apex Skill Run)", () => {
       }
     }
   });
+
+  it("suppresses Apex Denver on general pages outside North America via passive timezone and boosts America/Denver", () => {
+    const europeGeneral = getEligiblePromos({
+      scope: "page",
+      theme: "dark",
+      timeZone: "Europe/Paris",
+    });
+    expect(europeGeneral.some((p) => p.id === "apex-denver")).toBe(false);
+
+    const japanGeneral = getEligiblePromos({
+      scope: "page",
+      theme: "dark",
+      timeZone: "Asia/Tokyo",
+    });
+    expect(japanGeneral.some((p) => p.id === "apex-denver")).toBe(false);
+
+    const denverGeneral = getEligiblePromos({
+      scope: "page",
+      theme: "dark",
+      timeZone: "America/Denver",
+    });
+    const denverPromo = denverGeneral.find((p) => p.id === "apex-denver");
+    expect(denverPromo).toBeDefined();
+    expect(denverPromo?.weight).toBe(3);
+    expect(denverPromo?.icon).toBe("building");
+
+    // Explicit Colorado challenge still surfaces Apex Denver even for overseas visitors
+    const coloradoFromParis = getEligiblePromos({
+      scope: "challenge",
+      theme: "dark",
+      entityKind: "challenge",
+      entityCountry: "USA",
+      entityState: "Colorado",
+      timeZone: "Europe/Paris",
+    });
+    expect(coloradoFromParis.find((p) => p.id === "apex-denver")?.weight).toBe(3);
+
+    // Verify canonical icon taxonomy across grassroots promos
+    const playerPromos = getEligiblePromos({
+      scope: "player",
+      theme: "dark",
+      isCertifiedSetter: false,
+    });
+    expect(playerPromos.find((p) => p.id === "submit-send")?.icon).toBe("plus");
+    expect(playerPromos.find((p) => p.id === "setter-cert")?.icon).toBe("waypoints");
+  });
 });
+

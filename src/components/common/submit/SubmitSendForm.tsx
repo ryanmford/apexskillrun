@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  ArrowUpRight,
   Check,
   ChevronRight,
+  Clock,
   Copy,
-  ExternalLink,
   Loader2,
   LocateFixed,
   MapPin,
@@ -51,6 +52,7 @@ interface SubmitSendFormProps {
   onAutoMatchChallengeQuery: () => void;
   matchedChallenges: SkillData[];
   nearestChallenges: Array<{ skill: SkillData; distKm: number }>;
+  lastViewedChallenge?: SkillData | null;
   userLocation: [number, number] | null;
   isLocatingNearby: boolean;
   nearbyError: string | null;
@@ -122,6 +124,7 @@ export function SubmitSendForm({
   onAutoMatchChallengeQuery,
   matchedChallenges,
   nearestChallenges,
+  lastViewedChallenge = null,
   isLocatingNearby,
   nearbyError,
   onLocateNearby,
@@ -236,12 +239,20 @@ export function SubmitSendForm({
 
   const trimmedQuery = challengeQuery.trim();
   const showNearbyInDropdown = !trimmedQuery && nearestChallenges.length > 0;
+  const showLastViewedInDropdown =
+    !trimmedQuery &&
+    Boolean(lastViewedChallenge?.name) &&
+    !nearestChallenges.some(
+      (n) =>
+        n.skill.name.toUpperCase() === lastViewedChallenge!.name.toUpperCase(),
+    );
   const showNoMatchInDropdown = trimmedQuery.length >= 2 && matchedChallenges.length === 0;
   const showChallengeFloatingMenu =
     !selectedChallenge &&
     challengeDropdownOpen &&
     (matchedChallenges.length > 0 ||
       showNearbyInDropdown ||
+      showLastViewedInDropdown ||
       showNoMatchInDropdown ||
       Boolean(nearbyError));
 
@@ -675,6 +686,47 @@ export function SubmitSendForm({
                     : "bg-white border-black/[0.12] divide-black/[0.06]",
                 )}
               >
+                {showLastViewedInDropdown &&
+                  lastViewedChallenge &&
+                  (() => {
+                    const lvl = Math.round(getSkillRating(lastViewedChallenge));
+                    const loc = [
+                      lastViewedChallenge.city,
+                      lastViewedChallenge.country,
+                    ]
+                      .filter(Boolean)
+                      .join(", ");
+                    return (
+                      <button
+                        key={`last-viewed-${lastViewedChallenge.name}`}
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          onSelectChallenge({
+                            name: lastViewedChallenge.name,
+                            lvl: lvl > 0 ? lvl : undefined,
+                            location: loc || undefined,
+                          });
+                          setChallengeDropdownOpen(false);
+                        }}
+                        className={cn(
+                          "w-full min-h-[42px] px-3 py-1.5 flex items-center justify-between gap-2 text-left cursor-pointer",
+                          isDark ? "hover:bg-white/[0.05]" : "hover:bg-black/[0.03]",
+                        )}
+                      >
+                        <div className="min-w-0 flex items-center gap-1.5">
+                          <Clock size={13} className="text-blue-500 shrink-0" />
+                          <span className="font-display text-xs font-black uppercase truncate">
+                            {lastViewedChallenge.name}
+                          </span>
+                        </div>
+                        <span className="shrink-0 font-mono text-[11px] opacity-70 tabular-nums">
+                          LAST VIEWED{lvl > 0 ? ` · LVL ${lvl}` : ""}
+                        </span>
+                      </button>
+                    );
+                  })()}
+
                 {showNearbyInDropdown &&
                   nearestChallenges.map(({ skill, distKm }) => {
                     const lvl = Math.round(getSkillRating(skill));
@@ -1097,7 +1149,7 @@ export function SubmitSendForm({
               className="min-h-[42px] rounded-lg bg-blue-600 text-white px-3 font-mono text-xs font-black uppercase inline-flex items-center justify-center gap-1.5"
             >
               <span>OPEN SKOOL</span>
-              <ExternalLink size={12} />
+              <ArrowUpRight size={12} />
             </a>
           </div>
         </div>

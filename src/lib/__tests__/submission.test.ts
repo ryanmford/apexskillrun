@@ -13,18 +13,22 @@ import {
   isAllowedSocialRedirectUrl,
   isLikelyGoogleMapsLink,
   isValidSubmissionDate,
+  loadLastSubmitter,
   normalizeLocationFields,
   parseAndFormatCoordinates,
   parseCommaSeparatedTokens,
   prefetchSubmitCapabilities,
   resolveReceiptStatus,
   sanitizeSheetCell,
+  saveLastSubmitter,
+  SESSION_FILMER_TTL_MS,
   suggestNextCityChallengeName,
   summarizeReceipts,
   toggleCommaSeparatedToken,
   validateAndNormalizeVideoUrl,
   type LocalSubmissionReceipt,
 } from "../submission-utils";
+import { useAppStore } from "../../store/useAppStore";
 import {
   createR2PresignedPutUrl,
   getDirectUploadCapabilities,
@@ -928,4 +932,66 @@ describe("CSV parser pending approval gates & snapshot sync", () => {
     });
     expect(skoolWithVote).toContain("Repeater LVL Vote: LVL 85");
   });
+
+  it("persists shoes/camera indefinitely while expiring session filmer after 12h and syncs division on pin", () => {
+    const store = new Map<string, string>();
+    const mockStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    };
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    const prevLS = (globalThis as { localStorage?: unknown }).localStorage;
+    (globalThis as { window?: unknown }).window = { localStorage: mockStorage };
+    (globalThis as { localStorage?: unknown }).localStorage = mockStorage;
+    try {
+      const now = Date.now();
+      saveLastSubmitter({
+        playerName: "Alex Rivera",
+        division: "F",
+        country: "USA",
+        shoes: "Ollo Alpha",
+        camera: "iPhone 16 Pro",
+        filmer: "Jordan Lee",
+      });
+
+      const fresh = loadLastSubmitter(now + 60_000);
+      expect(fresh?.playerName).toBe("Alex Rivera");
+      expect(fresh?.shoes).toBe("Ollo Alpha");
+      expect(fresh?.camera).toBe("iPhone 16 Pro");
+      expect(fresh?.filmer).toBe("Jordan Lee");
+
+      const afterSession = loadLastSubmitter(now + SESSION_FILMER_TTL_MS + 60_000);
+      expect(afterSession?.playerName).toBe("Alex Rivera");
+      expect(afterSession?.shoes).toBe("Ollo Alpha");
+      expect(afterSession?.camera).toBe("iPhone 16 Pro");
+      expect(afterSession?.filmer).toBeUndefined();
+
+      // Pinning a player with explicit gender auto-syncs global division gen
+      useAppStore.getState().setGen("M");
+      useAppStore.getState().setPinnedPlayerKey("alexrivera", "F");
+      expect(useAppStore.getState().pinnedPlayerKey).toBe("alexrivera");
+      expect(useAppStore.getState().gen).toBe("F");
+
+      useAppStore.getState().setPinnedPlayerKey("ryanford", "M");
+      expect(useAppStore.getState().gen).toBe("M");
+      useAppStore.getState().setPinnedPlayerKey(null);
+    } finally {
+      if (prevWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = prevWindow;
+      }
+      if (prevLS === undefined) {
+        delete (globalThis as { localStorage?: unknown }).localStorage;
+      } else {
+        (globalThis as { localStorage?: unknown }).localStorage = prevLS;
+      }
+    }
+  });
 });
+

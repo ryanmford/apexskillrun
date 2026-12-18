@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  ArrowUpRight,
   Check,
   ChevronRight,
   Copy,
-  ExternalLink,
   Loader2,
   Minus,
   Plus,
@@ -960,7 +960,7 @@ export function SubmitChallengeForm({
               className="min-h-[42px] rounded-lg bg-blue-600 text-white px-3 font-mono text-xs font-black uppercase inline-flex items-center justify-center gap-1.5"
             >
               <span>OPEN SKOOL</span>
-              <ExternalLink size={12} />
+              <ArrowUpRight size={12} />
             </a>
           </div>
         </div>

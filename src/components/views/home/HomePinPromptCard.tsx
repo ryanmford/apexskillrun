@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Pin, Plus, Search, X } from "lucide-react";
+import { ArrowRight, Pin, Plus, Search, X } from "lucide-react";
 import { useAppStore } from "../../../store/useAppStore";
 import { useDataStore } from "../../../store/useDataStore";
 import {
@@ -143,7 +143,7 @@ export const HomePinPromptCard = React.memo(
         const first = matchedPlayers[0];
         const key = String(first.pKey || first.name || "");
         if (key) {
-          setPinnedPlayerKey(key);
+          setPinnedPlayerKey(key, first.gender === "F" ? "F" : "M");
           setQuery("");
         }
       }
@@ -169,7 +169,7 @@ export const HomePinPromptCard = React.memo(
                   key={key}
                   type="button"
                   onClick={() => {
-                    setPinnedPlayerKey(key);
+                    setPinnedPlayerKey(key, p.gender === "F" ? "F" : "M");
                     setQuery("");
                   }}
                   className={cn(
@@ -213,7 +213,10 @@ export const HomePinPromptCard = React.memo(
                     onClick={() => {
                       const key = String(topPlayer.pKey || topPlayer.name || "");
                       if (key) {
-                        setPinnedPlayerKey(key);
+                        setPinnedPlayerKey(
+                          key,
+                          topPlayer.gender === "F" ? "F" : "M",
+                        );
                         setQuery("");
                       }
                     }}
@@ -230,9 +233,10 @@ export const HomePinPromptCard = React.memo(
                 <button
                   type="button"
                   onClick={() => openSubmitModal({ mode: "send" })}
-                  className="min-h-[44px] sm:min-h-[34px] px-2.5 rounded-lg text-[10px] font-display font-black uppercase tracking-wider text-blue-500 hover:underline cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  className="min-h-[44px] sm:min-h-[34px] px-2.5 rounded-lg text-[10px] font-display font-black uppercase tracking-wider text-blue-500 hover:underline inline-flex items-center gap-1 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 >
-                  SUBMIT 1ST SEND →
+                  <span>SUBMIT 1ST SEND</span>
+                  <ArrowRight size={11} strokeWidth={2.5} className="shrink-0" />
                 </button>
               </div>
             </div>
@@ -346,7 +350,7 @@ export const HomePinPromptCard = React.memo(
                   : "border-blue-500/30 bg-blue-50 text-blue-800 hover:bg-blue-100",
               )}
             >
-              <Plus size={12} strokeWidth={2.6} />
+              <Plus size={12} strokeWidth={2.5} />
               <span>SUBMIT 1ST SEND</span>
             </button>
           </div>
@@ -395,7 +399,7 @@ export const HomePinPromptCard = React.memo(
                   : "text-zinc-400 hover:text-zinc-900 hover:bg-black/5",
               )}
             >
-              <X size={15} strokeWidth={2.4} />
+              <X size={15} strokeWidth={2.5} />
             </button>
           </div>
 
@@ -451,7 +455,7 @@ export const HomePinPromptCard = React.memo(
                   : "border-blue-500/30 bg-blue-50 text-blue-800 hover:bg-blue-100",
               )}
             >
-              <Plus size={13} strokeWidth={2.6} />
+              <Plus size={13} strokeWidth={2.5} />
               <span>SUBMIT 1ST SEND</span>
             </button>
           </div>

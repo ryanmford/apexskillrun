@@ -188,7 +188,7 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
                 : "bg-blue-500/10 border-blue-500/20 text-blue-600",
             )}
           >
-            <current.Icon className="w-6 h-6" strokeWidth={2.25} />
+            <current.Icon className="w-6 h-6" strokeWidth={2} />
           </div>
 
           <div className="space-y-2">
@@ -258,7 +258,7 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
                   "flex-1 min-h-[44px] px-3.5 rounded-xl font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-transform active:scale-[0.98] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 bg-blue-600 hover:bg-blue-500 text-white whitespace-nowrap",
                 )}
               >
-                <Plus size={15} strokeWidth={2.75} />
+                <Plus size={15} strokeWidth={2.5} />
                 <span>SUBMIT</span>
               </button>
             </>

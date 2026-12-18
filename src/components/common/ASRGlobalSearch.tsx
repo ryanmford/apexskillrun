@@ -7,7 +7,7 @@ import {
   User,
   Users,
   Building2,
-  Wrench,
+  Waypoints,
   ChevronRight,
   Clock,
   Pin,
@@ -35,6 +35,7 @@ import {
 } from "../../hooks/useASRData";
 import {
   cn,
+  computeRatingUpgradeMetrics,
   createSlug,
   formatLocation,
   normalizeForSearch,
@@ -42,7 +43,15 @@ import {
   getSkillTierConfig,
   matchesPlayerIdentity,
 } from "../../lib/asr-utils";
-import { buildSearchLocations } from "../../lib/asr-snapshot";
+import {
+  buildSearchLocations,
+  extractPlayerClearedSkills,
+} from "../../lib/asr-snapshot";
+import {
+  classifyCoordsToWorldRegion,
+  loadCoarseHomeAnchor,
+  resolveRegionalWorldView,
+} from "../views/map/map-utils";
 import { PlayerProfile, SearchLocationItem } from "../../types";
 import { ASREmptyState } from "./ASREmptyState";
 
@@ -97,8 +106,12 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
   const addRecentSearchItem = useAppStore((s) => s.addRecentSearchItem);
   const clearRecentSearches = useAppStore((s) => s.clearRecentSearches);
   const openSubmitModal = useAppStore((s) => s.openSubmitModal);
+  const userLocation = useAppStore((s) => s.userLocation);
 
   const masterSkillList = useDataStore((s) => s.masterSkillList);
+  const atPerfs = useDataStore((s) => s.atPerfs);
+  const lbAT = useDataStore((s) => s.lbAT);
+  const cMet = useDataStore((s) => s.cMet);
   const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
   const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
   const playerList_M_2026 = useDataStore((s) => s.playerList_M_2026);
@@ -369,7 +382,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
                 "region",
                 (found as unknown as Record<string, unknown>) || {
                   name: recent.name,
-                  flag: recent.flag || "📍",
+                  flag: recent.flag || "",
                 },
               );
             }
@@ -415,7 +428,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
           section: "Quick Jumps",
           label: "Challenge setters",
           meta: `${(settersList || []).filter((s) => !s.isDivider).length} credited setters by impact`,
-          icon: <Wrench size={15} className="opacity-65" />,
+          icon: <Waypoints size={15} className="opacity-65" />,
           onSelect: () => {
             navigateFromSearch("/rankings?mode=setters");
           },
@@ -443,6 +456,89 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         },
       ];
       out.push(...jumps);
+
+      // 4. Smart Challenge Suggestions (Pinned Upgrade Targets -> Local Region -> Popular)
+      const validChallenges = (masterSkillList || []).filter(
+        (c) => c && !c.isDivider && c.name,
+      );
+      if (validChallenges.length > 0) {
+        let suggestedChallenges: typeof validChallenges = [];
+        let sectionTitle = "Popular Challenges";
+
+        if (pinnedPlayer?.pKey) {
+          const { cleared, scores } = extractPlayerClearedSkills(
+            pinnedPlayer.pKey,
+            atPerfs,
+            lbAT,
+            cMet,
+          );
+          if (scores.length > 0 || cleared.size > 0) {
+            const upgrade = computeRatingUpgradeMetrics(scores);
+            const upgradeTargets = validChallenges
+              .filter((c) => {
+                const upper = c.name.toUpperCase();
+                if (cleared.has(upper)) return false;
+                const r = Math.round(getSkillRating(c));
+                return r >= upgrade.minLvlToRaiseRating && upgrade.simulateNewSendDelta(r) > 0;
+              })
+              .sort(
+                (a, b) =>
+                  (b.totalAllTimeRuns || 0) - (a.totalAllTimeRuns || 0) ||
+                  getSkillRating(a) - getSkillRating(b),
+              )
+              .slice(0, 4);
+            if (upgradeTargets.length > 0) {
+              suggestedChallenges = upgradeTargets;
+              sectionTitle = "Upgrade Targets";
+            }
+          }
+        }
+
+        if (suggestedChallenges.length === 0) {
+          const userRegion = resolveRegionalWorldView({
+            userLocation: userLocation ?? loadCoarseHomeAnchor(),
+          }).regionId;
+          const regional = validChallenges
+            .filter(
+              (c) =>
+                c.parsedCoords &&
+                classifyCoordsToWorldRegion(c.parsedCoords) === userRegion,
+            )
+            .sort((a, b) => (b.totalAllTimeRuns || 0) - (a.totalAllTimeRuns || 0))
+            .slice(0, 4);
+          if (regional.length >= 2) {
+            suggestedChallenges = regional;
+            sectionTitle = "Local Challenges";
+          } else {
+            suggestedChallenges = [...validChallenges]
+              .sort((a, b) => (b.totalAllTimeRuns || 0) - (a.totalAllTimeRuns || 0))
+              .slice(0, 4);
+          }
+        }
+
+        suggestedChallenges.forEach((c) => {
+          const rating = getSkillRating(c);
+          const tier = getSkillTierConfig(rating);
+          const loc = [c.city, c.country].filter(Boolean).join(", ");
+          out.push({
+            id: `suggested-challenge-${c.name}`,
+            section: sectionTitle,
+            label: c.name,
+            meta: `${rating > 0 ? `LVL ${Math.round(rating)}` : "UNRATED"}${loc ? ` · ${loc}` : ""} · ${c.totalAllTimeRuns || 0} sends`,
+            icon: <MapPin size={15} style={{ color: tier.pinHex }} />,
+            accentHex: tier.pinHex,
+            onPrefetch: () => prefetchChallengeDetail(c.name),
+            onCancelPrefetch: cancelPrefetchChallengeDetail,
+            onSelect: () =>
+              selectEntity("challenge", c as unknown as Record<string, unknown>, {
+                type: "challenge",
+                name: c.name,
+                flag: c.flag,
+              }),
+          });
+        });
+      }
+
       return out;
     }
 
@@ -554,7 +650,10 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
               />
             ),
             onClick: () => {
-              setPinnedPlayerKey(isRowPinned ? null : pKey);
+              setPinnedPlayerKey(
+                isRowPinned ? null : pKey,
+                p.gender === "F" ? "F" : "M",
+              );
             },
           },
           {
@@ -651,7 +750,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         section: "Setters",
         label: s.name,
         meta: `${s.sets || 0} sets · ${s.impact || 0} impact`,
-        icon: <Wrench size={15} className="opacity-65" />,
+        icon: <Waypoints size={15} className="opacity-65" />,
         onPrefetch: () => {
           if (s.name) prefetchPlayerDetail(s.name);
         },
@@ -789,6 +888,10 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
     recentSearchItems,
     allPlayers,
     masterSkillList,
+    atPerfs,
+    lbAT,
+    cMet,
+    userLocation,
     settersList,
     teamList_gyms_AT,
     teamList_teams_AT,

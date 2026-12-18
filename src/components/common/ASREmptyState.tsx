@@ -1,5 +1,5 @@
 import React from "react";
-import { ShieldAlert } from "lucide-react";
+import { Compass } from "lucide-react";
 import { cn } from "../../lib/asr-utils";
 
 export const ASREmptyState = ({
@@ -43,7 +43,7 @@ export const ASREmptyState = ({
             : "bg-white border-black/[0.08] text-zinc-500",
         )}
       >
-        {icon || <ShieldAlert size={22} strokeWidth={1.75} />}
+        {icon || <Compass size={22} strokeWidth={1.75} />}
       </div>
       <h4
         className={cn(

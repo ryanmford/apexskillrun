@@ -218,7 +218,7 @@ export const ASRListItem = React.memo(
                   )}
                   title="Open in Google Maps"
                 >
-                  <MapPin className="w-4 h-4" strokeWidth={2.4} />
+                  <MapPin className="w-4 h-4" strokeWidth={2} />
                 </a>
               ) : null}
             </div>
@@ -348,7 +348,7 @@ export const ASRListItem = React.memo(
                       : "text-zinc-500 hover:text-blue-600 hover:bg-black/[0.05]",
                   )}
                 >
-                  <Play className="w-4 h-4 fill-current" strokeWidth={2.25} />
+                  <Play className="w-4 h-4 fill-current" strokeWidth={2} />
                 </button>
               ) : null}
             </div>
@@ -385,7 +385,7 @@ export const ASRListItem = React.memo(
               >
                 <Bookmark
                   className={cn("w-4 h-4", isQueued && "fill-current")}
-                  strokeWidth={2.25}
+                  strokeWidth={2}
                 />
               </button>
             </div>

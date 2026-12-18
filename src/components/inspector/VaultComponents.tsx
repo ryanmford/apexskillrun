@@ -242,7 +242,7 @@ export const TrophyStand = React.memo(
               : "bg-[#CE8946]/15 border-[#CE8946] text-[#CE8946]",
         )}
       >
-        <Trophy size={26} strokeWidth={2.25} />
+        <Trophy size={26} strokeWidth={2} />
       </div>
       <div className="flex flex-col items-center text-center max-w-[104px]">
         <span

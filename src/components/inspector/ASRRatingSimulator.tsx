@@ -670,7 +670,7 @@ export const ASRRatingSimulator = React.memo(
                             }
                             className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-600 text-white text-[9px] font-black uppercase tracking-wider hover:bg-blue-500 active:scale-95 transition-all"
                           >
-                            <Plus size={10} strokeWidth={3} />
+                            <Plus size={10} strokeWidth={2.5} />
                             <span>ADD SEND</span>
                           </button>
                         )}
@@ -947,7 +947,7 @@ export const ASRRatingSimulator = React.memo(
                           >
                             <Bookmark
                               size={15}
-                              strokeWidth={2.4}
+                              strokeWidth={2}
                               className={cn(isQueued && "fill-current")}
                             />
                           </button>
@@ -969,7 +969,7 @@ export const ASRRatingSimulator = React.memo(
                                 : "text-blue-600 hover:text-blue-800 hover:bg-blue-500/15",
                             )}
                           >
-                            <Plus size={15} strokeWidth={2.6} />
+                            <Plus size={15} strokeWidth={2.5} />
                           </button>
                         </div>
                       );

@@ -1183,7 +1183,7 @@ export const ASRCompareDrawer = React.memo(
                                   : "text-blue-600 hover:text-blue-800 hover:bg-blue-500/15",
                               )}
                             >
-                              <Plus size={15} strokeWidth={2.6} />
+                              <Plus size={15} strokeWidth={2.5} />
                             </button>
                           )}
                           {row.hasCoords && (

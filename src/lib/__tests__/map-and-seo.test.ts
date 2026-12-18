@@ -24,6 +24,14 @@ import {
   parseClusterRingSpriteId,
   renderClusterRingSprite,
   computeCircuitTerrainStats,
+  classifyCoordsToWorldRegion,
+  classifyTimeZoneToWorldRegion,
+  classifyLanguagesToWorldRegion,
+  resolveRegionalWorldView,
+  saveCoarseHomeAnchor,
+  loadCoarseHomeAnchor,
+  getSoftProximityAnchor,
+  COARSE_HOME_ANCHOR_STORAGE_KEY,
 } from "../../components/views/map/map-utils";
 import { buildStreetViewPanoUrl } from "../geo-utils";
 import {
@@ -1555,7 +1563,114 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     expect(prerenderSrc).toContain("healthy-snapshot.dirty");
     expect(deployYmlSrc).toContain("hashFiles('.cache/healthy-snapshot.dirty')");
   });
+
+  it("auto-centers the 3D globe by GPS > timezone > locale and persists 0.05° coarse home anchors with 30-day TTL", () => {
+    expect(classifyTimeZoneToWorldRegion("America/Denver")).toBe("north_america");
+    expect(classifyTimeZoneToWorldRegion("America/New_York")).toBe("north_america");
+    expect(classifyTimeZoneToWorldRegion("Europe/Paris")).toBe("europe");
+    expect(classifyTimeZoneToWorldRegion("Asia/Tokyo")).toBe("east_se_asia");
+    expect(classifyTimeZoneToWorldRegion("Australia/Sydney")).toBe("oceania");
+    expect(classifyTimeZoneToWorldRegion("America/Sao_Paulo")).toBe("south_america");
+    expect(classifyTimeZoneToWorldRegion("Asia/Dubai")).toBe("middle_east");
+    expect(classifyTimeZoneToWorldRegion("Asia/Kolkata")).toBe("south_asia");
+
+    expect(classifyLanguagesToWorldRegion(["ja-JP"])).toBe("east_se_asia");
+    expect(classifyLanguagesToWorldRegion(["fr-FR"])).toBe("europe");
+    expect(classifyLanguagesToWorldRegion(["en-AU"])).toBe("oceania");
+    expect(classifyLanguagesToWorldRegion(["pt-BR"])).toBe("south_america");
+
+    expect(classifyCoordsToWorldRegion([48.8566, 2.3522])).toBe("europe");
+    expect(classifyCoordsToWorldRegion([39.7392, -104.9903])).toBe("north_america");
+    expect(classifyCoordsToWorldRegion([35.6762, 139.6503])).toBe("east_se_asia");
+
+    // Priority: userLocation > timeZone > languages > fallback
+    const fromGps = resolveRegionalWorldView({
+      isMobile: true,
+      userLocation: [35.6762, 139.6503],
+      timeZone: "America/Denver",
+      languages: ["en-US"],
+    });
+    expect(fromGps.regionId).toBe("east_se_asia");
+    expect(fromGps.zoom).toBe(1.9);
+
+    const fromTz = resolveRegionalWorldView({
+      isMobile: false,
+      userLocation: null,
+      timeZone: "Europe/London",
+      languages: ["en-US"],
+    });
+    expect(fromTz.regionId).toBe("europe");
+    expect(fromTz.zoom).toBe(2.5);
+
+    const fromLang = resolveRegionalWorldView({
+      isMobile: true,
+      userLocation: null,
+      timeZone: "Etc/UTC",
+      languages: ["ja-JP"],
+    });
+    expect(fromLang.regionId).toBe("east_se_asia");
+
+    const fallback = resolveRegionalWorldView({
+      isMobile: false,
+      userLocation: null,
+      timeZone: "Etc/UTC",
+      languages: [],
+    });
+    expect(fallback.regionId).toBe("north_america");
+    expect(fallback.center).toEqual(DEFAULT_WORLD_CENTER);
+    expect(fallback.zoom).toBe(DEFAULT_WORLD_ZOOM);
+
+    // Coarse 0.05° home anchor persistence + 30-day TTL + soft proximity hierarchy
+    const store = new Map<string, string>();
+    const mockStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    };
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    const prevLS = (globalThis as { localStorage?: unknown }).localStorage;
+    (globalThis as { window?: unknown }).window = { localStorage: mockStorage };
+    (globalThis as { localStorage?: unknown }).localStorage = mockStorage;
+    try {
+      const now = Date.now();
+      saveCoarseHomeAnchor([39.7392, -104.9903]);
+      const loaded = loadCoarseHomeAnchor(now + 1000);
+      expect(loaded).toEqual([39.75, -105]);
+
+      // Live GPS beats coarse home anchor
+      expect(getSoftProximityAnchor([48.8566, 2.3522])).toEqual({
+        coords: [48.8566, 2.3522],
+        source: "gps",
+      });
+      // Coarse home anchor beats timezone fallback when live GPS is absent
+      expect(getSoftProximityAnchor(null)).toEqual({
+        coords: [39.75, -105],
+        source: "anchor",
+      });
+
+      // Expired anchor (> 30 days) returns null
+      expect(store.has(COARSE_HOME_ANCHOR_STORAGE_KEY)).toBe(true);
+      const expired = loadCoarseHomeAnchor(now + 31 * 24 * 60 * 60 * 1000);
+      expect(expired).toBeNull();
+    } finally {
+      if (prevWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = prevWindow;
+      }
+      if (prevLS === undefined) {
+        delete (globalThis as { localStorage?: unknown }).localStorage;
+      } else {
+        (globalThis as { localStorage?: unknown }).localStorage = prevLS;
+      }
+    }
+  });
 });
+
 
 
 

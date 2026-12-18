@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { ChevronDown, Flame } from "lucide-react";
+import { Calendar, ChevronDown } from "lucide-react";
 import { useDataStore } from "../../store/useDataStore";
 import { useSettersDerived } from "../../hooks/useDerivedData";
 import {
@@ -707,7 +707,7 @@ export const ASRWallOfFame = React.memo(
                                   </span>
                                   {isActive && (
                                     <span className="mt-1 inline-flex items-center gap-1 text-[9px] font-mono font-black uppercase tracking-widest text-emerald-500">
-                                      <Flame size={10} className="shrink-0" />
+                                      <Calendar size={10} className="shrink-0" />
                                       ACTIVE ({a.currentMonthStreak} MO)
                                     </span>
                                   )}

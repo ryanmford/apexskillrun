@@ -61,7 +61,9 @@ export interface AppState {
 
   // Pinned Player & Recent Searches
   pinnedPlayerKey: string | null;
-  setPinnedPlayerKey: (pKey: string | null) => void;
+  setPinnedPlayerKey: (pKey: string | null, gender?: "M" | "F") => void;
+  lastViewedChallengeName: string | null;
+  setLastViewedChallengeName: (name: string | null) => void;
   recentSearchItems: RecentSearchItem[];
   addRecentSearchItem: (item: RecentSearchItem) => void;
   clearRecentSearches: () => void;
@@ -226,21 +228,30 @@ export const useAppStore = create<AppState>((set) => ({
   setHoveredSkillId: (hoveredSkillId) => set({ hoveredSkillId }),
 
   pinnedPlayerKey: getInitialPinnedPlayerKey(),
-  setPinnedPlayerKey: (pinnedPlayerKey) => {
+  setPinnedPlayerKey: (pinnedPlayerKey, gender) => {
+    const syncGen: "M" | "F" | null =
+      pinnedPlayerKey && (gender === "M" || gender === "F") ? gender : null;
     try {
       if (pinnedPlayerKey) {
         localStorage.setItem(PINNED_PLAYER_STORAGE_KEY, pinnedPlayerKey);
       } else {
         localStorage.removeItem(PINNED_PLAYER_STORAGE_KEY);
       }
+      if (syncGen) {
+        localStorage.setItem("gen", JSON.stringify(syncGen));
+      }
     } catch {
       // ignore storage errors
     }
     set((prev) => ({
       pinnedPlayerKey,
+      ...(syncGen ? { gen: syncGen } : {}),
       mapFilterMode: pinnedPlayerKey ? prev.mapFilterMode : "all",
     }));
   },
+  lastViewedChallengeName: null,
+  setLastViewedChallengeName: (lastViewedChallengeName) =>
+    set({ lastViewedChallengeName }),
   recentSearchItems: getInitialRecentSearches(),
   addRecentSearchItem: (item) =>
     set((prev) => {

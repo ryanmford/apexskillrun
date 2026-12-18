@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+  ArrowRight,
   ArrowUpRight,
   Check,
   CheckCircle2,
   Copy,
-  ExternalLink,
   MapPin,
   Play,
-  Share2,
-  Sparkles,
+  Share,
+  TrendingUp,
   X,
 } from "lucide-react";
 import {
@@ -321,7 +321,7 @@ export function SubmitConfirmation({
             >
               {impact ? (
                 <div className="flex items-center gap-1.5 min-w-0">
-                  <Sparkles size={13} className="text-blue-500 shrink-0" />
+                  <TrendingUp size={13} strokeWidth={2.5} className="text-blue-500 shrink-0" />
                   <span className="font-mono font-bold tabular-nums">
                     {impact.unlocksOfficialRank
                       ? `Unlocks Official Rank (${QUALIFICATION_CHALLENGES_REQUIRED}/${QUALIFICATION_CHALLENGES_REQUIRED}) · Top-10 ${impact.nextRating.toFixed(2)}`
@@ -373,7 +373,7 @@ export function SubmitConfirmation({
                     : "bg-white border-black/[0.14] text-zinc-900 hover:bg-black/[0.05]",
               )}
             >
-              {sharedCopied ? <Check size={13} /> : <Share2 size={13} />}
+              {sharedCopied ? <Check size={13} /> : <Share size={13} />}
               <span>{sharedCopied ? "LINK COPIED" : "SHARE"}</span>
             </button>
 
@@ -390,7 +390,7 @@ export function SubmitConfirmation({
               >
                 <MapPin size={13} />
                 <span>OPEN CHALLENGE</span>
-                <ArrowUpRight size={13} />
+                <ArrowRight size={13} />
               </button>
             )}
           </div>
@@ -441,7 +441,7 @@ export function SubmitConfirmation({
         </div>
         <span className="shrink-0 font-mono text-xs font-black uppercase text-blue-500 inline-flex items-center gap-1">
           <span>JOIN</span>
-          <ExternalLink size={12} />
+          <ArrowUpRight size={12} />
         </span>
       </a>
 

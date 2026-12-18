@@ -388,7 +388,7 @@ export const SessionQueuePanel = React.memo(
           >
             {copiedShareUrl ? (
               <>
-                <Check size={12} strokeWidth={2.8} className="shrink-0" />
+                <Check size={12} strokeWidth={2.5} className="shrink-0" />
                 <span>COPIED</span>
               </>
             ) : (
@@ -727,7 +727,7 @@ export const SessionCircuitDrawer = React.memo(
             >
               {copiedShareUrl ? (
                 <>
-                  <Check size={14} strokeWidth={2.8} className="shrink-0" />
+                  <Check size={14} strokeWidth={2.5} className="shrink-0" />
                   <span>LINK COPIED</span>
                 </>
               ) : (
@@ -802,7 +802,7 @@ export const SessionCircuitDrawer = React.memo(
               >
                 {justOptimized ? (
                   <>
-                    <Check size={12} strokeWidth={2.8} />
+                    <Check size={12} strokeWidth={2.5} />
                     <span>ORDERED</span>
                   </>
                 ) : (
@@ -831,7 +831,8 @@ export const SessionCircuitDrawer = React.memo(
               )}
             >
               <Filter size={11} />
-              <span>{circuitOnlyFilter ? "MAP: CIRCUIT ✓" : "MAP: ALL PINS"}</span>
+              <span>{circuitOnlyFilter ? "MAP: CIRCUIT" : "MAP: ALL PINS"}</span>
+              {circuitOnlyFilter && <Check size={11} strokeWidth={2.5} className="shrink-0" />}
             </button>
           </div>
         </div>
@@ -935,14 +936,14 @@ export const SessionCircuitDrawer = React.memo(
                           : "text-blue-700 hover:bg-blue-500/10",
                       )}
                     >
-                      <Plus size={16} strokeWidth={2.6} />
+                      <Plus size={16} strokeWidth={2.5} />
                     </button>
                   ) : (
                     <span
                       className="min-w-[40px] min-h-[44px] flex items-center justify-center text-emerald-500"
                       title="Sent"
                     >
-                      <Check size={16} strokeWidth={2.8} />
+                      <Check size={16} strokeWidth={2.5} />
                     </span>
                   )}
                   <button
@@ -974,7 +975,7 @@ export const SessionCircuitDrawer = React.memo(
                     : "border-black/15 text-zinc-600 hover:text-zinc-950 hover:border-black/30 hover:bg-black/[0.03]",
                 )}
               >
-                <Plus size={14} strokeWidth={2.6} />
+                <Plus size={14} strokeWidth={2.5} />
                 <span>ADD MORE CHALLENGES</span>
               </button>
             </div>

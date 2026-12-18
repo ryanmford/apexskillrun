@@ -3,11 +3,11 @@ import { createPortal } from "react-dom";
 import {
   AlertCircle,
   ArrowRight,
+  ArrowUpRight,
   Check,
   ChevronDown,
   ClipboardPaste,
   Clock,
-  ExternalLink,
   Link2,
   Loader2,
   Play,
@@ -396,7 +396,7 @@ export function VideoProofField({
                 isDark ? "bg-blue-500/20 text-blue-300" : "bg-blue-600/15 text-blue-700",
               )}
             >
-              <Check size={16} strokeWidth={2.8} />
+              <Check size={16} strokeWidth={2.5} />
             </div>
             <div className="min-w-0">
               <div className="font-display text-xs font-black uppercase tracking-wider truncate">
@@ -732,7 +732,7 @@ export function VideoProofField({
                       <span className="font-display text-xs font-black uppercase truncate">
                         YouTube Unlisted
                       </span>
-                      <ExternalLink size={13} className="shrink-0 opacity-65" />
+                      <ArrowUpRight size={13} className="shrink-0 opacity-65" />
                     </a>
                     <a
                       href={CONFIG.LINKS.DRIVE_UPLOAD}
@@ -748,7 +748,7 @@ export function VideoProofField({
                       <span className="font-display text-xs font-black uppercase truncate">
                         ASR Drive
                       </span>
-                      <ExternalLink size={13} className="shrink-0 opacity-65" />
+                      <ArrowUpRight size={13} className="shrink-0 opacity-65" />
                     </a>
                   </div>
                 </div>

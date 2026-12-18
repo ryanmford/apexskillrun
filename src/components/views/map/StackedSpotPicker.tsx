@@ -352,7 +352,7 @@ export const StackedSpotPicker = React.memo(
                     ) : (
                       <Bookmark
                         size={15}
-                        strokeWidth={2.3}
+                        strokeWidth={2}
                         className={queuedSet.has(upper) ? "fill-current" : undefined}
                       />
                     )}
@@ -371,7 +371,7 @@ export const StackedSpotPicker = React.memo(
                           : "text-zinc-500 hover:text-blue-700 hover:bg-blue-500/10",
                       )}
                     >
-                      <Navigation size={15} strokeWidth={2.3} />
+                      <Navigation size={15} strokeWidth={2} />
                     </a>
                   )}
                 </div>
