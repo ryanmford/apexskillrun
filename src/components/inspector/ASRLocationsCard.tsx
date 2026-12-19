@@ -29,6 +29,8 @@ interface ASRLocationsCardProps {
   selectedCity: string | null;
   onSelectFilter: (country: string | null, city: string | null) => void;
   onOpenMap?: (country?: string | null, city?: string | null) => void;
+  defaultExpanded?: boolean;
+  onClose?: () => void;
 }
 
 interface CountryAgg {
@@ -79,8 +81,10 @@ export const ASRLocationsCard = React.memo(
     selectedCity,
     onSelectFilter,
     onOpenMap,
+    defaultExpanded = true,
+    onClose,
   }: ASRLocationsCardProps) => {
-    const [isExpanded, setIsExpanded] = useState(false);
+    const [isExpanded, setIsExpanded] = useState(defaultExpanded);
     const [showAllCities, setShowAllCities] = useState(false);
 
     const { countries, cities } = useMemo(() => {
@@ -137,10 +141,17 @@ export const ASRLocationsCard = React.memo(
 
     const hasFilter = Boolean(selectedCountry || selectedCity);
 
-    // Auto-hide when <= 1 city and <= 1 country (unless a filter is currently active so user can clear it)
-    if (!hasFilter && countries.length <= 1 && cities.length <= 1) return null;
+    // Auto-hide when <= 1 city and <= 1 country inline; when explicitly toggled (onClose), only hide if zero locations exist
+    if (
+      !hasFilter &&
+      (onClose
+        ? countries.length === 0 && cities.length === 0
+        : countries.length <= 1 && cities.length <= 1)
+    ) {
+      return null;
+    }
 
-    const open = isExpanded || hasFilter;
+    const open = onClose ? true : isExpanded || hasFilter;
     const visibleCities = showAllCities
       ? filteredCities
       : filteredCities.slice(0, 6);
@@ -164,7 +175,7 @@ export const ASRLocationsCard = React.memo(
         <div className="flex items-center justify-between gap-2 px-3.5 py-2 min-h-[46px]">
           <button
             type="button"
-            onClick={() => setIsExpanded((v) => !v)}
+            onClick={() => (onClose ? onClose() : setIsExpanded((v) => !v))}
             aria-expanded={open}
             className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg py-1"
           >

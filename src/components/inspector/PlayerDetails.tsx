@@ -1109,9 +1109,7 @@ export const PlayerDetails = React.memo(
                           <button
                             type="button"
                             onClick={() => setShowLocations((prev) => !prev)}
-                            aria-expanded={
-                              showLocations || hasActiveLocationFilter
-                            }
+                            aria-expanded={showLocations}
                             aria-label="Filter sends by country or city"
                             title="Filter by location"
                             className={cn(
@@ -1160,23 +1158,24 @@ export const PlayerDetails = React.memo(
                       </div>
                     </div>
 
-                    {(showLocations || hasActiveLocationFilter) &&
-                      rankListRuns.length > 0 && (
-                        <ASRLocationsCard
-                          items={rankListRuns}
-                          cMet={dataContext?.cMet}
-                          mode="sends"
-                          theme={theme}
-                          selectedCountry={locationFilter.country}
-                          selectedCity={locationFilter.city}
-                          onSelectFilter={(country, city) =>
-                            setLocationFilter({ country, city })
-                          }
-                          onOpenMap={(country, city) =>
-                            handleOpenLocationsOnMap("sends", country, city)
-                          }
-                        />
-                      )}
+                    {showLocations && rankListRuns.length > 0 && (
+                      <ASRLocationsCard
+                        items={rankListRuns}
+                        cMet={dataContext?.cMet}
+                        mode="sends"
+                        theme={theme}
+                        selectedCountry={locationFilter.country}
+                        selectedCity={locationFilter.city}
+                        onSelectFilter={(country, city) =>
+                          setLocationFilter({ country, city })
+                        }
+                        onOpenMap={(country, city) =>
+                          handleOpenLocationsOnMap("sends", country, city)
+                        }
+                        defaultExpanded={true}
+                        onClose={() => setShowLocations(false)}
+                      />
+                    )}
 
                     {sortedRankListRuns.length > 0 ? (
                       <ASRRankList
@@ -1259,9 +1258,7 @@ export const PlayerDetails = React.memo(
                           <button
                             type="button"
                             onClick={() => setShowLocations((prev) => !prev)}
-                            aria-expanded={
-                              showLocations || hasActiveLocationFilter
-                            }
+                            aria-expanded={showLocations}
                             aria-label="Filter sets by country or city"
                             title="Filter by location"
                             className={cn(
@@ -1330,23 +1327,24 @@ export const PlayerDetails = React.memo(
                       </div>
                     </div>
 
-                    {(showLocations || hasActiveLocationFilter) &&
-                      rankListSets.length > 0 && (
-                        <ASRLocationsCard
-                          items={rankListSets}
-                          cMet={dataContext?.cMet}
-                          mode="sets"
-                          theme={theme}
-                          selectedCountry={locationFilter.country}
-                          selectedCity={locationFilter.city}
-                          onSelectFilter={(country, city) =>
-                            setLocationFilter({ country, city })
-                          }
-                          onOpenMap={(country, city) =>
-                            handleOpenLocationsOnMap("sets", country, city)
-                          }
-                        />
-                      )}
+                    {showLocations && rankListSets.length > 0 && (
+                      <ASRLocationsCard
+                        items={rankListSets}
+                        cMet={dataContext?.cMet}
+                        mode="sets"
+                        theme={theme}
+                        selectedCountry={locationFilter.country}
+                        selectedCity={locationFilter.city}
+                        onSelectFilter={(country, city) =>
+                          setLocationFilter({ country, city })
+                        }
+                        onOpenMap={(country, city) =>
+                          handleOpenLocationsOnMap("sets", country, city)
+                        }
+                        defaultExpanded={true}
+                        onClose={() => setShowLocations(false)}
+                      />
+                    )}
 
                     {sortedRankListSets.length > 0 ? (
                       <ASRRankList
