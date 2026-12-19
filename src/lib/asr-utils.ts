@@ -1696,7 +1696,17 @@ const YOUTUBE_THUMB_HOSTS = new Set([
 const INSTAGRAM_HOSTS = new Set(["instagram.com", "www.instagram.com", "m.instagram.com"]);
 const GDRIVE_HOSTS = new Set(["drive.google.com", "docs.google.com"]);
 const VIMEO_HOSTS = new Set(["vimeo.com", "www.vimeo.com", "player.vimeo.com"]);
-const TIKTOK_HOSTS = new Set(["tiktok.com", "www.tiktok.com", "m.tiktok.com"]);
+const TIKTOK_HOSTS = new Set([
+  "tiktok.com",
+  "www.tiktok.com",
+  "m.tiktok.com",
+  "vm.tiktok.com",
+  "vt.tiktok.com",
+]);
+const LOOM_HOSTS = new Set(["loom.com", "www.loom.com"]);
+const STREAMABLE_HOSTS = new Set(["streamable.com", "www.streamable.com"]);
+const SKOOL_HOSTS = new Set(["skool.com", "www.skool.com"]);
+const ICLOUD_HOSTS = new Set(["icloud.com", "www.icloud.com", "share.icloud.com"]);
 
 export const extractYouTubeId = (raw?: string | null): string | null => {
   const parsed = parseSafeHttpUrl(raw);
@@ -1720,6 +1730,21 @@ export const extractYouTubeId = (raw?: string | null): string | null => {
 
   const pathMatch = parsed.pathname.match(/^\/(?:embed|shorts|live|v)\/([a-zA-Z0-9_-]{11})(?:\/|$)/i);
   return pathMatch?.[1] || null;
+};
+
+export const extractGoogleDriveResourceKey = (raw?: string | null): string | null => {
+  const parsed = parseSafeHttpUrl(raw);
+  if (!parsed) return null;
+  if (!GDRIVE_HOSTS.has(parsed.hostname.toLowerCase())) return null;
+  for (const [key, value] of parsed.searchParams.entries()) {
+    if (key.toLowerCase() === "resourcekey") {
+      const cleaned = value.trim();
+      if (/^[A-Za-z0-9_-]{4,128}$/.test(cleaned)) {
+        return cleaned;
+      }
+    }
+  }
+  return null;
 };
 
 export const extractGoogleDriveFileId = (raw?: string | null): string | null => {
@@ -1756,10 +1781,22 @@ export const extractInstagramShortcode = (raw?: string | null): string | null =>
   const parsed = parseSafeHttpUrl(raw);
   if (!parsed) return null;
   if (!INSTAGRAM_HOSTS.has(parsed.hostname.toLowerCase())) return null;
+  // /share/p/<token> and /share/reel/<token> use opaque share tokens, not media shortcodes
+  if (/^\/share\//i.test(parsed.pathname)) return null;
   const igMatch = parsed.pathname.match(
     /^\/(?:[^/]+\/)?(?:p|reel|reels|tv)\/([A-Za-z0-9_-]+)(?:\/|$)/i,
   );
   return igMatch?.[1] || null;
+};
+
+export const extractInstagramCarouselSlide = (raw?: string | null): number | null => {
+  const parsed = parseSafeHttpUrl(raw);
+  if (!parsed) return null;
+  if (!INSTAGRAM_HOSTS.has(parsed.hostname.toLowerCase())) return null;
+  const rawIdx = parsed.searchParams.get("img_index");
+  if (!rawIdx || !/^\d+$/.test(rawIdx.trim())) return null;
+  const slide = Number.parseInt(rawIdx.trim(), 10);
+  return Number.isFinite(slide) && slide >= 1 && slide <= 50 ? slide : null;
 };
 
 export const parseMediaTimestampSeconds = (raw?: string | null): number | null => {
@@ -1828,13 +1865,31 @@ const extractHashParam = (hash: string, key: string): string | null => {
   return null;
 };
 
+export type VideoEmbedProvider =
+  | "youtube"
+  | "instagram"
+  | "gdrive-file"
+  | "gdrive-folder"
+  | "vimeo"
+  | "tiktok"
+  | "loom"
+  | "streamable"
+  | "skool"
+  | "icloud"
+  | "google-docs"
+  | "direct";
+
 export interface VideoEmbedSpec {
   kind: "iframe" | "video";
   src: string;
-  provider: "youtube" | "instagram" | "gdrive-file" | "gdrive-folder" | "vimeo" | "tiktok" | "direct";
+  provider: VideoEmbedProvider;
   layout: "landscape" | "portrait" | "card";
   startSeconds?: number;
   endSeconds?: number;
+  /** True when the host/link shape cannot play inline and should open externally with host-branded UI */
+  externalOnly?: boolean;
+  /** 1-indexed Instagram carousel slide from ?img_index=N */
+  carouselSlide?: number;
 }
 
 export const resolveVideoThumbnailUrl = (
@@ -1843,12 +1898,17 @@ export const resolveVideoThumbnailUrl = (
 ): string | null => {
   const ytId = extractYouTubeId(url);
   if (ytId) {
-    return `https://i.ytimg.com/vi/${ytId}/${size === "sm" ? "mqdefault" : "hqdefault"}.jpg`;
+    // mqdefault.jpg is native 16:9 across all YouTube videos & Shorts without 4:3 letterbox bars
+    return `https://i.ytimg.com/vi/${ytId}/mqdefault.jpg`;
   }
 
   const gdId = extractGoogleDriveFileId(url);
   if (gdId) {
-    return `https://lh3.googleusercontent.com/d/${gdId}=${size === "sm" ? "w400" : "w800"}`;
+    const resourceKey = extractGoogleDriveResourceKey(url);
+    const rkQuery = resourceKey
+      ? `?resourcekey=${encodeURIComponent(resourceKey)}`
+      : "";
+    return `https://lh3.googleusercontent.com/d/${gdId}=${size === "sm" ? "w400" : "w800"}${rkQuery}`;
   }
 
   const igCode = extractInstagramShortcode(url);
@@ -1913,8 +1973,20 @@ export const resolveVideoEmbed = (url?: string | null): VideoEmbedSpec | null =>
     };
   }
 
-  // 2. Instagram (/p/, /reel/, /reels/, /tv/, with or without username prefix)
+  // 2. Instagram (/p/, /reel/, /reels/, /tv/, with or without username prefix, plus modern /share/ links)
   if (INSTAGRAM_HOSTS.has(host)) {
+    const carouselSlide = extractInstagramCarouselSlide(parsed.href);
+    const shareMatch = pathname.match(/^\/share\/(?:(?:p|reel|reels|tv)\/)?([A-Za-z0-9_-]+)(?:\/|$)/i);
+    if (shareMatch?.[1]) {
+      return {
+        kind: "iframe",
+        src: parsed.href,
+        provider: "instagram",
+        layout: "card",
+        externalOnly: true,
+        ...(carouselSlide !== null ? { carouselSlide } : {}),
+      };
+    }
     const igMatch = pathname.match(/^\/(?:[^/]+\/)?(p|reel|reels|tv)\/([A-Za-z0-9_-]+)(?:\/|$)/i);
     if (igMatch?.[2]) {
       const rawType = igMatch[1].toLowerCase();
@@ -1924,17 +1996,22 @@ export const resolveVideoEmbed = (url?: string | null): VideoEmbedSpec | null =>
         src: `https://www.instagram.com/${normType}/${igMatch[2]}/embed/`,
         provider: "instagram",
         layout: "card",
+        externalOnly: true,
+        ...(carouselSlide !== null ? { carouselSlide } : {}),
       };
     }
   }
 
-  // 3. Google Drive file preview & folder grid
+  // 3. Google Drive file preview, folder grid & Google Docs/Sheets links
   if (GDRIVE_HOSTS.has(host)) {
+    const resourceKey = extractGoogleDriveResourceKey(parsed.href);
     const gdFileId = extractGoogleDriveFileId(parsed.href);
     if (gdFileId) {
+      const previewUrl = new URL(`https://drive.google.com/file/d/${gdFileId}/preview`);
+      if (resourceKey) previewUrl.searchParams.set("resourcekey", resourceKey);
       return {
         kind: "iframe",
-        src: `https://drive.google.com/file/d/${gdFileId}/preview`,
+        src: previewUrl.toString(),
         provider: "gdrive-file",
         layout: "landscape",
       };
@@ -1944,29 +2021,52 @@ export const resolveVideoEmbed = (url?: string | null): VideoEmbedSpec | null =>
         /^\/drive\/(?:u\/\d+\/)?folders\/([A-Za-z0-9_-]+)(?:\/|$)/i,
       );
       if (gdFolderMatch?.[1]) {
+        const folderUrl = new URL("https://drive.google.com/embeddedfolderview");
+        folderUrl.searchParams.set("id", gdFolderMatch[1]);
+        if (resourceKey) folderUrl.searchParams.set("resourcekey", resourceKey);
+        folderUrl.hash = "grid";
         return {
           kind: "iframe",
-          src: `https://drive.google.com/embeddedfolderview?id=${gdFolderMatch[1]}#grid`,
+          src: folderUrl.toString(),
           provider: "gdrive-folder",
           layout: "card",
         };
       }
     }
+    if (
+      host === "docs.google.com" &&
+      /^\/(?:document|spreadsheets|presentation|forms)\//i.test(pathname)
+    ) {
+      return {
+        kind: "iframe",
+        src: parsed.href,
+        provider: "google-docs",
+        layout: "card",
+        externalOnly: true,
+      };
+    }
   }
 
-  // 4. Vimeo
+  // 4. Vimeo (including unlisted privacy hash /<id>/<hash> or ?h=<hash>)
   if (VIMEO_HOSTS.has(host)) {
-    const vimeoMatch = pathname.match(/^\/(?:video\/)?(\d+)(?:\/|$)/i);
+    const vimeoMatch = pathname.match(/^\/(?:video\/)?(\d+)(?:\/([A-Za-z0-9]+))?(?:\/|$)/i);
     if (vimeoMatch?.[1]) {
+      const rawHash = vimeoMatch[2] || parsed.searchParams.get("h") || "";
+      const validHash = /^[A-Za-z0-9]{4,32}$/.test(rawHash) ? rawHash : undefined;
       const startRaw =
         parsed.searchParams.get("t") ??
         parsed.searchParams.get("start") ??
         extractHashParam(parsed.hash, "t");
       const startSeconds = parseMediaTimestampSeconds(startRaw);
       const validStart = startSeconds !== null && startSeconds > 0 ? startSeconds : undefined;
+      const vimeoParams = new URLSearchParams({
+        autoplay: "1",
+        playsinline: "1",
+      });
+      if (validHash) vimeoParams.set("h", validHash);
       return {
         kind: "iframe",
-        src: `https://player.vimeo.com/video/${vimeoMatch[1]}?autoplay=1&playsinline=1${validStart !== undefined ? `#t=${validStart}s` : ""}`,
+        src: `https://player.vimeo.com/video/${vimeoMatch[1]}?${vimeoParams.toString()}${validStart !== undefined ? `#t=${validStart}s` : ""}`,
         provider: "vimeo",
         layout: "landscape",
         ...(validStart !== undefined ? { startSeconds: validStart } : {}),
@@ -1974,7 +2074,7 @@ export const resolveVideoEmbed = (url?: string | null): VideoEmbedSpec | null =>
     }
   }
 
-  // 5. TikTok
+  // 5. TikTok (full video embeds + mobile short links vm.tiktok.com / vt.tiktok.com / /t/)
   if (TIKTOK_HOSTS.has(host)) {
     const tiktokMatch = pathname.match(/^\/@[^/]+\/video\/(\d+)(?:\/|$)/i);
     if (tiktokMatch?.[1]) {
@@ -1985,9 +2085,68 @@ export const resolveVideoEmbed = (url?: string | null): VideoEmbedSpec | null =>
         layout: "portrait",
       };
     }
+    if (
+      host === "vm.tiktok.com" ||
+      host === "vt.tiktok.com" ||
+      /^\/t\/[A-Za-z0-9_-]+(?:\/|$)/i.test(pathname)
+    ) {
+      return {
+        kind: "iframe",
+        src: parsed.href,
+        provider: "tiktok",
+        layout: "card",
+        externalOnly: true,
+      };
+    }
   }
 
-  // 6. Direct HTML5 video files (HTTPS only to prevent mixed-content blocking)
+  // 6. Loom & Streamable
+  if (LOOM_HOSTS.has(host)) {
+    const loomMatch = pathname.match(/^\/(?:share|embed)\/([a-f0-9]{16,64})(?:\/|$)/i);
+    if (loomMatch?.[1]) {
+      return {
+        kind: "iframe",
+        src: `https://www.loom.com/embed/${loomMatch[1]}`,
+        provider: "loom",
+        layout: "landscape",
+      };
+    }
+  }
+
+  if (STREAMABLE_HOSTS.has(host)) {
+    const streamMatch = pathname.match(/^\/(?:e\/)?([A-Za-z0-9]{4,16})(?:\/|$)/i);
+    if (streamMatch?.[1]) {
+      return {
+        kind: "iframe",
+        src: `https://streamable.com/e/${streamMatch[1]}`,
+        provider: "streamable",
+        layout: "landscape",
+      };
+    }
+  }
+
+  // 7. Skool & iCloud community/cloud proof links (external-only with branded cards)
+  if (SKOOL_HOSTS.has(host)) {
+    return {
+      kind: "iframe",
+      src: parsed.href,
+      provider: "skool",
+      layout: "card",
+      externalOnly: true,
+    };
+  }
+
+  if (ICLOUD_HOSTS.has(host)) {
+    return {
+      kind: "iframe",
+      src: parsed.href,
+      provider: "icloud",
+      layout: "card",
+      externalOnly: true,
+    };
+  }
+
+  // 8. Direct HTML5 video files (HTTPS only to prevent mixed-content blocking)
   if (parsed.protocol === "https:" && /\.(mp4|webm|mov|m4v)$/i.test(pathname)) {
     return {
       kind: "video",
@@ -2014,7 +2173,8 @@ export const isCrossOriginFramed = (): boolean => {
 
 /**
  * Returns true when an embed provider blocks inline video playback or fails inside
- * cross-origin iframes (Instagram login-walled embeds; Google Drive /preview inside
+ * cross-origin iframes (Instagram login-walled embeds; external-only hosts like
+ * Skool/iCloud/Google Docs/TikTok short links; Google Drive /preview inside
  * nested cross-origin frames), so ASRVideoModal can render an instant direct-open card.
  */
 export const shouldBypassVideoIframe = (
@@ -2022,7 +2182,7 @@ export const shouldBypassVideoIframe = (
   crossOriginFramed: boolean = isCrossOriginFramed(),
 ): boolean => {
   if (!spec || spec.kind !== "iframe") return false;
-  if (spec.provider === "instagram") return true;
+  if (spec.externalOnly || spec.provider === "instagram") return true;
   if (
     (spec.provider === "gdrive-file" || spec.provider === "gdrive-folder") &&
     crossOriginFramed
@@ -2034,6 +2194,7 @@ export const shouldBypassVideoIframe = (
 
 /**
  * Builds a shareable URL pinned to `seconds` for YouTube, Vimeo, or direct HTML5 clips.
+ * Rewrites YouTube Shorts to `/watch?v=<id>&t=<sec>s` because the Shorts player ignores `?t=`.
  */
 export const buildTimestampedVideoUrl = (
   rawUrl?: string | null,
@@ -2045,6 +2206,15 @@ export const buildTimestampedVideoUrl = (
 
   const ytId = extractYouTubeId(parsed.href);
   if (ytId) {
+    const isShort =
+      YOUTUBE_HOSTS.has(parsed.hostname.toLowerCase()) &&
+      /^\/shorts\//i.test(parsed.pathname);
+    if (isShort) {
+      const watchUrl = new URL("https://www.youtube.com/watch");
+      watchUrl.searchParams.set("v", ytId);
+      if (sec > 0) watchUrl.searchParams.set("t", `${sec}s`);
+      return watchUrl.toString();
+    }
     const out = new URL(`https://youtu.be/${ytId}`);
     if (sec > 0) out.searchParams.set("t", String(sec));
     return out.toString();

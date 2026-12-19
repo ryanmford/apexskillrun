@@ -106,6 +106,7 @@ import {
   isStaticDeployWithoutApi,
   prefetchSubmitCapabilities,
 } from "./lib/submission-utils";
+import { preloadRouteChunk } from "./lib/route-preload";
 
 function LegacyMapRedirect() {
   const { id } = useParams();
@@ -330,6 +331,29 @@ function MainAppContent({
   useEffect(() => {
     if (isStaticDeployWithoutApi()) return;
     void prefetchSubmitCapabilities();
+  }, []);
+
+  // Preload ASRVideoModal chunk during idle on fast connections so the first Play tap
+  // on mobile Safari doesn't stall behind a dynamic import and lose user-gesture timing.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === "function") {
+      const idleId = win.requestIdleCallback(
+        () => preloadRouteChunk("video"),
+        { timeout: 2000 },
+      );
+      return () => {
+        if (typeof win.cancelIdleCallback === "function") {
+          win.cancelIdleCallback(idleId);
+        }
+      };
+    }
+    const timer = window.setTimeout(() => preloadRouteChunk("video"), 1500);
+    return () => window.clearTimeout(timer);
   }, []);
 
   // Ensure pinned player's full sends are hydrated in lean directory-snapshot mode

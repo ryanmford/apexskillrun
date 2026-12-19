@@ -9,6 +9,7 @@ import {
   Copy,
   Play,
   Check,
+  Maximize2,
 } from "lucide-react";
 import { useAppStore } from "../../store/useAppStore";
 import {
@@ -19,21 +20,37 @@ import {
   resolveVideoEmbed,
   resolveVideoThumbnailUrl,
   shouldBypassVideoIframe,
+  type VideoEmbedProvider,
 } from "../../lib/asr-utils";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
 import { useSwipeSheet } from "../../hooks/useSwipeSheet";
 
 const IFRAME_LOAD_TIMEOUT_MS = 7000;
+const YT_HANDSHAKE_RETRY_MS = [150, 400, 900, 1800] as const;
+const YT_TRUSTED_ORIGINS = new Set([
+  "https://www.youtube-nocookie.com",
+  "https://www.youtube.com",
+]);
 
-const PROVIDER_LABELS: Record<string, string> = {
+// Cache probed Google Drive aspect ratios per URL so repeat opens have 0ms layout shift
+const GDRIVE_ASPECT_CACHE = new Map<string, "portrait" | "landscape">();
+
+const PROVIDER_LABELS: Record<VideoEmbedProvider, string> = {
   youtube: "YouTube",
   instagram: "Instagram",
   "gdrive-file": "Google Drive",
   "gdrive-folder": "Google Drive",
   vimeo: "Vimeo",
   tiktok: "TikTok",
+  loom: "Loom",
+  streamable: "Streamable",
+  skool: "Skool",
+  icloud: "iCloud",
+  "google-docs": "Google Docs",
   direct: "Direct Video",
 };
+
+type AspectFitOverride = "auto" | "landscape" | "portrait";
 
 export const ASRVideoModal = () => {
   const playingVideoUrl = useAppStore((s) => s.playingVideoUrl);
@@ -46,6 +63,11 @@ export const ASRVideoModal = () => {
   const [replayNonce, setReplayNonce] = useState(0);
   const [copiedSourceLink, setCopiedSourceLink] = useState(false);
   const [failedPosterUrl, setFailedPosterUrl] = useState<string | null>(null);
+  const [fitOverride, setFitOverride] = useState<AspectFitOverride>("auto");
+  const [probedDriveLayout, setProbedDriveLayout] = useState<{
+    url: string;
+    layout: "portrait" | "landscape";
+  } | null>(null);
 
   const titleId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -53,16 +75,63 @@ export const ASRVideoModal = () => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const copySourceTimerRef = useRef<number | null>(null);
+  const ytReadyRef = useRef(false);
+  const ytHandshakeTimersRef = useRef<number[]>([]);
 
   const isOpen = Boolean(playingVideoUrl);
   const safeExternalUrl = isSafeHttpUrl(playingVideoUrl) ? playingVideoUrl! : null;
   const embedSpec = resolveVideoEmbed(safeExternalUrl);
   const fallbackPosterUrl = resolveVideoThumbnailUrl(safeExternalUrl, "lg");
+  const driveProbePosterUrl =
+    embedSpec?.provider === "gdrive-file"
+      ? resolveVideoThumbnailUrl(safeExternalUrl, "sm")
+      : null;
   const bypassIframe = shouldBypassVideoIframe(embedSpec);
   const isYouTubeEmbed =
     !bypassIframe &&
     embedSpec?.kind === "iframe" &&
     embedSpec.provider === "youtube";
+  const isGoogleDriveEmbed =
+    !bypassIframe &&
+    embedSpec?.kind === "iframe" &&
+    (embedSpec.provider === "gdrive-file" || embedSpec.provider === "gdrive-folder");
+
+  const clearYtHandshakeTimers = useCallback(() => {
+    for (const id of ytHandshakeTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    ytHandshakeTimersRef.current = [];
+  }, []);
+
+  const sendYouTubeListeningHandshake = useCallback(() => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    try {
+      win.postMessage(
+        JSON.stringify({
+          event: "listening",
+          id: 1,
+          channel: "widget",
+        }),
+        "*",
+      );
+    } catch {
+      // Ignore cross-origin postMessage errors
+    }
+  }, []);
+
+  const scheduleYouTubeHandshake = useCallback(() => {
+    clearYtHandshakeTimers();
+    ytReadyRef.current = false;
+    sendYouTubeListeningHandshake();
+    ytHandshakeTimersRef.current = YT_HANDSHAKE_RETRY_MS.map((delay) =>
+      window.setTimeout(() => {
+        if (!ytReadyRef.current) {
+          sendYouTubeListeningHandshake();
+        }
+      }, delay),
+    );
+  }, [clearYtHandshakeTimers, sendYouTubeListeningHandshake]);
 
   const sendYouTubeCommand = useCallback((func: string, args: unknown[] = []) => {
     const win = iframeRef.current?.contentWindow;
@@ -88,8 +157,9 @@ export const ASRVideoModal = () => {
       if (copySourceTimerRef.current !== null) {
         window.clearTimeout(copySourceTimerRef.current);
       }
+      clearYtHandshakeTimers();
     };
-  }, []);
+  }, [clearYtHandshakeTimers]);
 
   useEffect(() => {
     if (playingVideoUrl) {
@@ -98,8 +168,93 @@ export const ASRVideoModal = () => {
       setTimedOut(false);
       setReplayNonce(0);
       setCopiedSourceLink(false);
+      setFailedPosterUrl(null);
+      setFitOverride("auto");
+      ytReadyRef.current = false;
+      clearYtHandshakeTimers();
     }
-  }, [playingVideoUrl]);
+  }, [playingVideoUrl, clearYtHandshakeTimers]);
+
+  // Listen for YouTube IFrame JS API readiness so handshake retries stop immediately once connected
+  useEffect(() => {
+    if (!isOpen || !isYouTubeEmbed) return;
+    const onMessage = (event: MessageEvent) => {
+      if (!YT_TRUSTED_ORIGINS.has(event.origin)) return;
+      if (iframeRef.current?.contentWindow && event.source !== iframeRef.current.contentWindow) {
+        return;
+      }
+      let payload: unknown = event.data;
+      if (typeof payload === "string") {
+        try {
+          payload = JSON.parse(payload);
+        } catch {
+          return;
+        }
+      }
+      if (!payload || typeof payload !== "object") return;
+      const evt = (payload as { event?: string }).event;
+      if (evt === "onReady" || evt === "infoDelivery" || evt === "initialDelivery") {
+        ytReadyRef.current = true;
+        clearYtHandshakeTimers();
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      clearYtHandshakeTimers();
+    };
+  }, [isOpen, isYouTubeEmbed, clearYtHandshakeTimers]);
+
+  // Probe Google Drive lh3 thumbnail natural dimensions to auto-detect 9:16 portrait vs 16:9 landscape
+  useEffect(() => {
+    if (
+      !isOpen ||
+      !safeExternalUrl ||
+      bypassIframe ||
+      embedSpec?.provider !== "gdrive-file" ||
+      !driveProbePosterUrl
+    ) {
+      return;
+    }
+
+    const cached = GDRIVE_ASPECT_CACHE.get(safeExternalUrl);
+    if (cached) {
+      setProbedDriveLayout({ url: safeExternalUrl, layout: cached });
+      return;
+    }
+
+    let cancelled = false;
+    const probe = new Image();
+    probe.referrerPolicy = "no-referrer";
+    probe.onload = () => {
+      if (cancelled) return;
+      if (probe.naturalWidth > 0 && probe.naturalHeight > 0) {
+        const nextLayout: "portrait" | "landscape" =
+          probe.naturalHeight > probe.naturalWidth ? "portrait" : "landscape";
+        GDRIVE_ASPECT_CACHE.set(safeExternalUrl, nextLayout);
+        setProbedDriveLayout({ url: safeExternalUrl, layout: nextLayout });
+      }
+    };
+    probe.onerror = () => {
+      // Fall back cleanly to chrome-safe landscape floor
+    };
+    probe.src = driveProbePosterUrl;
+
+    return () => {
+      cancelled = true;
+      probe.onload = null;
+      probe.onerror = null;
+    };
+  }, [isOpen, safeExternalUrl, bypassIframe, embedSpec?.provider, driveProbePosterUrl]);
+
+  const handleRetryMedia = useCallback(() => {
+    setHasMediaError(false);
+    setTimedOut(false);
+    setIsLoading(true);
+    ytReadyRef.current = false;
+    clearYtHandshakeTimers();
+    setReplayNonce((n) => n + 1);
+  }, [clearYtHandshakeTimers]);
 
   const handleReplayFromTimestamp = useCallback(() => {
     if (!embedSpec || embedSpec.startSeconds === undefined) return;
@@ -113,15 +268,13 @@ export const ASRVideoModal = () => {
         // fallback to remount
       }
     }
-    if (isYouTubeEmbed && !isLoading) {
+    if (isYouTubeEmbed && !isLoading && ytReadyRef.current) {
       sendYouTubeCommand("seekTo", [startAt, true]);
       sendYouTubeCommand("playVideo");
       return;
     }
-    setIsLoading(true);
-    setTimedOut(false);
-    setReplayNonce((n) => n + 1);
-  }, [embedSpec, isYouTubeEmbed, isLoading, sendYouTubeCommand]);
+    handleRetryMedia();
+  }, [embedSpec, isYouTubeEmbed, isLoading, sendYouTubeCommand, handleRetryMedia]);
 
   const handleCopySourceLink = useCallback(async () => {
     if (!safeExternalUrl) return;
@@ -176,24 +329,76 @@ export const ASRVideoModal = () => {
   if (!isOpen) return null;
 
   const showEmbed = Boolean(embedSpec) && !hasMediaError && !bypassIframe;
-  const layout = embedSpec?.layout || "landscape";
+  const detectedDrive =
+    safeExternalUrl && probedDriveLayout?.url === safeExternalUrl
+      ? probedDriveLayout.layout
+      : safeExternalUrl
+        ? GDRIVE_ASPECT_CACHE.get(safeExternalUrl) ?? null
+        : null;
+  const autoLayout: "landscape" | "portrait" | "card" =
+    embedSpec?.provider === "gdrive-file" && detectedDrive
+      ? detectedDrive
+      : embedSpec?.layout || "landscape";
+  const effectiveLayout: "landscape" | "portrait" | "card" =
+    fitOverride === "auto" ? autoLayout : fitOverride;
+
+  const canToggleAspect =
+    showEmbed && Boolean(embedSpec) && embedSpec?.provider !== "gdrive-folder";
+
+  const handleToggleFit = () => {
+    setFitOverride((prev) => {
+      if (prev === "auto") {
+        return autoLayout === "portrait" ? "landscape" : "portrait";
+      }
+      if (prev === "portrait") {
+        return autoLayout === "portrait" ? "landscape" : "auto";
+      }
+      return autoLayout === "landscape" ? "portrait" : "auto";
+    });
+  };
+
+  const fitToggleLabel =
+    fitOverride === "auto"
+      ? "AUTO"
+      : fitOverride === "portrait"
+        ? "9:16"
+        : "16:9";
+  const fitToggleTitle =
+    fitOverride === "auto"
+      ? autoLayout === "portrait"
+        ? "Switch to 16:9 landscape"
+        : "Switch to 9:16 portrait"
+      : "Reset to Auto fit";
+
   const providerLabel = embedSpec
     ? PROVIDER_LABELS[embedSpec.provider] || embedSpec.provider
     : null;
+  const isDocProvider = embedSpec?.provider === "google-docs";
   const hasStartTimestamp =
     showEmbed &&
     Boolean(embedSpec) &&
     embedSpec?.startSeconds !== undefined &&
     embedSpec.startSeconds > 0;
+  const activeLoaderPosterUrl =
+    embedSpec?.provider === "gdrive-file"
+      ? driveProbePosterUrl || fallbackPosterUrl
+      : fallbackPosterUrl;
 
   const frameSizeClass =
     !showEmbed
-      ? "w-full max-w-md min-h-[320px]"
-      : layout === "portrait"
-        ? "w-full max-w-[420px] h-[82dvh] max-h-[820px]"
-        : layout === "card"
-          ? "w-full max-w-[520px] h-[80dvh] max-h-[760px]"
-          : "w-full max-w-4xl";
+      ? "w-full max-w-md max-h-[92dvh] min-h-[320px]"
+      : effectiveLayout === "portrait"
+        ? "w-full max-w-[420px] h-[82dvh] max-h-[92dvh] sm:max-h-[820px] min-h-[min(420px,78dvh)]"
+        : effectiveLayout === "card"
+          ? "w-full max-w-[520px] h-[80dvh] max-h-[92dvh] sm:max-h-[760px]"
+          : "w-full max-w-4xl max-h-[92dvh]";
+
+  const viewportSizeClass =
+    effectiveLayout === "landscape"
+      ? embedSpec?.provider === "gdrive-file"
+        ? "flex-1 min-h-[min(300px,62dvh)] sm:min-h-[min(360px,68dvh)] aspect-video max-h-full"
+        : "flex-1 min-h-0 aspect-video max-h-full"
+      : "flex-1 min-h-0";
 
   const modalNode = (
     <div
@@ -217,15 +422,16 @@ export const ASRVideoModal = () => {
           frameSizeClass,
         )}
       >
-        {/* Top Controls Bar */}
+        {/* Top Controls Bar (Swipe Handle) */}
         <div
           {...handleProps}
+          data-swipe-handle="true"
           className="flex flex-col px-4 pt-2.5 sm:pt-3 pb-3 border-b border-white/[0.08] bg-[#050507] shrink-0 touch-none sm:touch-auto"
         >
           <div className="sm:hidden flex justify-center pb-2">
             <div className="w-10 h-1 rounded-full bg-white/20" />
           </div>
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center justify-between gap-2 sm:gap-3">
             <div className="min-w-0">
               <div
                 id={titleId}
@@ -234,8 +440,11 @@ export const ASRVideoModal = () => {
                 {playingVideoTitle || "Video Proof"}
               </div>
               {providerLabel && embedSpec && (
-                <div className="text-[10px] font-mono uppercase tracking-widest text-zinc-400">
+                <div className="text-[10px] font-mono uppercase tracking-widest text-zinc-400 truncate">
                   {providerLabel}
+                  {embedSpec.carouselSlide !== undefined
+                    ? ` · SLIDE ${embedSpec.carouselSlide}`
+                    : ""}
                   {embedSpec.startSeconds !== undefined
                     ? embedSpec.endSeconds !== undefined
                       ? ` · ${formatMediaTimestamp(embedSpec.startSeconds)}–${formatMediaTimestamp(embedSpec.endSeconds)}`
@@ -245,13 +454,30 @@ export const ASRVideoModal = () => {
               )}
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              {canToggleAspect && (
+                <button
+                  type="button"
+                  onClick={handleToggleFit}
+                  title={fitToggleTitle}
+                  aria-label={fitToggleTitle}
+                  className={cn(
+                    "min-h-[44px] sm:min-h-[38px] px-2.5 rounded-xl border text-[10px] font-mono font-black uppercase tracking-wider inline-flex items-center justify-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap",
+                    fitOverride !== "auto"
+                      ? "border-blue-500/45 bg-blue-500/15 text-blue-200 hover:bg-blue-500/25"
+                      : "border-white/15 bg-white/5 text-zinc-300 hover:bg-white/15 hover:text-white",
+                  )}
+                >
+                  <Maximize2 size={12} />
+                  <span>{fitToggleLabel}</span>
+                </button>
+              )}
               {hasStartTimestamp && embedSpec?.startSeconds !== undefined && (
                 <button
                   type="button"
                   onClick={handleReplayFromTimestamp}
                   title={`Replay from ${formatMediaTimestamp(embedSpec.startSeconds)}`}
-                  className="hidden sm:inline-flex min-h-[44px] px-3 rounded-xl border border-blue-500/35 bg-blue-500/15 hover:bg-blue-500/25 text-blue-200 hover:text-white text-[11px] font-mono font-black uppercase tracking-wider items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap"
+                  className="hidden sm:inline-flex min-h-[38px] px-3 rounded-xl border border-blue-500/35 bg-blue-500/15 hover:bg-blue-500/25 text-blue-200 hover:text-white text-[11px] font-mono font-black uppercase tracking-wider items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap"
                 >
                   <RotateCcw size={13} />
                   <span>{formatMediaTimestamp(embedSpec.startSeconds)}</span>
@@ -262,7 +488,7 @@ export const ASRVideoModal = () => {
                   href={safeExternalUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="min-w-[44px] min-h-[44px] px-3 rounded-xl border border-white/15 bg-white/5 hover:bg-white/15 text-zinc-200 hover:text-white text-[11px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap"
+                  className="min-w-[44px] min-h-[44px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-xl border border-white/15 bg-white/5 hover:bg-white/15 text-zinc-200 hover:text-white text-[11px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap"
                 >
                   <span className="hidden sm:inline">Open source</span>
                   <ArrowUpRight size={14} />
@@ -272,7 +498,7 @@ export const ASRVideoModal = () => {
                 type="button"
                 onClick={handleClose}
                 aria-label="Close video"
-                className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center bg-white/5 text-zinc-200 hover:bg-white/15 hover:text-white transition-colors border border-white/10 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
+                className="min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] rounded-xl flex items-center justify-center bg-white/5 text-zinc-200 hover:bg-white/15 hover:text-white transition-colors border border-white/10 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
               >
                 <X size={18} strokeWidth={2.5} />
               </button>
@@ -282,86 +508,111 @@ export const ASRVideoModal = () => {
 
         {/* Media Viewport */}
         {showEmbed && embedSpec ? (
-          <div
-            className={cn(
-              "relative w-full bg-black flex items-center justify-center overflow-hidden",
-              layout === "landscape" ? "aspect-video" : "flex-1 min-h-0",
-            )}
-          >
-            {isLoading && (
-              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 p-6 text-center bg-black/80">
-                <Loader2 className="w-7 h-7 animate-spin text-blue-400" />
-                <span className="text-xs font-bold uppercase tracking-widest text-zinc-300">
-                  {timedOut ? "Taking longer than expected" : "Loading video"}
-                </span>
-                {(timedOut ||
-                  embedSpec.provider === "gdrive-file" ||
-                  embedSpec.provider === "gdrive-folder") &&
-                  safeExternalUrl && (
+          <>
+            <div
+              className={cn(
+                "relative w-full bg-black flex items-center justify-center overflow-hidden",
+                viewportSizeClass,
+              )}
+            >
+              {isLoading && (
+                <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 p-6 text-center bg-black/80">
+                  {activeLoaderPosterUrl && failedPosterUrl !== activeLoaderPosterUrl && (
+                    <img
+                      src={activeLoaderPosterUrl}
+                      alt=""
+                      aria-hidden="true"
+                      referrerPolicy="no-referrer"
+                      onError={() => setFailedPosterUrl(activeLoaderPosterUrl)}
+                      className="absolute inset-0 w-full h-full object-contain opacity-30 pointer-events-none select-none"
+                    />
+                  )}
+                  <Loader2 className="relative z-10 w-7 h-7 animate-spin text-blue-400" />
+                  <span className="relative z-10 text-xs font-bold uppercase tracking-widest text-zinc-200">
+                    {timedOut ? "Taking longer than expected" : "Loading video"}
+                  </span>
+                  {(timedOut || isGoogleDriveEmbed) && safeExternalUrl && (
                     <a
                       href={safeExternalUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="mt-1 min-h-[44px] px-4 py-2 rounded-xl bg-white text-black text-xs font-black uppercase tracking-wider hover:bg-zinc-200 transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                      className="relative z-10 mt-1 min-h-[44px] px-4 py-2 rounded-xl bg-white text-black text-xs font-black uppercase tracking-wider hover:bg-zinc-200 transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
                     >
                       <span>
-                        {embedSpec.provider === "gdrive-file" ||
-                        embedSpec.provider === "gdrive-folder"
-                          ? "Open in Drive"
-                          : "Open source directly"}
+                        {isGoogleDriveEmbed ? "Open in Drive" : "Open source directly"}
                       </span>
                       <ArrowUpRight size={13} />
                     </a>
                   )}
+                </div>
+              )}
+
+              {embedSpec.kind === "video" ? (
+                <video
+                  ref={videoRef}
+                  key={`${embedSpec.src}#${replayNonce}`}
+                  src={embedSpec.src}
+                  controls
+                  autoPlay
+                  playsInline
+                  preload="metadata"
+                  onLoadedData={() => setIsLoading(false)}
+                  onCanPlay={() => setIsLoading(false)}
+                  onError={() => {
+                    setIsLoading(false);
+                    setHasMediaError(true);
+                  }}
+                  className={cn(
+                    "w-full h-full object-contain bg-black transition-opacity duration-300",
+                    isLoading ? "opacity-0" : "opacity-100",
+                  )}
+                />
+              ) : (
+                <iframe
+                  ref={iframeRef}
+                  key={`${embedSpec.src}#${replayNonce}`}
+                  onLoad={() => {
+                    setIsLoading(false);
+                    setTimedOut(false);
+                    if (isYouTubeEmbed) {
+                      scheduleYouTubeHandshake();
+                    }
+                  }}
+                  onError={() => {
+                    setIsLoading(false);
+                    setHasMediaError(true);
+                  }}
+                  className={cn(
+                    "w-full h-full border-0 transition-opacity duration-300",
+                    isLoading ? "opacity-0" : "opacity-100",
+                  )}
+                  src={embedSpec.src}
+                  title={playingVideoTitle || `${providerLabel || embedSpec.provider} video player`}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                  allowFullScreen
+                  referrerPolicy="strict-origin-when-cross-origin"
+                />
+              )}
+            </div>
+
+            {/* Persistent Google Drive escape hatch (guards against 200 OK quota/private HTML error cards) */}
+            {isGoogleDriveEmbed && safeExternalUrl && (
+              <div className="flex items-center justify-between gap-2 px-4 py-2 border-t border-white/[0.08] bg-zinc-950 text-[11px] text-zinc-400 shrink-0">
+                <span className="truncate">Drive stuck or private?</span>
+                <a
+                  href={safeExternalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-mono font-bold uppercase tracking-wider text-blue-400 hover:text-blue-300 transition-colors whitespace-nowrap shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
+                >
+                  <span>Open in Drive</span>
+                  <ArrowUpRight size={13} />
+                </a>
               </div>
             )}
-
-            {embedSpec.kind === "video" ? (
-              <video
-                ref={videoRef}
-                key={`${embedSpec.src}#${replayNonce}`}
-                src={embedSpec.src}
-                controls
-                autoPlay
-                playsInline
-                preload="metadata"
-                onLoadedData={() => setIsLoading(false)}
-                onCanPlay={() => setIsLoading(false)}
-                onError={() => {
-                  setIsLoading(false);
-                  setHasMediaError(true);
-                }}
-                className={cn(
-                  "w-full h-full object-contain bg-black transition-opacity duration-300",
-                  isLoading ? "opacity-0" : "opacity-100",
-                )}
-              />
-            ) : (
-              <iframe
-                ref={iframeRef}
-                key={`${embedSpec.src}#${replayNonce}`}
-                onLoad={() => {
-                  setIsLoading(false);
-                  setTimedOut(false);
-                }}
-                onError={() => {
-                  setIsLoading(false);
-                  setHasMediaError(true);
-                }}
-                className={cn(
-                  "w-full h-full border-0 transition-opacity duration-300",
-                  isLoading ? "opacity-0" : "opacity-100",
-                )}
-                src={embedSpec.src}
-                title={playingVideoTitle || `${providerLabel || embedSpec.provider} video player`}
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                allowFullScreen
-                referrerPolicy="strict-origin-when-cross-origin"
-              />
-            )}
-          </div>
+          </>
         ) : (
-          <div className="flex-1 flex flex-col items-center justify-center text-center p-6 sm:p-8 bg-zinc-950">
+          <div className="flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center text-center p-6 sm:p-8 bg-zinc-950">
             {safeExternalUrl &&
             fallbackPosterUrl &&
             failedPosterUrl !== fallbackPosterUrl ? (
@@ -388,6 +639,11 @@ export const ASRVideoModal = () => {
                   aria-hidden="true"
                   className="absolute inset-0 bg-black/30 group-hover/ext:bg-black/20 transition-colors"
                 />
+                {embedSpec?.carouselSlide !== undefined && (
+                  <span className="absolute top-2.5 right-2.5 z-10 px-2 py-0.5 rounded-md bg-black/80 border border-white/20 text-[10px] font-mono font-black uppercase tracking-wider text-white">
+                    Slide {embedSpec.carouselSlide}
+                  </span>
+                )}
                 <span
                   aria-hidden="true"
                   className="relative z-10 w-14 h-14 rounded-full bg-black/75 group-hover/ext:bg-blue-600 border border-white/25 flex items-center justify-center text-white shadow-2xl transition-all duration-150 group-hover/ext:scale-105"
@@ -402,20 +658,41 @@ export const ASRVideoModal = () => {
             )}
             <h3 className="font-display text-lg font-black uppercase tracking-wide text-white mb-2">
               {safeExternalUrl
-                ? providerLabel
-                  ? `Watch on ${providerLabel}`
-                  : "Open Video Externally"
+                ? isDocProvider
+                  ? "Open in Google Docs"
+                  : providerLabel
+                    ? `Watch on ${providerLabel}`
+                    : "Open Video Externally"
                 : "Invalid Video Link"}
             </h3>
+            {embedSpec?.carouselSlide !== undefined && (
+              <div className="mb-3 px-2.5 py-1 rounded-lg border border-blue-500/35 bg-blue-500/15 text-[11px] font-mono font-bold uppercase tracking-wider text-blue-200">
+                Slide {embedSpec.carouselSlide} in carousel
+              </div>
+            )}
             <p className="text-sm text-zinc-400 mb-6 max-w-xs leading-relaxed">
               {safeExternalUrl
-                ? bypassIframe && providerLabel
-                  ? `${providerLabel} restricts inline playback here. Open the verified clip directly.`
-                  : "This host cannot be embedded inline. Open the original clip in a new tab."
+                ? hasMediaError
+                  ? "Playback failed inside the frame. Retry or open the original source directly."
+                  : isDocProvider
+                    ? "Open this document directly in a new tab."
+                    : bypassIframe && providerLabel
+                      ? `${providerLabel} restricts inline playback here. Open the verified clip directly.`
+                      : "This host cannot be embedded inline. Open the original clip in a new tab."
                 : "This video URL is malformed or uses an unsupported protocol."}
             </p>
             {safeExternalUrl && (
               <div className="flex flex-wrap items-center justify-center gap-2.5 w-full">
+                {hasMediaError && embedSpec && !bypassIframe && (
+                  <button
+                    type="button"
+                    onClick={handleRetryMedia}
+                    className="min-h-[44px] px-4 py-3 rounded-xl border border-blue-500/40 bg-blue-500/15 hover:bg-blue-500/25 text-blue-200 font-display font-black uppercase tracking-wider text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  >
+                    <RotateCcw size={14} />
+                    <span>Retry</span>
+                  </button>
+                )}
                 <a
                   href={safeExternalUrl}
                   target="_blank"
@@ -424,7 +701,11 @@ export const ASRVideoModal = () => {
                   className="min-h-[44px] px-5 py-3 bg-blue-600 hover:bg-blue-500 text-white font-display font-black uppercase tracking-wider text-xs rounded-xl transition-colors inline-flex items-center justify-center gap-2 shadow-lg"
                 >
                   <span>
-                    {providerLabel ? `Open on ${providerLabel}` : "Open in Browser"}
+                    {providerLabel
+                      ? isDocProvider
+                        ? "Open in Google Docs"
+                        : `Open on ${providerLabel}`
+                      : "Open in Browser"}
                   </span>
                   <ArrowUpRight size={14} />
                 </a>

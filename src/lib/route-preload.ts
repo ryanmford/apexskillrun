@@ -21,6 +21,7 @@ const ROUTE_LOADERS: Record<string, () => Promise<unknown>> = {
   submit: () => import("../components/common/ASRSubmitModal"),
   search: () => import("../components/common/ASRGlobalSearch"),
   inspector: () => import("../components/inspector/InspectorBody"),
+  video: () => import("../components/common/ASRVideoModal"),
 };
 
 /**

@@ -839,6 +839,10 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     expect(headerPolicy).toContain("font-src 'self' data:");
     expect(headerPolicy).not.toContain("fonts.googleapis.com");
     expect(headerPolicy).not.toContain("fonts.gstatic.com");
+    expect(headerPolicy).not.toContain("https://www.instagram.com");
+    expect(headerPolicy).toContain("https://www.tiktok.com");
+    expect(headerPolicy).toContain("https://www.loom.com");
+    expect(headerPolicy).toContain("https://streamable.com");
 
     const withMeta = injectStaticCspMetaTag(html);
     expect(withMeta).toContain('http-equiv="Content-Security-Policy"');

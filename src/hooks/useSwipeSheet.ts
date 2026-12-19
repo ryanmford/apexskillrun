@@ -47,7 +47,8 @@ const INITIAL_DRAG_STATE: DragState = {
   offsetY: 0,
 };
 
-const BODY_SWIPE_GUARD_SELECTOR = 'pre, code, [data-no-swipe]';
+const BODY_SWIPE_GUARD_SELECTOR = 'pre, code, video, iframe, [data-no-swipe]';
+const HANDLE_INTERACTIVE_SELECTOR = 'button, a, input, select, textarea, [data-no-swipe]';
 
 function isInsideNestedActiveScroller(
   target: EventTarget | null,
@@ -293,6 +294,7 @@ export function useSwipeSheet({
     (e: ReactPointerEvent<HTMLElement>) => {
       if (!isViewportEligible()) return;
       if (e.pointerType === 'mouse' || !e.isPrimary || e.button > 0) return;
+      if (e.target instanceof Element && e.target.closest(HANDLE_INTERACTIVE_SELECTOR)) return;
 
       clearSnapBackTimer();
       dragRef.current = {

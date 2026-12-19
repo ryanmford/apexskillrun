@@ -15,7 +15,9 @@ import {
   resolveVideoThumbnailUrl,
   extractYouTubeId,
   extractGoogleDriveFileId,
+  extractGoogleDriveResourceKey,
   extractInstagramShortcode,
+  extractInstagramCarouselSlide,
   isInstagramUrl,
   shouldBypassVideoIframe,
   buildTimestampedVideoUrl,
@@ -438,10 +440,10 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
     );
     expect(ytBoulder28?.startSeconds).toBe(121);
     expect(resolveVideoPosterUrl("https://youtu.be/5jzrloWmMWg?t=121")).toBe(
-      "https://i.ytimg.com/vi/5jzrloWmMWg/hqdefault.jpg",
+      "https://i.ytimg.com/vi/5jzrloWmMWg/mqdefault.jpg",
     );
     expect(resolveVideoPosterUrl("https://youtube.com/shorts/dQw4w9WgXcQ")).toBe(
-      "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+      "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg",
     );
     expect(resolveVideoPosterUrl("https://vimeo.com/123456789")).toBeNull();
 
@@ -466,12 +468,23 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
     expect(vimeoTimed?.src).toBe("https://player.vimeo.com/video/123456789?autoplay=1&playsinline=1#t=90s");
     expect(vimeoTimed?.startSeconds).toBe(90);
 
+    // Vimeo unlisted privacy hash preservation (/<id>/<hash> and ?h=<hash>)
+    const vimeoUnlisted = resolveVideoEmbed("https://vimeo.com/123456789/ab12cd34ef");
+    expect(vimeoUnlisted?.src).toBe(
+      "https://player.vimeo.com/video/123456789?autoplay=1&playsinline=1&h=ab12cd34ef",
+    );
+    const vimeoUnlistedQuery = resolveVideoEmbed("https://vimeo.com/123456789?h=ab12cd34ef#t=15s");
+    expect(vimeoUnlistedQuery?.src).toBe(
+      "https://player.vimeo.com/video/123456789?autoplay=1&playsinline=1&h=ab12cd34ef#t=15s",
+    );
+
     const ytShort = resolveVideoEmbed("https://youtube.com/shorts/dQw4w9WgXcQ");
     expect(ytShort?.layout).toBe("portrait");
 
     const ig = resolveVideoEmbed("https://www.instagram.com/reel/Cx12345AbCd/");
     expect(ig?.provider).toBe("instagram");
     expect(ig?.layout).toBe("card");
+    expect(ig?.externalOnly).toBe(true);
     expect(ig?.src).toBe("https://www.instagram.com/reel/Cx12345AbCd/embed/");
     expect(isInstagramUrl("https://www.instagram.com/reel/Cx12345AbCd/")).toBe(true);
     expect(isInstagramUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ")).toBe(false);
@@ -484,6 +497,16 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
     expect(
       resolveVideoThumbnailUrl("https://www.instagram.com/tv/Cx12345AbCd/", "lg"),
     ).toBe("https://www.instagram.com/p/Cx12345AbCd/media/?size=l");
+
+    // Modern Instagram /share/ links & ?img_index=N carousel slides
+    const igShare = resolveVideoEmbed("https://www.instagram.com/share/reel/BAKl98XyZ1/?img_index=3");
+    expect(igShare?.provider).toBe("instagram");
+    expect(igShare?.externalOnly).toBe(true);
+    expect(igShare?.carouselSlide).toBe(3);
+    expect(extractInstagramShortcode("https://www.instagram.com/share/reel/BAKl98XyZ1/")).toBeNull();
+    expect(resolveVideoThumbnailUrl("https://www.instagram.com/share/p/BAKl98XyZ1/", "lg")).toBeNull();
+    expect(extractInstagramCarouselSlide("https://www.instagram.com/p/Cx12345AbCd/?img_index=2")).toBe(2);
+    expect(resolveVideoEmbed("https://www.instagram.com/p/Cx12345AbCd/?img_index=2")?.carouselSlide).toBe(2);
 
     const gd = resolveVideoEmbed("https://drive.google.com/file/d/1AbCdEfGhIj/view");
     expect(gd?.provider).toBe("gdrive-file");
@@ -509,9 +532,49 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
     expect(
       resolveVideoThumbnailUrl("https://drive.google.com/file/d/1AbCdEfGhIj/view", "lg"),
     ).toBe("https://lh3.googleusercontent.com/d/1AbCdEfGhIj=w800");
+
+    // Google Drive ?resourcekey= preservation on /preview, folders, and lh3 thumbnails
+    const gdResourceUrl = "https://drive.google.com/file/d/1AbCdEfGhIj/view?usp=sharing&resourcekey=0-AbC123_XyZ";
+    expect(extractGoogleDriveResourceKey(gdResourceUrl)).toBe("0-AbC123_XyZ");
+    expect(resolveVideoEmbed(gdResourceUrl)?.src).toBe(
+      "https://drive.google.com/file/d/1AbCdEfGhIj/preview?resourcekey=0-AbC123_XyZ",
+    );
+    expect(resolveVideoThumbnailUrl(gdResourceUrl, "sm")).toBe(
+      "https://lh3.googleusercontent.com/d/1AbCdEfGhIj=w400?resourcekey=0-AbC123_XyZ",
+    );
+    expect(
+      resolveVideoEmbed("https://drive.google.com/drive/folders/1FolderId99?resourcekey=0-FldKey")?.src,
+    ).toBe("https://drive.google.com/embeddedfolderview?id=1FolderId99&resourcekey=0-FldKey#grid");
+
     expect(
       resolveVideoThumbnailUrl("https://youtu.be/5jzrloWmMWg?t=121", "sm"),
     ).toBe("https://i.ytimg.com/vi/5jzrloWmMWg/mqdefault.jpg");
+
+    // TikTok short links, Loom, Streamable, Skool, iCloud, and Google Docs recognition
+    const tiktokShort = resolveVideoEmbed("https://vm.tiktok.com/ZM8abc123/");
+    expect(tiktokShort?.provider).toBe("tiktok");
+    expect(shouldBypassVideoIframe(tiktokShort, false)).toBe(true);
+
+    const loom = resolveVideoEmbed("https://www.loom.com/share/0123456789abcdef0123456789abcdef");
+    expect(loom?.provider).toBe("loom");
+    expect(loom?.src).toBe("https://www.loom.com/embed/0123456789abcdef0123456789abcdef");
+    expect(shouldBypassVideoIframe(loom, false)).toBe(false);
+
+    const streamable = resolveVideoEmbed("https://streamable.com/abc123");
+    expect(streamable?.provider).toBe("streamable");
+    expect(streamable?.src).toBe("https://streamable.com/e/abc123");
+
+    const skool = resolveVideoEmbed("https://www.skool.com/apex-parkour/proof-post");
+    expect(skool?.provider).toBe("skool");
+    expect(shouldBypassVideoIframe(skool, false)).toBe(true);
+
+    const icloud = resolveVideoEmbed("https://www.icloud.com/iclouddrive/0ab123#clip");
+    expect(icloud?.provider).toBe("icloud");
+    expect(shouldBypassVideoIframe(icloud, false)).toBe(true);
+
+    const gdocs = resolveVideoEmbed("https://docs.google.com/document/d/1DocId123/edit");
+    expect(gdocs?.provider).toBe("google-docs");
+    expect(shouldBypassVideoIframe(gdocs, false)).toBe(true);
 
     // Insecure HTTP direct mp4 is blocked to prevent mixed content
     expect(resolveVideoEmbed("http://example.com/clip.mp4")).toBeNull();
@@ -536,10 +599,13 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
     expect(shouldBypassVideoIframe(yt, true)).toBe(false);
     expect(shouldBypassVideoIframe(mp4, true)).toBe(false);
 
-    // Shareable timestamped audit links
+    // Shareable timestamped audit links (including YouTube Shorts -> /watch?v=&t=s rewrite)
     expect(
       buildTimestampedVideoUrl("https://www.youtube.com/watch?v=5jzrloWmMWg", 73.9),
     ).toBe("https://youtu.be/5jzrloWmMWg?t=73");
+    expect(
+      buildTimestampedVideoUrl("https://youtube.com/shorts/5jzrloWmMWg", 12.4),
+    ).toBe("https://www.youtube.com/watch?v=5jzrloWmMWg&t=12s");
     expect(buildTimestampedVideoUrl("https://vimeo.com/123456789", 45)).toBe(
       "https://vimeo.com/123456789#t=45s",
     );
