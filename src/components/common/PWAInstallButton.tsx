@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { createPortal } from "react-dom";
 import { Compass, Download, Share, PlusSquare } from "lucide-react";
-import { cn } from "../../lib/asr-utils";
+import { cn } from "../../lib/core-utils";
 import { usePWAInstall } from "../../hooks/usePWAInstall";
 import { ASRModalShell } from "./ASRModalShell";
 

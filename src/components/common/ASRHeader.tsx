@@ -15,7 +15,7 @@ import {
   buildSpeedRunEntityPath,
   buildSisterAppUrl,
   getSearchShortcutLabel,
-} from "../../lib/asr-utils";
+} from "../../lib/core-utils";
 import { preloadRouteChunk } from "../../lib/route-preload";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { useAppStore } from "../../store/useAppStore";
@@ -23,8 +23,6 @@ import { useAppStore } from "../../store/useAppStore";
 interface ASRHeaderProps {
   theme: "light" | "dark";
   setTheme: (theme: "light" | "dark") => void;
-  eventType: "all-time" | "2026";
-  setEventType: (type: "all-time" | "2026") => void;
   currentView: string;
   onNavigateView: (view: string) => void;
   activeEntitySlug?: string | null;
@@ -32,12 +30,9 @@ interface ASRHeaderProps {
   activeEntityName?: string | null;
   activeEntityCountry?: string | null;
   activeEntityCity?: string | null;
-  hideTabs?: boolean;
   centerSlot?: React.ReactNode;
-  leftSlot?: React.ReactNode;
   isTransparent?: boolean;
   overDarkHero?: boolean;
-  showSearch?: boolean;
 }
 
 const DESKTOP_NAV_ITEMS = [
@@ -562,25 +557,6 @@ export const ASRHeader = React.memo(
             >
               <Plus size={14} strokeWidth={2.5} />
               <span>Submit</span>
-            </button>
-
-            <button
-              type="button"
-              onTouchStart={() => preloadRouteChunk("submit")}
-              onFocus={() => preloadRouteChunk("submit")}
-              onClick={() => openSubmitModal(null)}
-              aria-label="Submit a send or challenge"
-              title="Submit"
-              className={cn(
-                "md:hidden w-11 h-11 flex items-center justify-center rounded-xl border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
-                isOverDarkHero
-                  ? "bg-black/40 border-white/20 text-white hover:bg-black/60"
-                  : theme === "dark"
-                    ? "bg-zinc-900/80 border-white/[0.08] text-zinc-200 hover:text-white hover:bg-zinc-800"
-                    : "bg-white border-black/[0.08] text-zinc-700 hover:text-zinc-950 hover:bg-zinc-50 shadow-xs",
-              )}
-            >
-              <Plus size={17} strokeWidth={2.5} />
             </button>
 
             <PWAInstallButton

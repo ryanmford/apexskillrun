@@ -1373,6 +1373,7 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
       navDockSrc,
       submitModalSrc,
       serverSrc,
+      ogRoutesSrc,
     ] = await Promise.all([
       fs.readFile(
         path.join(process.cwd(), "src", "components", "views", "MapSkillsView.tsx"),
@@ -1406,6 +1407,7 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
         "utf8",
       ),
       fs.readFile(path.join(process.cwd(), "server.ts"), "utf8"),
+      fs.readFile(path.join(process.cwd(), "server", "routes", "og-routes.ts"), "utf8"),
     ]);
 
     expect(mapSkillsSrc).toContain("SET 1ST IN ${prefillCity}");
@@ -1424,9 +1426,10 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     expect(submitModalSrc).toContain('syncFirst: action === "open"');
 
     // SSR 404 routes fall back to neutral APEX SKILL RUN OG metadata & 300s cache TTL
-    expect(serverSrc).toContain("isNotFoundFallback");
-    expect(serverSrc).toContain('"public, max-age=300"');
-    expect(serverSrc).toContain('ogTitle: isNotFound ? "APEX SKILL RUN" : meta.ogTitle');
+    const combinedOgServerSrc = `${serverSrc}\n${ogRoutesSrc}`;
+    expect(combinedOgServerSrc).toContain("isNotFoundFallback");
+    expect(combinedOgServerSrc).toContain('"public, max-age=300"');
+    expect(combinedOgServerSrc).toContain('ogTitle: isNotFound ? "APEX SKILL RUN" : meta.ogTitle');
   });
 
   it("verifies v5 border-box OG cards, 404 JSON-LD strip, broadcast ASRLiveTicker curation, portaled StatHintPopout, undated sort guard, and dirty-gated CI snapshot cache ([SKILL-071])", async () => {
@@ -1539,6 +1542,8 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
       skillDetailsSrc,
       errorBoundarySrc,
       serverSrc,
+      ogRoutesSrc2,
+      submitRoutesSrc,
       prerenderSrc,
       deployYmlSrc,
     ] = await Promise.all([
@@ -1547,6 +1552,8 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
       fs.readFile(path.join(process.cwd(), "src", "components", "inspector", "SkillDetails.tsx"), "utf8"),
       fs.readFile(path.join(process.cwd(), "src", "components", "common", "GlobalErrorBoundary.tsx"), "utf8"),
       fs.readFile(path.join(process.cwd(), "server.ts"), "utf8"),
+      fs.readFile(path.join(process.cwd(), "server", "routes", "og-routes.ts"), "utf8"),
+      fs.readFile(path.join(process.cwd(), "server", "routes", "submit-routes.ts"), "utf8"),
       fs.readFile(path.join(process.cwd(), "scripts", "prerender.ts"), "utf8"),
       fs.readFile(path.join(process.cwd(), ".github", "workflows", "deploy.yml"), "utf8"),
     ]);
@@ -1562,8 +1569,9 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     expect(skillDetailsSrc).toContain("<span>360°</span>");
     expect(errorBoundarySrc).toContain("VIEW FAILED TO LOAD");
     expect(errorBoundarySrc).toContain("Return Home");
-    expect(serverSrc).toContain("ALLOWED_OG_QUERY_KEYS");
-    expect(serverSrc).toContain("sanitizeSheetCell(body.textures, 160)");
+    const combinedServerRouteSrc = `${serverSrc}\n${ogRoutesSrc2}\n${submitRoutesSrc}`;
+    expect(combinedServerRouteSrc).toContain("ALLOWED_OG_QUERY_KEYS");
+    expect(combinedServerRouteSrc).toContain("sanitizeSheetCell(body.textures, 160)");
     expect(prerenderSrc).toContain("healthy-snapshot.dirty");
     expect(deployYmlSrc).toContain("hashFiles('.cache/healthy-snapshot.dirty')");
   });

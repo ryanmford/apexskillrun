@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { LocalVideoLightbox } from "../LocalVideoLightbox";
 import {
   AlertCircle,
   ArrowRight,
@@ -785,53 +785,13 @@ export function VideoProofField({
         </div>
       )}
 
-      {/* Portaled Local Video Lightbox */}
-      {showLightboxPreview &&
-        slotState.localPreviewUrl &&
-        typeof document !== "undefined" &&
-        createPortal(
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={previewTitle}
-            className="fixed inset-0 z-[260] bg-black/90 flex items-center justify-center p-4"
-            onClick={() => setShowLightboxPreview(false)}
-          >
-            <div
-              className="relative w-full max-w-2xl rounded-2xl overflow-hidden bg-black border border-white/15 shadow-2xl"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-white/10 text-white">
-                <div className="min-w-0">
-                  <div className="font-display text-xs font-black uppercase tracking-wider truncate">
-                    {previewTitle}
-                  </div>
-                  {clipMetaSummary ? (
-                    <div className="font-mono text-[11px] text-zinc-400 tabular-nums">
-                      {clipMetaSummary}
-                    </div>
-                  ) : null}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowLightboxPreview(false)}
-                  aria-label="Close video preview"
-                  className="min-w-[44px] min-h-[44px] -mr-2 rounded-xl flex items-center justify-center text-zinc-300 hover:text-white hover:bg-white/10 cursor-pointer"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-              <video
-                src={slotState.localPreviewUrl}
-                controls
-                autoPlay
-                playsInline
-                className="w-full max-h-[75dvh] bg-black object-contain"
-              />
-            </div>
-          </div>,
-          document.body,
-        )}
+      <LocalVideoLightbox
+        isOpen={showLightboxPreview}
+        src={slotState.localPreviewUrl}
+        title={previewTitle}
+        subtitle={clipMetaSummary}
+        onClose={() => setShowLightboxPreview(false)}
+      />
     </div>
   );
 }

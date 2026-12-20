@@ -24,6 +24,7 @@ import { SkillData } from "../types";
 import { useAppStore } from "../store/useAppStore";
 import { useSessionQueueStore } from "../store/useSessionQueueStore";
 import { useUserLocation } from "../hooks/useUserLocation";
+import { isMobileViewport } from "../hooks/useViewport";
 import {
   prefetchChallengeDetail,
   cancelPrefetchChallengeDetail,
@@ -847,9 +848,17 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
     setMapViewportRef.current = setMapViewport;
     const setIsMapReadyRef = useRef(setIsMapReady);
     setIsMapReadyRef.current = setIsMapReady;
+    const [mapRemountNonce, setMapRemountNonce] = useState(0);
+    const [webglLost, setWebglLost] = useState(false);
     const initialMapConfigRef = useRef({ theme, mapLayerMode, mapViewport });
+    initialMapConfigRef.current = { theme, mapLayerMode, mapViewport };
 
-    // Initialize Mapbox GL instance once
+    const handleRecoverWebgl = useCallback(() => {
+      setWebglLost(false);
+      setMapRemountNonce((n) => n + 1);
+    }, []);
+
+    // Initialize Mapbox GL instance (re-runs only on WebGL context-loss recovery)
     useEffect(() => {
       if (!containerRef.current) return;
 
@@ -864,7 +873,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         initLayerMode === "satellite" ? "satellite" : initTheme;
       currentStyleKeyRef.current = initialStyleKey;
 
-      const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
+      const isMobile = isMobileViewport();
       const regionalView = resolveRegionalWorldView({
         isMobile,
         userLocation:
@@ -898,6 +907,37 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
 
       mapRef.current = map;
       setCameraPitch(0);
+      setWebglLost(false);
+
+      // Guard against iOS Safari / in-app WebView GPU context eviction while backgrounded or playing 4K video
+      const canvasEl = map.getCanvas();
+      let contextRestoreTimer: number | null = null;
+      const onContextLost = (e: Event) => {
+        e.preventDefault();
+        setWebglLost(true);
+        if (contextRestoreTimer !== null) window.clearTimeout(contextRestoreTimer);
+        contextRestoreTimer = window.setTimeout(() => {
+          contextRestoreTimer = null;
+          setMapRemountNonce((n) => n + 1);
+        }, 3500);
+      };
+      const onContextRestored = () => {
+        if (contextRestoreTimer !== null) {
+          window.clearTimeout(contextRestoreTimer);
+          contextRestoreTimer = null;
+        }
+        setWebglLost(false);
+        try {
+          map.resize();
+          if (map.isStyleLoaded()) {
+            setupSourcesAndLayersRef.current(map);
+          }
+        } catch {
+          setMapRemountNonce((n) => n + 1);
+        }
+      };
+      canvasEl.addEventListener("webglcontextlost", onContextLost);
+      canvasEl.addEventListener("webglcontextrestored", onContextRestored);
 
       // Synthesize antialiased @2x RGBA GPU cluster donut sprites on demand
       map.on("styleimagemissing", (e: { id: string }) => {
@@ -1194,6 +1234,12 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       map.on("zoomstart", clearPinHover);
 
       return () => {
+        if (contextRestoreTimer !== null) {
+          window.clearTimeout(contextRestoreTimer);
+          contextRestoreTimer = null;
+        }
+        canvasEl.removeEventListener("webglcontextlost", onContextLost);
+        canvasEl.removeEventListener("webglcontextrestored", onContextRestored);
         styleLoadedRef.current = false;
         if (!programmaticCameraRef.current) {
           try {
@@ -1213,7 +1259,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         map.remove();
         mapRef.current = null;
       };
-    }, []);
+    }, [mapRemountNonce]);
 
     // Ensure Mapbox preconnect on mount and sync WebGL canvas dimensions when re-shown from keep-alive
     useEffect(() => {
@@ -1797,6 +1843,29 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
                 </span>
               )}
             </div>
+          </div>
+        )}
+
+        {/* WebGL Context Recovery Banner */}
+        {webglLost && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={cn(
+              "absolute top-4 left-1/2 -translate-x-1/2 z-30 max-w-[90vw] sm:max-w-md px-3.5 py-2.5 rounded-2xl border shadow-lg flex items-center gap-3 text-xs font-semibold",
+              isDarkControl
+                ? "bg-zinc-950/95 border-blue-500/40 text-zinc-100"
+                : "bg-white/95 border-blue-500/40 text-zinc-900",
+            )}
+          >
+            <span className="leading-snug">Restoring map graphics…</span>
+            <button
+              type="button"
+              onClick={handleRecoverWebgl}
+              className="min-h-[36px] px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-display text-[11px] font-black uppercase tracking-wider shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+            >
+              Reload Map
+            </button>
           </div>
         )}
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
-import localforage from "localforage";
-import { CONFIG, normalizeName, slugify, trackEvent } from "../lib/asr-utils";
+import { idbKv } from "../lib/idb-kv";
+import { CONFIG, normalizeName, slugify, trackEvent } from "../lib/core-utils";
 import { useDataStore } from "../store/useDataStore";
 import { validateMinimumFeedIntegrity } from "../lib/asr-client-stats";
 import {
@@ -435,7 +435,7 @@ function applyPromotedFullSnapshot(
       snapshotKind: "full",
       isLoading: false,
     });
-    localforage.setItem(CONFIG.SNAPSHOT_KEY, rawSnap).catch(() => {});
+    idbKv.setItem(CONFIG.SNAPSHOT_KEY, rawSnap).catch(() => {});
     return true;
   }
 
@@ -496,7 +496,7 @@ export async function promoteToFullSnapshot(): Promise<boolean> {
             const newEtag = res.headers.get("etag");
             if (applied && newEtag) {
               writeSyncEtagHint(newEtag);
-              localforage.setItem(SNAPSHOT_ETAG_KEY, newEtag).catch(() => {});
+              idbKv.setItem(SNAPSHOT_ETAG_KEY, newEtag).catch(() => {});
             }
             if (applied) return true;
           }
@@ -528,7 +528,7 @@ export async function promoteToFullSnapshot(): Promise<boolean> {
 
 async function readDetailCache<T>(cacheKey: string): Promise<T | null> {
   try {
-    const store = (await localforage.getItem(DETAIL_CACHE_KEY)) as Record<
+    const store = (await idbKv.getItem(DETAIL_CACHE_KEY)) as Record<
       string,
       DetailCacheEntry<T>
     > | null;
@@ -543,7 +543,7 @@ async function readDetailCache<T>(cacheKey: string): Promise<T | null> {
       return null;
     }
     entry.touchedAt = Date.now();
-    localforage.setItem(DETAIL_CACHE_KEY, store).catch(() => {});
+    idbKv.setItem(DETAIL_CACHE_KEY, store).catch(() => {});
     return entry.payload;
   } catch {
     return null;
@@ -553,7 +553,7 @@ async function readDetailCache<T>(cacheKey: string): Promise<T | null> {
 async function writeDetailCache<T>(cacheKey: string, payload: T): Promise<void> {
   try {
     const store =
-      ((await localforage.getItem(DETAIL_CACHE_KEY)) as Record<
+      ((await idbKv.getItem(DETAIL_CACHE_KEY)) as Record<
         string,
         DetailCacheEntry<T>
       > | null) || {};
@@ -571,7 +571,7 @@ async function writeDetailCache<T>(cacheKey: string, payload: T): Promise<void> 
         .slice(0, keys.length - MAX_DETAIL_CACHE_ITEMS)
         .forEach((k) => delete store[k]);
     }
-    await localforage.setItem(DETAIL_CACHE_KEY, store);
+    await idbKv.setItem(DETAIL_CACHE_KEY, store);
   } catch {
     // ignore cache write failure
   }
@@ -916,7 +916,7 @@ export const useFetchASRData = () => {
 
         if (isInitialFetch) {
           // Lazily reclaim legacy multi-MB raw CSV IndexedDB entry in background
-          localforage.removeItem(LEGACY_RAW_CSV_KEY).catch(() => {});
+          idbKv.removeItem(LEGACY_RAW_CSV_KEY).catch(() => {});
           // Stage 1: Legacy SSR Data injected into HTML (if present)
           if (!initialDataConsumed.current) {
             if (
@@ -938,7 +938,7 @@ export const useFetchASRData = () => {
                 Date.now() - Number(ssrData.lastUpdated) < 60000
               ) {
                 setFetchStatus({ isLoading: false, isSyncing: false });
-                localforage.setItem(CONFIG.SNAPSHOT_KEY, dehydrateSnapshot(ssrData)).catch(() => {});
+                idbKv.setItem(CONFIG.SNAPSHOT_KEY, dehydrateSnapshot(ssrData)).catch(() => {});
                 return;
               }
             }
@@ -947,7 +947,7 @@ export const useFetchASRData = () => {
           // Stage 2: IndexedDB localforage snapshot cache
           if (!restored) {
             try {
-              const cachedSnap = (await localforage.getItem(
+              const cachedSnap = (await idbKv.getItem(
                 CONFIG.SNAPSHOT_KEY,
               )) as ASRDataContext | null;
               if (
@@ -1047,7 +1047,7 @@ export const useFetchASRData = () => {
                 const savedEtag =
                   !forceRefresh && restored && hasFullInStore
                     ? readSyncEtagHint() ||
-                      ((await localforage.getItem(SNAPSHOT_ETAG_KEY)) as string | null)
+                      ((await idbKv.getItem(SNAPSHOT_ETAG_KEY)) as string | null)
                     : null;
                 const headers: Record<string, string> = {
                   Accept: "application/json",
@@ -1090,10 +1090,10 @@ export const useFetchASRData = () => {
                     hasError: false,
                     hasPartialError: Boolean(snap.hasPartialError),
                   });
-                  localforage.setItem(CONFIG.SNAPSHOT_KEY, rawSnap).catch(() => {});
+                  idbKv.setItem(CONFIG.SNAPSHOT_KEY, rawSnap).catch(() => {});
                   if (newEtag) {
                     writeSyncEtagHint(newEtag);
-                    localforage
+                    idbKv
                       .setItem(SNAPSHOT_ETAG_KEY, newEtag)
                       .catch(() => {});
                   }
@@ -1210,7 +1210,7 @@ export const useFetchASRData = () => {
                   });
                   restored = true;
                   if (resolvedKind === "full") {
-                    localforage
+                    idbKv
                       .setItem(CONFIG.SNAPSHOT_KEY, rawPrebuilt)
                       .catch(() => {});
                   }
@@ -1386,13 +1386,13 @@ export const useFetchASRData = () => {
         });
 
         try {
-          await localforage.setItem(
+          await idbKv.setItem(
             CONFIG.SNAPSHOT_KEY,
             dehydrateSnapshot(enrichedData),
           );
         } catch (storageError) {
           console.warn(
-            "Could not write cache to localforage.",
+            "Could not write cache to idbKv.",
             storageError,
           );
         }

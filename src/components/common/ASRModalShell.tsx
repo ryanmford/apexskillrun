@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useId } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
-import { cn } from "../../lib/asr-utils";
+import { cn } from "../../lib/core-utils";
+import { Z_LAYER } from "../../lib/z-layers";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
 import { useSwipeSheet } from "../../hooks/useSwipeSheet";
+import { useVisualViewportHeight } from "../../hooks/useViewport";
 
 interface ASRModalShellProps {
   isOpen: boolean;
@@ -36,7 +38,7 @@ export const ASRModalShell = ({
   hideSubtitleOnMobile = false,
   theme,
   maxWidthClass = "max-w-lg",
-  zLayer = "z-[200]",
+  zLayer = Z_LAYER.MODAL,
   headerLeft,
   headerRight,
   footer,
@@ -83,6 +85,11 @@ export const ASRModalShell = ({
     enabled: isOpen && !isMinimized && mobileSheet,
   });
 
+  useVisualViewportHeight(isOpen && !isMinimized, containerRef, "--asr-modal-max-h", {
+    minHeight: 260,
+    verticalMargin: mobileSheet ? 12 : 24,
+  });
+
   if (!isOpen) return null;
 
   const modalNode = (
@@ -113,8 +120,8 @@ export const ASRModalShell = ({
         className={cn(
           "relative w-full shadow-2xl overflow-hidden flex flex-col outline-none asr-dialog-in border",
           mobileSheet
-            ? "rounded-t-2xl rounded-b-none sm:rounded-2xl max-h-[94dvh] sm:max-h-[90dvh]"
-            : "rounded-2xl max-h-[92dvh]",
+            ? "rounded-t-2xl rounded-b-none sm:rounded-2xl max-h-[min(94dvh,var(--asr-modal-max-h,94dvh))] sm:max-h-[min(90dvh,var(--asr-modal-max-h,90dvh))]"
+            : "rounded-2xl max-h-[min(92dvh,var(--asr-modal-max-h,92dvh))]",
           mobileSheet && !footer && "pb-[env(safe-area-inset-bottom,0px)] sm:pb-0",
           maxWidthClass,
           theme === "dark"

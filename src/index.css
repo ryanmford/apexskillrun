@@ -58,24 +58,10 @@
 @layer components {
   /* THEME UTILITIES */
   .theme-bg-base { @apply bg-[#FAFAFA] dark:bg-[#030303] transition-colors duration-200; }
-  .theme-bg-surface { @apply bg-white dark:bg-[#0A0A0A] transition-colors duration-200; }
-  
   .theme-text-base { @apply text-zinc-900 dark:text-zinc-100 transition-colors duration-200; }
   .theme-text-muted { @apply text-zinc-500 dark:text-zinc-400 transition-colors duration-200; }
   .theme-text-faint { @apply text-zinc-400 dark:text-zinc-600 transition-colors duration-200; }
-  
-  .theme-border { @apply border-black/10 dark:border-white/10 transition-colors duration-200; }
-  .theme-border-strong { @apply border-zinc-300 dark:border-zinc-800 transition-colors duration-200; }
-  .theme-border-dashed { @apply border-slate-300 dark:border-zinc-800 transition-colors duration-200; }
-  
-  .theme-card { @apply bg-white border border-black/5 shadow-md dark:bg-white/[0.03] dark:border-white/5 dark:shadow-[0_8px_30px_rgb(0,0,0,0.4)] text-black dark:text-white transition-colors duration-200; }
-  .theme-glass { @apply bg-white/70 border border-black/5 backdrop-blur-2xl shadow-[0_8px_32px_rgb(0,0,0,0.05)] dark:bg-[#0A0A0A]/60 dark:border-white/[0.08] dark:backdrop-blur-3xl dark:shadow-[0_8px_32px_rgb(0,0,0,0.4)] text-black dark:text-white transition-colors duration-200; }
   .theme-panel { @apply bg-zinc-50 border border-black/10 shadow-inner dark:bg-white/[0.02] dark:border-white/5 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] text-black dark:text-white transition-colors duration-200; }
-  
-  .theme-hover { @apply hover:bg-black/5 dark:hover:bg-white/5 transition-colors duration-200; }
-  .theme-hover-strong { @apply hover:bg-black/10 dark:hover:bg-white/10 transition-colors duration-200; }
-  
-  .theme-focus { @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-zinc-100 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#030303] transition-colors duration-200; }
 }
 
 
@@ -110,6 +96,8 @@
   --nav-height-mobile: 68px;
   --nav-height-desktop: 76px;
   --bottom-nav-height: 84px;
+  --asr-dock-bottom: max(16px, calc(var(--safe-bottom) - 6px));
+  --asr-dock-clearance: calc(5rem + var(--safe-bottom));
 }
 
 /* Shift top bars slightly (~10px) in iOS standalone PWA mode to ease out of the heaviest OS top-edge blur
@@ -218,26 +206,6 @@ video::-webkit-media-controls-start-playback-button {
   will-change: transform;
 }
 
-/* Base style for the premium shadow used in the theme object */
-.shadow-premium {
-  box-shadow: 0 10px 40px -10px rgba(0, 0, 0, 0.15);
-}
-
-@keyframes subtle-pulse {
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.8;
-    transform: scale(0.98);
-  }
-}
-.animate-subtle-pulse {
-  animation: subtle-pulse 3s infinite ease-in-out;
-}
-
 .ticker-edge-mask {
   mask-image: linear-gradient(
     to right,
@@ -255,23 +223,9 @@ video::-webkit-media-controls-start-playback-button {
   );
 }
 
-.glow-gold {
-  text-shadow: 0 0 12px rgba(245, 158, 11, 0.7);
-}
-.glow-silver {
-  text-shadow: 0 0 12px rgba(161, 161, 170, 0.5);
-}
-.glow-bronze {
-  text-shadow: 0 0 12px rgba(206, 137, 70, 0.6);
-}
-
 @keyframes shimmer {
   0% { transform: translateX(-100%); }
   100% { transform: translateX(100%); }
-}
-
-.num-col {
-  font-variant-numeric: tabular-nums;
 }
 
 .textured-surface::after {
@@ -480,6 +434,9 @@ video::-webkit-media-controls-start-playback-button {
 /* Native CSS Spring Nav Pill (mirrors stiffness:420, damping:32, zero JS frames) */
 .asr-nav-pill {
   transition:
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease-out;
+  transition:
     transform 360ms linear(0, 0.012, 0.048, 0.105, 0.178, 0.264, 0.357, 0.452, 0.546, 0.635, 0.716, 0.788, 0.85, 0.901, 0.941, 0.971, 0.992, 1.005, 1.012, 1.014, 1.012, 1.008, 1.004, 1.001, 0.999, 0.999, 1),
     opacity 180ms ease-out;
   will-change: transform;
@@ -547,7 +504,7 @@ video::-webkit-media-controls-start-playback-button {
 }
 
 .asr-mapbox-map.asr-mapbox-fullscreen .mapboxgl-ctrl-bottom-left {
-  bottom: calc(5rem + var(--safe-bottom));
+  bottom: var(--asr-dock-clearance);
   left: 10px;
 }
 

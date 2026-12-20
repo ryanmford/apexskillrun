@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import zlib from "zlib";
+import { brotliAsync, gzipAsync } from "../server/compression.ts";
 import {
   ACTIVE_SEASON_YEAR,
   normalizeName,
@@ -97,25 +97,29 @@ let lastFetchTime = 0;
 let degradedFallbacks = 0;
 let inflightFetch: Promise<ServerSnapshotBundle | null> | null = null;
 
-function buildSnapshotBundle(
+async function buildSnapshotBundle(
   fullState: ASRDataContext,
   rawHash: string,
   fetchedAt: number,
-): ServerSnapshotBundle {
+): Promise<ServerSnapshotBundle> {
   const directoryState = serializeDirectorySnapshot(fullState);
   const fullJson = JSON.stringify(dehydrateSnapshot(fullState));
   const fullBuf = Buffer.from(fullJson, "utf8");
-  const fullGzipBuffer = zlib.gzipSync(fullBuf, { level: 6 });
-  const fullBrotliBuffer = zlib.brotliCompressSync(fullBuf, {
-    params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 },
-  });
 
   const directoryJson = JSON.stringify(directoryState);
   const dirBuf = Buffer.from(directoryJson, "utf8");
-  const directoryGzipBuffer = zlib.gzipSync(dirBuf, { level: 6 });
-  const directoryBrotliBuffer = zlib.brotliCompressSync(dirBuf, {
-    params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 },
-  });
+
+  const [
+    fullGzipBuffer,
+    fullBrotliBuffer,
+    directoryGzipBuffer,
+    directoryBrotliBuffer,
+  ] = await Promise.all([
+    gzipAsync(fullBuf, 6),
+    brotliAsync(fullBuf, 4),
+    gzipAsync(dirBuf, 6),
+    brotliAsync(dirBuf, 4),
+  ]);
 
   const tagCore = rawHash.slice(0, 16);
   const etag = `"${tagCore}"`;
@@ -249,7 +253,7 @@ async function fetchSheets(): Promise<ServerSnapshotBundle | null> {
     ...parsedState,
     lastUpdated: now,
   };
-  const bundle = buildSnapshotBundle(fullState, rawHash, now);
+  const bundle = await buildSnapshotBundle(fullState, rawHash, now);
 
   cachedBundle = bundle;
   cachedData = fullState;

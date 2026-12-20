@@ -1324,7 +1324,7 @@ export const SkillDetails = React.memo(
             </div>
           }
           extra={
-            <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-2.5">
               {activeShowcaseVideo && (
                 <div className="flex flex-col gap-1.5">
                   <ChallengeVideoStage
@@ -1529,10 +1529,10 @@ export const SkillDetails = React.memo(
           </div>
         )}
 
-        {/* Single sticky tab bar paired with inline division toggle on SENDS */}
+        {/* Single compact sticky tab bar paired with inline division toggle on SENDS */}
         <div
           className={cn(
-            "sticky -top-px z-40 px-4 py-2 border-b flex items-center gap-2 transition-colors",
+            "sticky -top-px z-40 px-4 py-1.5 border-b flex items-center gap-2 transition-colors",
             isDark
               ? "bg-[#030303] border-white/[0.08]"
               : "bg-white border-black/[0.08]",
@@ -1570,49 +1570,6 @@ export const SkillDetails = React.memo(
         <div className="flex flex-col flex-1">
           {contentTab === "leaderboards" && (
             <InspectorTabContainer tight>
-              {(scoutingMetaParts.length > 0 || cleanNotes) && (
-                <div
-                  className={cn(
-                    "pb-2.5 border-b flex flex-col gap-1.5",
-                    isDark ? "border-white/[0.07]" : "border-black/[0.07]",
-                  )}
-                >
-                  {scoutingMetaParts.length > 0 && (
-                    <p className="text-[11px] font-mono font-bold uppercase tracking-wider opacity-70 min-w-0">
-                      {scoutingMetaParts.join(" · ")}
-                    </p>
-                  )}
-
-                  {cleanNotes && (
-                    <div className="flex flex-col items-start gap-1">
-                      <p
-                        className={cn(
-                          "text-xs leading-relaxed whitespace-pre-wrap",
-                          isDark ? "text-zinc-300" : "text-zinc-700",
-                          !notesExpanded && "line-clamp-2",
-                        )}
-                      >
-                        {cleanNotes}
-                      </p>
-                      {cleanNotes.length > 120 && (
-                        <button
-                          type="button"
-                          onClick={() => setNotesExpanded((prev) => !prev)}
-                          className="relative py-1 inline-flex items-center gap-0.5 text-[10px] font-mono font-black uppercase tracking-wider text-blue-500 hover:opacity-80 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-md after:content-[''] after:absolute after:-inset-y-2.5 after:-inset-x-1.5"
-                        >
-                          <span>{notesExpanded ? "LESS" : "FULL RULES"}</span>
-                          {notesExpanded ? (
-                            <ChevronUp size={12} />
-                          ) : (
-                            <ChevronDown size={12} />
-                          )}
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-
               <div className="flex items-center justify-between gap-2">
                 <DivisionSegmentedControl
                   ariaLabel="Gender division"
@@ -1650,6 +1607,49 @@ export const SkillDetails = React.memo(
                   ]}
                 />
               </div>
+
+              {(scoutingMetaParts.length > 0 || cleanNotes) && (
+                <div
+                  className={cn(
+                    "py-2 border-y flex flex-col gap-1",
+                    isDark ? "border-white/[0.07]" : "border-black/[0.07]",
+                  )}
+                >
+                  {scoutingMetaParts.length > 0 && (
+                    <p className="text-[10.5px] font-mono font-bold uppercase tracking-wider opacity-70 min-w-0">
+                      {scoutingMetaParts.join(" · ")}
+                    </p>
+                  )}
+
+                  {cleanNotes && (
+                    <div className="flex flex-col items-start gap-1">
+                      <p
+                        className={cn(
+                          "text-xs leading-relaxed whitespace-pre-wrap",
+                          isDark ? "text-zinc-300" : "text-zinc-700",
+                          !notesExpanded && "line-clamp-2",
+                        )}
+                      >
+                        {cleanNotes}
+                      </p>
+                      {cleanNotes.length > 120 && (
+                        <button
+                          type="button"
+                          onClick={() => setNotesExpanded((prev) => !prev)}
+                          className="relative py-1 inline-flex items-center gap-0.5 text-[10px] font-mono font-black uppercase tracking-wider text-blue-500 hover:opacity-80 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-md after:content-[''] after:absolute after:-inset-y-2.5 after:-inset-x-1.5"
+                        >
+                          <span>{notesExpanded ? "LESS" : "FULL RULES"}</span>
+                          {notesExpanded ? (
+                            <ChevronUp size={12} />
+                          ) : (
+                            <ChevronDown size={12} />
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {pendingChallengeReceipts.length > 0 && (
                 <div className="space-y-1.5">

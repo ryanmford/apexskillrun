@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { MapPin, Trophy, Plus, Home, Search } from "lucide-react";
-import { cn, scrollToTopSmooth } from "../../lib/asr-utils";
+import { cn, scrollToTopSmooth } from "../../lib/core-utils";
 import { preloadRouteChunk } from "../../lib/route-preload";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
@@ -64,10 +64,29 @@ export const ASRNavDock = React.memo(
       : -1;
 
     useEffect(() => {
-      const isEditableElement = (el: Element | null): boolean => {
+      const NON_TEXT_INPUT_TYPES = new Set([
+        "button",
+        "checkbox",
+        "color",
+        "file",
+        "hidden",
+        "image",
+        "radio",
+        "range",
+        "reset",
+        "submit",
+      ]);
+
+      const isTextEntryElement = (el: Element | null): boolean => {
         if (!el || !el.isConnected) return false;
         const tag = el.tagName;
-        return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+        if (tag === "TEXTAREA" || tag === "SELECT") return true;
+        if ((el as HTMLElement).isContentEditable) return true;
+        if (tag === "INPUT") {
+          const inputType = ((el as HTMLInputElement).type || "text").toLowerCase();
+          return !NON_TEXT_INPUT_TYPES.has(inputType);
+        }
+        return false;
       };
 
       const isMobileDevice = () =>
@@ -79,13 +98,17 @@ export const ASRNavDock = React.memo(
           return;
         }
         const active = document.activeElement;
-        if (!isEditableElement(active)) {
+        if (!isTextEntryElement(active)) {
           setIsKeyboardOpen(false);
+          return;
+        }
+        if (active?.tagName === "SELECT") {
+          setIsKeyboardOpen(true);
           return;
         }
         if (window.visualViewport) {
           const heightRatio = window.visualViewport.height / window.innerHeight;
-          setIsKeyboardOpen(heightRatio < 0.85 || isEditableElement(active));
+          setIsKeyboardOpen(heightRatio < 0.85);
         } else {
           setIsKeyboardOpen(true);
         }
@@ -97,14 +120,20 @@ export const ASRNavDock = React.memo(
           return;
         }
         const target = e.target as Element | null;
-        if (isEditableElement(target)) {
-          setIsKeyboardOpen(true);
+        if (!isTextEntryElement(target)) {
+          setIsKeyboardOpen(false);
+          return;
         }
+        if (target?.tagName === "SELECT" || !window.visualViewport) {
+          setIsKeyboardOpen(true);
+          return;
+        }
+        syncKeyboardState();
       };
 
       const handleFocusOut = () => {
         window.requestAnimationFrame(() => {
-          if (!isEditableElement(document.activeElement) || !isMobileDevice()) {
+          if (!isTextEntryElement(document.activeElement) || !isMobileDevice()) {
             setIsKeyboardOpen(false);
           }
         });
@@ -178,7 +207,7 @@ export const ASRNavDock = React.memo(
             : "translate-y-0 opacity-100",
         )}
         style={{
-          bottom: "max(16px, calc(env(safe-area-inset-bottom, 0px) - 6px))",
+          bottom: "var(--asr-dock-bottom, max(16px, calc(env(safe-area-inset-bottom, 0px) - 6px)))",
           height: "54px",
         }}
       >

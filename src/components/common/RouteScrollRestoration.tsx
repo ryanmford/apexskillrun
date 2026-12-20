@@ -47,7 +47,7 @@ export function RouteScrollRestoration() {
         const targetY = parseInt(savedScroll, 10);
         if (Number.isFinite(targetY)) {
           const attemptScroll = () => {
-            window.scrollTo({ top: targetY, behavior: "instant" });
+            window.scrollTo({ top: targetY, behavior: "auto" });
           };
           attemptScroll();
           rafId = requestAnimationFrame(() => {
@@ -57,9 +57,9 @@ export function RouteScrollRestoration() {
         }
       }
     } else if (prevActivePathRef.current !== null) {
-      window.scrollTo({ top: 0, behavior: "instant" });
+      window.scrollTo({ top: 0, behavior: "auto" });
       rafId = requestAnimationFrame(() => {
-        window.scrollTo({ top: 0, behavior: "instant" });
+        window.scrollTo({ top: 0, behavior: "auto" });
       });
     }
 

@@ -119,10 +119,10 @@ export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
 
   if (showSkeleton) {
     return (
-      <div className="w-full max-w-4xl mx-auto px-2 my-1">
+      <div className="w-full max-w-4xl mx-auto px-2">
         <div
           className={cn(
-            "rounded-2xl border p-5 h-[196px] animate-pulse",
+            "rounded-2xl border p-4 h-[172px] animate-pulse",
             isDark
               ? "bg-zinc-950/70 border-white/[0.08]"
               : "bg-white border-black/[0.08]",
@@ -190,24 +190,24 @@ export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
   return (
     <section
       aria-label="Global Network"
-      className="w-full max-w-4xl mx-auto px-2 my-1"
+      className="w-full max-w-4xl mx-auto px-2"
     >
       <div
         className={cn(
-          "rounded-2xl border p-4 sm:p-5 flex flex-col gap-4 transition-colors",
+          "rounded-2xl border p-3.5 sm:p-4 flex flex-col gap-3 transition-colors",
           isDark
             ? "bg-zinc-950/70 border-white/[0.08]"
             : "bg-white border-black/[0.08]",
         )}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <Target className="w-4 h-4 text-blue-500 shrink-0" />
-            <div className="flex flex-col">
+            <div className="flex flex-col min-w-0">
               <span className="text-[11px] font-display font-black uppercase tracking-widest text-zinc-900 dark:text-white">
                 Global Network
               </span>
-              <span className="text-[10px] font-mono tabular-nums uppercase tracking-widest text-zinc-500">
+              <span className="text-[10px] font-mono tabular-nums uppercase tracking-wider text-zinc-500 truncate">
                 100 Countries · 1K Players · 1K Challenges · 10K Sends
               </span>
             </div>
@@ -224,25 +224,25 @@ export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
         </div>
 
         {tab === "mission" ? (
-          <div className="flex flex-col gap-3.5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div className="flex flex-col gap-2.5">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
               {missionItems.map((m) => (
                 <button
                   key={m.label}
                   type="button"
                   onClick={() => navigate(m.to)}
                   className={cn(
-                    "min-h-[48px] flex flex-col justify-center gap-1.5 text-left rounded-xl p-2 -m-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    "min-h-[44px] flex flex-col justify-center gap-1.5 text-left rounded-xl p-2 -m-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                     isDark ? "hover:bg-white/[0.04]" : "hover:bg-black/[0.03]",
                   )}
                 >
-                  <div className="flex items-center justify-between text-[10px] font-mono tabular-nums w-full">
-                    <span className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">
+                  <div className="flex items-center justify-between gap-1 text-[10px] font-mono tabular-nums w-full">
+                    <span className="flex items-center gap-1 font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 truncate">
                       {m.icon}
-                      {m.label}
+                      <span className="truncate">{m.label}</span>
                     </span>
-                    <span className={cn("font-black", m.textClass)}>
-                      {m.current.toLocaleString()} / {m.target.toLocaleString()}
+                    <span className={cn("font-black shrink-0", m.textClass)}>
+                      {m.current.toLocaleString()}/{m.target.toLocaleString()}
                     </span>
                   </div>
                   <div
@@ -267,7 +267,7 @@ export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
 
             <div
               className={cn(
-                "pt-3 border-t flex flex-wrap items-center justify-between gap-2",
+                "pt-2.5 border-t flex flex-wrap items-center justify-between gap-2",
                 isDark ? "border-white/[0.06]" : "border-black/[0.06]",
               )}
             >

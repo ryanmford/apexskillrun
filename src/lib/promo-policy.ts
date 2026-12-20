@@ -4,7 +4,7 @@ import {
   buildSisterAppUrl,
   buildSpeedRunEntityPath,
   getStoredSessionUtms,
-} from "./asr-utils";
+} from "./core-utils";
 import { computeDistanceKm } from "./geo-utils";
 import { classifyTimeZoneToWorldRegion } from "../components/views/map/map-utils";
 

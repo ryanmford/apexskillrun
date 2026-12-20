@@ -1,5 +1,5 @@
 import React, { useContext, useState } from "react";
-import { cn, CONFIG, buildSisterAppUrl } from "../../lib/asr-utils";
+import { cn, CONFIG, buildSisterAppUrl } from "../../lib/core-utils";
 import { ThemeContext } from "../../theme-context";
 import { useDataStore } from "../../store/useDataStore";
 import { Link2, ArrowUpRight } from "lucide-react";

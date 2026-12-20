@@ -1,6 +1,6 @@
 import React, { useContext } from "react";
 import { Bookmark, Play, MapPin } from "lucide-react";
-import { THEME, cn, trackEvent, formatFlagsWithSpace } from "../lib/asr-utils";
+import { cn, trackEvent, formatFlagsWithSpace } from "../lib/asr-utils";
 import { ThemeContext } from "../theme-context";
 import { useAppStore } from "../store/useAppStore";
 
@@ -291,8 +291,7 @@ export const ASRListItem = React.memo(
                 >
                   <span
                     className={cn(
-                      THEME.VALUE,
-                      "font-mono tabular-nums text-right transition-colors",
+                      "font-mono font-black tabular-nums tracking-tighter text-right transition-colors",
                       idx === 0
                         ? cn(
                             isCompact

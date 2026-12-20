@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { create } from "zustand";
-import { createSlug } from "../lib/asr-utils";
+import { createSlug } from "../lib/core-utils";
 
 const SESSION_QUEUE_STORAGE_KEY = "asr_session_queue_v1";
 const SESSION_CIRCUIT_META_STORAGE_KEY = "asr_session_circuit_meta_v1";

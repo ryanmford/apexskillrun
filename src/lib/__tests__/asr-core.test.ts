@@ -810,9 +810,9 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
       const mp4Path = path.join(repoRoot, "public", `${mp4Base}.mp4`);
       expect(fs.existsSync(mp4Path)).toBe(true);
       const mp4Bytes = fs.statSync(mp4Path).size;
-      // Guard against both over-compressed <1.2MB mush and bloated >3.5MB raw exports
-      expect(mp4Bytes).toBeGreaterThan(1_200_000);
-      expect(mp4Bytes).toBeLessThan(3_500_000);
+      // Guard against corrupt <400KB clips and bloated >1.5MB exports
+      expect(mp4Bytes).toBeGreaterThan(400_000);
+      expect(mp4Bytes).toBeLessThan(1_500_000);
     }
 
     for (const fontFile of [

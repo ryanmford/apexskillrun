@@ -497,7 +497,9 @@ export const HomeRecentFeeds = React.memo(() => {
                         </span>
                       )}
                       <span
-                        className="location-target inline-flex items-center gap-1 min-w-0 hover:text-emerald-500 transition-colors cursor-pointer uppercase tracking-wider"
+                        role="button"
+                        tabIndex={0}
+                        className="location-target inline-flex items-center gap-1 min-w-0 hover:text-emerald-500 transition-colors cursor-pointer uppercase tracking-wider rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                         onClick={(e) => {
                           e.stopPropagation();
                           const locArr = [
@@ -515,6 +517,28 @@ export const HomeRecentFeeds = React.memo(() => {
                               city: item.city,
                               country: item.country,
                             });
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            const locArr = [
+                              item.city,
+                              item.stateProv,
+                              item.country,
+                            ]
+                              .filter(
+                                (v) => v && v.toUpperCase() !== "UNKNOWN",
+                              )
+                              .join(", ");
+                            if (locArr) {
+                              navigateToEntity("region", {
+                                name: locArr,
+                                city: item.city,
+                                country: item.country,
+                              });
+                            }
                           }
                         }}
                       >
@@ -622,35 +646,28 @@ export const HomeRecentFeeds = React.memo(() => {
   return (
     <section
       aria-label="Recent Activity"
-      className="w-full max-w-4xl mx-auto px-2 my-1"
+      className="w-full max-w-4xl mx-auto px-2"
     >
       <div
         className={cn(
-          "rounded-2xl border p-4 sm:p-6 flex flex-col gap-5 transition-colors",
+          "rounded-2xl border p-3.5 sm:p-4 flex flex-col gap-3.5 transition-colors",
           isDark
             ? "bg-zinc-950/70 border-white/[0.08]"
             : "bg-white border-black/[0.08]",
         )}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <div
-              className={cn(
-                "p-2 rounded-xl",
-                tab === "sends" ? "bg-blue-500/10" : "bg-emerald-500/10",
-              )}
-            >
-              {tab === "sends" ? (
-                <Activity className="w-5 h-5 text-blue-500" />
-              ) : (
-                <MapPin className="w-5 h-5 text-emerald-500" />
-              )}
-            </div>
-            <div className="flex flex-col">
-              <h3 className="text-base sm:text-lg font-display font-black uppercase tracking-tight text-zinc-900 dark:text-white leading-none">
+          <div className="flex items-center gap-2 min-w-0">
+            {tab === "sends" ? (
+              <Activity className="w-4 h-4 text-blue-500 shrink-0" />
+            ) : (
+              <MapPin className="w-4 h-4 text-emerald-500 shrink-0" />
+            )}
+            <div className="flex flex-col min-w-0">
+              <h3 className="text-[11px] font-display font-black uppercase tracking-widest text-zinc-900 dark:text-white leading-tight">
                 Recent Activity
               </h3>
-              <span className="text-[10px] font-mono uppercase tracking-widest text-zinc-500 mt-0.5">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 truncate">
                 {tab === "sends"
                   ? "Latest verified sends"
                   : "Latest challenges set"}
@@ -674,7 +691,7 @@ export const HomeRecentFeeds = React.memo(() => {
         {/* Weekly Trend Chart Below */}
         <div
           className={cn(
-            "w-full pt-5 border-t",
+            "w-full pt-3.5 border-t",
             isDark ? "border-white/[0.06]" : "border-black/[0.06]",
           )}
         >

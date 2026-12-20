@@ -48,23 +48,36 @@ export const ASRSearchInput = React.memo(
       if (!enableFocusShortcut) return;
       const handleKeyDown = (e: KeyboardEvent) => {
         if (hasBlockingModalForSearch()) return;
+        const el = inputRef.current;
+        if (
+          !el ||
+          !el.isConnected ||
+          el.getClientRects().length === 0 ||
+          el.closest('[inert], [aria-hidden="true"]')
+        ) {
+          return;
+        }
         if (
           enableFocusShortcut === "cmd-k" &&
           (e.metaKey || e.ctrlKey) &&
           e.key.toLowerCase() === "k"
         ) {
           e.preventDefault();
-          inputRef.current?.focus();
+          el.focus();
         } else if (
           enableFocusShortcut === "slash" &&
           e.key === "/" &&
+          !e.metaKey &&
+          !e.ctrlKey &&
+          !e.altKey &&
           document.activeElement?.tagName !== "INPUT" &&
           document.activeElement?.tagName !== "TEXTAREA" &&
+          document.activeElement?.tagName !== "SELECT" &&
           !(document.activeElement as HTMLElement | null)?.isContentEditable
         ) {
           e.preventDefault();
-          inputRef.current?.focus();
-          setTimeout(() => inputRef.current?.select(), 0);
+          el.focus();
+          setTimeout(() => el.select(), 0);
         }
       };
       window.addEventListener("keydown", handleKeyDown);
@@ -97,6 +110,7 @@ export const ASRSearchInput = React.memo(
 
           <input
             ref={inputRef}
+            data-asr-slash-search={enableFocusShortcut === "slash" ? "true" : undefined}
             type="search"
             enterKeyHint="search"
             autoComplete="off"

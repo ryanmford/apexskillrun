@@ -9,7 +9,7 @@ import {
   ImageDown,
   Link2,
 } from "lucide-react";
-import { cn, copyTextWithFallback } from "../../lib/asr-utils";
+import { cn, copyTextWithFallback } from "../../lib/core-utils";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
 import { useSwipeSheet } from "../../hooks/useSwipeSheet";
 
@@ -191,7 +191,7 @@ export const ASRBaseModal = React.memo(
           if (scrollContainerRef.current) {
             scrollContainerRef.current.scrollTo({
               top: targetY,
-              behavior: "instant",
+              behavior: "auto",
             });
             setIsScrolled(targetY > 48);
           }

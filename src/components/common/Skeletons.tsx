@@ -1,6 +1,6 @@
 import React, { useContext } from "react";
 import { ThemeContext } from "../../theme-context";
-import { cn } from "../../lib/asr-utils";
+import { cn } from "../../lib/core-utils";
 
 export const DetailsSkeleton = () => {
   const theme = useContext(ThemeContext);

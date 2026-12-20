@@ -12,6 +12,40 @@ interface ModalEntry {
 const modalStack: ModalEntry[] = [];
 let savedBodyOverflow: string | null = null;
 let savedBodyPaddingRight: string | null = null;
+let savedRootAriaHidden: string | null = null;
+let savedRootInert = false;
+
+function setBackgroundRootInert(isInert: boolean) {
+  if (typeof document === "undefined") return;
+  const rootEl = document.getElementById("root") as
+    | (HTMLElement & { inert?: boolean })
+    | null;
+  if (!rootEl) return;
+
+  if (isInert) {
+    savedRootAriaHidden = rootEl.getAttribute("aria-hidden");
+    savedRootInert = Boolean(rootEl.inert);
+    rootEl.setAttribute("aria-hidden", "true");
+    try {
+      rootEl.inert = true;
+    } catch {
+      // ignore environments without inert setter support
+    }
+  } else {
+    if (savedRootAriaHidden === null) {
+      rootEl.removeAttribute("aria-hidden");
+    } else {
+      rootEl.setAttribute("aria-hidden", savedRootAriaHidden);
+    }
+    try {
+      rootEl.inert = savedRootInert;
+    } catch {
+      // ignore environments without inert setter support
+    }
+    savedRootAriaHidden = null;
+    savedRootInert = false;
+  }
+}
 
 function isElementVisible(el: HTMLElement): boolean {
   return el.offsetParent !== null || el.getClientRects().length > 0;
@@ -39,6 +73,7 @@ function pushModal(id: string, allowGlobalSearch: boolean) {
     }
 
     document.body.style.overflow = "hidden";
+    setBackgroundRootInert(true);
   }
   modalStack.push({ id, allowGlobalSearch });
 }
@@ -50,6 +85,7 @@ function popModal(id: string) {
     document.body.style.overflow = savedBodyOverflow ?? "";
     document.body.style.paddingRight = savedBodyPaddingRight ?? "";
     document.documentElement.style.removeProperty("--asr-scrollbar-comp");
+    setBackgroundRootInert(false);
     savedBodyOverflow = null;
     savedBodyPaddingRight = null;
   }
@@ -267,10 +303,36 @@ export function useModalBehavior(
       }
     };
 
+    const handleFocusIn = (e: FocusEvent) => {
+      if (!isTopModal(id)) return;
+      const container = containerRef?.current;
+      if (!container) return;
+      const target = e.target as HTMLElement | null;
+      if (!target || container.contains(target)) return;
+      // Allow nested portaled alertdialogs / stat popouts mounted outside containerRef
+      if (
+        target.closest(
+          '[role="alertdialog"], [role="dialog"], [data-asr-stat-popout="true"]',
+        )
+      ) {
+        return;
+      }
+      const firstFocusable = Array.from<HTMLElement>(
+        container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+      ).find(isElementVisible);
+      if (firstFocusable) {
+        firstFocusable.focus({ preventScroll: true });
+      } else {
+        container.focus({ preventScroll: true });
+      }
+    };
+
     window.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("focusin", handleFocusIn);
     return () => {
       window.clearTimeout(focusTimer);
       window.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("focusin", handleFocusIn);
       if (stateToken) {
         window.removeEventListener("popstate", handlePopState);
       }

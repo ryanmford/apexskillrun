@@ -1,6 +1,6 @@
 import React from "react";
 import { AlertCircle } from "lucide-react";
-import { cn } from "../../lib/asr-utils";
+import { cn } from "../../lib/core-utils";
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;

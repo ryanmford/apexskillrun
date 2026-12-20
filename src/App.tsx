@@ -89,12 +89,11 @@ import {
   scrollToTopSmooth,
   slugify,
   trackPageview,
-} from "./lib/asr-utils";
+} from "./lib/core-utils";
 import { ThemeContext } from "./theme-context";
 import { GlobalErrorBoundary } from "./components/common/GlobalErrorBoundary";
 import { ErrorBoundary as RouteErrorBoundary } from "./components/common/ErrorBoundary";
 import {
-  useURLState,
   useAppNavigation,
   useInspectorData,
 } from "./hooks/useDerivedData";
@@ -306,6 +305,15 @@ function MainAppContent({
         return;
       }
       if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !isEditable) {
+        const hasVisibleLocalSearch = Array.from(
+          document.querySelectorAll<HTMLInputElement>('input[data-asr-slash-search="true"]'),
+        ).some(
+          (el) =>
+            el.isConnected &&
+            el.getClientRects().length > 0 &&
+            !el.closest('[inert], [aria-hidden="true"]'),
+        );
+        if (hasVisibleLocalSearch) return;
         if (!hasBlockingModalForSearch()) {
           e.preventDefault();
           setIsSearchOpen(true);
@@ -316,7 +324,6 @@ function MainAppContent({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [hasOpenedSearch, setIsSearchOpen]);
 
-  const { eventType, setEventType } = useURLState();
   const {
     navigateToEntity,
     closeModals,
@@ -494,10 +501,14 @@ function MainAppContent({
       return;
     }
     if (!hasVisitedChallenges) return;
-    // Reclaim ~100MB Mapbox WebGL context after 5 minutes off-tab; viewport restores seamlessly from mapViewport store
+    // Reclaim ~100MB Mapbox WebGL context off-tab (45s on mobile touch devices to avoid iOS Safari GPU eviction, 3m on desktop); viewport restores seamlessly from mapViewport store
+    const isCoarsePointer =
+      typeof window !== "undefined" &&
+      (window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 768);
+    const keepAliveMs = isCoarsePointer ? 45_000 : 180_000;
     const idleTimer = window.setTimeout(() => {
       setHasVisitedChallenges(false);
-    }, 300_000);
+    }, keepAliveMs);
     return () => window.clearTimeout(idleTimer);
   }, [view, hasVisitedChallenges]);
 
@@ -549,7 +560,7 @@ function MainAppContent({
       }
 
       navigate(targetPath);
-      window.scrollTo({ top: 0, behavior: "instant" });
+      window.scrollTo({ top: 0, behavior: "auto" });
     },
     [
       navigate,
@@ -622,8 +633,6 @@ function MainAppContent({
         <ASRHeader
           theme={theme as "light" | "dark"}
           setTheme={setTheme}
-          eventType={eventType}
-          setEventType={setEventType}
           currentView={view}
           onNavigateView={handleViewChange}
           activeEntitySlug={inspectorData?.data?.name ? slugify(inspectorData.data.name) : null}

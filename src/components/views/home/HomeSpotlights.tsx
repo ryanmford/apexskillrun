@@ -407,29 +407,22 @@ export const HomeSpotlights = React.memo(
     return (
       <section
         aria-label="Daily Spotlight"
-        className="w-full max-w-4xl mx-auto px-2 my-1"
+        className="w-full max-w-4xl mx-auto px-2"
       >
         <div
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
           className={cn(
-            "rounded-2xl border p-4 sm:p-5 flex flex-col gap-3.5 transition-colors",
+            "rounded-2xl border p-3.5 sm:p-4 flex flex-col gap-3 transition-colors",
             isDark
               ? "bg-zinc-950/70 border-white/[0.08]"
               : "bg-white border-black/[0.08]",
           )}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-col">
-              <span className="text-[10px] font-black uppercase tracking-[0.16em] text-blue-500">
-                Daily Spotlight
-              </span>
-              <span
-                className={cn(
-                  "text-xs font-bold uppercase tracking-wider mt-0.5",
-                  isDark ? "text-zinc-400" : "text-zinc-500",
-                )}
-              >
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-1.5 h-4 rounded-full bg-blue-500 shrink-0" aria-hidden="true" />
+              <span className="text-[11px] font-display font-black uppercase tracking-widest text-zinc-900 dark:text-white truncate">
                 {kickerLabel}
               </span>
             </div>

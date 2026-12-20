@@ -1,26 +1,6 @@
-import React, { useRef, useEffect, useState, useLayoutEffect, useMemo, useCallback } from "react";
-import { prefersReducedMotion } from "../../lib/asr-utils";
-
-function useWindowSize() {
-  const [size, setSize] = useState(() => ({
-    width: typeof window !== "undefined" ? window.innerWidth : 0,
-    height: typeof window !== "undefined" ? window.innerHeight : 0,
-  }));
-  useLayoutEffect(() => {
-    const handleResize = () => {
-      setSize((prev) =>
-        prev.width === window.innerWidth && prev.height === window.innerHeight
-          ? prev
-          : { width: window.innerWidth, height: window.innerHeight },
-      );
-    };
-    window.addEventListener("resize", handleResize, { passive: true });
-    return () => {
-      window.removeEventListener("resize", handleResize);
-    };
-  }, []);
-  return size;
-}
+import React, { useRef, useEffect, useLayoutEffect, useMemo, useCallback } from "react";
+import { prefersReducedMotion } from "../../lib/core-utils";
+import { useVisualViewportSize } from "../../hooks/useViewport";
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -76,7 +56,7 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
   const prevResetSignalRef = useRef<number>(resetSignal);
   const prevHeightRef = useRef<number>(0);
 
-  const { height } = useWindowSize();
+  const { height } = useVisualViewportSize();
   const H = height || (typeof window !== "undefined" ? window.innerHeight : 800);
 
   const sortedSnaps = useMemo(() => [...snapPoints].sort((a, b) => a - b), [snapPoints]);
@@ -196,6 +176,42 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
     skipEffectSnapRef.current = nextSnap;
     onSnapChange(nextSnap);
   }, [activeSnap, applyVisualY, getVisualY, initialSnap, onSnapChange, sortedSnaps]);
+
+  const handleHandleKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLButtonElement>) => {
+      const positiveSnaps = sortedSnaps.filter((s) => s > 0);
+      if (positiveSnaps.length <= 1 || !onSnapChange) return;
+      const currentSnap =
+        activeSnap !== undefined && activeSnap !== null ? activeSnap : initialSnap;
+      let currentIdx = 0;
+      let bestDiff = Infinity;
+      for (let i = 0; i < positiveSnaps.length; i++) {
+        const diff = Math.abs(positiveSnaps[i] - currentSnap);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          currentIdx = i;
+        }
+      }
+      let nextIdx: number | null = null;
+      if (e.key === "ArrowUp" || e.key === "PageUp") {
+        nextIdx = Math.min(positiveSnaps.length - 1, currentIdx + 1);
+      } else if (e.key === "ArrowDown" || e.key === "PageDown") {
+        nextIdx = Math.max(0, currentIdx - 1);
+      } else if (e.key === "Home") {
+        nextIdx = positiveSnaps.length - 1;
+      } else if (e.key === "End") {
+        nextIdx = 0;
+      }
+      if (nextIdx === null) return;
+      e.preventDefault();
+      const nextSnap = positiveSnaps[nextIdx];
+      const targetY = getVisualY(nextSnap);
+      applyVisualY(targetY, true);
+      skipEffectSnapRef.current = nextSnap;
+      onSnapChange(nextSnap);
+    },
+    [activeSnap, applyVisualY, getVisualY, initialSnap, onSnapChange, sortedSnaps],
+  );
 
   const scrollableOriginRef = useRef<HTMLElement | null>(null);
 
@@ -399,14 +415,14 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
         }`}
         style={{
           height: H,
-          transform: `translate3d(0, ${currentYRef.current}px, 0)`,
         }}
       >
         <button
           type="button"
           data-sheet-handle="true"
           onClick={handleCycleSnap}
-          aria-label="Cycle sheet height"
+          onKeyDown={handleHandleKeyDown}
+          aria-label="Resize challenge list sheet"
           className="w-full min-h-[36px] flex items-center justify-center py-2.5 shrink-0 touch-none cursor-grab active:cursor-grabbing outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
         >
           <span className="w-10 h-1 rounded-full bg-black/15 dark:bg-white/20" />

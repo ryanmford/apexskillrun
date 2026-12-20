@@ -13,11 +13,10 @@ import { ModalScrollContext } from "../common/ASRBaseModal";
 import { ASRSectionHeading } from "../common/ASRSectionHeading";
 import { ASRListItem } from "../ASRListItems";
 import {
-  prefetchPlayerDetail,
-  cancelPrefetchPlayerDetail,
-  prefetchChallengeDetail,
-  cancelPrefetchChallengeDetail,
-} from "../../hooks/useASRData";
+  ASRListDividerRow,
+  getListFrameClass,
+  triggerEntityRowPrefetch,
+} from "./list-shared";
 import { ASRDataContext } from "../../types";
 
 interface RankListSkillRef {
@@ -111,7 +110,7 @@ export const ASRRankList = ({
   hideStats = false,
   hideRank,
   hideMapPin = false,
-  rowVariant = "hairline",
+  rowVariant: _rowVariant = "hairline",
   scrollElementRef,
 }: ASRRankListProps) => {
   const shouldHideRank = hideRank ?? entityType === "challenge";
@@ -299,22 +298,10 @@ export const ASRRankList = ({
 
       {finalAthletes && finalAthletes.length > 0 ? (
         <div
-          className={cn(
-            "overflow-hidden",
-            rowVariant === "hairline"
-              ? cn(
-                  "rounded-2xl border divide-y",
-                  isDark
-                    ? "bg-[#050507] border-white/[0.08] divide-white/[0.06]"
-                    : "bg-white border-black/[0.08] divide-black/[0.06]",
-                )
-              : cn(
-                  "rounded-2xl border divide-y",
-                  isDark
-                    ? "bg-[#050507] border-white/[0.08] divide-white/[0.06]"
-                    : "bg-white border-black/[0.08] divide-black/[0.06]",
-                ),
-          )}
+          className={getListFrameClass(isDark, {
+            divide: true,
+            overflowVisible: false,
+          })}
         >
           {finalAthletes.slice(0, visibleCount).map((rawItem, i) => {
             const item = rawItem as RankListItem;
@@ -323,73 +310,18 @@ export const ASRRankList = ({
 
             if (!isArray && obj.isDivider) {
               return (
-                <div
+                <ASRListDividerRow
                   key={`divider-${obj.id || i}`}
-                  data-index={i}
-                  role="separator"
-                  aria-label={String(
+                  isDark={isDark}
+                  variant="accent"
+                  dataIndex={i}
+                  label={String(obj.label || "")}
+                  value={obj.dividerValue ? String(obj.dividerValue) : undefined}
+                  meta={obj.dividerMeta ? String(obj.dividerMeta) : undefined}
+                  ariaLabel={String(
                     obj.dividerAriaLabel || obj.label || "Section divider",
                   )}
-                  className={cn(
-                    "flex items-center gap-3 px-4 py-2 select-none",
-                    isDark ? "bg-white/[0.02]" : "bg-black/[0.02]",
-                  )}
-                >
-                  <div
-                    className={cn(
-                      "h-[1px] flex-1 min-w-[16px]",
-                      isDark ? "bg-blue-500/25" : "bg-blue-600/20",
-                    )}
-                  />
-                  <div className="flex flex-col sm:flex-row items-center justify-center gap-y-0.5 sm:gap-x-2 text-[10px] font-mono font-black uppercase tracking-[0.13em] text-center">
-                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                      <span
-                        className={cn(
-                          isDark ? "text-blue-400/90" : "text-blue-700/90",
-                        )}
-                      >
-                        {String(obj.label || "")}
-                      </span>
-                      {obj.dividerValue && (
-                        <span
-                          className={cn(
-                            "tabular-nums",
-                            isDark ? "text-zinc-100" : "text-zinc-900",
-                          )}
-                        >
-                          {String(obj.dividerValue)}
-                        </span>
-                      )}
-                    </span>
-                    {obj.dividerMeta && (
-                      <>
-                        <span
-                          aria-hidden="true"
-                          className={cn(
-                            "hidden sm:inline",
-                            isDark ? "text-zinc-600" : "text-zinc-400",
-                          )}
-                        >
-                          ·
-                        </span>
-                        <span
-                          className={cn(
-                            "tabular-nums whitespace-nowrap",
-                            isDark ? "text-zinc-400" : "text-zinc-500",
-                          )}
-                        >
-                          {String(obj.dividerMeta)}
-                        </span>
-                      </>
-                    )}
-                  </div>
-                  <div
-                    className={cn(
-                      "h-[1px] flex-1 min-w-[16px]",
-                      isDark ? "bg-blue-500/25" : "bg-blue-600/20",
-                    )}
-                  />
-                </div>
+                />
               );
             }
 
@@ -594,21 +526,15 @@ export const ASRRankList = ({
                       entityType === "setter" ||
                       (!entityType && !isChallengeRow);
 
-                    if (isChallengeRow) {
-                      const name = String(
+                    triggerEntityRowPrefetch({
+                      isHovering,
+                      isChallenge: isChallengeRow,
+                      isPlayerOrSetter: isPlayerOrSetterRow,
+                      challengeName: String(
                         obj.label || obj.name || meta.name || pKey || "",
-                      );
-                      if (name) {
-                        if (isHovering) prefetchChallengeDetail(name);
-                        else cancelPrefetchChallengeDetail(name);
-                      }
-                    } else if (isPlayerOrSetterRow) {
-                      const key = String(meta.pKey || meta.name || pKey || "");
-                      if (key) {
-                        if (isHovering) prefetchPlayerDetail(key);
-                        else cancelPrefetchPlayerDetail(key);
-                      }
-                    }
+                      ),
+                      playerKey: String(meta.pKey || meta.name || pKey || ""),
+                    });
                   }}
                   onClick={() => {
                     if (entityType) onEntityClick(entityType, meta);

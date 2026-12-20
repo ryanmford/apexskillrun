@@ -49,7 +49,7 @@ describe("[SKILL-075] Cross-Ecosystem Parity & Structural Regression Guards", ()
   it("enforces PWA cache cleanup, /api/og.png hardening, GlobalErrorBoundary recovery, and CI cache resilience", () => {
     expect(read("vite.config.ts")).toContain("cleanupOutdatedCaches: true");
 
-    const serverSrc = read("server.ts");
+    const serverSrc = `${read("server.ts")}\n${read("server/routes/og-routes.ts")}`;
     expect(serverSrc).toContain("ALLOWED_OG_QUERY_KEYS");
     expect(serverSrc).toContain("isKnownAppRoute");
     expect(serverSrc).toContain('"Retry-After"');

@@ -10,8 +10,8 @@ import { useAppNavigation, useSkillList, useURLState } from "../../hooks/useDeri
 import { useDebounce } from "../../hooks/useDataHooks";
 import { fetchPlayerDetail, prefetchChallengeDetail } from "../../hooks/useASRData";
 import { useAppStore } from "../../store/useAppStore";
+import { useIsMobileViewport } from "../../hooks/useViewport";
 import {
-  MAX_SESSION_QUEUE_ITEMS,
   parseShareableCircuitParams,
   useQueueCapToast,
   useSessionQueueStore,
@@ -21,7 +21,6 @@ import {
   cn,
   SKILL_RATING_TIERS,
   SkillRatingTierId,
-  getCombinedFlags,
   getSkillRating,
   getSkillTierConfig,
   parseRatingRangesList,
@@ -31,7 +30,6 @@ import {
   normalizeForSearch,
   normalizeName,
   computeRatingUpgradeMetrics,
-  resolveVideoThumbnailUrl,
   scrollToTopSmooth,
   matchesPlayerIdentity,
 } from "../../lib/asr-utils";
@@ -39,7 +37,7 @@ import {
   extractPlayerClearedSkills,
   filterChallengesByLocationAndSetter,
 } from "../../lib/asr-snapshot";
-import { buildStreetViewPanoUrl, computeDistanceKm } from "../../lib/geo-utils";
+import { computeDistanceKm } from "../../lib/geo-utils";
 import {
   ChevronLeft,
   ChevronRight,
@@ -55,22 +53,16 @@ import {
   TrendingUp,
   Plus,
   Bookmark,
-  Play,
-  Eye,
-  ArrowRight,
   List,
 } from "lucide-react";
 import { ASRSearchInput } from "../common/ASRSearchInput";
 import { StackedSpotPicker } from "./map/StackedSpotPicker";
+import { MobilePinPreviewCard } from "./map/MobilePinPreviewCard";
 import {
   SessionCircuitDrawer,
   SessionQueuePanel,
 } from "./map/SessionQueuePanel";
-import {
-  formatObstacleMicroSpecs,
-  parseObstacleElevationMeters,
-  parseObstacleLengthMeters,
-} from "./map/map-utils";
+import { Z_LAYER } from "../../lib/z-layers";
 import type { ASRMapHandle } from "../ASRMap";
 
 const ASRMap = React.lazy(() => import("../ASRMap").then((m) => ({ default: m.ASRMap })));
@@ -85,23 +77,6 @@ interface MapBounds {
   south: number;
   east: number;
   west: number;
-}
-
-function useIsMobileViewport(): boolean {
-  const [isMobile, setIsMobile] = React.useState<boolean>(() =>
-    typeof window !== "undefined" ? window.innerWidth < 768 : false
-  );
-
-  React.useEffect(() => {
-    if (typeof window === "undefined" || !window.matchMedia) return;
-    const mql = window.matchMedia("(max-width: 767px)");
-    const onChange = (e: MediaQueryListEvent) => setIsMobile(e.matches);
-    setIsMobile(mql.matches);
-    mql.addEventListener("change", onChange);
-    return () => mql.removeEventListener("change", onChange);
-  }, []);
-
-  return isMobile;
 }
 
 export const MapSkillsView = React.memo(
@@ -1338,15 +1313,17 @@ export const MapSkillsView = React.memo(
   ) => {
     const visibleRealSkillsCount = visibleData.length;
     const isDark = theme === "dark";
-    const hasActiveFilter =
-      activeRatingRanges.length > 0 ||
-      minLvlParam !== null ||
-      !!effectiveSearch ||
-      !!setterParam ||
-      !!countryParam ||
-      !!cityParam ||
-      (circuitOnlyFilter && queuedSet.size > 0) ||
-      (!!pinnedPlayerName && mapFilterMode !== "all");
+    const activeFilterCount =
+      activeRatingRanges.length +
+      (minLvlParam !== null ? 1 : 0) +
+      (effectiveSearch ? 1 : 0) +
+      (setterParam ? 1 : 0) +
+      (countryParam ? 1 : 0) +
+      (cityParam ? 1 : 0) +
+      (circuitOnlyFilter && queuedSet.size > 0 ? 1 : 0) +
+      (pinnedPlayerName && mapFilterMode !== "all" ? 1 : 0);
+
+    const hasActiveFilter = activeFilterCount > 0;
 
     const activeTierFilterCount =
       activeRatingRanges.length + (minLvlParam !== null ? 1 : 0);
@@ -1709,28 +1686,66 @@ export const MapSkillsView = React.memo(
       <div className="px-4 pb-1.5 shrink-0 pointer-events-auto">
         <div className="flex items-center justify-between gap-1.5 px-0.5">
           {visibleRealSkillsCount === 0 && searchedData.length > 0 ? (
-            <button
-              type="button"
-              onClick={() => mapRef.current?.fitToChallenges?.()}
-              className="min-h-[44px] sm:min-h-[36px] px-2.5 rounded-xl border border-blue-500/35 bg-blue-500/12 text-blue-500 text-[10px] font-mono font-black uppercase tracking-wider tabular-nums hover:bg-blue-500/20 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              FIT {searchedData.length}
-            </button>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => mapRef.current?.fitToChallenges?.()}
+                className="min-h-[44px] sm:min-h-[36px] px-2.5 rounded-xl border border-blue-500/35 bg-blue-500/12 text-blue-500 text-[10px] font-mono font-black uppercase tracking-wider tabular-nums hover:bg-blue-500/20 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                FIT {searchedData.length}
+              </button>
+              {hasActiveFilter && (
+                <button
+                  type="button"
+                  onClick={clearAllFilters}
+                  title={`Reset all ${activeFilterCount} active map filters`}
+                  aria-label={`Reset all ${activeFilterCount} active map filters`}
+                  className={cn(
+                    "min-h-[44px] sm:min-h-[36px] px-2.5 rounded-xl border inline-flex items-center gap-1 text-[10px] font-mono font-black uppercase tracking-wider tabular-nums transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
+                    isDark
+                      ? "bg-white/[0.06] border-white/15 text-zinc-200 hover:bg-white/[0.12]"
+                      : "bg-black/[0.05] border-black/15 text-zinc-800 hover:bg-black/[0.09]",
+                  )}
+                >
+                  <span>
+                    {activeFilterCount >= 2
+                      ? `${activeFilterCount} FILTERS · RESET`
+                      : "RESET"}
+                  </span>
+                  <X size={11} strokeWidth={2.5} className="shrink-0" />
+                </button>
+              )}
+            </div>
           ) : hasActiveFilter ? (
             <button
               type="button"
               onClick={clearAllFilters}
-              title="Reset active map filters"
+              title={`Reset all ${activeFilterCount} active map filters`}
+              aria-label={`Reset all ${activeFilterCount} active map filters`}
               className={cn(
                 "min-h-[44px] sm:min-h-[36px] px-2.5 rounded-xl border inline-flex items-center gap-1 text-[10px] font-mono font-black uppercase tracking-wider tabular-nums transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
-                isDark
-                  ? "bg-white/[0.06] border-white/15 text-zinc-200 hover:bg-white/[0.12]"
-                  : "bg-black/[0.05] border-black/15 text-zinc-800 hover:bg-black/[0.09]",
+                activeFilterCount >= 2
+                  ? isDark
+                    ? "bg-blue-500/15 border-blue-500/35 text-blue-300 hover:bg-blue-500/25"
+                    : "bg-blue-500/10 border-blue-500/30 text-blue-700 hover:bg-blue-500/20"
+                  : isDark
+                    ? "bg-white/[0.06] border-white/15 text-zinc-200 hover:bg-white/[0.12]"
+                    : "bg-black/[0.05] border-black/15 text-zinc-800 hover:bg-black/[0.09]",
               )}
             >
-              <span>{visibleRealSkillsCount}</span>
-              <span aria-hidden="true">·</span>
-              <span>RESET</span>
+              {activeFilterCount >= 2 ? (
+                <>
+                  <span>{activeFilterCount} FILTERS</span>
+                  <span aria-hidden="true">·</span>
+                  <span>RESET ALL</span>
+                </>
+              ) : (
+                <>
+                  <span>{visibleRealSkillsCount}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>RESET</span>
+                </>
+              )}
               <X size={11} strokeWidth={2.5} className="shrink-0" />
             </button>
           ) : eventType === "2026" ? (
@@ -2077,81 +2092,6 @@ export const MapSkillsView = React.memo(
   };
 
   const isDarkTheme = theme === "dark";
-  const pinPreviewUpper = selectedPinChallenge
-    ? (selectedPinChallenge.name || "").toUpperCase()
-    : "";
-  const pinPreviewLvl = selectedPinChallenge
-    ? Math.round(getSkillRating(selectedPinChallenge))
-    : 0;
-  const pinPreviewTier = getSkillTierConfig(pinPreviewLvl);
-  const pinPreviewSends = selectedPinChallenge
-    ? Number(selectedPinChallenge[runKey] || 0)
-    : 0;
-  const pinPreviewDistKm =
-    selectedPinChallenge && userLocation && selectedPinChallenge.parsedCoords
-      ? computeDistanceKm(userLocation, selectedPinChallenge.parsedCoords)
-      : typeof selectedPinChallenge?.distanceKm === "number"
-        ? selectedPinChallenge.distanceKm
-        : null;
-  const pinPreviewIsQueued = Boolean(
-    pinPreviewUpper && queuedSet.has(pinPreviewUpper),
-  );
-  const pinPreviewIsCleared = Boolean(
-    pinPreviewUpper && clearedSet?.has(pinPreviewUpper),
-  );
-  const pinPreviewDelta = pinPreviewUpper
-    ? upgradeDeltaMap?.get(pinPreviewUpper) || 0
-    : 0;
-  const pinPreviewVideoUrl = selectedPinChallenge
-    ? String(
-        selectedPinChallenge.firstRunVideoUrl ||
-          selectedPinChallenge.videoUrl ||
-          selectedPinChallenge.demoVideo ||
-          "",
-      ).trim() || null
-    : null;
-  const pinPreviewPosterUrl = pinPreviewVideoUrl
-    ? resolveVideoThumbnailUrl(pinPreviewVideoUrl, "sm")
-    : null;
-  const showPinPreviewPoster = Boolean(
-    pinPreviewVideoUrl &&
-      pinPreviewPosterUrl &&
-      failedPinPosterUrl !== pinPreviewPosterUrl,
-  );
-  const pinPreviewStreetViewUrl = selectedPinChallenge
-    ? buildStreetViewPanoUrl(selectedPinChallenge.parsedCoords)
-    : null;
-  const pinPreviewMicroSpecs = selectedPinChallenge
-    ? formatObstacleMicroSpecs({
-        lengthMeters: parseObstacleLengthMeters(selectedPinChallenge.length),
-        elevationMeters: parseObstacleElevationMeters(
-          selectedPinChallenge.elevation,
-        ),
-        spotType: selectedPinChallenge.type,
-        textures: selectedPinChallenge.textures,
-      })
-    : [];
-
-  const pinPreviewMetaParts: string[] = [];
-  if (pinPreviewLvl > 0) {
-    pinPreviewMetaParts.push(`LVL ${pinPreviewLvl} ${pinPreviewTier.tierName}`);
-  } else {
-    pinPreviewMetaParts.push("UNRATED");
-  }
-  if (pinPreviewMicroSpecs.length > 0) {
-    pinPreviewMetaParts.push(...pinPreviewMicroSpecs);
-  }
-  if (pinPreviewDistKm !== null) {
-    pinPreviewMetaParts.push(`${pinPreviewDistKm.toFixed(2)} KM`);
-  }
-  pinPreviewMetaParts.push(
-    `${pinPreviewSends} ${pinPreviewSends === 1 ? "SEND" : "SENDS"}`,
-  );
-  if (pinPreviewIsCleared) {
-    pinPreviewMetaParts.push("CLEARED");
-  } else if (pinPreviewDelta > 0) {
-    pinPreviewMetaParts.push(`+${pinPreviewDelta.toFixed(2)} RATING`);
-  }
 
   return (
     <div ref={containerRef} className="relative flex-1 w-full overflow-hidden bg-[#FAFAFA] dark:bg-[#030303]">
@@ -2213,14 +2153,17 @@ export const MapSkillsView = React.memo(
 
       {!isMobile ? (
         <>
-          {/* Desktop Panel (Crisp Solid-Tinted Sidebar — avoids WebGL backdrop-blur GPU readback) */}
+          {/* Desktop Panel (GPU-composited transform slide — avoids layout reflow & WebGL readback) */}
           <div
+            aria-hidden={!isSidebarOpen}
             className={cn(
-              "hidden md:flex flex-col absolute top-4 bottom-4 left-4 z-10 shadow-xl rounded-2xl overflow-hidden border transition-all duration-300 ease-in-out",
-              isSidebarOpen ? "w-[400px] lg:w-[450px]" : "w-[0px] opacity-0 -translate-x-full pointer-events-none",
+              "hidden md:flex flex-col absolute top-4 bottom-4 left-4 z-10 w-[400px] lg:w-[450px] shadow-xl rounded-2xl overflow-hidden border transition-[transform,opacity] duration-300 ease-out will-change-transform",
+              isSidebarOpen
+                ? "translate-x-0 opacity-100"
+                : "-translate-x-[calc(100%+24px)] opacity-0 pointer-events-none",
               theme === "dark"
                 ? "bg-zinc-950/[0.96] text-zinc-100 border-white/10"
-                : "bg-white/[0.97] text-zinc-900 border-black/10"
+                : "bg-white/[0.97] text-zinc-900 border-black/10",
             )}
           >
             <div className="flex-1 overflow-hidden h-full rounded-2xl">
@@ -2228,17 +2171,19 @@ export const MapSkillsView = React.memo(
             </div>
           </div>
 
-          {/* Desktop Sidebar Toggle Button */}
+          {/* Desktop Sidebar Toggle Button (GPU-composited translateX) */}
           <button
             type="button"
             aria-label={isSidebarOpen ? "Collapse challenge list" : "Expand challenge list"}
             onClick={() => setIsSidebarOpen(!isSidebarOpen)}
             className={cn(
-              "hidden md:flex absolute top-6 z-20 items-center justify-center w-11 h-12 rounded-r-xl border border-l-0 shadow-md transition-all duration-300 ease-in-out cursor-pointer",
-              isSidebarOpen ? "left-[416px] lg:left-[466px]" : "left-0",
+              "hidden md:flex absolute top-6 left-0 z-20 items-center justify-center w-11 h-12 rounded-r-xl border border-l-0 shadow-md transition-transform duration-300 ease-out will-change-transform cursor-pointer",
+              isSidebarOpen
+                ? "translate-x-[416px] lg:translate-x-[466px]"
+                : "translate-x-0",
               theme === "dark"
                 ? "bg-zinc-900/[0.96] border-white/10 text-white hover:bg-zinc-800"
-                : "bg-white/[0.97] border-black/10 text-zinc-900 hover:bg-zinc-100"
+                : "bg-white/[0.97] border-black/10 text-zinc-900 hover:bg-zinc-100",
             )}
           >
             {isSidebarOpen ? <ChevronLeft size={20} /> : <ChevronRight size={20} />}
@@ -2250,170 +2195,26 @@ export const MapSkillsView = React.memo(
           {selectedPinChallenge &&
             stackedChallenges.length === 0 &&
             snap <= 0.56 && (
-              <div
-                role="region"
-                aria-label={`Selected challenge ${selectedPinChallenge.name}`}
-                className={cn(
-                  "md:hidden fixed left-3 right-3 z-[45] pointer-events-auto rounded-2xl border shadow-2xl p-3 asr-dialog-in motion-safe:transition-[bottom] motion-safe:duration-200 motion-safe:ease-out",
-                  isDarkTheme
-                    ? "bg-zinc-950/95 border-white/15 text-zinc-100"
-                    : "bg-white/95 border-black/12 text-zinc-900",
-                )}
-                style={{
-                  bottom:
-                    snap <= 0.05
-                      ? "calc(max(16px, env(safe-area-inset-bottom, 0px) - 6px) + 64px)"
-                      : `max(82px, calc(env(safe-area-inset-bottom, 0px) + 60px), calc(${Math.round(Math.min(snap, 0.56) * 100)}dvh + 10px))`,
+              <MobilePinPreviewCard
+                challenge={selectedPinChallenge}
+                snap={snap}
+                runKey={runKey}
+                userLocation={userLocation}
+                queuedSet={queuedSet}
+                clearedSet={clearedSet}
+                upgradeDeltaMap={upgradeDeltaMap}
+                failedPosterUrl={failedPinPosterUrl}
+                onPosterError={setFailedPinPosterUrl}
+                isQueueCapToastVisible={isQueueCapToastVisible}
+                onOpenVideo={openVideo}
+                onInspect={handleItemClick}
+                onToggleQueue={handleToggleQueueItem}
+                onClose={() => {
+                  setSelectedPinChallenge(null);
+                  setActiveSkillId(null);
                 }}
-              >
-                <div className="flex items-start justify-between gap-2.5">
-                  {showPinPreviewPoster && pinPreviewVideoUrl && pinPreviewPosterUrl && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        openVideo(
-                          pinPreviewVideoUrl,
-                          `${selectedPinChallenge.name} · VIDEO`,
-                        )
-                      }
-                      aria-label={`Play ${selectedPinChallenge.name} video`}
-                      className="group/pinvid relative w-[84px] min-h-[47px] aspect-video rounded-lg overflow-hidden bg-zinc-900 border border-white/10 shrink-0 flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                    >
-                      <img
-                        src={pinPreviewPosterUrl}
-                        alt={`${selectedPinChallenge.name} video thumbnail`}
-                        referrerPolicy="no-referrer"
-                        loading="lazy"
-                        onError={() => setFailedPinPosterUrl(pinPreviewPosterUrl)}
-                        className="absolute inset-0 w-full h-full object-cover"
-                      />
-                      <div
-                        aria-hidden="true"
-                        className="absolute inset-0 bg-black/25 group-active/pinvid:bg-black/15 transition-colors"
-                      />
-                      <span
-                        aria-hidden="true"
-                        className="relative z-10 w-6 h-6 rounded-full bg-black/75 border border-white/30 flex items-center justify-center text-white shadow-md"
-                      >
-                        <Play size={11} className="fill-current ml-0.5" />
-                      </span>
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => handleItemClick(selectedPinChallenge)}
-                    className="flex-1 min-w-0 min-h-[44px] text-left outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg cursor-pointer flex flex-col justify-center"
-                  >
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="shrink-0 leading-none">
-                        {getCombinedFlags(selectedPinChallenge)}
-                      </span>
-                      <span className="font-display text-sm font-black uppercase tracking-tight truncate">
-                        {selectedPinChallenge.name}
-                      </span>
-                    </div>
-                    <div className="mt-1 text-[11px] font-mono font-bold uppercase tracking-wider opacity-75 truncate tabular-nums">
-                      {pinPreviewMetaParts.join(" · ")}
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedPinChallenge(null);
-                      setActiveSkillId(null);
-                    }}
-                    aria-label="Close challenge preview"
-                    className={cn(
-                      "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer",
-                      isDarkTheme
-                        ? "text-zinc-400 hover:text-white hover:bg-white/10"
-                        : "text-zinc-500 hover:text-zinc-950 hover:bg-black/5",
-                    )}
-                  >
-                    <X size={16} strokeWidth={2.5} />
-                  </button>
-                </div>
-
-                {isQueueCapToastVisible && !pinPreviewIsQueued && (
-                  <div className="mt-1.5 text-[10px] font-mono font-black uppercase tracking-wider text-amber-500">
-                    Circuit Full ({MAX_SESSION_QUEUE_ITEMS}/{MAX_SESSION_QUEUE_ITEMS} Max)
-                  </div>
-                )}
-
-                <div className="mt-2.5 flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleQueueItem(selectedPinChallenge)}
-                    aria-pressed={pinPreviewIsQueued}
-                    className={cn(
-                      "min-h-[44px] px-2.5 rounded-xl border inline-flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0",
-                      pinPreviewIsQueued
-                        ? "bg-blue-500/15 border-blue-500/40 text-blue-400"
-                        : isDarkTheme
-                          ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
-                          : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200/80",
-                    )}
-                  >
-                    <Bookmark
-                      size={13}
-                      strokeWidth={2.5}
-                      className={cn(pinPreviewIsQueued && "fill-current")}
-                    />
-                    <span>{pinPreviewIsQueued ? "In Circuit" : "+ Circuit"}</span>
-                  </button>
-
-                  {pinPreviewVideoUrl && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        openVideo(
-                          pinPreviewVideoUrl,
-                          `${selectedPinChallenge.name} · VIDEO`,
-                        )
-                      }
-                      className={cn(
-                        "min-h-[44px] px-2.5 rounded-xl border inline-flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0",
-                        isDarkTheme
-                          ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
-                          : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200/80",
-                      )}
-                    >
-                      <Play size={12} className="fill-current" />
-                      <span>Video</span>
-                    </button>
-                  )}
-
-                  {pinPreviewStreetViewUrl && (
-                    <a
-                      href={pinPreviewStreetViewUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={`Open 360 degree Street View for ${selectedPinChallenge.name}`}
-                      title="Curb-level 360° Street View"
-                      className={cn(
-                        "min-h-[44px] min-w-[44px] px-2.5 rounded-xl border inline-flex items-center justify-center gap-1 text-[11px] font-display font-black uppercase tracking-wider transition-colors whitespace-nowrap shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                        isDarkTheme
-                          ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
-                          : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200/80",
-                      )}
-                    >
-                      <Eye size={13} strokeWidth={2} className="shrink-0" />
-                      <span>360°</span>
-                    </a>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => handleItemClick(selectedPinChallenge)}
-                    className="flex-1 min-h-[44px] px-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white inline-flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    <span>Open</span>
-                    <ArrowRight size={13} strokeWidth={2.5} />
-                  </button>
-                </div>
-              </div>
+                theme={theme}
+              />
             )}
 
           {/* Thumb-Zone Restore Pill when Mobile Sheet is Minimized */}
@@ -2421,10 +2222,10 @@ export const MapSkillsView = React.memo(
             !selectedPinChallenge &&
             stackedChallenges.length === 0 && (
               <div
-                className="md:hidden fixed inset-x-0 z-[45] flex justify-center pointer-events-none"
+                className="md:hidden fixed inset-x-0 flex justify-center pointer-events-none"
                 style={{
-                  bottom:
-                    "calc(max(16px, env(safe-area-inset-bottom, 0px) - 6px) + 64px)",
+                  zIndex: Z_LAYER.PIN_PREVIEW,
+                  bottom: "calc(var(--asr-dock-clearance, 80px) + 4px)",
                 }}
               >
                 <button

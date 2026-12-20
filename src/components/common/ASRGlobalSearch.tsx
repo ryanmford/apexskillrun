@@ -205,6 +205,15 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
       }
 
       if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !isEditable && !isOpen) {
+        const hasVisibleLocalSearch = Array.from(
+          document.querySelectorAll<HTMLInputElement>('input[data-asr-slash-search="true"]'),
+        ).some(
+          (el) =>
+            el.isConnected &&
+            el.getClientRects().length > 0 &&
+            !el.closest('[inert], [aria-hidden="true"]'),
+        );
+        if (hasVisibleLocalSearch) return;
         if (!hasBlockingModalForSearch()) {
           e.preventDefault();
           setIsOpen(true);

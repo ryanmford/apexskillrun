@@ -8,11 +8,10 @@ import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
 import { useAppNavigation } from "../../hooks/useDerivedData";
 import {
-  prefetchChallengeDetail,
-  cancelPrefetchChallengeDetail,
-  prefetchPlayerDetail,
-  cancelPrefetchPlayerDetail,
-} from "../../hooks/useASRData";
+  ASRListDividerRow,
+  getListFrameClass,
+  triggerEntityRowPrefetch,
+} from "./list-shared";
 
 interface ColumnDef<T> {
   key: keyof T | string;
@@ -158,9 +157,12 @@ const MemoizedVirtualRow = React.memo(
 
     if (item.isDivider) {
       return (
-        <div
-          data-index={virtualRow.index}
-          ref={measureElement}
+        <ASRListDividerRow
+          isDark={isDark}
+          variant="subtle"
+          dataIndex={virtualRow.index}
+          measureRef={measureElement}
+          label={String(item.label || "")}
           style={{
             position: "absolute",
             top: 0,
@@ -168,29 +170,7 @@ const MemoizedVirtualRow = React.memo(
             width: "100%",
             transform: absoluteTransform,
           }}
-          className={cn(
-            "flex items-center gap-3 px-4 py-2.5 border-b",
-            isDark
-              ? "bg-white/[0.03] border-white/[0.06]"
-              : "bg-black/[0.03] border-black/[0.06]",
-          )}
-        >
-          <div
-            className={cn(
-              "h-[1px] flex-1",
-              isDark ? "bg-white/[0.08]" : "bg-black/[0.08]",
-            )}
-          />
-          <span className="text-[10px] font-black uppercase tracking-[0.18em] text-zinc-500">
-            {String(item.label || "")}
-          </span>
-          <div
-            className={cn(
-              "h-[1px] flex-1",
-              isDark ? "bg-white/[0.08]" : "bg-black/[0.08]",
-            )}
-          />
-        </div>
+        />
       );
     }
 
@@ -303,26 +283,21 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
               typeof item?.impact === "number" ||
               typeof item?.sets === "number");
 
+          triggerEntityRowPrefetch({
+            isHovering,
+            isChallenge: isChallengeRow,
+            isPlayerOrSetter: isPlayerOrSetterRow,
+            challengeName: itemName,
+            playerKey: itemPKey || itemName,
+          });
           if (isHovering) {
             prefetchEntity();
-            if (isChallengeRow && itemName) {
-              prefetchChallengeDetail(itemName);
-            } else if (isPlayerOrSetterRow && (itemPKey || itemName)) {
-              prefetchPlayerDetail(itemPKey || itemName);
-            }
             if (enableHoverSync) {
               setHoveredSkillId(itemId);
             }
-          } else {
-            if (isChallengeRow && itemName) {
-              cancelPrefetchChallengeDetail(itemName);
-            } else if (isPlayerOrSetterRow && (itemPKey || itemName)) {
-              cancelPrefetchPlayerDetail(itemPKey || itemName);
-            }
-            if (enableHoverSync) {
-              if (!itemId || useAppStore.getState().hoveredSkillId === itemId) {
-                setHoveredSkillId(null);
-              }
+          } else if (enableHoverSync) {
+            if (!itemId || useAppStore.getState().hoveredSkillId === itemId) {
+              setHoveredSkillId(null);
             }
           }
         },
@@ -491,7 +466,7 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
 
       return (
         <div
-          className="flex flex-col w-full px-3 sm:px-4 pb-28"
+          className="flex flex-col w-full px-3 sm:px-4 pb-[calc(var(--asr-dock-clearance)+1.5rem)] md:pb-12"
           onPointerLeave={(e) => {
             if (enableHoverSync && e.pointerType === "mouse") {
               setHoveredSkillId(null);
@@ -499,13 +474,9 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
           }}
         >
           <div
-            className={cn(
-              "rounded-2xl border",
-              hasHeaderControl ? "overflow-visible" : "overflow-hidden",
-              isDark
-                ? "bg-[#050507] border-white/[0.08]"
-                : "bg-white border-black/[0.08]",
-            )}
+            className={getListFrameClass(isDark, {
+              overflowVisible: hasHeaderControl,
+            })}
           >
             {showRankings && (
               <div

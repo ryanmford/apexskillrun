@@ -1,10 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { Bookmark, X, CheckCircle2, ChevronRight, MapPin, Navigation } from "lucide-react";
+import { Bookmark, CheckCircle2, ChevronRight, MapPin, Navigation } from "lucide-react";
 import type { SkillData } from "../../../types";
 import { cn, getSkillRating, getSkillTierConfig, formatLocation } from "../../../lib/asr-utils";
-import { useModalBehavior } from "../../../hooks/useModalBehavior";
-import { useSwipeSheet } from "../../../hooks/useSwipeSheet";
+import { Z_LAYER } from "../../../lib/z-layers";
+import { ASRModalShell } from "../../common/ASRModalShell";
 import {
   MAX_SESSION_QUEUE_ITEMS,
   useQueueCapToast,
@@ -39,9 +38,6 @@ export const StackedSpotPicker = React.memo(
     const toggleQueueChallenge = useSessionQueueStore((s) => s.toggleChallenge);
     const showCapToast = useQueueCapToast();
     const queuedSet = useMemo(() => new Set(queuedNames), [queuedNames]);
-    const containerRef = useRef<HTMLDivElement>(null);
-    const backdropRef = useRef<HTMLDivElement>(null);
-    const scrollRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
       if (!isOpen) {
@@ -61,17 +57,6 @@ export const StackedSpotPicker = React.memo(
         }
       };
     }, []);
-
-    useModalBehavior(isOpen, onClose, containerRef, { enableBackClose: true });
-
-    const { handleProps } = useSwipeSheet({
-      sheetRef: containerRef,
-      backdropRef,
-      scrollRef,
-      onClose,
-      enabled: isOpen,
-      mobileOnly: true,
-    });
 
     const displayedChallenges = useMemo(() => {
       if (challenges.length === 0) return [];
@@ -99,136 +84,91 @@ export const StackedSpotPicker = React.memo(
     const hasCleared = Boolean(clearedSet && clearedSet.size > 0);
     const showQuickSort = challenges.length >= 6;
 
-    const modalNode = (
-      <div
-        className="fixed inset-0 z-[125] flex items-end sm:items-center justify-center p-0 sm:p-6 pointer-events-auto"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Co-located challenges at this spot"
-      >
-        <div
-          ref={backdropRef}
-          className="absolute inset-0 bg-black/55 sm:backdrop-blur-xs touch-none asr-backdrop-in"
-          onClick={onClose}
-          aria-hidden="true"
-        />
-
-        <div
-          ref={containerRef}
-          tabIndex={-1}
-          className={cn(
-            "relative w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl border shadow-2xl overflow-hidden flex flex-col max-h-[75dvh] outline-none asr-sheet-in pb-[env(safe-area-inset-bottom)]",
-            theme === "dark"
-              ? "bg-zinc-950 text-zinc-100 border-white/12"
-              : "bg-white text-zinc-900 border-black/10",
-          )}
-        >
-          {/* Header + Mobile Grab Bar */}
-          <div
-            {...handleProps}
-            className={cn(
-              "px-4 pt-2.5 sm:pt-3.5 pb-3 border-b shrink-0 touch-none sm:touch-auto",
-              theme === "dark" ? "border-white/10" : "border-black/8",
-            )}
-          >
-            <div className="sm:hidden flex justify-center pb-2">
-              <div
-                className={cn(
-                  "w-10 h-1 rounded-full",
-                  theme === "dark" ? "bg-white/20" : "bg-black/15",
-                )}
-              />
+    return (
+      <ASRModalShell
+        isOpen={isOpen}
+        onClose={onClose}
+        theme={theme}
+        mobileSheet
+        maxWidthClass="sm:max-w-md"
+        zLayer={Z_LAYER.SPOT_PICKER}
+        title="Co-located challenges at this spot"
+        headerLeft={
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-blue-500">
+              <MapPin size={12} className="shrink-0" />
+              <span>{challenges.length} Challenges Here</span>
             </div>
-            <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-blue-500">
-                  <MapPin size={12} className="shrink-0" />
-                  <span>{challenges.length} Challenges Here</span>
-                </div>
-                <div className="text-xs font-bold opacity-65 truncate mt-0.5">
-                  {spotLocation}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close spot picker"
-                className={cn(
-                  "min-w-[44px] min-h-[44px] -mr-1.5 rounded-xl flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                  theme === "dark"
-                    ? "text-zinc-400 hover:text-white hover:bg-white/10"
-                    : "text-zinc-500 hover:text-zinc-900 hover:bg-black/5",
-                )}
-              >
-                <X size={18} strokeWidth={2.5} />
-              </button>
+            <div className="text-xs font-bold opacity-65 truncate mt-0.5">
+              {spotLocation}
             </div>
           </div>
-
-          {showCapToast && (
-            <div
-              role="status"
-              className={cn(
-                "px-4 py-1.5 border-b text-[11px] font-mono font-bold shrink-0",
-                theme === "dark"
-                  ? "bg-amber-500/12 border-amber-500/25 text-amber-300"
-                  : "bg-amber-50 border-amber-500/25 text-amber-800",
-              )}
-            >
-              Queue full ({MAX_SESSION_QUEUE_ITEMS}/{MAX_SESSION_QUEUE_ITEMS}) — remove a stop first
-            </div>
-          )}
-
-          {showQuickSort && (
-            <div
-              className={cn(
-                "px-3 py-1.5 border-b flex items-center gap-1.5 shrink-0",
-                theme === "dark" ? "border-white/8 bg-white/[0.02]" : "border-black/6 bg-black/[0.015]",
-              )}
-            >
-              {(
-                [
-                  { id: "lvl_desc", label: "HARDEST" },
-                  { id: "lvl_asc", label: "EASIEST" },
-                  ...(hasCleared ? ([{ id: "unsent", label: "UNSENT" }] as const) : []),
-                ] as const
-              ).map((opt) => {
-                const active = sortMode === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setSortMode(opt.id)}
-                    className={cn(
-                      "min-h-[44px] px-3 rounded-lg font-mono text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer",
-                      active
-                        ? "bg-blue-600 text-white"
-                        : theme === "dark"
-                          ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
-                          : "text-zinc-600 hover:text-zinc-950 hover:bg-black/[0.05]",
-                    )}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Challenge Rows */}
+        }
+      >
+        {showCapToast && (
           <div
-            ref={scrollRef}
+            role="status"
             className={cn(
-              "flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y",
-              theme === "dark" ? "divide-white/[0.06]" : "divide-black/[0.06]",
+              "px-4 py-1.5 border-b text-[11px] font-mono font-bold",
+              theme === "dark"
+                ? "bg-amber-500/12 border-amber-500/25 text-amber-300"
+                : "bg-amber-50 border-amber-500/25 text-amber-800",
             )}
           >
-            {displayedChallenges.length === 0 ? (
-              <div className="p-6 text-center text-xs font-mono uppercase opacity-65">
-                All challenges at this spot cleared!
-              </div>
-            ) : (
-              displayedChallenges.map((c) => {
+            Queue full ({MAX_SESSION_QUEUE_ITEMS}/{MAX_SESSION_QUEUE_ITEMS}) — remove a stop first
+          </div>
+        )}
+
+        {showQuickSort && (
+          <div
+            className={cn(
+              "px-3 py-1.5 border-b flex items-center gap-1.5 sticky top-0 z-10",
+              theme === "dark"
+                ? "border-white/8 bg-[#050507]"
+                : "border-black/6 bg-white",
+            )}
+          >
+            {(
+              [
+                { id: "lvl_desc", label: "HARDEST" },
+                { id: "lvl_asc", label: "EASIEST" },
+                ...(hasCleared ? ([{ id: "unsent", label: "UNSENT" }] as const) : []),
+              ] as const
+            ).map((opt) => {
+              const active = sortMode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSortMode(opt.id)}
+                  className={cn(
+                    "min-h-[44px] px-3 rounded-lg font-mono text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer",
+                    active
+                      ? "bg-blue-600 text-white"
+                      : theme === "dark"
+                        ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                        : "text-zinc-600 hover:text-zinc-950 hover:bg-black/[0.05]",
+                  )}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <div
+          className={cn(
+            "divide-y",
+            theme === "dark" ? "divide-white/[0.06]" : "divide-black/[0.06]",
+          )}
+        >
+          {displayedChallenges.length === 0 ? (
+            <div className="p-6 text-center text-xs font-mono uppercase opacity-65">
+              All challenges at this spot cleared!
+            </div>
+          ) : (
+            displayedChallenges.map((c) => {
               const upper = (c.name || "").toUpperCase();
               const lvl = Math.round(getSkillRating(c));
               const tier = getSkillTierConfig(lvl);
@@ -376,15 +316,10 @@ export const StackedSpotPicker = React.memo(
                   )}
                 </div>
               );
-              })
-            )}
-          </div>
+            })
+          )}
         </div>
-      </div>
+      </ASRModalShell>
     );
-
-    return typeof document !== "undefined"
-      ? createPortal(modalNode, document.body)
-      : modalNode;
   },
 );

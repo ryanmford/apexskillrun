@@ -1,7 +1,7 @@
 import React, { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { MapPin, Trophy } from "lucide-react";
-import { cn } from "../../../lib/asr-utils";
+import { cn } from "../../../lib/core-utils";
 import { useDataStore } from "../../../store/useDataStore";
 import { preloadRouteChunk } from "../../../lib/route-preload";
 
@@ -270,7 +270,13 @@ export const HomeHero = React.memo(
         setReducedMotion(e.matches);
         syncPlayback();
       };
-      mq?.addEventListener?.("change", onMotionChange);
+      if (mq) {
+        if (typeof mq.addEventListener === "function") {
+          mq.addEventListener("change", onMotionChange);
+        } else {
+          mq.addListener(onMotionChange);
+        }
+      }
 
       let observer: IntersectionObserver | null = null;
       if (container && typeof IntersectionObserver !== "undefined") {
@@ -287,7 +293,13 @@ export const HomeHero = React.memo(
       document.addEventListener("visibilitychange", syncPlayback);
       return () => {
         observer?.disconnect();
-        mq?.removeEventListener?.("change", onMotionChange);
+        if (mq) {
+          if (typeof mq.removeEventListener === "function") {
+            mq.removeEventListener("change", onMotionChange);
+          } else {
+            mq.removeListener(onMotionChange);
+          }
+        }
         document.removeEventListener("visibilitychange", syncPlayback);
       };
     }, []);
@@ -447,10 +459,19 @@ export const HomeHero = React.memo(
       }
     }, [standbySrc, standbyArmed, beginSwapToStandby]);
 
+    // Defer arming the standby video slot until 1.2s after the first clip starts playing
+    // so cold-boot bandwidth prioritizes the active clip and live snapshot over a second MP4 fetch.
+    React.useEffect(() => {
+      if (!hasFirstFrame || standbyArmed || reducedMotion || saveData) return;
+      const timer = window.setTimeout(() => {
+        setStandbyArmed(true);
+      }, 1200);
+      return () => window.clearTimeout(timer);
+    }, [hasFirstFrame, standbyArmed, reducedMotion, saveData]);
+
     const handleSlotPlaying = React.useCallback((slot: 0 | 1) => {
       if (slot === activeSlotRef.current) {
         setHasFirstFrame(true);
-        setStandbyArmed(true);
       }
     }, []);
 
@@ -460,6 +481,14 @@ export const HomeHero = React.memo(
         const v = e.currentTarget;
         if (!hasFirstFrame && v.currentTime > 0) {
           setHasFirstFrame(true);
+        }
+        if (
+          !standbyArmed &&
+          workingEntriesRef.current.length > 1 &&
+          Number.isFinite(v.duration) &&
+          v.duration > 1.2 &&
+          v.duration - v.currentTime <= 1.5
+        ) {
           setStandbyArmed(true);
         }
         if (
