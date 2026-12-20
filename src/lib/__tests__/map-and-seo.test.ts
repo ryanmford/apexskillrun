@@ -4,8 +4,6 @@ import os from "os";
 import path from "path";
 import { describe, it, expect } from "vitest";
 import {
-  haversineKm,
-  formatDistanceKm,
   normalizeHeading,
   shortestAngleDelta,
   buildChallengesGeoJson,
@@ -75,7 +73,8 @@ import { toggleCommaSeparatedToken } from "../submission-utils";
 import { buildLiveTickerEntries } from "../../components/common/ASRLiveTicker";
 import { resolveInitialEntityTarget } from "../route-preload";
 import { isKnownAppRoute, getPageMeta } from "../../meta-injector";
-import { hasMapboxAccessToken, getMapboxStaticImageUrl } from "../mapbox";
+import { getMapboxStaticImageUrl } from "../mapbox";
+import { computeDistanceKm } from "../geo-utils";
 import { copyTextWithFallback, matchesRegionTarget } from "../asr-utils";
 import { detectIOSBrowserState } from "../../hooks/usePWAInstall";
 import { filterChallengesByLocationAndSetter } from "../asr-snapshot";
@@ -96,15 +95,6 @@ const makeSkill = (overrides: Partial<SkillData>): SkillData =>
   }) as SkillData;
 
 describe("Mapbox GL v3 Spatial Utilities", () => {
-  it("calculates haversine distance and formats to 2 decimal places", () => {
-    // Boulder to Denver ~39-44 km
-    const km = haversineKm(40.015, -105.2705, 39.7392, -104.9903);
-    expect(km).toBeGreaterThan(35);
-    expect(km).toBeLessThan(45);
-    expect(formatDistanceKm(km)).toMatch(/^\d+\.\d{2} KM$/);
-    expect(formatDistanceKm(-5)).toBe("0.00 KM");
-  });
-
   it("normalizes headings and calculates shortest angle delta across 0/360", () => {
     expect(normalizeHeading(-30)).toBe(330);
     expect(normalizeHeading(390)).toBe(30);
@@ -291,7 +281,7 @@ describe("Mapbox GL v3 Spatial Utilities", () => {
     const northPt = ring[0]; // [lng, lat]
     const southPt = ring[24];
     const diameterMeters =
-      haversineKm(northPt[1], northPt[0], southPt[1], southPt[0]) * 1000;
+      computeDistanceKm([northPt[1], northPt[0]], [southPt[1], southPt[0]]) * 1000;
     expect(diameterMeters).toBeGreaterThan(19.6);
     expect(diameterMeters).toBeLessThan(20.4);
 
@@ -299,7 +289,7 @@ describe("Mapbox GL v3 Spatial Utilities", () => {
     const eastPt = ring[12];
     const westPt = ring[36];
     const ewDiameterMeters =
-      haversineKm(eastPt[1], eastPt[0], westPt[1], westPt[0]) * 1000;
+      computeDistanceKm([eastPt[1], eastPt[0]], [westPt[1], westPt[0]]) * 1000;
     expect(ewDiameterMeters).toBeGreaterThan(19.6);
     expect(ewDiameterMeters).toBeLessThan(20.4);
 
@@ -613,8 +603,7 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     expect((await getPageMeta("/players/a/b/c", emptyParams)).notFound).toBe(true);
   });
 
-  it("detects Mapbox access token availability and builds static image URLs", () => {
-    expect(typeof hasMapboxAccessToken()).toBe("boolean");
+  it("builds Mapbox static image URLs", () => {
     const url = getMapboxStaticImageUrl(40.015, -105.2705, 13, 1200, 630);
     expect(url).toContain("https://api.mapbox.com/styles/v1/");
     expect(url).toContain("-105.27050,40.01500,13");

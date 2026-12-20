@@ -49,7 +49,7 @@ export function MinimizedUploadPill({
     <div
       className={cn(
         "fixed right-3 sm:right-5 z-[190] pointer-events-auto",
-        "bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] sm:bottom-5",
+        "bottom-[calc(var(--asr-dock-clearance,5rem)+0.5rem)] md:bottom-5",
       )}
     >
       <button

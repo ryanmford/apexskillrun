@@ -176,5 +176,3 @@ export const ListSkeleton = ({ count = 5 }: { count?: number }) => {
     </div>
   );
 };
-
-export const HOFSkeleton = WallOfFameSkeleton;

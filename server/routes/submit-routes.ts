@@ -45,7 +45,7 @@ const submitIpRateLimiter = new SlidingWindowRateLimiter(30, 10 * 60_000);
 const submitActorRateLimiter = new SlidingWindowRateLimiter(6, 10 * 60_000);
 const uploadInitRateLimiter = new SlidingWindowRateLimiter(15, 10 * 60_000);
 const uploadInvalidRelayIpLimiter = new SlidingWindowRateLimiter(40, 10 * 60_000);
-const uploadChunkRateLimiter = new SlidingWindowRateLimiter(360, 10 * 60_000);
+const uploadChunkRateLimiter = new SlidingWindowRateLimiter(500, 10 * 60_000);
 const uploadCompleteRateLimiter = new SlidingWindowRateLimiter(45, 10 * 60_000);
 const mapResolveRateLimiter = new SlidingWindowRateLimiter(25, 60_000);
 const videoExpandRateLimiter = new SlidingWindowRateLimiter(25, 60_000);
@@ -248,11 +248,17 @@ export function registerSubmitRoutes(
         result.provider === "gdrive" &&
         isValidGoogleDriveUploadSessionUrl(result.uploadUrl)
       ) {
+        const browserOrigin = normalizeOrigin(
+          typeof req.headers.origin === "string" ? req.headers.origin.trim() : "",
+        );
+        const canDirectPut = Boolean(
+          reqOrigin && (!browserOrigin || browserOrigin === reqOrigin),
+        );
         return res.json({
           ...result,
-          chunkRelayUrl: "/api/submit/upload-chunk",
+          chunkRelayUrl: "/api/submit/upload-chunk?envelope=1",
           chunkRelayToken: signChunkRelayToken(result.uploadUrl),
-          preferDirectFirst: true,
+          preferDirectFirst: canDirectPut,
         });
       }
       return res.json(result);
@@ -308,10 +314,18 @@ export function registerSubmitRoutes(
         upstreamJson.provider === "gdrive" &&
         isValidGoogleDriveUploadSessionUrl(upstreamJson.uploadUrl)
       ) {
+        const browserOrigin = normalizeOrigin(
+          typeof req.headers.origin === "string" ? req.headers.origin.trim() : "",
+        );
+        // Upstream initialized Google Drive with UPSTREAM_PRIMARY_SITE_ORIGIN; only attempt direct PUT if browser origin matches it
+        const canDirectPut = Boolean(
+          browserOrigin && browserOrigin === UPSTREAM_PRIMARY_SITE_ORIGIN,
+        );
         return res.json({
           ...upstreamJson,
-          chunkRelayUrl: "/api/submit/upload-chunk",
+          chunkRelayUrl: "/api/submit/upload-chunk?envelope=1",
           chunkRelayToken: signChunkRelayToken(upstreamJson.uploadUrl),
+          preferDirectFirst: canDirectPut,
         });
       }
 
@@ -380,22 +394,66 @@ export function registerSubmitRoutes(
           : "";
 
       const forwardHeaders: Record<string, string> = {
-        Origin: UPSTREAM_PRIMARY_SITE_ORIGIN,
         "Content-Range": contentRange,
         "Content-Length": String(rawBody.length),
       };
-      if (contentType && rawBody.length > 0) {
+      if (
+        rawBody.length > 0 &&
+        /^(?:video\/[a-z0-9.+-]+|application\/octet-stream)$/i.test(contentType)
+      ) {
         forwardHeaders["Content-Type"] = contentType;
       }
+
+      const useJsonEnvelope =
+        req.query?.envelope === "1" || req.query?.envelope === "true";
 
       try {
         const upstreamResp = await fetch(targetDriveUrl, {
           method: "PUT",
           headers: forwardHeaders,
-          body: rawBody.length > 0 ? new Uint8Array(rawBody) : undefined,
-          signal: AbortSignal.timeout(50_000),
+          body:
+            rawBody.length > 0
+              ? new Uint8Array(
+                  rawBody.buffer,
+                  rawBody.byteOffset,
+                  rawBody.byteLength,
+                )
+              : undefined,
+          redirect: "manual",
+          signal: AbortSignal.timeout(90_000),
         });
         const rangeHeader = upstreamResp.headers.get("range");
+        const text = await upstreamResp.text();
+
+        if (useJsonEnvelope) {
+          let fileId: string | undefined;
+          if (upstreamResp.status === 200 || upstreamResp.status === 201) {
+            try {
+              const parsed = JSON.parse(text) as { id?: unknown };
+              if (typeof parsed?.id === "string" && parsed.id.trim()) {
+                fileId = parsed.id.trim();
+              }
+            } catch {
+              // handled by client
+            }
+          }
+          res.setHeader("Cache-Control", "no-store");
+          return res.status(200).json({
+            ok:
+              upstreamResp.status === 200 ||
+              upstreamResp.status === 201 ||
+              upstreamResp.status === 308,
+            driveStatus: upstreamResp.status,
+            rangeHeader: rangeHeader || null,
+            ...(fileId ? { fileId } : {}),
+            ...((upstreamResp.status === 200 || upstreamResp.status === 201) &&
+            !fileId &&
+            text
+              ? { body: text.slice(0, 1000) }
+              : {}),
+          });
+        }
+
         if (rangeHeader) {
           res.setHeader("Range", rangeHeader);
         }
@@ -403,7 +461,6 @@ export function registerSubmitRoutes(
         if (respContentType) {
           res.setHeader("Content-Type", respContentType);
         }
-        const text = await upstreamResp.text();
         return res.status(upstreamResp.status).send(text);
       } catch {
         return res
@@ -778,8 +835,8 @@ export function registerSubmitRoutes(
     const description = sanitizeSheetCell(body.description, 260);
     const type = sanitizeSheetCell(body.type, 40) || "Street";
     const textures = sanitizeSheetCell(body.textures, 160);
-    const leadSetters = sanitizeSheetCell(body.leadSetters, 120);
-    const assistantSetters = sanitizeSheetCell(body.assistantSetters, 120);
+    const leadSetters = sanitizeSheetCell(body.leadSetters, 200);
+    const assistantSetters = sanitizeSheetCell(body.assistantSetters, 200);
     const firstSender =
       sanitizeSheetCell(body.firstSender, 80) ||
       leadSetters.split(",")[0]?.trim() ||

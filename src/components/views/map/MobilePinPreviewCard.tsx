@@ -107,12 +107,12 @@ export const MobilePinPreviewCard = React.memo(
         aria-label={`Selected challenge ${challenge.name}`}
         className={cn(
           "md:hidden fixed left-3 right-3 pointer-events-auto rounded-2xl border shadow-2xl p-3 asr-dialog-in motion-safe:transition-[bottom] motion-safe:duration-200 motion-safe:ease-out",
+          Z_LAYER.PIN_PREVIEW,
           isDark
             ? "bg-zinc-950/95 border-white/15 text-zinc-100"
             : "bg-white/95 border-black/12 text-zinc-900",
         )}
         style={{
-          zIndex: Z_LAYER.PIN_PREVIEW,
           bottom:
             snap <= 0.05
               ? "calc(var(--asr-dock-clearance, 80px) + 4px)"

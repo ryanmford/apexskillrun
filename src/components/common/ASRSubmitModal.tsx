@@ -61,6 +61,7 @@ import {
   loadSubmitDraft,
   normalizeLocationFields,
   parseAndFormatCoordinates,
+  parseCommaSeparatedTokens,
   prefetchSubmitCapabilities,
   removeLocalReceipt,
   resolveReceiptStatus,
@@ -222,7 +223,6 @@ export function ASRSubmitModal() {
   } | null>(null);
   const [playerName, setPlayerName] = useState("");
   const [division, setDivision] = useState<"M" | "F" | "">("");
-  const [playerCountry, setPlayerCountry] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
   const [sendUploadedMeta, setSendUploadedMeta] = useState<UploadedClipMeta | null>(null);
   const [startAtText, setStartAtText] = useState("");
@@ -318,6 +318,12 @@ export function ASRSubmitModal() {
     return () => {
       active = false;
     };
+  }, [isOpen]);
+
+  // Preload Set Challenge chunk on modal open so switching tabs is instant without a Suspense flash
+  useEffect(() => {
+    if (!isOpen) return;
+    void import("./submit/SubmitChallengeForm");
   }, [isOpen]);
 
   // Auto-clear blocked-dismiss notice & upload close guard once uploads finish, and disarm auto-submit on upload error
@@ -469,7 +475,6 @@ export function ASRSubmitModal() {
 
     setPlayerName(id.name);
     setDivision(id.div);
-    setPlayerCountry(id.country);
     setLeadSetters(id.name);
     setFirstSender(id.name);
     setFirstSenderDivision(id.div);
@@ -604,7 +609,6 @@ export function ASRSubmitModal() {
       setChallengeQuery("");
       setPlayerName(savedDraft.playerName ?? id.name);
       setDivision(savedDraft.division ?? id.div);
-      setPlayerCountry(savedDraft.playerCountry ?? id.country);
       const todayIso = formatLocalIsoDate();
       const draftDayIso = savedDraft.savedAt
         ? formatLocalIsoDate(new Date(savedDraft.savedAt))
@@ -671,7 +675,6 @@ export function ASRSubmitModal() {
 
     setPlayerName(id.name);
     setDivision(id.div);
-    setPlayerCountry(id.country);
     setLeadSetters(id.name);
     setFirstSender(id.name);
     setFirstSenderDivision(id.div);
@@ -837,7 +840,6 @@ export function ASRSubmitModal() {
       selectedChallengeLocation: selectedChallenge?.location,
       playerName,
       division,
-      playerCountry,
       videoUrl,
       sendUploadedMeta,
       startAtText,
@@ -873,7 +875,6 @@ export function ASRSubmitModal() {
     selectedChallenge,
     playerName,
     division,
-    playerCountry,
     videoUrl,
     sendUploadedMeta,
     startAtText,
@@ -1666,7 +1667,7 @@ export function ASRSubmitModal() {
         const directUrl = getDirectAppsScriptUrl();
         if (!honeypot.trim()) {
           const countryRaw = sanitizeSheetCell(
-            exactMatchedPlayer?.countryName || playerCountry.trim(),
+            exactMatchedPlayer?.countryName || "",
             60,
           );
           const geo = countryRaw ? fixCountryEntity(countryRaw, "") : null;
@@ -1735,7 +1736,7 @@ export function ASRSubmitModal() {
           filmer: filmer.trim(),
           camera: camera.trim(),
           shoes: shoes.trim(),
-          country: exactMatchedPlayer?.countryName || playerCountry.trim(),
+          country: exactMatchedPlayer?.countryName || "",
           feltLvl: sanitizeFeltLvl(feltLvl),
           website: honeypot,
         });
@@ -1780,7 +1781,7 @@ export function ASRSubmitModal() {
       saveLastSubmitter({
         playerName: cleanPlayer,
         division: resolvedDiv,
-        country: exactMatchedPlayer?.countryName || playerCountry.trim() || undefined,
+        country: exactMatchedPlayer?.countryName || undefined,
         shoes: shoes.trim(),
         camera: camera.trim(),
         ...(filmer.trim() ? { filmer: filmer.trim() } : {}),
@@ -1845,7 +1846,6 @@ export function ASRSubmitModal() {
     sendVideoCheck,
     sendUploadedMeta,
     honeypot,
-    playerCountry,
     sendDate,
     filmer,
     camera,
@@ -1968,8 +1968,8 @@ export function ASRSubmitModal() {
               proposedLvl: String(Math.round(proposedLvl)),
               type: sanitizeSheetCell(challengeType, 40) || "Street",
               textures: sanitizeSheetCell(textures.trim(), 120),
-              leadSetters: sanitizeSheetCell(leadSetters.trim(), 120),
-              assistantSetters: sanitizeSheetCell(assistantSetters.trim(), 120),
+              leadSetters: sanitizeSheetCell(parseCommaSeparatedTokens(leadSetters).join(", "), 200),
+              assistantSetters: sanitizeSheetCell(parseCommaSeparatedTokens(assistantSetters).join(", "), 200),
               player: sanitizeSheetCell(cleanSender, 80),
               division: firstSenderDivision,
               date: dateSet,
@@ -2017,8 +2017,8 @@ export function ASRSubmitModal() {
           textures: sanitizeSheetCell(textures.trim(), 120),
           description: description.trim(),
           proposedLvl,
-          leadSetters: leadSetters.trim(),
-          assistantSetters: assistantSetters.trim(),
+          leadSetters: parseCommaSeparatedTokens(leadSetters).join(", "),
+          assistantSetters: parseCommaSeparatedTokens(assistantSetters).join(", "),
           firstSender: cleanSender,
           division: firstSenderDivision,
           date: dateSet,
@@ -2098,8 +2098,8 @@ export function ASRSubmitModal() {
         textures: textures.trim().slice(0, 120) || undefined,
         description: description.trim().slice(0, 260),
         proposedLvl: Math.round(proposedLvl),
-        leadSetters: leadSetters.trim().slice(0, 120),
-        assistantSetters: assistantSetters.trim().slice(0, 120) || undefined,
+        leadSetters: parseCommaSeparatedTokens(leadSetters).join(", ").slice(0, 200),
+        assistantSetters: parseCommaSeparatedTokens(assistantSetters).join(", ").slice(0, 200) || undefined,
         filmer: challengeFilmer.trim().slice(0, 80) || undefined,
         shoes: senderShoe.slice(0, 60) || undefined,
       });
@@ -2122,8 +2122,8 @@ export function ASRSubmitModal() {
         coordinates: parsedCoords.formatted,
         challengeType: challengeType || "Street",
         textures: textures.trim().slice(0, 120) || undefined,
-        leadSetters: leadSetters.trim(),
-        assistantSetters: assistantSetters.trim() || undefined,
+        leadSetters: parseCommaSeparatedTokens(leadSetters).join(", "),
+        assistantSetters: parseCommaSeparatedTokens(assistantSetters).join(", ") || undefined,
         filmer: challengeFilmer.trim() || undefined,
         description: description.trim(),
         canOpenChallenge: false,
@@ -2409,7 +2409,7 @@ export function ASRSubmitModal() {
             ) : isVideoUploading && autoSubmitQueued ? (
               <div
                 className={cn(
-                  "flex-1 min-h-[46px] rounded-xl border px-3 flex items-center justify-center gap-2 font-display text-xs font-black uppercase tracking-wider tabular-nums",
+                  "flex-1 min-w-0 min-h-[46px] rounded-xl border px-3 flex items-center justify-center gap-2 font-display text-xs font-black uppercase tracking-wider tabular-nums",
                   isDark
                     ? "bg-blue-500/15 border-blue-500/40 text-blue-200"
                     : "bg-blue-50 border-blue-500/40 text-blue-900",
@@ -2424,7 +2424,7 @@ export function ASRSubmitModal() {
               <button
                 type="submit"
                 form="asr-send-form"
-                className="flex-1 min-h-[46px] rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-transform active:scale-[0.99] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                className="flex-1 min-w-0 min-h-[46px] px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-transform active:scale-[0.99] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 {isVideoUploading && <Loader2 size={14} className="animate-spin shrink-0" />}
                 <span className="tabular-nums truncate">
@@ -2448,7 +2448,7 @@ export function ASRSubmitModal() {
           <button
             type="button"
             onClick={handleAdvanceChallengeStep1}
-            className="flex-1 min-h-[46px] rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            className="flex-1 min-w-0 min-h-[46px] px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           >
             {isVideoUploading && <Loader2 size={14} className="animate-spin shrink-0" />}
             <span className="tabular-nums truncate">
@@ -2483,10 +2483,10 @@ export function ASRSubmitModal() {
           <button
             type="button"
             onClick={handleAdvanceChallengeStep2}
-            className="flex-1 min-h-[46px] rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1 cursor-pointer"
+            className="flex-1 min-w-0 min-h-[46px] px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1 cursor-pointer"
           >
-            <span>NEXT: LINE &amp; LVL</span>
-            <ChevronRight size={15} />
+            <span className="truncate">NEXT: LINE &amp; LVL</span>
+            <ChevronRight size={15} className="shrink-0" />
           </button>
           {minimizeSquareBtn}
         </div>
@@ -2519,7 +2519,7 @@ export function ASRSubmitModal() {
           {isVideoUploading && autoSubmitQueued ? (
             <div
               className={cn(
-                "flex-1 min-h-[46px] rounded-xl border px-3 flex items-center justify-center gap-2 font-display text-xs font-black uppercase tracking-wider tabular-nums",
+                "flex-1 min-w-0 min-h-[46px] rounded-xl border px-3 flex items-center justify-center gap-2 font-display text-xs font-black uppercase tracking-wider tabular-nums",
                 isDark
                   ? "bg-blue-500/15 border-blue-500/40 text-blue-200"
                   : "bg-blue-50 border-blue-500/40 text-blue-900",
@@ -2535,12 +2535,12 @@ export function ASRSubmitModal() {
               type="submit"
               form="asr-challenge-form"
               disabled={isSubmitting}
-              className="flex-1 min-h-[46px] rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-70 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer px-2"
+              className="flex-1 min-w-0 min-h-[46px] rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-70 text-white font-display text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer px-2"
             >
               {isSubmitting ? (
                 <>
-                  <Loader2 size={15} className="animate-spin" />
-                  <span>SUBMITTING...</span>
+                  <Loader2 size={15} className="animate-spin shrink-0" />
+                  <span className="truncate">SUBMITTING...</span>
                 </>
               ) : (
                 <>
@@ -2607,6 +2607,7 @@ export function ASRSubmitModal() {
       }}
       theme={theme}
       ariaLabel="Submission mode"
+      tone="accent"
       fullWidth
       roleVariant="tablist"
     />
@@ -2693,9 +2694,11 @@ export function ASRSubmitModal() {
         hideSubtitleOnMobile={!confirmation && !receiptsStandaloneView}
         headerLeft={headerModeSwitchNode}
         headerRight={headerReceiptsButton}
+        hideCloseButton={showHeaderModeSwitch}
         footer={renderStickyFooter()}
         theme={theme}
         maxWidthClass="max-w-md"
+        heightClass="h-[min(88dvh,720px)] sm:h-[min(84dvh,700px)]"
       >
         <div className="relative p-3 sm:p-4 space-y-2.5">
           {/* Zero-Layout-Shift Floating Close Confirmation / Active Submit Notice */}
@@ -2909,13 +2912,10 @@ export function ASRSubmitModal() {
               onPickMatchedPlayer={(p) => {
                 setPlayerName(p.name);
                 setDivision(p.gender === "F" ? "F" : "M");
-                if (p.countryName) setPlayerCountry(p.countryName);
                 if (p.shoe && !shoes) setShoes(p.shoe);
               }}
               division={division}
               onDivisionChange={setDivision}
-              playerCountry={playerCountry}
-              onPlayerCountryChange={setPlayerCountry}
               alreadySentChallenge={alreadySentChallenge}
               alreadySentOnSelectedDate={alreadySentOnSelectedDate}
               isSeasonalRenewal={isSeasonalRenewal}

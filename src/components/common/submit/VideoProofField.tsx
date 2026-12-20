@@ -6,7 +6,6 @@ import {
   ArrowUpRight,
   Check,
   ChevronDown,
-  ClipboardPaste,
   Clock,
   Link2,
   Loader2,
@@ -81,7 +80,6 @@ export function VideoProofField({
   surfaceCls,
   onVideoMetaDetected,
 }: VideoProofFieldProps) {
-  const [pasteHint, setPasteHint] = useState<string | null>(null);
   const [editingTimestamp, setEditingTimestamp] = useState(false);
   const [showPhoneHelper, setShowPhoneHelper] = useState(false);
   const [isExpandingPreview, setIsExpandingPreview] = useState(false);
@@ -89,18 +87,8 @@ export function VideoProofField({
   const [failedThumbUrl, setFailedThumbUrl] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const linkInputRef = useRef<HTMLInputElement | null>(null);
-  const pasteTimerRef = useRef<number | null>(null);
 
   const { state: slotState, isBusy } = uploadController;
-
-  useEffect(() => {
-    return () => {
-      if (pasteTimerRef.current !== null) {
-        window.clearTimeout(pasteTimerRef.current);
-      }
-    };
-  }, []);
 
   useEffect(() => {
     if (uploadedClipMeta && value && uploadedClipMeta.url === value) {
@@ -178,33 +166,6 @@ export function VideoProofField({
     }
     onUploadedClipMetaChange?.(null);
     onChange(extracted || raw);
-  };
-
-  const handlePaste = async () => {
-    setPasteHint(null);
-    if (typeof navigator === "undefined" || !navigator.clipboard?.readText) {
-      linkInputRef.current?.focus();
-      setPasteHint("Tap inside the link box and paste directly.");
-      return;
-    }
-    try {
-      const text = (await navigator.clipboard.readText()).trim();
-      if (text) {
-        setCleanLinkValue(text);
-        setPasteHint(null);
-      } else {
-        linkInputRef.current?.focus();
-        setPasteHint("Clipboard is empty.");
-      }
-    } catch {
-      linkInputRef.current?.focus();
-      setPasteHint("Tap inside the link box and hold to paste.");
-    }
-    if (pasteTimerRef.current !== null) window.clearTimeout(pasteTimerRef.current);
-    pasteTimerRef.current = window.setTimeout(() => {
-      setPasteHint(null);
-      pasteTimerRef.current = null;
-    }, 2800);
   };
 
   const handleTestPreview = async () => {
@@ -327,8 +288,8 @@ export function VideoProofField({
               : "bg-blue-50/85 border-blue-500/35",
           )}
         >
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <div className="min-w-0 flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
+            <div className="min-w-0 flex-1 flex items-center gap-2">
               <Loader2 size={14} className="animate-spin text-blue-500 shrink-0" />
               <span className="font-semibold truncate">{progressHeadline}</span>
               {clipMetaSummary ? (
@@ -445,7 +406,7 @@ export function VideoProofField({
         editingTimestamp ? (
           <div
             className={cn(
-              "min-h-[48px] rounded-xl border px-3 py-1.5 flex items-center justify-between gap-2",
+              "min-h-[48px] rounded-xl border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2",
               surfaceCls,
             )}
           >
@@ -498,7 +459,7 @@ export function VideoProofField({
         ) : (
           <div
             className={cn(
-              "min-h-[48px] rounded-xl border px-3 py-1.5 flex items-center justify-between gap-2",
+              "min-h-[48px] rounded-xl border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2",
               validation.tier === "recommended"
                 ? isDark
                   ? "bg-blue-500/[0.08] border-blue-500/35 text-blue-100"
@@ -508,7 +469,7 @@ export function VideoProofField({
                   : "bg-amber-50 border-amber-500/35 text-amber-900",
             )}
           >
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               {previewThumbUrl && failedThumbUrl !== previewThumbUrl ? (
                 <img
                   src={previewThumbUrl}
@@ -626,72 +587,55 @@ export function VideoProofField({
             </button>
           )}
 
-          <div className="flex items-center gap-1.5">
-            <div className="relative flex-1 min-w-0">
-              <Link2
-                size={15}
-                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 opacity-55"
-              />
-              <input
-                ref={linkInputRef}
-                id={id}
-                type="text"
-                inputMode="url"
-                value={value}
-                onChange={(e) => {
-                  if (slotState.phase !== "idle") {
-                    uploadController.cancelAndClear();
-                  }
-                  onUploadedClipMetaChange?.(null);
-                  onChange(e.target.value);
-                }}
-                onPaste={(e) => {
-                  const pasted = e.clipboardData?.getData("text");
-                  if (pasted) {
-                    const extracted = extractFirstUrlFromText(pasted);
-                    if (extracted && extracted !== pasted.trim()) {
-                      e.preventDefault();
-                      setCleanLinkValue(extracted);
-                    }
-                  }
-                }}
-                placeholder={
-                  capabilities.directUpload
-                    ? "or paste YouTube, IG, etc..."
-                    : "paste YouTube, IG, Vimeo, or Drive link..."
+          <div className="relative w-full">
+            <Link2
+              size={15}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 opacity-55"
+            />
+            <input
+              id={id}
+              type="text"
+              inputMode="url"
+              value={value}
+              onChange={(e) => {
+                if (slotState.phase !== "idle") {
+                  uploadController.cancelAndClear();
                 }
-                className={cn(inputCls, "min-h-[42px] pl-9", value ? "pr-10" : "pr-3")}
-              />
-              {value ? (
-                <button
-                  type="button"
-                  onClick={handleCancelOrClearUpload}
-                  aria-label="Clear video link"
-                  className="absolute right-0 top-1/2 -translate-y-1/2 min-w-[42px] min-h-[42px] flex items-center justify-center opacity-65 hover:opacity-100 cursor-pointer"
-                >
-                  <X size={15} />
-                </button>
-              ) : null}
-            </div>
-
-            {!value && (
+                onUploadedClipMetaChange?.(null);
+                onChange(e.target.value);
+              }}
+              onPaste={(e) => {
+                const pasted = e.clipboardData?.getData("text");
+                if (pasted) {
+                  const extracted = extractFirstUrlFromText(pasted);
+                  if (extracted && extracted !== pasted.trim()) {
+                    e.preventDefault();
+                    setCleanLinkValue(extracted);
+                  }
+                }
+              }}
+              placeholder={
+                capabilities.directUpload
+                  ? "and/or paste a link to your clip here..."
+                  : "paste a link to your clip here..."
+              }
+              className={cn(
+                inputCls,
+                "min-h-[42px] pl-9 placeholder:text-[14px] sm:placeholder:text-[15px]",
+                value ? "pr-10" : "pr-3",
+              )}
+            />
+            {value ? (
               <button
                 type="button"
-                onClick={() => void handlePaste()}
-                className={cn(
-                  "shrink-0 min-h-[42px] px-3 rounded-xl border font-mono text-xs font-black uppercase inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap",
-                  isDark
-                    ? "bg-white/[0.05] border-white/[0.1] text-zinc-100 hover:bg-white/[0.12]"
-                    : "bg-black/[0.04] border-black/[0.1] text-zinc-800 hover:bg-black/[0.09]",
-                )}
+                onClick={handleCancelOrClearUpload}
+                aria-label="Clear video link"
+                className="absolute right-0 top-1/2 -translate-y-1/2 min-w-[42px] min-h-[42px] flex items-center justify-center opacity-65 hover:opacity-100 cursor-pointer"
               >
-                <ClipboardPaste size={12} />
-                <span>PASTE</span>
+                <X size={15} />
               </button>
-            )}
+            ) : null}
           </div>
-
-          {pasteHint && <p className={cn("text-xs", bodyTextCls)}>{pasteHint}</p>}
 
           {validation && validation.ok === false && (
             <div className="text-xs text-rose-500 flex items-center gap-1.5 font-medium">

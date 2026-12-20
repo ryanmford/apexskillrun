@@ -451,7 +451,6 @@ export const SessionCircuitDrawer = React.memo(
     const moveChallenge = useSessionQueueStore((s) => s.moveChallenge);
     const reorderQueue = useSessionQueueStore((s) => s.reorderQueue);
     const clearQueue = useSessionQueueStore((s) => s.clearQueue);
-    const openSubmitModal = useAppStore((s) => s.openSubmitModal);
     const showCapToast = useQueueCapToast();
 
     const {
@@ -917,30 +916,9 @@ export const SessionCircuitDrawer = React.memo(
                       </button>
                     </div>
                   )}
-                  {!isCleared ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        openSubmitModal({
-                          challengeName: upperName,
-                          challengeLvl: lvl > 0 ? lvl : undefined,
-                          location: formatLocation(challenge),
-                        })
-                      }
-                      aria-label={`Submit send for ${upperName}`}
-                      title="Submit a send"
-                      className={cn(
-                        "min-w-[40px] min-h-[44px] rounded-lg flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                        isDark
-                          ? "text-blue-400 hover:bg-blue-500/15"
-                          : "text-blue-700 hover:bg-blue-500/10",
-                      )}
-                    >
-                      <Plus size={16} strokeWidth={2.5} />
-                    </button>
-                  ) : (
+                  {isCleared && (
                     <span
-                      className="min-w-[40px] min-h-[44px] flex items-center justify-center text-emerald-500"
+                      className="min-w-[36px] min-h-[44px] flex items-center justify-center text-emerald-500"
                       title="Sent"
                     >
                       <Check size={16} strokeWidth={2.5} />

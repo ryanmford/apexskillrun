@@ -1,7 +1,6 @@
 import type { Feature, FeatureCollection, LineString, Point, Polygon } from "geojson";
 import type { SkillData } from "../../../types";
 import { getSkillRating, getSkillTierConfig } from "../../../lib/asr-utils";
-import { computeDistanceKm } from "../../../lib/geo-utils";
 
 export const DEFAULT_WORLD_CENTER: [number, number] = [-104.9903, 39.7392]; // Denver, CO [lng, lat] — Apex Movement roots
 export const DEFAULT_WORLD_ZOOM = 2.2;
@@ -579,22 +578,14 @@ export function getSoftProximityAnchor(
   };
 }
 
-export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  return computeDistanceKm([lat1, lon1], [lat2, lon2]);
-}
-
-export function formatDistanceKm(km: number): string {
-  if (!Number.isFinite(km) || km < 0) return "0.00 KM";
-  return `${km.toFixed(2)} KM`;
-}
-
 export function normalizeHeading(deg: number): number {
   if (!Number.isFinite(deg)) return 0;
   return ((deg % 360) + 360) % 360;
 }
 
 export function shortestAngleDelta(fromDeg: number, toDeg: number): number {
-  const diff = ((toDeg - fromDeg + 540) % 360) - 180;
+  let diff = ((toDeg - fromDeg + 540) % 360) - 180;
+  if (diff < -180) diff += 360;
   return diff;
 }
 

@@ -4,7 +4,6 @@ import {
   ArrowRight,
   ArrowUpRight,
   Check,
-  ClipboardPaste,
   Layers,
   Loader2,
   LocateFixed,
@@ -117,7 +116,6 @@ export function SpotPinPicker({
   const geocodeSeqRef = useRef(0);
   const skipNextFlyToRef = useRef(false);
   const currentGlStyleRef = useRef<string>("");
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const coordsInputRef = useRef<HTMLInputElement | null>(null);
   const lastGeocodedCoordsRef = useRef<string>("");
   const lastSeenAutoFillRef = useRef<number>(geoAutoFillVersion);
@@ -443,27 +441,6 @@ export function SpotPinPicker({
     }
   };
 
-  const handlePasteMapsLink = async () => {
-    if (typeof navigator === "undefined" || !navigator.clipboard?.readText) {
-      searchInputRef.current?.focus();
-      onGeoMessage("Tap inside the box and hold to paste.");
-      return;
-    }
-    try {
-      const text = (await navigator.clipboard.readText()).trim();
-      if (text) {
-        setSearchOrLink(text);
-        await resolveLinkOrCoords(text);
-      } else {
-        searchInputRef.current?.focus();
-        onGeoMessage("Clipboard is empty.");
-      }
-    } catch {
-      searchInputRef.current?.focus();
-      onGeoMessage("Tap inside the box and hold to paste.");
-    }
-  };
-
   const verifyPinMapsUrl = parsedCoords
     ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(parsedCoords.formatted)}`
     : null;
@@ -558,7 +535,7 @@ export function SpotPinPicker({
           onClick={onUseCurrentGps}
           disabled={isLocatingGps}
           className={cn(
-            "min-h-[42px] px-3 rounded-xl border font-display text-xs font-black uppercase tracking-wide inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap",
+            "min-w-0 min-h-[42px] px-2 sm:px-3 rounded-xl border font-display text-xs font-black uppercase tracking-wide inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap",
             isDark
               ? "bg-blue-500/15 border-blue-500/40 text-blue-100 hover:bg-blue-500/25"
               : "bg-blue-50 border-blue-500/40 text-blue-900 hover:bg-blue-100",
@@ -569,109 +546,89 @@ export function SpotPinPicker({
           ) : (
             <LocateFixed size={14} className="shrink-0" />
           )}
-          <span>{isLocatingGps ? "LOCATING..." : "CURRENT GPS"}</span>
+          <span className="truncate">{isLocatingGps ? "LOCATING..." : "CURRENT GPS"}</span>
         </button>
 
         <button
           type="button"
           onClick={() => setInteractiveMapOpen(true)}
           className={cn(
-            "min-h-[42px] px-3 rounded-xl border font-display text-xs font-black uppercase tracking-wide inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap",
+            "min-w-0 min-h-[42px] px-2 sm:px-3 rounded-xl border font-display text-xs font-black uppercase tracking-wide inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap",
             isDark
               ? "border-white/[0.14] text-zinc-100 hover:bg-white/[0.06]"
               : "border-black/[0.14] text-zinc-900 hover:bg-black/[0.04]",
           )}
         >
           <MapPin size={14} className="text-blue-500 shrink-0" />
-          <span>{parsedCoords ? "ADJUST PIN" : "PIN ON SATELLITE"}</span>
+          <span className="truncate">{parsedCoords ? "ADJUST PIN" : "PIN ON SATELLITE"}</span>
         </button>
       </div>
 
-      {/* 2. Non-Overlapping Place Search / Maps Link Row with Floating Dropdown */}
+      {/* 2. Full-Width Place Search / Maps Link Row with Floating Dropdown */}
       <div className="relative">
-        <div className="flex items-center gap-1.5">
-          <div className="relative flex-1 min-w-0">
-            <Search
+        <div className="relative w-full">
+          <Search
+            size={15}
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 opacity-55"
+          />
+          <input
+            id="asr-spot-search"
+            type="text"
+            value={searchOrLink}
+            onChange={(e) => {
+              const val = e.target.value;
+              setSearchOrLink(val);
+              if (extractCoordsFromMapsUrl(val)) {
+                void resolveLinkOrCoords(val);
+              }
+            }}
+            onPaste={(e) => {
+              const pasted = e.clipboardData?.getData("text")?.trim();
+              if (
+                pasted &&
+                (/maps\.app\.goo\.gl|google\.com\/maps|maps\.google\.com/i.test(pasted) ||
+                  extractCoordsFromMapsUrl(pasted) ||
+                  Boolean(parseAndFormatCoordinates(pasted)))
+              ) {
+                e.preventDefault();
+                setSearchOrLink(pasted);
+                void resolveLinkOrCoords(pasted);
+              }
+            }}
+            onBlur={() => {
+              const trimmed = searchOrLink.trim();
+              if (
+                trimmed &&
+                (/maps\.app\.goo\.gl|google\.com\/maps|maps\.google\.com/i.test(trimmed) ||
+                  Boolean(parseAndFormatCoordinates(trimmed)))
+              ) {
+                void resolveLinkOrCoords(trimmed);
+              }
+            }}
+            placeholder="search spot or paste Maps link..."
+            className={cn(
+              compactInputCls,
+              "pl-9",
+              searchOrLink || isResolvingLink || isSearchingPlaces ? "pr-10" : "pr-3",
+            )}
+          />
+          {(isResolvingLink || isSearchingPlaces) && (
+            <Loader2
               size={15}
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 opacity-55"
+              className="animate-spin text-blue-500 absolute right-3 top-1/2 -translate-y-1/2"
             />
-            <input
-              ref={searchInputRef}
-              id="asr-spot-search"
-              type="text"
-              value={searchOrLink}
-              onChange={(e) => {
-                const val = e.target.value;
-                setSearchOrLink(val);
-                if (extractCoordsFromMapsUrl(val)) {
-                  void resolveLinkOrCoords(val);
-                }
-              }}
-              onPaste={(e) => {
-                const pasted = e.clipboardData?.getData("text")?.trim();
-                if (
-                  pasted &&
-                  (/maps\.app\.goo\.gl|google\.com\/maps|maps\.google\.com/i.test(pasted) ||
-                    extractCoordsFromMapsUrl(pasted) ||
-                    Boolean(parseAndFormatCoordinates(pasted)))
-                ) {
-                  e.preventDefault();
-                  setSearchOrLink(pasted);
-                  void resolveLinkOrCoords(pasted);
-                }
-              }}
-              onBlur={() => {
-                const trimmed = searchOrLink.trim();
-                if (
-                  trimmed &&
-                  (/maps\.app\.goo\.gl|google\.com\/maps|maps\.google\.com/i.test(trimmed) ||
-                    Boolean(parseAndFormatCoordinates(trimmed)))
-                ) {
-                  void resolveLinkOrCoords(trimmed);
-                }
-              }}
-              placeholder="search spot or paste Maps link..."
-              className={cn(
-                compactInputCls,
-                "pl-9",
-                searchOrLink || isResolvingLink || isSearchingPlaces ? "pr-10" : "pr-3",
-              )}
-            />
-            {(isResolvingLink || isSearchingPlaces) && (
-              <Loader2
-                size={15}
-                className="animate-spin text-blue-500 absolute right-3 top-1/2 -translate-y-1/2"
-              />
-            )}
-            {!isResolvingLink && !isSearchingPlaces && searchOrLink && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchOrLink("");
-                  setPlaceResults([]);
-                }}
-                aria-label="Clear spot search"
-                className="absolute right-0 top-1/2 -translate-y-1/2 min-w-[42px] min-h-[42px] flex items-center justify-center opacity-65 hover:opacity-100 cursor-pointer"
-              >
-                <X size={15} />
-              </button>
-            )}
-          </div>
-
-          {!searchOrLink && (
+          )}
+          {!isResolvingLink && !isSearchingPlaces && searchOrLink && (
             <button
               type="button"
-              onClick={() => void handlePasteMapsLink()}
-              aria-label="Paste Google Maps link or coordinates"
-              className={cn(
-                "shrink-0 min-h-[42px] px-3 rounded-xl border font-mono text-xs font-black uppercase inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap",
-                isDark
-                  ? "bg-white/[0.05] border-white/[0.1] text-zinc-100 hover:bg-white/[0.12]"
-                  : "bg-black/[0.04] border-black/[0.1] text-zinc-800 hover:bg-black/[0.09]",
-              )}
+              onClick={() => {
+                setSearchOrLink("");
+                setPlaceResults([]);
+              }}
+              aria-label="Clear spot search"
+              className="absolute right-0 top-1/2 -translate-y-1/2 min-w-[42px] min-h-[42px] flex items-center justify-center opacity-65 hover:opacity-100 cursor-pointer"
             >
-              <ClipboardPaste size={12} />
-              <span>PASTE</span>
+              <X size={15} />
             </button>
           )}
         </div>

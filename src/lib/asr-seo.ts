@@ -8,6 +8,8 @@ import {
   resolvePlayerCountries,
 } from "./asr-utils.ts";
 import { resolveChallengeOgAccent, type OgStat } from "./asr-og.ts";
+import { escapeHtml } from "./server-utils.ts";
+export { escapeHtml };
 import type {
   ASRDataContext,
   PlayerLeaderboardEntry,
@@ -522,15 +524,6 @@ export function buildRegionSocialCard(opts: {
       { value: String(sends), label: "SENDS" },
     ],
   };
-}
-
-export function escapeHtml(value: string): string {
-  return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
 }
 
 export function escapeJsonLd(data: unknown): string {

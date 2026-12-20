@@ -11,23 +11,19 @@ import {
   computeRatingUpgradeMetrics,
   sanitizeFeltLvl,
   resolveVideoEmbed,
-  resolveVideoPosterUrl,
   resolveVideoThumbnailUrl,
   extractYouTubeId,
   extractGoogleDriveFileId,
   extractGoogleDriveResourceKey,
   extractInstagramShortcode,
   extractInstagramCarouselSlide,
-  isInstagramUrl,
   shouldBypassVideoIframe,
-  buildTimestampedVideoUrl,
   isSafeHttpUrl,
   buildSisterAppUrl,
   getSetterLevel,
   getSkillTierConfig,
   toggleRatingTierParam,
   isQualifiedAthlete,
-  buildAuditPostTemplate,
   prefersReducedMotion,
   buildApwEntityPath,
   buildSpeedRunEntityPath,
@@ -439,13 +435,13 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
       "https://www.youtube-nocookie.com/embed/5jzrloWmMWg?autoplay=1&rel=0&playsinline=1&enablejsapi=1&start=121",
     );
     expect(ytBoulder28?.startSeconds).toBe(121);
-    expect(resolveVideoPosterUrl("https://youtu.be/5jzrloWmMWg?t=121")).toBe(
+    expect(resolveVideoThumbnailUrl("https://youtu.be/5jzrloWmMWg?t=121", "lg")).toBe(
       "https://i.ytimg.com/vi/5jzrloWmMWg/mqdefault.jpg",
     );
-    expect(resolveVideoPosterUrl("https://youtube.com/shorts/dQw4w9WgXcQ")).toBe(
+    expect(resolveVideoThumbnailUrl("https://youtube.com/shorts/dQw4w9WgXcQ", "lg")).toBe(
       "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg",
     );
-    expect(resolveVideoPosterUrl("https://vimeo.com/123456789")).toBeNull();
+    expect(resolveVideoThumbnailUrl("https://vimeo.com/123456789", "lg")).toBeNull();
 
     const ytBoulder27 = resolveVideoEmbed("https://youtu.be/XeAgNQ2dV4g?t=73");
     expect(ytBoulder27?.src).toContain("&start=73");
@@ -486,8 +482,6 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
     expect(ig?.layout).toBe("card");
     expect(ig?.externalOnly).toBe(true);
     expect(ig?.src).toBe("https://www.instagram.com/reel/Cx12345AbCd/embed/");
-    expect(isInstagramUrl("https://www.instagram.com/reel/Cx12345AbCd/")).toBe(true);
-    expect(isInstagramUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ")).toBe(false);
     expect(extractInstagramShortcode("https://www.instagram.com/ryanmford/reels/Cx12345AbCd/?igsh=1")).toBe(
       "Cx12345AbCd",
     );
@@ -598,20 +592,6 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
     expect(shouldBypassVideoIframe(gd, true)).toBe(true);
     expect(shouldBypassVideoIframe(yt, true)).toBe(false);
     expect(shouldBypassVideoIframe(mp4, true)).toBe(false);
-
-    // Shareable timestamped audit links (including YouTube Shorts -> /watch?v=&t=s rewrite)
-    expect(
-      buildTimestampedVideoUrl("https://www.youtube.com/watch?v=5jzrloWmMWg", 73.9),
-    ).toBe("https://youtu.be/5jzrloWmMWg?t=73");
-    expect(
-      buildTimestampedVideoUrl("https://youtube.com/shorts/5jzrloWmMWg", 12.4),
-    ).toBe("https://www.youtube.com/watch?v=5jzrloWmMWg&t=12s");
-    expect(buildTimestampedVideoUrl("https://vimeo.com/123456789", 45)).toBe(
-      "https://vimeo.com/123456789#t=45s",
-    );
-    expect(buildTimestampedVideoUrl("https://cdn.example.com/clip.mp4", 12)).toBe(
-      "https://cdn.example.com/clip.mp4#t=12",
-    );
   });
 
   it("builds sister-app URLs with theme handoff and canonical ecosystem origins", () => {
@@ -853,22 +833,7 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
     ).toBe(true);
   });
 
-  it("formats Skool audit post templates with challenge context and handles Node prefersReducedMotion safely", () => {
-    const filled = buildAuditPostTemplate({
-      playerName: "Ryan Ford",
-      challengeName: "boulder wall",
-      challengeLvl: 82.4,
-      location: "Boulder, USA",
-      date: "2026-11-29",
-    });
-    expect(filled).toContain("PLAYER: RYAN FORD");
-    expect(filled).toContain("CHALLENGE: BOULDER WALL — LVL 82 (Boulder, USA)");
-    expect(filled).toContain("DATE: 2026-11-29");
-    expect(filled).toContain("RAW VIDEO: [GOOGLE DRIVE LINK]");
-
-    const fallback = buildAuditPostTemplate();
-    expect(fallback).toContain("PLAYER: [YOUR NAME]");
-    expect(fallback).toContain("CHALLENGE: [CHALLENGE NAME] — LVL [1-100]");
+  it("handles Node prefersReducedMotion safely", () => {
     expect(prefersReducedMotion()).toBe(false);
   });
 

@@ -70,8 +70,9 @@ interface ActiveSlotTask {
 }
 
 const DIRECT_GDRIVE_CHUNK_BYTES = 8 * 1024 * 1024; // 8 MB direct PUT chunks (multiple of 256 KB)
-const RELAY_GDRIVE_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MB relay chunks (safe for reverse proxies)
-const XHR_CHUNK_TIMEOUT_MS = 90_000;
+const RELAY_GDRIVE_CHUNK_BYTES = 2 * 1024 * 1024; // 2 MB relay chunks (multiple of 256 KB, safely under 4 MB gateway limits)
+const XHR_CHUNK_TIMEOUT_MS = 120_000;
+const RESUMABLE_SESSION_MAX_AGE_MS = 45 * 60_000;
 
 export const INITIAL_SLOT_UPLOAD_STATE: SlotUploadState = {
   phase: "idle",
@@ -140,6 +141,75 @@ function parseCommittedOffsetFromRange(rangeHeader: string | null): number | nul
   const endByte = Number(match[1]);
   if (!Number.isFinite(endByte) || endByte < 0) return null;
   return endByte + 1;
+}
+
+export interface ParsedDriveChunkResponse {
+  driveStatus: number;
+  rangeHeader: string | null;
+  fileId: string;
+}
+
+/**
+ * Unwraps either a direct Google Drive PUT response (raw 308/200/201 + Range header)
+ * or our relay's HTTP-200 JSON envelope (`?envelope=1`), which avoids raw HTTP 308
+ * proxy/browser quirks and header-stripping.
+ */
+export function parseDriveChunkResponse(raw: {
+  status: number;
+  responseText: string;
+  rangeHeader: string | null;
+}): ParsedDriveChunkResponse {
+  let driveStatus = raw.status;
+  let rangeHeader = raw.rangeHeader;
+  let fileId = "";
+
+  if (raw.status === 200 && raw.responseText) {
+    try {
+      const parsed = JSON.parse(raw.responseText) as {
+        driveStatus?: unknown;
+        rangeHeader?: unknown;
+        fileId?: unknown;
+        id?: unknown;
+        body?: unknown;
+      };
+      if (typeof parsed?.driveStatus === "number" && Number.isFinite(parsed.driveStatus)) {
+        driveStatus = parsed.driveStatus;
+        rangeHeader =
+          typeof parsed.rangeHeader === "string" && parsed.rangeHeader.trim()
+            ? parsed.rangeHeader
+            : null;
+        if (typeof parsed.fileId === "string" && parsed.fileId.trim()) {
+          fileId = parsed.fileId.trim();
+        } else if (typeof parsed.body === "string" && parsed.body.trim()) {
+          try {
+            const inner = JSON.parse(parsed.body) as { id?: unknown };
+            if (typeof inner?.id === "string" && inner.id.trim()) {
+              fileId = inner.id.trim();
+            }
+          } catch {
+            // non-JSON inner body
+          }
+        }
+        return { driveStatus, rangeHeader, fileId };
+      }
+      if (typeof parsed?.id === "string" && parsed.id.trim()) {
+        fileId = parsed.id.trim();
+      }
+    } catch {
+      // non-JSON response
+    }
+  } else if (raw.status === 201 && raw.responseText) {
+    try {
+      const parsed = JSON.parse(raw.responseText) as { id?: unknown };
+      if (typeof parsed?.id === "string" && parsed.id.trim()) {
+        fileId = parsed.id.trim();
+      }
+    } catch {
+      // non-JSON response
+    }
+  }
+
+  return { driveStatus, rangeHeader, fileId };
 }
 
 class ChunkPutError extends Error {
@@ -360,6 +430,20 @@ export function useModalVideoUploads() {
     send: null,
     challenge: null,
   });
+  const resumableSessionsRef = useRef<
+    Record<
+      UploadSlotKey,
+      {
+        file: File;
+        session: UploadInitSuccessPayload;
+        useRelay: boolean;
+        createdAt: number;
+      } | null
+    >
+  >({
+    send: null,
+    challenge: null,
+  });
   const nextRunIdRef = useRef(1);
   const wakeLockRef = useRef<{ release?: () => Promise<void> } | null>(null);
 
@@ -484,6 +568,7 @@ export function useModalVideoUploads() {
   const cancelAndClearSlot = useCallback(
     (slot: UploadSlotKey) => {
       abortSlotTask(slot, true);
+      resumableSessionsRef.current[slot] = null;
       updateDirectSlotState(slot, () => INITIAL_SLOT_UPLOAD_STATE);
     },
     [abortSlotTask, updateDirectSlotState],
@@ -620,12 +705,121 @@ export function useModalVideoUploads() {
       });
 
       try {
-        const session = await requestUploadSession({
-          file,
-          challengeHint: opts.challengeHint,
-          playerHint: opts.playerHint,
-        });
-        if (task.aborted) return;
+        // Reuse an in-flight resumable Google Drive session on Retry for the same File
+        const cachedSlotSession = resumableSessionsRef.current[slot];
+        let session: UploadInitSuccessPayload | null = null;
+        let initialOffset = 0;
+        let initialDriveFileId = "";
+        let initialUseRelay = false;
+
+        const probeDriveSession = async (
+          targetSession: UploadInitSuccessPayload,
+          preferRelay: boolean,
+        ): Promise<
+          | { kind: "done"; fileId: string; usedRelay: boolean }
+          | { kind: "resume"; committedBytes: number; usedRelay: boolean }
+          | { kind: "expired" }
+          | { kind: "unknown" }
+        > => {
+          const canRelay = Boolean(targetSession.chunkRelayUrl && targetSession.chunkRelayToken);
+          const modesToTry: boolean[] = canRelay
+            ? preferRelay
+              ? [true]
+              : [false, true]
+            : [false];
+
+          for (const viaRelay of modesToTry) {
+            if (task.aborted) return { kind: "unknown" };
+            const probeUrl =
+              viaRelay && targetSession.chunkRelayUrl
+                ? targetSession.chunkRelayUrl
+                : targetSession.uploadUrl;
+            const probeHeaders: Record<string, string> = {
+              "Content-Range": `bytes */${file.size}`,
+            };
+            if (viaRelay && targetSession.chunkRelayToken) {
+              probeHeaders["X-Upload-Relay-Token"] = targetSession.chunkRelayToken;
+            }
+            try {
+              const rawProbe = await putBlobWithProgress({
+                url: probeUrl,
+                blob: new Blob([]),
+                headers: probeHeaders,
+                timeoutMs: 25_000,
+                task,
+              });
+              const parsed = parseDriveChunkResponse(rawProbe);
+              if (parsed.driveStatus === 200 || parsed.driveStatus === 201) {
+                if (parsed.fileId) {
+                  return { kind: "done", fileId: parsed.fileId, usedRelay: viaRelay };
+                }
+                return { kind: "unknown" };
+              }
+              if (parsed.driveStatus === 308) {
+                const committed = parseCommittedOffsetFromRange(parsed.rangeHeader);
+                return {
+                  kind: "resume",
+                  committedBytes: committed ?? 0,
+                  usedRelay: viaRelay,
+                };
+              }
+              if (parsed.driveStatus === 404 || parsed.driveStatus === 410) {
+                return { kind: "expired" };
+              }
+            } catch (probeErr) {
+              if (probeErr instanceof ChunkPutError && probeErr.code === "ABORTED") {
+                return { kind: "unknown" };
+              }
+              // try next transport mode (e.g. relay fallback)
+            }
+          }
+          return { kind: "unknown" };
+        };
+
+        if (
+          cachedSlotSession &&
+          cachedSlotSession.file === file &&
+          cachedSlotSession.session.provider === "gdrive" &&
+          Date.now() - cachedSlotSession.createdAt < RESUMABLE_SESSION_MAX_AGE_MS
+        ) {
+          const probeRes = await probeDriveSession(
+            cachedSlotSession.session,
+            cachedSlotSession.useRelay ||
+              Boolean(
+                cachedSlotSession.session.chunkRelayUrl &&
+                  cachedSlotSession.session.chunkRelayToken,
+              ),
+          );
+          if (task.aborted) return;
+          if (probeRes.kind === "done") {
+            session = cachedSlotSession.session;
+            initialOffset = file.size;
+            initialDriveFileId = probeRes.fileId;
+            initialUseRelay = probeRes.usedRelay;
+          } else if (probeRes.kind === "resume" && probeRes.committedBytes < file.size) {
+            session = cachedSlotSession.session;
+            initialOffset = probeRes.committedBytes;
+            initialUseRelay = probeRes.usedRelay;
+            if (initialOffset > 0) {
+              const resumePct = Math.min(
+                95,
+                Math.max(2, Math.round((initialOffset / file.size) * 95)),
+              );
+              updateTaskSlotState(task, (prev) => ({ ...prev, progress: resumePct }));
+            }
+          } else {
+            resumableSessionsRef.current[slot] = null;
+          }
+        }
+
+        if (!session) {
+          session = await requestUploadSession({
+            file,
+            challengeHint: opts.challengeHint,
+            playerHint: opts.playerHint,
+          });
+          if (task.aborted) return;
+        }
 
         if (session.provider === "r2") {
           const putRes = await putBlobWithProgress({
@@ -670,11 +864,26 @@ export function useModalVideoUploads() {
           return;
         }
 
-        // Google Drive resumable upload (direct 8MB chunks first when preferDirectFirst, 0ms CORS failover to 4MB relay)
+        // Google Drive resumable upload (direct 8MB chunks when origin matches, automatic failover to 2MB JSON-enveloped relay at ANY offset)
         const hasRelay = Boolean(session.chunkRelayUrl && session.chunkRelayToken);
-        let useRelay = Boolean(hasRelay && !session.preferDirectFirst);
-        let offset = 0;
-        let driveFileId = "";
+        let useRelay = initialUseRelay || Boolean(hasRelay && !session.preferDirectFirst);
+        let offset = initialOffset;
+        let driveFileId = initialDriveFileId;
+
+        const saveResumableSession = () => {
+          const ownerSlot = taskOwnerSlotRef.current.get(task);
+          if (!ownerSlot || !session) return;
+          resumableSessionsRef.current[ownerSlot] = {
+            file,
+            session,
+            useRelay,
+            createdAt:
+              cachedSlotSession?.session === session
+                ? cachedSlotSession.createdAt
+                : Date.now(),
+          };
+        };
+        saveResumableSession();
 
         while (offset < file.size) {
           if (task.aborted) return;
@@ -683,7 +892,8 @@ export function useModalVideoUploads() {
           const endExclusive = Math.min(offset + chunkSize, file.size);
           const chunkBlob = file.slice(offset, endExclusive);
           const contentRange = `bytes ${offset}-${endExclusive - 1}/${file.size}`;
-          const targetUrl = useRelay && session.chunkRelayUrl ? session.chunkRelayUrl : session.uploadUrl;
+          const targetUrl =
+            useRelay && session.chunkRelayUrl ? session.chunkRelayUrl : session.uploadUrl;
           const headers: Record<string, string> = {
             "Content-Type": session.contentType,
             "Content-Range": contentRange,
@@ -692,129 +902,177 @@ export function useModalVideoUploads() {
             headers["X-Upload-Relay-Token"] = session.chunkRelayToken;
           }
 
-          let chunkResp: {
-            status: number;
-            responseText: string;
-            rangeHeader: string | null;
-          } | null = null;
-
-          let switchedToRelayMidChunk = false;
+          let parsedChunkResp: ParsedDriveChunkResponse | null = null;
+          let restartLoopWithUpdatedState = false;
 
           for (let attempt = 1; attempt <= 3; attempt++) {
             try {
-              chunkResp = await putBlobWithProgress({
+              const rawChunkResp = await putBlobWithProgress({
                 url: targetUrl,
                 blob: chunkBlob,
                 headers,
                 timeoutMs: XHR_CHUNK_TIMEOUT_MS,
                 task,
                 onProgress: (chunkLoaded) => {
-                  const overall = Math.min(file.size, offset + chunkLoaded);
-                  const pct = Math.min(96, Math.max(2, Math.round((overall / file.size) * 96)));
+                  // Weight in-flight socket buffer bytes at 85% of the active chunk so progress never falsely snaps to 96% before Drive confirms receipt
+                  const weightedChunk = Math.min(chunkBlob.size, chunkLoaded) * 0.85;
+                  const overall = Math.min(file.size, offset + weightedChunk);
+                  const pct = Math.min(95, Math.max(2, Math.round((overall / file.size) * 96)));
                   updateTaskSlotState(task, (prev) =>
-                    prev.progress === pct ? prev : { ...prev, progress: pct },
+                    prev.progress >= pct ? prev : { ...prev, progress: pct },
                   );
                 },
               });
+              parsedChunkResp = parseDriveChunkResponse(rawChunkResp);
             } catch (err) {
               if (err instanceof ChunkPutError && err.code === "ABORTED") {
                 return;
               }
-              // 0ms immediate failover on chunk 0 when direct Google Drive PUT is blocked by browser CORS / Shields
+
+              // Immediate failover from direct Google Drive PUT -> server chunk relay at ANY offset (including the final chunk!)
               if (
                 !useRelay &&
                 hasRelay &&
-                offset === 0 &&
                 err instanceof ChunkPutError &&
-                err.code === "NETWORK_ERROR"
+                (err.code === "NETWORK_ERROR" || err.code === "TIMEOUT")
               ) {
                 useRelay = true;
-                switchedToRelayMidChunk = true;
+                saveResumableSession();
+                if (offset > 0 || endExclusive >= file.size) {
+                  const probe = await probeDriveSession(session, true);
+                  if (task.aborted) return;
+                  if (probe.kind === "done") {
+                    parsedChunkResp = {
+                      driveStatus: 200,
+                      rangeHeader: null,
+                      fileId: probe.fileId,
+                    };
+                    break;
+                  }
+                  if (probe.kind === "resume" && probe.committedBytes > offset && probe.committedBytes < file.size) {
+                    offset = probe.committedBytes;
+                  }
+                }
+                restartLoopWithUpdatedState = true;
                 break;
               }
 
+              // Always probe Drive before retrying or failing so an already-committed final chunk never throws a false error at 96%
+              await new Promise((r) => setTimeout(r, 900 * attempt));
+              if (task.aborted) return;
+              const probe = await probeDriveSession(session, useRelay);
+              if (task.aborted) return;
+              if (probe.kind === "done") {
+                parsedChunkResp = {
+                  driveStatus: 200,
+                  rangeHeader: null,
+                  fileId: probe.fileId,
+                };
+                break;
+              }
+              if (
+                probe.kind === "resume" &&
+                probe.committedBytes > offset &&
+                probe.committedBytes < file.size
+              ) {
+                offset = probe.committedBytes;
+                restartLoopWithUpdatedState = true;
+                break;
+              }
               if (attempt < 3) {
-                await new Promise((r) => setTimeout(r, 1200 * attempt));
-                // Query Drive session for committed bytes before resending chunk
-                try {
-                  const probeUrl =
-                    useRelay && session.chunkRelayUrl ? session.chunkRelayUrl : session.uploadUrl;
-                  const probeHeaders: Record<string, string> = {
-                    "Content-Range": `bytes */${file.size}`,
-                  };
-                  if (useRelay && session.chunkRelayToken) {
-                    probeHeaders["X-Upload-Relay-Token"] = session.chunkRelayToken;
-                  }
-                  const probe = await putBlobWithProgress({
-                    url: probeUrl,
-                    blob: new Blob([]),
-                    headers: probeHeaders,
-                    timeoutMs: 20_000,
-                    task,
-                  });
-                  if (probe.status === 308) {
-                    const committed = parseCommittedOffsetFromRange(probe.rangeHeader);
-                    if (committed !== null && committed > offset) {
-                      offset = committed;
-                      switchedToRelayMidChunk = true;
-                      break;
-                    }
-                  } else if (probe.status === 200 || probe.status === 201) {
-                    chunkResp = probe;
-                    break;
-                  }
-                } catch {
-                  // ignore probe failure and retry chunk directly
-                }
                 continue;
               }
               throw err;
             }
 
-            if (chunkResp.status === 200 || chunkResp.status === 201 || chunkResp.status === 308) {
+            if (
+              parsedChunkResp.driveStatus === 200 ||
+              parsedChunkResp.driveStatus === 201 ||
+              parsedChunkResp.driveStatus === 308
+            ) {
               break;
             }
+
             const retryableHttp =
-              chunkResp.status >= 500 || chunkResp.status === 408 || chunkResp.status === 429;
-            if (attempt < 3 && retryableHttp) {
-              await new Promise((r) => setTimeout(r, 1200 * attempt));
-              continue;
+              parsedChunkResp.driveStatus >= 500 ||
+              parsedChunkResp.driveStatus === 408 ||
+              parsedChunkResp.driveStatus === 429;
+            if (retryableHttp) {
+              await new Promise((r) => setTimeout(r, 1100 * attempt));
+              if (task.aborted) return;
+              const probe = await probeDriveSession(session, useRelay);
+              if (task.aborted) return;
+              if (probe.kind === "done") {
+                parsedChunkResp = {
+                  driveStatus: 200,
+                  rangeHeader: null,
+                  fileId: probe.fileId,
+                };
+                break;
+              }
+              if (
+                probe.kind === "resume" &&
+                probe.committedBytes > offset &&
+                probe.committedBytes < file.size
+              ) {
+                offset = probe.committedBytes;
+                restartLoopWithUpdatedState = true;
+                break;
+              }
+              if (attempt < 3) {
+                continue;
+              }
             }
+
             throw new ChunkPutError(
               "HTTP_ERROR",
-              `Upload interrupted (${chunkResp.status}). Tap Retry to try again.`,
-              chunkResp.status,
+              `Upload interrupted (${parsedChunkResp.driveStatus}). Tap Retry to resume.`,
+              parsedChunkResp.driveStatus,
             );
           }
 
-          if (switchedToRelayMidChunk) {
+          if (restartLoopWithUpdatedState) {
             continue;
           }
-          if (!chunkResp) {
+          if (!parsedChunkResp) {
             throw new Error("Upload connection dropped. Tap Retry to resume.");
           }
 
-          if (chunkResp.status === 308) {
-            const committed = parseCommittedOffsetFromRange(chunkResp.rangeHeader);
-            offset = committed !== null && committed > offset ? committed : endExclusive;
+          if (parsedChunkResp.driveStatus === 308) {
+            const committed = parseCommittedOffsetFromRange(parsedChunkResp.rangeHeader);
+            if (committed !== null && committed >= file.size) {
+              // Drive has all bytes; probe once for the finalized 200 JSON fileId
+              const finalProbe = await probeDriveSession(session, useRelay);
+              if (finalProbe.kind === "done") {
+                offset = file.size;
+                driveFileId = finalProbe.fileId;
+                break;
+              }
+            }
+            offset =
+              committed !== null && committed > offset && committed < file.size
+                ? committed
+                : endExclusive;
             const pct = Math.min(96, Math.max(2, Math.round((offset / file.size) * 96)));
-            updateTaskSlotState(task, (prev) => ({ ...prev, progress: pct }));
+            updateTaskSlotState(task, (prev) => ({
+              ...prev,
+              progress: Math.max(prev.progress, pct),
+            }));
             continue;
           }
 
-          // Final chunk returned 200 / 201 with Google Drive file JSON
+          // Final chunk returned 200 / 201 with Google Drive file ID
           offset = file.size;
-          try {
-            const parsed = JSON.parse(chunkResp.responseText) as { id?: unknown };
-            if (typeof parsed?.id === "string" && parsed.id.trim()) {
-              driveFileId = parsed.id.trim();
-            }
-          } catch {
-            // handled below
+          if (parsedChunkResp.fileId) {
+            driveFileId = parsedChunkResp.fileId;
           }
         }
 
         if (task.aborted) return;
+        const finishedOwnerSlot = taskOwnerSlotRef.current.get(task);
+        if (finishedOwnerSlot) {
+          resumableSessionsRef.current[finishedOwnerSlot] = null;
+        }
         if (!driveFileId || !session.uploadToken) {
           throw new Error("Upload finished without a Drive file handle. Tap Retry.");
         }
@@ -984,6 +1242,8 @@ export function useModalVideoUploads() {
         slotTasksRef.current[fromSlot] = null;
         taskOwnerSlotRef.current.set(movingTask, toSlot);
       }
+      resumableSessionsRef.current[toSlot] = resumableSessionsRef.current[fromSlot];
+      resumableSessionsRef.current[fromSlot] = null;
 
       setSlots((prev) => ({
         ...prev,

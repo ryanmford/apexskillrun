@@ -4,7 +4,6 @@ import path from "path";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   escapeHtml,
-  getSafeHostFromHeaders,
   isPrivateOrLoopbackHost,
   isTrustedRequestHost,
   isValidSheetGid,
@@ -15,7 +14,7 @@ import {
   validateSheetCsvPayload,
   validatePrerenderSnapshot,
 } from "../asr-data";
-import { computeDistanceKm, isSignificantGpsMove } from "../geo-utils";
+import { computeDistanceKm } from "../geo-utils";
 import {
   OgImageCache,
   detectValidImageMime,
@@ -35,17 +34,6 @@ describe("Server Utilities", () => {
     expect(escapeHtml(`<script>alert("x" & 'y')</script>`)).toBe(
       "&lt;script&gt;alert(&quot;x&quot; &amp; &#39;y&#39;)&lt;/script&gt;",
     );
-  });
-
-  it("extracts safe hostnames from proxy headers and rejects host injection", () => {
-    expect(
-      getSafeHostFromHeaders("apexskillrun.com, evil.com", undefined),
-    ).toBe("apexskillrun.com");
-    expect(getSafeHostFromHeaders(undefined, "localhost:3000")).toBe("localhost:3000");
-    expect(
-      getSafeHostFromHeaders(undefined, "evil.com/path?foo=bar", "fallback.test"),
-    ).toBe("fallback.test");
-    expect(getSafeHostFromHeaders(undefined, undefined, "fallback.test")).toBe("fallback.test");
   });
 
   it("validates Google Sheet GIDs strictly as digits", () => {
@@ -238,12 +226,6 @@ describe("Geo Utilities", () => {
     const dist = computeDistanceKm([40.015, -105.2705], [39.7392, -104.9903]);
     expect(dist).toBeGreaterThan(35);
     expect(dist).toBeLessThan(45);
-  });
-
-  it("detects significant GPS moves above threshold", () => {
-    expect(isSignificantGpsMove(null, [40.0, -105.0])).toBe(true);
-    expect(isSignificantGpsMove([40.0, -105.0], [40.00001, -105.00001], 0.01)).toBe(false);
-    expect(isSignificantGpsMove([40.0, -105.0], [40.001, -105.0], 0.01)).toBe(true);
   });
 });
 

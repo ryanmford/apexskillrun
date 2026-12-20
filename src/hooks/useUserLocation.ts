@@ -3,6 +3,7 @@ import { useAppStore } from "../store/useAppStore";
 import {
   normalizeHeading,
   saveCoarseHomeAnchor,
+  shortestAngleDelta,
 } from "../components/views/map/map-utils";
 
 export type TrackingMode = "idle" | "follow" | "compass";
@@ -11,12 +12,6 @@ interface UseUserLocationOptions {
   isActive?: boolean;
   onFirstFix?: (coords: [number, number]) => void;
   onFollowUpdate?: (coords: [number, number]) => void;
-}
-
-function shortestAngleDelta(fromDeg: number, toDeg: number): number {
-  let delta = ((toDeg - fromDeg + 540) % 360) - 180;
-  if (delta < -180) delta += 360;
-  return delta;
 }
 
 function classifyGeoError(err: GeolocationPositionError): string {

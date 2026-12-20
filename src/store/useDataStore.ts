@@ -75,7 +75,6 @@ interface ASRDataState {
   hydratedPlayers: Record<string, boolean>;
   hydratedChallenges: Record<string, boolean>;
   detailLoading: Record<string, boolean>;
-  detailErrors: Record<string, string | null>;
 
   isLoading: boolean;
   isSyncing: boolean;
@@ -92,34 +91,13 @@ interface ASRDataState {
     hasError?: boolean;
     hasPartialError?: boolean;
   }) => void;
-  setDetailStatus: (key: string, loading: boolean, error?: string | null) => void;
+  setDetailStatus: (key: string, loading: boolean) => void;
   hydratePlayerDetail: (detail: PlayerDetailPayload) => void;
   hydrateChallengeDetail: (detail: ChallengeDetailPayload) => void;
 }
 
-export const useDataStore = create<ASRDataState>((set) => {
-  // Check if initial data was provided synchronously via SSR
-  let initialData: Partial<ASRDataState> = {};
-  let initialIsLoading = true;
-
-  if (
-    typeof window !== "undefined" &&
-    "window" in globalThis &&
-    (window as unknown as { __INITIAL_DATA__?: Partial<ASRDataState> }).__INITIAL_DATA__
-  ) {
-    initialData = (window as unknown as { __INITIAL_DATA__?: Partial<ASRDataState> })
-      .__INITIAL_DATA__!;
-    initialIsLoading = false;
-  }
-
-  return {
-    snapshotKind:
-      initialData.snapshotKind === "directory"
-        ? "directory"
-        : initialData.snapshotKind === "full" ||
-            (Array.isArray(initialData.data) && initialData.data.length > 0)
-          ? "full"
-          : "none",
+export const useDataStore = create<ASRDataState>((set) => ({
+  snapshotKind: "none",
     data: [],
     season26Data: [],
     atPerfs: {},
@@ -167,15 +145,12 @@ export const useDataStore = create<ASRDataState>((set) => {
     hydratedPlayers: {},
     hydratedChallenges: {},
     detailLoading: {},
-    detailErrors: {},
 
-    ...initialData,
-
-    isLoading: initialIsLoading,
+    isLoading: true,
     isSyncing: false,
     hasError: false,
     hasPartialError: false,
-    lastUpdated: initialData.lastUpdated ?? null,
+    lastUpdated: null,
     refreshTrigger: 0,
 
     triggerRefresh: () =>
@@ -246,10 +221,9 @@ export const useDataStore = create<ASRDataState>((set) => {
         return { ...state, ...payload, snapshotKind: nextKind };
       }),
     setFetchStatus: (status) => set((state) => ({ ...state, ...status })),
-    setDetailStatus: (key, loading, error = null) =>
+    setDetailStatus: (key, loading) =>
       set((state) => ({
         detailLoading: { ...state.detailLoading, [key]: loading },
-        detailErrors: { ...state.detailErrors, [key]: error },
       })),
     hydratePlayerDetail: (detail) =>
       set((state) => ({
@@ -263,7 +237,6 @@ export const useDataStore = create<ASRDataState>((set) => {
           : state.skillRunsHistory,
         hydratedPlayers: { ...state.hydratedPlayers, [detail.pKey]: true },
         detailLoading: { ...state.detailLoading, [`player:${detail.pKey}`]: false },
-        detailErrors: { ...state.detailErrors, [`player:${detail.pKey}`]: null },
       })),
     hydrateChallengeDetail: (detail) =>
       set((state) => ({
@@ -295,10 +268,5 @@ export const useDataStore = create<ASRDataState>((set) => {
           ...state.detailLoading,
           [`challenge:${detail.cName}`]: false,
         },
-        detailErrors: {
-          ...state.detailErrors,
-          [`challenge:${detail.cName}`]: null,
-        },
       })),
-  };
-});
+}));

@@ -1,7 +1,6 @@
 import React from "react";
 import { useDataStore } from "../../store/useDataStore";
 import { useSettersDerived } from "../../hooks/useDerivedData";
-import { useLeaderboards } from "../../hooks/useAppCalculations";
 import { DetailsSkeleton } from "../common/Skeletons";
 import { cn } from "../../lib/asr-utils";
 import { SearchX, AlertCircle } from "lucide-react";
@@ -50,7 +49,14 @@ const PlayerInspectorContainer = React.memo(
     const skillRunsHistory = useDataStore((s) => s.skillRunsHistory);
     const masterSkillList = useDataStore((s) => s.masterSkillList);
     const { setterMet } = useSettersDerived();
-    const { pRaw, playerLB_AT, playerLB_2026 } = useLeaderboards();
+    const atPerfs = useDataStore((s) => s.atPerfs);
+    const season26Perfs = useDataStore((s) => s.season26Perfs);
+    const playerLB_AT = useDataStore((s) => s.playerLB_AT);
+    const playerLB_2026 = useDataStore((s) => s.playerLB_2026);
+    const pRaw = React.useMemo(
+      () => ({ "all-time": atPerfs, "2026": season26Perfs }),
+      [atPerfs, season26Perfs],
+    );
 
     const dataContext = React.useMemo<ASRDataContext>(
       () =>

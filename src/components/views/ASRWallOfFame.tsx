@@ -763,5 +763,3 @@ export const ASRWallOfFame = React.memo(
     );
   },
 );
-
-export const ASRHOF = ASRWallOfFame;

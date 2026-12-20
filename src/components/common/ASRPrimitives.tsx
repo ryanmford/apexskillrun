@@ -860,13 +860,14 @@ export function InspectorSegmentedControl<T extends string>({
   fullWidth?: boolean;
   equalWidth?: boolean;
   roleVariant?: "group" | "tablist";
-  tone?: "primary" | "subtle";
+  tone?: "primary" | "subtle" | "accent";
   size?: "sm" | "md";
   highlightUnselected?: boolean;
 }) {
   const isDark = theme === "dark";
   const isTablist = roleVariant === "tablist";
   const isSubtle = tone === "subtle";
+  const isAccent = tone === "accent";
   const isSmall = size === "sm";
   const btnRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const isUnselected = !options.some((opt) => opt.value === value);
@@ -891,7 +892,8 @@ export function InspectorSegmentedControl<T extends string>({
       role={isTablist ? "tablist" : "group"}
       aria-label={ariaLabel}
       className={cn(
-        "items-center rounded-xl p-0.5 border transition-colors",
+        "items-center rounded-xl border transition-colors",
+        isAccent ? "p-1 gap-1" : "p-0.5",
         fullWidth
           ? "flex w-full"
           : equalWidth
@@ -901,9 +903,13 @@ export function InspectorSegmentedControl<T extends string>({
           ? isDark
             ? "bg-blue-500/10 border-blue-500/65 ring-1 ring-blue-500/35"
             : "bg-blue-50/80 border-blue-500/65 ring-1 ring-blue-500/30"
-          : isDark
-            ? "bg-zinc-900 border-white/[0.08]"
-            : "bg-zinc-100 border-black/[0.08]",
+          : isAccent
+            ? isDark
+              ? "bg-zinc-950 border-white/[0.14]"
+              : "bg-zinc-100 border-black/[0.14]"
+            : isDark
+              ? "bg-zinc-900 border-white/[0.08]"
+              : "bg-zinc-100 border-black/[0.08]",
         className,
       )}
     >
@@ -928,24 +934,33 @@ export function InspectorSegmentedControl<T extends string>({
             className={cn(
               isSmall
                 ? "px-2 sm:px-2.5 h-[44px] sm:h-[30px] rounded-[9px]"
-                : "px-2 sm:px-3 h-[44px] sm:h-[36px] rounded-[10px]",
+                : isAccent
+                  ? "px-3 h-[44px] sm:h-[40px] rounded-[9px]"
+                  : "px-2 sm:px-3 h-[44px] sm:h-[36px] rounded-[10px]",
               !fullWidth &&
                 (isSmall
                   ? "min-w-[38px] sm:min-w-[32px]"
                   : "min-w-[44px] sm:min-w-[36px]"),
-              "flex items-center justify-center text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-blue-500 truncate",
+              "flex items-center justify-center font-black uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-blue-500 truncate",
+              isAccent ? "font-display text-xs" : "text-[10px]",
               fullWidth && "flex-1 min-w-0",
               isActive
-                ? isSubtle
+                ? isAccent
+                  ? "bg-blue-600 text-white shadow-[0_4px_14px_rgba(37,99,235,0.45)] ring-1 ring-inset ring-blue-400/50"
+                  : isSubtle
+                    ? isDark
+                      ? "bg-blue-500/20 text-blue-200 ring-1 ring-inset ring-blue-500/40"
+                      : "bg-blue-500/12 text-blue-800 ring-1 ring-inset ring-blue-500/30"
+                    : isDark
+                      ? "bg-white text-black shadow-xs"
+                      : "bg-zinc-900 text-white shadow-xs"
+                : isAccent
                   ? isDark
-                    ? "bg-blue-500/20 text-blue-200 ring-1 ring-inset ring-blue-500/40"
-                    : "bg-blue-500/12 text-blue-800 ring-1 ring-inset ring-blue-500/30"
+                    ? "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.04]"
+                    : "text-zinc-500 hover:text-zinc-900 hover:bg-black/[0.04]"
                   : isDark
-                    ? "bg-white text-black shadow-xs"
-                    : "bg-zinc-900 text-white shadow-xs"
-                : isDark
-                  ? "text-zinc-400 hover:text-white"
-                  : "text-zinc-600 hover:text-zinc-950",
+                    ? "text-zinc-400 hover:text-white"
+                    : "text-zinc-600 hover:text-zinc-950",
             )}
           >
             {opt.label}

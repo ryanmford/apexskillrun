@@ -1748,12 +1748,10 @@ export const MapSkillsView = React.memo(
               )}
               <X size={11} strokeWidth={2.5} className="shrink-0" />
             </button>
-          ) : eventType === "2026" ? (
+          ) : (
             <span className="text-[10px] font-mono font-black uppercase tracking-wider opacity-55 tabular-nums whitespace-nowrap">
               {visibleRealSkillsCount} IN VIEW
             </span>
-          ) : (
-            <span />
           )}
 
           <div className="flex items-center gap-1.5 ml-auto shrink-0">
@@ -1811,31 +1809,6 @@ export const MapSkillsView = React.memo(
                 )}
               />
               <span>NEAREST</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                const coords = userLocation
-                  ? `${userLocation[0].toFixed(6)}, ${userLocation[1].toFixed(6)}`
-                  : mapViewport?.center
-                    ? `${mapViewport.center[1].toFixed(6)}, ${mapViewport.center[0].toFixed(6)}`
-                    : undefined;
-                openSubmitModal({
-                  mode: "challenge",
-                  coordinates: coords,
-                });
-              }}
-              aria-label="Add a new challenge spot"
-              className={cn(
-                "min-h-[44px] sm:min-h-[36px] flex items-center gap-1 px-2.5 rounded-xl border text-[10px] font-display font-black uppercase tracking-wider transition-all active:scale-95 outline-none cursor-pointer whitespace-nowrap",
-                isDark
-                  ? "bg-blue-500/15 border-blue-500/35 text-blue-200 hover:bg-blue-500/25"
-                  : "bg-blue-50 border-blue-500/35 text-blue-700 hover:bg-blue-100"
-              )}
-            >
-              <Plus size={11} strokeWidth={2.5} />
-              <span>SPOT</span>
             </button>
           </div>
         </div>
@@ -2222,9 +2195,11 @@ export const MapSkillsView = React.memo(
             !selectedPinChallenge &&
             stackedChallenges.length === 0 && (
               <div
-                className="md:hidden fixed inset-x-0 flex justify-center pointer-events-none"
+                className={cn(
+                  "md:hidden fixed inset-x-0 flex justify-center pointer-events-none",
+                  Z_LAYER.PIN_PREVIEW,
+                )}
                 style={{
-                  zIndex: Z_LAYER.PIN_PREVIEW,
                   bottom: "calc(var(--asr-dock-clearance, 80px) + 4px)",
                 }}
               >

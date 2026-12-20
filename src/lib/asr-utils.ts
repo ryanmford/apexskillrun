@@ -718,13 +718,6 @@ export const getCombinedFlags = (...objects: (string | FlaggedObject | null | un
   return Array.from(flags).join(" ");
 };
 
-export const toTitleCase = (str: string): string => {
-  if (!str) return "";
-  return str.split(" ").map(word => 
-    word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
-  ).join(" ");
-};
-
 export const getContinentData = (country: string) => {
   const continents: Record<string, string[]> = {
     eu: [
@@ -964,32 +957,6 @@ export const isPlaceholderPlayer = (name: string) => {
   );
 };
 
-export const robustSort = (a: Record<string, unknown>, b: Record<string, unknown>, key: string, dir: number) => {
-  const aVal = a[key];
-  const bVal = b[key];
-
-  if (typeof aVal === "number" && typeof bVal === "number") {
-    return (aVal - bVal) * dir;
-  }
-
-  if (
-    aVal !== null &&
-    aVal !== undefined &&
-    bVal !== null &&
-    bVal !== undefined
-  ) {
-    const aFloat = Number(aVal);
-    const bFloat = Number(bVal);
-    if (!isNaN(aFloat) && !isNaN(bFloat)) {
-      return (aFloat - bFloat) * dir;
-    }
-  }
-
-  const aStr = String(aVal || "").toLowerCase();
-  const bStr = String(bVal || "").toLowerCase();
-  return (aStr === bStr ? 0 : aStr < bStr ? -1 : 1) * dir; // Much faster than localeCompare
-};
-
 export const INAUGURAL_SEASON_YEAR = 2026;
 
 export const resolveActiveSeasonYear = (
@@ -1031,17 +998,6 @@ export const normalizeDivisionParam = (
     return "2026";
   }
   return "all-time";
-};
-
-export const formatDivisionLabel = (
-  mode: string | boolean | null | undefined,
-  activeYear: number = ACTIVE_SEASON_YEAR,
-): string => {
-  if (mode === true || mode === "all-time" || !mode) return "ALL-TIME";
-  if (mode === "2026" || mode === "season" || mode === String(activeYear)) {
-    return String(activeYear);
-  }
-  return "ALL-TIME";
 };
 
 export const QUALIFICATION_CHALLENGES_REQUIRED = 10;
@@ -1631,12 +1587,6 @@ export const extractGoogleDriveFileId = (raw?: string | null): string | null => 
   return null;
 };
 
-export const isInstagramUrl = (raw?: string | null): boolean => {
-  const parsed = parseSafeHttpUrl(raw);
-  if (!parsed) return false;
-  return INSTAGRAM_HOSTS.has(parsed.hostname.toLowerCase());
-};
-
 export const extractInstagramShortcode = (raw?: string | null): string | null => {
   const parsed = parseSafeHttpUrl(raw);
   if (!parsed) return null;
@@ -1779,9 +1729,6 @@ export const resolveVideoThumbnailUrl = (
 
   return null;
 };
-
-export const resolveVideoPosterUrl = (url?: string | null): string | null =>
-  resolveVideoThumbnailUrl(url, "lg");
 
 export const resolveVideoEmbed = (url?: string | null): VideoEmbedSpec | null => {
   const parsed = parseSafeHttpUrl(url);
@@ -2052,50 +1999,6 @@ export const shouldBypassVideoIframe = (
   return false;
 };
 
-/**
- * Builds a shareable URL pinned to `seconds` for YouTube, Vimeo, or direct HTML5 clips.
- * Rewrites YouTube Shorts to `/watch?v=<id>&t=<sec>s` because the Shorts player ignores `?t=`.
- */
-export const buildTimestampedVideoUrl = (
-  rawUrl?: string | null,
-  seconds?: number,
-): string | null => {
-  const parsed = parseSafeHttpUrl(rawUrl);
-  if (!parsed) return null;
-  const sec = Math.max(0, Math.floor(Number(seconds || 0)));
-
-  const ytId = extractYouTubeId(parsed.href);
-  if (ytId) {
-    const isShort =
-      YOUTUBE_HOSTS.has(parsed.hostname.toLowerCase()) &&
-      /^\/shorts\//i.test(parsed.pathname);
-    if (isShort) {
-      const watchUrl = new URL("https://www.youtube.com/watch");
-      watchUrl.searchParams.set("v", ytId);
-      if (sec > 0) watchUrl.searchParams.set("t", `${sec}s`);
-      return watchUrl.toString();
-    }
-    const out = new URL(`https://youtu.be/${ytId}`);
-    if (sec > 0) out.searchParams.set("t", String(sec));
-    return out.toString();
-  }
-
-  const host = parsed.hostname.toLowerCase();
-  if (VIMEO_HOSTS.has(host)) {
-    const next = new URL(parsed.href);
-    next.hash = sec > 0 ? `t=${sec}s` : "";
-    return next.toString();
-  }
-
-  if (parsed.protocol === "https:" && /\.(mp4|webm|mov|m4v)$/i.test(parsed.pathname)) {
-    const next = new URL(parsed.href);
-    next.hash = sec > 0 ? `t=${sec}` : "";
-    return next.toString();
-  }
-
-  return parsed.href;
-};
-
 // (UTM, sister app URLs, shortcut label, and clipboard helpers re-exported from ./core-utils.ts)
 
 /**
@@ -2151,35 +2054,6 @@ export const computeRatingUpgradeMetrics = (
     minLvlToRaiseRating,
     simulateNewSendDelta,
   };
-};
-
-export interface AuditPostTemplateInput {
-  playerName?: string;
-  challengeName?: string;
-  challengeLvl?: number;
-  location?: string;
-  date?: string;
-}
-
-export const buildAuditPostTemplate = (
-  input: AuditPostTemplateInput = {},
-): string => {
-  const player = input.playerName?.trim().toUpperCase() || "[YOUR NAME]";
-  const challenge = input.challengeName?.trim().toUpperCase() || "[CHALLENGE NAME]";
-  const lvl =
-    typeof input.challengeLvl === "number" && input.challengeLvl > 0
-      ? `LVL ${Math.round(input.challengeLvl)}`
-      : "LVL [1-100]";
-  const loc = input.location?.trim() ? ` (${input.location.trim()})` : "";
-  const today = input.date?.trim() || formatYYYYMMDD(new Date());
-
-  return [
-    `PLAYER: ${player}`,
-    `CHALLENGE: ${challenge} — ${lvl}${loc}`,
-    `DATE: ${today}`,
-    `FILMER: [FILMER NAME]`,
-    `RAW VIDEO: [GOOGLE DRIVE LINK]`,
-  ].join("\n");
 };
 
 export interface ActivityStreakSummary {

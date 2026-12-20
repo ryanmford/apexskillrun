@@ -95,10 +95,6 @@ function isTopModal(id: string): boolean {
   return modalStack.length > 0 && modalStack[modalStack.length - 1].id === id;
 }
 
-export function hasOpenModal(): boolean {
-  return modalStack.length > 0;
-}
-
 export function hasBlockingModalForSearch(): boolean {
   return modalStack.some((m) => !m.allowGlobalSearch);
 }

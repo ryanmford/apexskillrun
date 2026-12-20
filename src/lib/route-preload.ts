@@ -113,13 +113,6 @@ export function resolveInitialEntityTarget(
   return null;
 }
 
-export function resolveInitialRouteKey(
-  pathname: string,
-  baseUrl: string = "/",
-): string | null {
-  return resolveInitialRouteKeys(pathname, baseUrl)[0] ?? null;
-}
-
 function isSlowConnection(): boolean {
   if (typeof navigator === "undefined") return false;
   const conn = (

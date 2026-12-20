@@ -102,6 +102,14 @@ export const slugify = (value: string): string => {
     .replace(/^-+|-+$/g, "");
 };
 
+export function safeDecodeSegment(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return null;
+  }
+}
+
 export const matchesPlayerIdentity = (
   candidate: { pKey?: string; name?: string } | null | undefined,
   targetKey: string | null | undefined,

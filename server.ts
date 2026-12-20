@@ -634,6 +634,9 @@ async function startServer() {
       }
     }
   });
+  // Keep sockets alive longer than Cloud Run / Render / CDN 60s idle timeouts so sequential chunk PUTs never hit mid-flight TCP resets
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
 
   const gracefulShutdown = (signal: string) => {
     console.log(`[server] Received ${signal}, shutting down cleanly...`);

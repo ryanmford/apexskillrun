@@ -34,11 +34,8 @@ export interface AppState {
   setGen: (gen: "M" | "F") => void;
   teamCategory: "gyms" | "teams";
   setTeamCategory: (cat: "gyms" | "teams") => void;
-  mapMode: "map" | "list";
-  setMapMode: (mode: "map" | "list") => void;
   playingVideoUrl: string | null;
   playingVideoTitle: string | null;
-  setPlayingVideoUrl: (url: string | null, title?: string | null) => void;
   openVideo: (url: string, title?: string | null) => void;
   closeVideo: () => void;
   showOnboarding: boolean;
@@ -99,10 +96,6 @@ export interface AppState {
   setHomeVisibleRuns: (val: number) => void;
   homeVisibleSets: number;
   setHomeVisibleSets: (val: number) => void;
-  homeCarouselIndex: number;
-  setHomeCarouselIndex: (val: number) => void;
-  homeAutoPlayTimer: number;
-  setHomeAutoPlayTimer: (val: number) => void;
 }
 
 const PINNED_PLAYER_STORAGE_KEY = "asr_pinned_player_pkey_v1";
@@ -124,14 +117,6 @@ const getInitialTeamCategory = (): "gyms" | "teams" => {
     return val === "gyms" ? "gyms" : "teams";
   } catch {
     return "teams";
-  }
-};
-
-const getInitialMapMode = (): "map" | "list" => {
-  try {
-    return JSON.parse(localStorage.getItem("mapMode") || "null") || "map";
-  } catch {
-    return "map";
   }
 };
 
@@ -184,19 +169,8 @@ export const useAppStore = create<AppState>((set) => ({
     }
     set({ teamCategory });
   },
-  mapMode: getInitialMapMode(),
-  setMapMode: (mapMode) => {
-    try {
-      localStorage.setItem("mapMode", JSON.stringify(mapMode));
-    } catch {
-      // ignore storage errors
-    }
-    set({ mapMode });
-  },
   playingVideoUrl: null,
   playingVideoTitle: null,
-  setPlayingVideoUrl: (playingVideoUrl, title = null) =>
-    set({ playingVideoUrl, playingVideoTitle: playingVideoUrl ? title : null }),
   openVideo: (url, title = null) => set({ playingVideoUrl: url, playingVideoTitle: title }),
   closeVideo: () => set({ playingVideoUrl: null, playingVideoTitle: null }),
   showOnboarding: false,
@@ -315,8 +289,4 @@ export const useAppStore = create<AppState>((set) => ({
   setHomeVisibleRuns: (homeVisibleRuns) => set({ homeVisibleRuns }),
   homeVisibleSets: 10,
   setHomeVisibleSets: (homeVisibleSets) => set({ homeVisibleSets }),
-  homeCarouselIndex: 0,
-  setHomeCarouselIndex: (homeCarouselIndex) => set({ homeCarouselIndex }),
-  homeAutoPlayTimer: 0,
-  setHomeAutoPlayTimer: (homeAutoPlayTimer) => set({ homeAutoPlayTimer }),
 }));

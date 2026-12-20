@@ -31,6 +31,7 @@ import {
 } from "../../../lib/submission-utils";
 import type { PlayerProfile, SkillData } from "../../../types";
 import type { SlotUploadController } from "../../../lib/use-direct-video-upload";
+import { useDataStore } from "../../../store/useDataStore";
 import { DivisionSegmentedControl } from "../ASRPrimitives";
 import { PersonAutocompleteInput } from "./PersonAutocompleteInput";
 import { VideoProofField } from "./VideoProofField";
@@ -66,8 +67,6 @@ interface SubmitSendFormProps {
   onPickMatchedPlayer: (p: PlayerProfile) => void;
   division: "M" | "F" | "";
   onDivisionChange: (div: "M" | "F") => void;
-  playerCountry: string;
-  onPlayerCountryChange: (v: string) => void;
   alreadySentChallenge: boolean;
   alreadySentOnSelectedDate?: boolean;
   isSeasonalRenewal?: boolean;
@@ -137,8 +136,6 @@ export function SubmitSendForm({
   onPickMatchedPlayer,
   division,
   onDivisionChange,
-  playerCountry,
-  onPlayerCountryChange,
   alreadySentChallenge,
   alreadySentOnSelectedDate = false,
   isSeasonalRenewal = false,
@@ -182,6 +179,12 @@ export function SubmitSendForm({
   const [challengeActiveIdx, setChallengeActiveIdx] = useState(-1);
   const [showOptionalFields, setShowOptionalFields] = useState(false);
   const [requestedNearbyDropdown, setRequestedNearbyDropdown] = useState(false);
+  const kpiStats = useDataStore((s) => s.kpiStats);
+
+  const challengeSearchPlaceholder =
+    kpiStats && kpiStats.challenges > 0
+      ? `search ${kpiStats.challenges.toLocaleString()} challenges, ${kpiStats.cities.toLocaleString()} cities, & ${kpiStats.countries.toLocaleString()} countries`
+      : "search challenges, cities, & countries...";
 
   const errorRef = useRef<HTMLDivElement | null>(null);
   const challengeBlurTimerRef = useRef<number | null>(null);
@@ -229,9 +232,8 @@ export function SubmitSendForm({
     if (filmer.trim()) count += 1;
     if (shoes.trim()) count += 1;
     if (camera.trim()) count += 1;
-    if (!exactMatchedPlayer && playerCountry.trim()) count += 1;
     return count;
-  }, [filmer, shoes, camera, exactMatchedPlayer, playerCountry]);
+  }, [filmer, shoes, camera]);
 
   const trimmedQuery = challengeQuery.trim();
   const showNearbyInDropdown = !trimmedQuery && nearestChallenges.length > 0;
@@ -345,7 +347,7 @@ export function SubmitSendForm({
       <div id="asr-step-video">
         <VideoProofField
           id="asr-send-video"
-          label="Video"
+          label="Video Proof"
           value={videoUrl}
           onChange={onVideoUrlChange}
           uploadController={uploadController}
@@ -473,7 +475,7 @@ export function SubmitSendForm({
                 return (
                   <div
                     className={cn(
-                      "min-h-[40px] rounded-xl border px-2.5 py-1 flex items-center justify-between gap-1.5",
+                      "min-h-[40px] rounded-xl border px-2.5 py-1 flex flex-wrap items-center justify-between gap-1.5",
                       surfaceCls,
                     )}
                   >
@@ -481,7 +483,7 @@ export function SubmitSendForm({
                       Felt LVL
                     </span>
 
-                    <div className="flex items-center gap-1 min-w-0">
+                    <div className="flex items-center justify-end gap-1 min-w-0 flex-1">
                       <button
                         type="button"
                         aria-label="Decrease felt level by 1"
@@ -505,7 +507,7 @@ export function SubmitSendForm({
                           onFeltLvlChange(feltLvl === softerVal ? null : softerVal)
                         }
                         className={cn(
-                          "min-h-[32px] px-2 rounded-lg border font-mono text-[11px] font-black uppercase cursor-pointer transition-colors whitespace-nowrap",
+                          "min-h-[32px] px-1.5 sm:px-2 rounded-lg border font-mono text-[11px] font-black uppercase cursor-pointer transition-colors whitespace-nowrap",
                           isSofter
                             ? "bg-blue-600 border-blue-500 text-white"
                             : isDark
@@ -527,7 +529,7 @@ export function SubmitSendForm({
                             : "Vote official LVL as spot-on"
                         }
                         className={cn(
-                          "min-h-[32px] px-2 rounded-lg border font-mono text-[11px] font-black uppercase tabular-nums cursor-pointer transition-colors whitespace-nowrap",
+                          "min-h-[32px] px-1.5 sm:px-2 rounded-lg border font-mono text-[11px] font-black uppercase tabular-nums cursor-pointer transition-colors whitespace-nowrap",
                           isSpotOn || feltLvl !== null
                             ? "bg-blue-500/15 border-blue-500/45 text-blue-500"
                             : isDark
@@ -544,7 +546,7 @@ export function SubmitSendForm({
                           onFeltLvlChange(feltLvl === harderVal ? null : harderVal)
                         }
                         className={cn(
-                          "min-h-[32px] px-2 rounded-lg border font-mono text-[11px] font-black uppercase cursor-pointer transition-colors whitespace-nowrap",
+                          "min-h-[32px] px-1.5 sm:px-2 rounded-lg border font-mono text-[11px] font-black uppercase cursor-pointer transition-colors whitespace-nowrap",
                           isHarder
                             ? "bg-blue-600 border-blue-500 text-white"
                             : isDark
@@ -650,10 +652,14 @@ export function SubmitSendForm({
                   setChallengeActiveIdx(-1);
                 }
               }}
-              placeholder="search challenge or city..."
+              placeholder={challengeSearchPlaceholder}
               aria-label="Search challenge"
               autoComplete="off"
-              className={cn(compactInputCls, "pl-9", challengeQuery ? "pr-10" : "pr-3")}
+              className={cn(
+                compactInputCls,
+                "pl-9 placeholder:text-[13px] sm:placeholder:text-[14px]",
+                challengeQuery ? "pr-10" : "pr-3",
+              )}
             />
             {challengeQuery ? (
               <button
@@ -897,7 +903,6 @@ export function SubmitSendForm({
               } else {
                 onPlayerNameChange(person.name);
                 if (person.gender) onDivisionChange(person.gender);
-                if (person.countryName) onPlayerCountryChange(person.countryName);
                 if (person.shoe && !shoes) onShoesChange(person.shoe);
               }
             }}
@@ -963,7 +968,7 @@ export function SubmitSendForm({
           </div>
         </div>
 
-        <div className="grid grid-cols-[1.2fr_1fr] gap-2">
+        <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-2">
           <input
             id="asr-send-date"
             type="date"
@@ -971,7 +976,7 @@ export function SubmitSendForm({
             max={todayIso}
             onChange={(e) => onSendDateChange(e.target.value)}
             aria-label="Send date"
-            className={cn(compactInputCls, "px-2.5 font-mono")}
+            className={cn(compactInputCls, "min-w-0 w-full max-w-full px-2.5 font-mono")}
           />
 
           <button
@@ -979,7 +984,7 @@ export function SubmitSendForm({
             onClick={() => setShowOptionalFields((v) => !v)}
             aria-expanded={showOptionalFields}
             className={cn(
-              "min-h-[42px] px-3 rounded-xl border font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap",
+              "min-w-0 min-h-[42px] px-2.5 sm:px-3 rounded-xl border font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap",
               optionalFilledCount > 0
                 ? isDark
                   ? "bg-blue-500/12 border-blue-500/35 text-blue-200"
@@ -990,7 +995,7 @@ export function SubmitSendForm({
             )}
           >
             <SlidersHorizontal size={13} className="shrink-0" />
-            <span>
+            <span className="truncate">
               Optional{optionalFilledCount > 0 ? ` · +${optionalFilledCount}` : ""}
             </span>
           </button>
@@ -1038,60 +1043,42 @@ export function SubmitSendForm({
               value={filmer}
               onChange={onFilmerChange}
               people={allPeople}
-              placeholder="Filmer name"
-              ariaLabel="Filmer name"
+              placeholder="Camera person"
+              ariaLabel="Camera person"
               dropdownPlacement="top"
               isDark={isDark}
               inputCls={compactInputCls}
             />
 
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="text"
-                value={shoes}
-                onChange={(e) => onShoesChange(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    setShowOptionalFields(false);
-                  }
-                }}
-                placeholder="Shoes"
-                aria-label="Shoes"
-                className={compactInputCls}
-              />
-              <input
-                type="text"
-                value={camera}
-                onChange={(e) => onCameraChange(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    setShowOptionalFields(false);
-                  }
-                }}
-                placeholder="Camera"
-                aria-label="Camera"
-                className={compactInputCls}
-              />
-            </div>
+            <input
+              type="text"
+              value={shoes}
+              onChange={(e) => onShoesChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  setShowOptionalFields(false);
+                }
+              }}
+              placeholder="Shoes"
+              aria-label="Shoes"
+              className={compactInputCls}
+            />
 
-            {!exactMatchedPlayer && (
-              <input
-                type="text"
-                value={playerCountry}
-                onChange={(e) => onPlayerCountryChange(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    setShowOptionalFields(false);
-                  }
-                }}
-                placeholder="Player country (e.g. USA, Japan)"
-                aria-label="Player country"
-                className={compactInputCls}
-              />
-            )}
+            <input
+              type="text"
+              value={camera}
+              onChange={(e) => onCameraChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  setShowOptionalFields(false);
+                }
+              }}
+              placeholder="Camera"
+              aria-label="Camera"
+              className={compactInputCls}
+            />
           </div>
         </>
       )}

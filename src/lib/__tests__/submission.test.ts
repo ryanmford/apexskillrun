@@ -37,7 +37,6 @@ import {
   parseAndVerifyDriveUploadToken,
   renameGoogleDriveUploadedFile,
   resolveVideoMimeAndExt,
-  verifyDriveUploadToken,
 } from "../direct-upload";
 import {
   hasValidVideoMagicBytes,
@@ -48,7 +47,13 @@ import {
 } from "../video-metadata";
 import { processLiveFeedData, processSetListData } from "../asr-data";
 import { hydrateSnapshot, serializeDirectorySnapshot } from "../asr-snapshot";
-import { parseMapboxReverseFeatures } from "../../components/common/submit/types";
+import { parseMapboxReverseFeatures, type PersonSuggestion } from "../../components/common/submit/types";
+import {
+  canAddCustomPersonName,
+  mergeCommittedPeople,
+  parseCommittedPeople,
+} from "../../components/common/submit/PersonAutocompleteInput";
+import { parseDriveChunkResponse } from "../use-direct-video-upload";
 import type { ASRDataContext, PlayerProfile, SkillData } from "../../types";
 
 describe("submission-utils validation & security helpers", () => {
@@ -508,11 +513,8 @@ describe("submission-utils validation & security helpers", () => {
 
     // HMAC Drive upload token verification & sessionId extraction
     const validToken = issueDriveUploadToken("sess12345");
-    expect(verifyDriveUploadToken(validToken)).toBe(true);
     expect(parseAndVerifyDriveUploadToken(validToken)).toEqual({ sessionId: "sess12345" });
-    expect(verifyDriveUploadToken(`${validToken}tamper`)).toBe(false);
     expect(parseAndVerifyDriveUploadToken(`${validToken}tamper`)).toBeNull();
-    expect(verifyDriveUploadToken("bad.token")).toBe(false);
     expect(parseAndVerifyDriveUploadToken("bad.token")).toBeNull();
 
     // Capabilities always expose publicOrigin field cleanly
@@ -993,5 +995,159 @@ describe("CSV parser pending approval gates & snapshot sync", () => {
       }
     }
   });
+
+  it("enforces max-1 person cap for single fields while allowing multiple deduped setters and new custom names", () => {
+    const samplePeople: PersonSuggestion[] = [
+      {
+        key: "taylorcarpenter",
+        name: "Taylor Carpenter",
+        gender: "M",
+        subtitle: "MEN · 12 SENDS",
+        weight: 13,
+        searchKey: "taylor carpenter usa",
+      },
+      {
+        key: "ryanford",
+        name: "Ryan Ford",
+        gender: "M",
+        subtitle: "MEN · 30 SENDS",
+        weight: 31,
+        searchKey: "ryan ford usa",
+      },
+    ];
+
+    // Single-name cap (Player & Filmer) strictly maxes out at 1 person
+    expect(parseCommittedPeople("Taylor Carpenter, Ryan Ford", 1)).toEqual([
+      "Taylor Carpenter",
+    ]);
+    expect(mergeCommittedPeople(["Taylor Carpenter"], ["Ryan Ford"], 1)).toEqual([
+      "Taylor Carpenter",
+    ]);
+    expect(mergeCommittedPeople([], ["New Athlete", "Second Name"], 1)).toEqual([
+      "New Athlete",
+    ]);
+
+    // Multi-name mode (Lead & Assistant Setters) allows multiple unique names
+    expect(
+      parseCommittedPeople(
+        "Taylor Carpenter, Ryan Ford, taylor carpenter, Jordan Blake",
+        Number.POSITIVE_INFINITY,
+      ),
+    ).toEqual(["Taylor Carpenter", "Ryan Ford", "Jordan Blake"]);
+    expect(
+      mergeCommittedPeople(
+        ["Taylor Carpenter"],
+        ["Ryan Ford", "Taylor Carpenter"],
+        Number.POSITIVE_INFINITY,
+      ),
+    ).toEqual(["Taylor Carpenter", "Ryan Ford"]);
+
+    // New player detection works for both single and multi modes
+    expect(canAddCustomPersonName("Jordan Blake", new Set(), samplePeople)).toBe(true);
+    expect(canAddCustomPersonName("J", new Set(), samplePeople)).toBe(false);
+    expect(canAddCustomPersonName("taylor carpenter", new Set(), samplePeople)).toBe(false);
+    expect(
+      canAddCustomPersonName("Jordan Blake", new Set(["jordanblake"]), samplePeople),
+    ).toBe(false);
+  });
+
+  it("unwraps both HTTP-200 JSON-enveloped relay chunks and raw direct Google Drive chunk responses", () => {
+    // Relay HTTP-200 JSON envelope carrying Google Drive 308 + Range
+    expect(
+      parseDriveChunkResponse({
+        status: 200,
+        responseText: JSON.stringify({
+          ok: true,
+          driveStatus: 308,
+          rangeHeader: "bytes=0-2097151",
+        }),
+        rangeHeader: null,
+      }),
+    ).toEqual({
+      driveStatus: 308,
+      rangeHeader: "bytes=0-2097151",
+      fileId: "",
+    });
+
+    // Relay HTTP-200 JSON envelope carrying final Google Drive 200 + fileId
+    expect(
+      parseDriveChunkResponse({
+        status: 200,
+        responseText: JSON.stringify({
+          ok: true,
+          driveStatus: 200,
+          rangeHeader: null,
+          fileId: "1AbCdEfGhIjKlMnOpQrSt",
+        }),
+        rangeHeader: null,
+      }),
+    ).toEqual({
+      driveStatus: 200,
+      rangeHeader: null,
+      fileId: "1AbCdEfGhIjKlMnOpQrSt",
+    });
+
+    // Relay HTTP-200 JSON envelope falling back to inner JSON body for fileId
+    expect(
+      parseDriveChunkResponse({
+        status: 200,
+        responseText: JSON.stringify({
+          ok: true,
+          driveStatus: 200,
+          rangeHeader: null,
+          body: JSON.stringify({ id: "1ZyXwVuTsRqPoNmLkJiHg" }),
+        }),
+        rangeHeader: null,
+      }),
+    ).toEqual({
+      driveStatus: 200,
+      rangeHeader: null,
+      fileId: "1ZyXwVuTsRqPoNmLkJiHg",
+    });
+
+    // Relay HTTP-200 JSON envelope surfacing upstream Drive 503 error cleanly
+    expect(
+      parseDriveChunkResponse({
+        status: 200,
+        responseText: JSON.stringify({
+          ok: false,
+          driveStatus: 503,
+          rangeHeader: null,
+        }),
+        rangeHeader: null,
+      }),
+    ).toEqual({
+      driveStatus: 503,
+      rangeHeader: null,
+      fileId: "",
+    });
+
+    // Direct / legacy raw Google Drive 308 + Range header
+    expect(
+      parseDriveChunkResponse({
+        status: 308,
+        responseText: "",
+        rangeHeader: "bytes=0-8388607",
+      }),
+    ).toEqual({
+      driveStatus: 308,
+      rangeHeader: "bytes=0-8388607",
+      fileId: "",
+    });
+
+    // Direct / legacy raw Google Drive final 200/201 JSON { id }
+    expect(
+      parseDriveChunkResponse({
+        status: 201,
+        responseText: JSON.stringify({ id: "1DirectFileId987654321" }),
+        rangeHeader: null,
+      }),
+    ).toEqual({
+      driveStatus: 201,
+      rangeHeader: null,
+      fileId: "1DirectFileId987654321",
+    });
+  });
 });
+
 

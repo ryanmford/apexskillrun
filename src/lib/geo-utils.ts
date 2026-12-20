@@ -19,18 +19,6 @@ export function computeDistanceKm(
   return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-/**
- * Returns true if the GPS position shifted enough to warrant recalculating distances or camera follow.
- */
-export function isSignificantGpsMove(
-  prev: [number, number] | null,
-  next: [number, number],
-  thresholdKm = 0.05,
-): boolean {
-  if (!prev) return true;
-  return computeDistanceKm(prev, next) >= thresholdKm;
-}
-
 export function isValidCoordPair(
   coords: [number, number] | null | undefined,
 ): coords is [number, number] {

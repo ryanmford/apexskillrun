@@ -16,11 +16,13 @@ interface ASRModalShellProps {
   hideSubtitleOnMobile?: boolean;
   theme: "light" | "dark";
   maxWidthClass?: string;
+  heightClass?: string;
   zLayer?: string;
   headerLeft?: React.ReactNode;
   headerRight?: React.ReactNode;
   footer?: React.ReactNode;
   hideHeader?: boolean;
+  hideCloseButton?: boolean;
   allowGlobalSearch?: boolean;
   mobileSheet?: boolean;
   preventDismiss?: boolean;
@@ -38,11 +40,13 @@ export const ASRModalShell = ({
   hideSubtitleOnMobile = false,
   theme,
   maxWidthClass = "max-w-lg",
+  heightClass,
   zLayer = Z_LAYER.MODAL,
   headerLeft,
   headerRight,
   footer,
   hideHeader = false,
+  hideCloseButton = false,
   allowGlobalSearch = false,
   mobileSheet = false,
   preventDismiss = false,
@@ -122,6 +126,7 @@ export const ASRModalShell = ({
           mobileSheet
             ? "rounded-t-2xl rounded-b-none sm:rounded-2xl max-h-[min(94dvh,var(--asr-modal-max-h,94dvh))] sm:max-h-[min(90dvh,var(--asr-modal-max-h,90dvh))]"
             : "rounded-2xl max-h-[min(92dvh,var(--asr-modal-max-h,92dvh))]",
+          heightClass,
           mobileSheet && !footer && "pb-[env(safe-area-inset-bottom,0px)] sm:pb-0",
           maxWidthClass,
           theme === "dark"
@@ -177,22 +182,26 @@ export const ASRModalShell = ({
                 </>
               )}
             </div>
-            <div className="flex items-center gap-1 shrink-0">
-              {headerRight}
-              <button
-                type="button"
-                onClick={handleRequestClose}
-                aria-label="Close modal"
-                className={cn(
-                  "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
-                  theme === "dark"
-                    ? "text-zinc-400 hover:text-white hover:bg-white/10"
-                    : "text-zinc-500 hover:text-zinc-900 hover:bg-black/5",
+            {(headerRight || !hideCloseButton) && (
+              <div className="flex items-center gap-1 shrink-0">
+                {headerRight}
+                {!hideCloseButton && (
+                  <button
+                    type="button"
+                    onClick={handleRequestClose}
+                    aria-label="Close modal"
+                    className={cn(
+                      "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
+                      theme === "dark"
+                        ? "text-zinc-400 hover:text-white hover:bg-white/10"
+                        : "text-zinc-500 hover:text-zinc-900 hover:bg-black/5",
+                    )}
+                  >
+                    <X size={18} strokeWidth={2.5} />
+                  </button>
                 )}
-              >
-                <X size={18} strokeWidth={2.5} />
-              </button>
-            </div>
+              </div>
+            )}
           </div>
         )}
         <div ref={scrollBodyRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain">

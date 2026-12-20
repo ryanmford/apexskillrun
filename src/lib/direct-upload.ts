@@ -271,10 +271,6 @@ export function parseAndVerifyDriveUploadToken(
   return crypto.timingSafeEqual(h1, h2) ? { sessionId: sid } : null;
 }
 
-export function verifyDriveUploadToken(token: string): boolean {
-  return parseAndVerifyDriveUploadToken(token) !== null;
-}
-
 interface CachedDriveToken {
   cacheKey: string;
   token: string;

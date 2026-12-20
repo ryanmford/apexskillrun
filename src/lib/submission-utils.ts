@@ -453,14 +453,6 @@ export function formatLocalIsoDate(date: Date = new Date()): string {
 }
 
 /**
- * Returns yesterday's date in local YYYY-MM-DD format.
- */
-export function formatLocalYesterdayIsoDate(now: Date = new Date()): string {
-  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-  return formatLocalIsoDate(d);
-}
-
-/**
  * Generates a short human-readable submission reference ID (e.g. SND-4K92F1 or CHL-8M2P7X).
  */
 export function createSubmissionId(kind: "send" | "challenge"): string {

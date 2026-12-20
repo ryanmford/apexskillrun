@@ -433,7 +433,7 @@ export function SubmitChallengeForm({
             )}
           </div>
 
-          <div className="grid grid-cols-[1.2fr_1fr] gap-2">
+          <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-2">
             <input
               id="asr-set-date"
               type="date"
@@ -441,7 +441,7 @@ export function SubmitChallengeForm({
               max={todayIso}
               onChange={(e) => onDateSetChange(e.target.value)}
               aria-label="Date set"
-              className={cn(compactInputCls, "px-2.5 font-mono")}
+              className={cn(compactInputCls, "min-w-0 w-full max-w-full px-2.5 font-mono")}
             />
 
             <button
@@ -449,7 +449,7 @@ export function SubmitChallengeForm({
               onClick={() => setShowStep1Optional((v) => !v)}
               aria-expanded={showStep1Optional}
               className={cn(
-                "min-h-[42px] px-3 rounded-xl border font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap",
+                "min-w-0 min-h-[42px] px-2.5 sm:px-3 rounded-xl border font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap",
                 challengeFilmer.trim()
                   ? isDark
                     ? "bg-blue-500/12 border-blue-500/35 text-blue-200"
@@ -460,7 +460,7 @@ export function SubmitChallengeForm({
               )}
             >
               <SlidersHorizontal size={13} className="shrink-0" />
-              <span>Optional{challengeFilmer.trim() ? " · +1" : ""}</span>
+              <span className="truncate">Optional{challengeFilmer.trim() ? " · +1" : ""}</span>
             </button>
           </div>
         </div>
@@ -506,8 +506,8 @@ export function SubmitChallengeForm({
               value={challengeFilmer}
               onChange={onChallengeFilmerChange}
               people={allPeople}
-              placeholder="Filmer name"
-              ariaLabel="Filmer name"
+              placeholder="Camera person"
+              ariaLabel="Camera person"
               dropdownPlacement="top"
               isDark={isDark}
               inputCls={compactInputCls}
@@ -835,8 +835,8 @@ export function SubmitChallengeForm({
               </div>
             </div>
 
-            {/* 2-Column Lead & Assistant Setters (Upward Floating Autocomplete) */}
-            <div className="grid grid-cols-2 gap-2">
+            {/* Full-Width Lead & Assistant Setters (Multi-Person Token Autocomplete) */}
+            <div className="space-y-2.5">
               <div>
                 <label htmlFor="asr-set-leads" className={cn(labelCls, "mb-1")}>
                   Lead Setter(s)
@@ -847,7 +847,9 @@ export function SubmitChallengeForm({
                   onChange={onLeadSettersChange}
                   people={allPeople}
                   multi
-                  placeholder="Lead setter"
+                  placeholder="add lead setter(s)..."
+                  addMorePlaceholder="+ add lead"
+                  ariaLabel="Lead setters"
                   dropdownPlacement="top"
                   isDark={isDark}
                   inputCls={compactInputCls}
@@ -856,7 +858,7 @@ export function SubmitChallengeForm({
 
               <div>
                 <label htmlFor="asr-set-assists" className={cn(labelCls, "mb-1")}>
-                  Asst. Setter(s)
+                  Assistant Setter(s)
                 </label>
                 <PersonAutocompleteInput
                   id="asr-set-assists"
@@ -864,7 +866,9 @@ export function SubmitChallengeForm({
                   onChange={onAssistantSettersChange}
                   people={allPeople}
                   multi
-                  placeholder="Co-setters"
+                  placeholder="add assistant setter(s)..."
+                  addMorePlaceholder="+ add assistant"
+                  ariaLabel="Assistant setters"
                   dropdownPlacement="top"
                   isDark={isDark}
                   inputCls={compactInputCls}

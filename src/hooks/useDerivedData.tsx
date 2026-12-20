@@ -16,6 +16,7 @@ import {
   normalizeDivisionParam,
   normalizeName,
 } from "../lib/asr-utils";
+import { safeDecodeSegment } from "../lib/core-utils";
 import { buildSearchLocations } from "../lib/asr-snapshot";
 import { hasActiveModalHistorySlot } from "./useModalBehavior";
 import {
@@ -91,14 +92,6 @@ export const useURLState = () => {
     ],
   );
 };
-
-export function safeDecodeSegment(segment: string): string | null {
-  try {
-    return decodeURIComponent(segment);
-  } catch {
-    return null;
-  }
-}
 
 interface ForwardStackEntry {
   pathname: string;

@@ -629,13 +629,13 @@ export async function fetchPlayerDetail(slugOrKey: string): Promise<boolean> {
   if (existingPromise) return existingPromise;
 
   const promise = (async () => {
-    store.setDetailStatus(cacheKey, true, null);
+    store.setDetailStatus(cacheKey, true);
     try {
       const cached = await readDetailCache<PlayerDetailPayload>(cacheKey);
       if (cached && cached.pKey) {
         rememberPlayerDetail(normKey, cached);
         useDataStore.getState().hydratePlayerDetail(cached);
-        useDataStore.getState().setDetailStatus(cacheKey, false, null);
+        useDataStore.getState().setDetailStatus(cacheKey, false);
         return true;
       }
 
@@ -655,16 +655,15 @@ export async function fetchPlayerDetail(slugOrKey: string): Promise<boolean> {
       if (payload && payload.pKey) {
         rememberPlayerDetail(normKey, payload);
         useDataStore.getState().hydratePlayerDetail(payload);
-        useDataStore.getState().setDetailStatus(cacheKey, false, null);
+        useDataStore.getState().setDetailStatus(cacheKey, false);
         writeDetailCache(cacheKey, payload).catch(() => {});
         return true;
       }
 
-      useDataStore.getState().setDetailStatus(cacheKey, false, null);
+      useDataStore.getState().setDetailStatus(cacheKey, false);
       return false;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Failed to load player";
-      useDataStore.getState().setDetailStatus(cacheKey, false, msg);
+    } catch {
+      useDataStore.getState().setDetailStatus(cacheKey, false);
       return false;
     } finally {
       inFlightDetailPromises.delete(cacheKey);
@@ -698,13 +697,13 @@ export async function fetchChallengeDetail(
   if (existingPromise) return existingPromise;
 
   const promise = (async () => {
-    store.setDetailStatus(cacheKey, true, null);
+    store.setDetailStatus(cacheKey, true);
     try {
       const cached = await readDetailCache<ChallengeDetailPayload>(cacheKey);
       if (cached && cached.cName) {
         rememberChallengeDetail(routeSlug, cached);
         useDataStore.getState().hydrateChallengeDetail(cached);
-        useDataStore.getState().setDetailStatus(cacheKey, false, null);
+        useDataStore.getState().setDetailStatus(cacheKey, false);
         return true;
       }
 
@@ -717,17 +716,15 @@ export async function fetchChallengeDetail(
       if (payload && payload.cName) {
         rememberChallengeDetail(routeSlug, payload);
         useDataStore.getState().hydrateChallengeDetail(payload);
-        useDataStore.getState().setDetailStatus(cacheKey, false, null);
+        useDataStore.getState().setDetailStatus(cacheKey, false);
         writeDetailCache(cacheKey, payload).catch(() => {});
         return true;
       }
 
-      useDataStore.getState().setDetailStatus(cacheKey, false, null);
+      useDataStore.getState().setDetailStatus(cacheKey, false);
       return false;
-    } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : "Failed to load challenge";
-      useDataStore.getState().setDetailStatus(cacheKey, false, msg);
+    } catch {
+      useDataStore.getState().setDetailStatus(cacheKey, false);
       return false;
     } finally {
       inFlightDetailPromises.delete(cacheKey);
@@ -898,7 +895,6 @@ export const useFetchASRData = () => {
   const setData = useDataStore((s) => s.setData);
   const setFetchStatus = useDataStore((s) => s.setFetchStatus);
   const refreshTrigger = useDataStore((s) => s.refreshTrigger);
-  const initialDataConsumed = useRef(false);
   const inFlightRef = useRef(false);
   const lastSyncAtRef = useRef(0);
 
@@ -917,34 +913,8 @@ export const useFetchASRData = () => {
         if (isInitialFetch) {
           // Lazily reclaim legacy multi-MB raw CSV IndexedDB entry in background
           idbKv.removeItem(LEGACY_RAW_CSV_KEY).catch(() => {});
-          // Stage 1: Legacy SSR Data injected into HTML (if present)
-          if (!initialDataConsumed.current) {
-            if (
-              typeof window !== "undefined" &&
-              "window" in globalThis &&
-              (window as unknown as { __INITIAL_DATA__?: ASRDataContext })
-                .__INITIAL_DATA__
-            ) {
-              const ssrData = hydrateSnapshot(
-                (window as unknown as { __INITIAL_DATA__?: ASRDataContext })
-                  .__INITIAL_DATA__!,
-              );
-              setData({ ...ssrData, isLoading: false });
-              initialDataConsumed.current = true;
-              restored = true;
-              restoredFromLocalCache = true;
-              if (
-                ssrData.lastUpdated &&
-                Date.now() - Number(ssrData.lastUpdated) < 60000
-              ) {
-                setFetchStatus({ isLoading: false, isSyncing: false });
-                idbKv.setItem(CONFIG.SNAPSHOT_KEY, dehydrateSnapshot(ssrData)).catch(() => {});
-                return;
-              }
-            }
-          }
 
-          // Stage 2: IndexedDB localforage snapshot cache
+          // Stage 1: IndexedDB local snapshot cache
           if (!restored) {
             try {
               const cachedSnap = (await idbKv.getItem(

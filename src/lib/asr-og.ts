@@ -549,15 +549,6 @@ export async function fetchMapboxBackdropWithMeta(
   }
 }
 
-export async function fetchMapboxBackdrop(
-  coords: [number, number] | null | undefined,
-  skipMapbox = false,
-  cacheDir: string | null = null,
-): Promise<string | null> {
-  const res = await fetchMapboxBackdropWithMeta(coords, { skipMapbox, cacheDir });
-  return res.dataUri;
-}
-
 function estimateVisualCharLength(raw: string): number {
   const str = String(raw || "").trim();
   if (!str) return 0;

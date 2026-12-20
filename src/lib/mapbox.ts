@@ -74,11 +74,6 @@ export function getMapboxServerToken(): string {
   return getMapboxAccessToken();
 }
 
-export function hasMapboxAccessToken(): boolean {
-  const token = getMapboxAccessToken().trim();
-  return token.startsWith("pk.") && token.length > 20;
-}
-
 export function getMapboxStyles() {
   return {
     light: readEnv("VITE_MAPBOX_LIGHT_STYLE") || DEFAULT_MAPBOX_LIGHT_STYLE,
@@ -93,16 +88,6 @@ export function getMapboxGlStyleUrl(mode: "light" | "dark" | "satellite"): strin
   const styleId =
     mode === "satellite" ? styles.satellite : mode === "dark" ? styles.dark : styles.light;
   return `mapbox://styles/${styleId}`;
-}
-
-export function getMapboxTileUrls() {
-  const token = getMapboxAccessToken();
-  const styles = getMapboxStyles();
-  return {
-    light: `https://api.mapbox.com/styles/v1/${styles.light}/tiles/256/{z}/{x}/{y}@2x?access_token=${token}`,
-    dark: `https://api.mapbox.com/styles/v1/${styles.dark}/tiles/256/{z}/{x}/{y}@2x?access_token=${token}`,
-    satellite: `https://api.mapbox.com/styles/v1/${styles.satellite}/tiles/256/{z}/{x}/{y}@2x?access_token=${token}`,
-  };
 }
 
 export function getMapboxStaticImageUrl(

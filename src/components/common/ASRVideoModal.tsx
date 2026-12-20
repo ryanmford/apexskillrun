@@ -9,7 +9,6 @@ import {
   Copy,
   Play,
   Check,
-  Maximize2,
 } from "lucide-react";
 import { useAppStore } from "../../store/useAppStore";
 import {
@@ -22,6 +21,7 @@ import {
   shouldBypassVideoIframe,
   type VideoEmbedProvider,
 } from "../../lib/asr-utils";
+import { Z_LAYER } from "../../lib/z-layers";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
 import { useSwipeSheet } from "../../hooks/useSwipeSheet";
 
@@ -50,8 +50,6 @@ const PROVIDER_LABELS: Record<VideoEmbedProvider, string> = {
   direct: "Direct Video",
 };
 
-type AspectFitOverride = "auto" | "landscape" | "portrait";
-
 export const ASRVideoModal = () => {
   const playingVideoUrl = useAppStore((s) => s.playingVideoUrl);
   const playingVideoTitle = useAppStore((s) => s.playingVideoTitle);
@@ -63,7 +61,6 @@ export const ASRVideoModal = () => {
   const [replayNonce, setReplayNonce] = useState(0);
   const [copiedSourceLink, setCopiedSourceLink] = useState(false);
   const [failedPosterUrl, setFailedPosterUrl] = useState<string | null>(null);
-  const [fitOverride, setFitOverride] = useState<AspectFitOverride>("auto");
   const [probedDriveLayout, setProbedDriveLayout] = useState<{
     url: string;
     layout: "portrait" | "landscape";
@@ -169,7 +166,6 @@ export const ASRVideoModal = () => {
       setReplayNonce(0);
       setCopiedSourceLink(false);
       setFailedPosterUrl(null);
-      setFitOverride("auto");
       ytReadyRef.current = false;
       clearYtHandshakeTimers();
     }
@@ -339,36 +335,6 @@ export const ASRVideoModal = () => {
     embedSpec?.provider === "gdrive-file" && detectedDrive
       ? detectedDrive
       : embedSpec?.layout || "landscape";
-  const effectiveLayout: "landscape" | "portrait" | "card" =
-    fitOverride === "auto" ? autoLayout : fitOverride;
-
-  const canToggleAspect =
-    showEmbed && Boolean(embedSpec) && embedSpec?.provider !== "gdrive-folder";
-
-  const handleToggleFit = () => {
-    setFitOverride((prev) => {
-      if (prev === "auto") {
-        return autoLayout === "portrait" ? "landscape" : "portrait";
-      }
-      if (prev === "portrait") {
-        return autoLayout === "portrait" ? "landscape" : "auto";
-      }
-      return autoLayout === "landscape" ? "portrait" : "auto";
-    });
-  };
-
-  const fitToggleLabel =
-    fitOverride === "auto"
-      ? "AUTO"
-      : fitOverride === "portrait"
-        ? "9:16"
-        : "16:9";
-  const fitToggleTitle =
-    fitOverride === "auto"
-      ? autoLayout === "portrait"
-        ? "Switch to 16:9 landscape"
-        : "Switch to 9:16 portrait"
-      : "Reset to Auto fit";
 
   const providerLabel = embedSpec
     ? PROVIDER_LABELS[embedSpec.provider] || embedSpec.provider
@@ -379,30 +345,36 @@ export const ASRVideoModal = () => {
     Boolean(embedSpec) &&
     embedSpec?.startSeconds !== undefined &&
     embedSpec.startSeconds > 0;
+  const timestampLabel =
+    hasStartTimestamp && embedSpec?.startSeconds !== undefined
+      ? embedSpec.endSeconds !== undefined
+        ? `${formatMediaTimestamp(embedSpec.startSeconds)}–${formatMediaTimestamp(embedSpec.endSeconds)}`
+        : formatMediaTimestamp(embedSpec.startSeconds)
+      : null;
   const activeLoaderPosterUrl =
     embedSpec?.provider === "gdrive-file"
       ? driveProbePosterUrl || fallbackPosterUrl
       : fallbackPosterUrl;
 
-  const frameSizeClass =
-    !showEmbed
-      ? "w-full max-w-md max-h-[92dvh] min-h-[320px]"
-      : effectiveLayout === "portrait"
-        ? "w-full max-w-[420px] h-[82dvh] max-h-[92dvh] sm:max-h-[820px] min-h-[min(420px,78dvh)]"
-        : effectiveLayout === "card"
-          ? "w-full max-w-[520px] h-[80dvh] max-h-[92dvh] sm:max-h-[760px]"
-          : "w-full max-w-4xl max-h-[92dvh]";
+  const frameSizeClass = !showEmbed
+    ? "w-full max-w-md max-h-[90dvh] rounded-t-3xl sm:rounded-2xl bg-[#09090b] border-t sm:border border-white/[0.1] pb-[var(--safe-bottom)] sm:pb-0"
+    : cn(
+        "w-full h-[100dvh] rounded-none sm:rounded-2xl bg-black border-0 sm:border sm:border-white/[0.08] pb-[var(--safe-bottom)] sm:pb-0",
+        autoLayout === "portrait"
+          ? "sm:max-w-[500px] sm:h-[92dvh] sm:max-h-[960px]"
+          : autoLayout === "card"
+            ? "sm:max-w-3xl sm:h-[88dvh] sm:max-h-[860px]"
+            : "sm:max-w-6xl sm:h-[90dvh] sm:max-h-[900px]",
+      );
 
-  const viewportSizeClass =
-    effectiveLayout === "landscape"
-      ? embedSpec?.provider === "gdrive-file"
-        ? "flex-1 min-h-[min(300px,62dvh)] sm:min-h-[min(360px,68dvh)] aspect-video max-h-full"
-        : "flex-1 min-h-0 aspect-video max-h-full"
-      : "flex-1 min-h-0";
+  const externalLinkLabel = providerLabel ? `Open on ${providerLabel}` : "Open source";
 
   const modalNode = (
     <div
-      className="fixed inset-0 z-[260] flex items-end sm:items-center justify-center pointer-events-auto p-0 sm:p-6 lg:p-10"
+      className={cn(
+        "fixed inset-0 flex items-end sm:items-center justify-center pointer-events-auto p-0 sm:p-4 lg:p-5",
+        Z_LAYER.LIGHTBOX,
+      )}
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
@@ -418,89 +390,72 @@ export const ASRVideoModal = () => {
         ref={containerRef}
         tabIndex={-1}
         className={cn(
-          "relative mx-auto overflow-hidden flex flex-col pointer-events-auto bg-[#050507] text-white rounded-t-3xl sm:rounded-2xl border-t sm:border border-white/[0.08] shadow-[0_25px_80px_rgba(0,0,0,0.75)] outline-none asr-sheet-in sm:asr-dialog-in pb-[env(safe-area-inset-bottom,0px)] sm:pb-0",
+          "relative mx-auto overflow-hidden flex flex-col pointer-events-auto text-white shadow-[0_25px_80px_rgba(0,0,0,0.85)] outline-none asr-sheet-in sm:asr-dialog-in",
           frameSizeClass,
         )}
       >
-        {/* Top Controls Bar (Swipe Handle) */}
+        {/* Compact Top Bar (Swipe Handle) */}
         <div
           {...handleProps}
           data-swipe-handle="true"
-          className="flex flex-col px-4 pt-2.5 sm:pt-3 pb-3 border-b border-white/[0.08] bg-[#050507] shrink-0 touch-none sm:touch-auto"
+          className={cn(
+            "flex flex-col shrink-0 touch-none sm:touch-auto",
+            showEmbed
+              ? "px-3 sm:px-4 pt-[var(--safe-top)] sm:pt-0 bg-black"
+              : "px-4 pt-2.5 sm:pt-2 pb-1.5 border-b border-white/[0.08] bg-[#09090b]",
+          )}
         >
-          <div className="sm:hidden flex justify-center pb-2">
-            <div className="w-10 h-1 rounded-full bg-white/20" />
-          </div>
-          <div className="flex items-center justify-between gap-2 sm:gap-3">
-            <div className="min-w-0">
-              <div
-                id={titleId}
-                className="font-display text-xs sm:text-sm font-black uppercase tracking-wider truncate text-white"
-              >
-                {playingVideoTitle || "Video Proof"}
-              </div>
-              {providerLabel && embedSpec && (
-                <div className="text-[10px] font-mono uppercase tracking-widest text-zinc-400 truncate">
-                  {providerLabel}
-                  {embedSpec.carouselSlide !== undefined
-                    ? ` · SLIDE ${embedSpec.carouselSlide}`
-                    : ""}
-                  {embedSpec.startSeconds !== undefined
-                    ? embedSpec.endSeconds !== undefined
-                      ? ` · ${formatMediaTimestamp(embedSpec.startSeconds)}–${formatMediaTimestamp(embedSpec.endSeconds)}`
-                      : ` · STARTS AT ${formatMediaTimestamp(embedSpec.startSeconds)}`
-                    : ""}
-                </div>
-              )}
+          {!showEmbed && (
+            <div className="sm:hidden flex justify-center pb-1.5">
+              <div className="w-10 h-1 rounded-full bg-white/20" />
+            </div>
+          )}
+          <div className="flex items-center justify-between gap-2 min-h-[44px]">
+            <div
+              id={titleId}
+              className="min-w-0 font-display text-xs sm:text-sm font-black uppercase tracking-wider truncate text-white/95"
+            >
+              {playingVideoTitle || "Video Proof"}
             </div>
 
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-              {canToggleAspect && (
-                <button
-                  type="button"
-                  onClick={handleToggleFit}
-                  title={fitToggleTitle}
-                  aria-label={fitToggleTitle}
-                  className={cn(
-                    "min-h-[44px] sm:min-h-[38px] px-2.5 rounded-xl border text-[10px] font-mono font-black uppercase tracking-wider inline-flex items-center justify-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap",
-                    fitOverride !== "auto"
-                      ? "border-blue-500/45 bg-blue-500/15 text-blue-200 hover:bg-blue-500/25"
-                      : "border-white/15 bg-white/5 text-zinc-300 hover:bg-white/15 hover:text-white",
-                  )}
-                >
-                  <Maximize2 size={12} />
-                  <span>{fitToggleLabel}</span>
-                </button>
-              )}
-              {hasStartTimestamp && embedSpec?.startSeconds !== undefined && (
+            <div className="flex items-center gap-0.5 shrink-0 -mr-1.5">
+              {timestampLabel && embedSpec?.startSeconds !== undefined && (
                 <button
                   type="button"
                   onClick={handleReplayFromTimestamp}
                   title={`Replay from ${formatMediaTimestamp(embedSpec.startSeconds)}`}
-                  className="hidden sm:inline-flex min-h-[38px] px-3 rounded-xl border border-blue-500/35 bg-blue-500/15 hover:bg-blue-500/25 text-blue-200 hover:text-white text-[11px] font-mono font-black uppercase tracking-wider items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap"
+                  aria-label={`Replay from ${formatMediaTimestamp(embedSpec.startSeconds)}`}
+                  className="min-h-[44px] px-2.5 rounded-full text-blue-300 hover:text-white hover:bg-blue-500/20 text-[11px] font-mono font-black uppercase tracking-wider inline-flex items-center justify-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap"
                 >
-                  <RotateCcw size={13} />
-                  <span>{formatMediaTimestamp(embedSpec.startSeconds)}</span>
+                  <RotateCcw size={13} strokeWidth={2.5} />
+                  <span className="tabular-nums">{timestampLabel}</span>
                 </button>
               )}
-              {safeExternalUrl && (
+              {showEmbed && safeExternalUrl && (
                 <a
                   href={safeExternalUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="min-w-[44px] min-h-[44px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-xl border border-white/15 bg-white/5 hover:bg-white/15 text-zinc-200 hover:text-white text-[11px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap"
+                  title={isGoogleDriveEmbed ? "Open in Google Drive" : externalLinkLabel}
+                  aria-label={isGoogleDriveEmbed ? "Open in Google Drive" : externalLinkLabel}
+                  className={cn(
+                    "min-w-[44px] min-h-[44px] rounded-full inline-flex items-center justify-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
+                    isGoogleDriveEmbed
+                      ? "px-2.5 text-[11px] font-mono font-bold uppercase tracking-wider text-blue-400 hover:text-blue-200 hover:bg-white/10"
+                      : "text-zinc-400 hover:text-white hover:bg-white/10",
+                  )}
                 >
-                  <span className="hidden sm:inline">Open source</span>
-                  <ArrowUpRight size={14} />
+                  {isGoogleDriveEmbed && <span>Drive</span>}
+                  <ArrowUpRight size={17} strokeWidth={2.25} />
                 </a>
               )}
               <button
                 type="button"
                 onClick={handleClose}
                 aria-label="Close video"
-                className="min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] rounded-xl flex items-center justify-center bg-white/5 text-zinc-200 hover:bg-white/15 hover:text-white transition-colors border border-white/10 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
+                className="min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center text-zinc-300 hover:text-white hover:bg-white/10 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
               >
-                <X size={18} strokeWidth={2.5} />
+                <X size={19} strokeWidth={2.5} />
               </button>
             </div>
           </div>
@@ -508,13 +463,7 @@ export const ASRVideoModal = () => {
 
         {/* Media Viewport */}
         {showEmbed && embedSpec ? (
-          <>
-            <div
-              className={cn(
-                "relative w-full bg-black flex items-center justify-center overflow-hidden",
-                viewportSizeClass,
-              )}
-            >
+          <div className="relative flex-1 min-h-0 w-full bg-black flex items-center justify-center overflow-hidden">
               {isLoading && (
                 <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 p-6 text-center bg-black/80">
                   {activeLoaderPosterUrl && failedPosterUrl !== activeLoaderPosterUrl && (
@@ -593,26 +542,9 @@ export const ASRVideoModal = () => {
                   referrerPolicy="strict-origin-when-cross-origin"
                 />
               )}
-            </div>
-
-            {/* Persistent Google Drive escape hatch (guards against 200 OK quota/private HTML error cards) */}
-            {isGoogleDriveEmbed && safeExternalUrl && (
-              <div className="flex items-center justify-between gap-2 px-4 py-2 border-t border-white/[0.08] bg-zinc-950 text-[11px] text-zinc-400 shrink-0">
-                <span className="truncate">Drive stuck or private?</span>
-                <a
-                  href={safeExternalUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 font-mono font-bold uppercase tracking-wider text-blue-400 hover:text-blue-300 transition-colors whitespace-nowrap shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
-                >
-                  <span>Open in Drive</span>
-                  <ArrowUpRight size={13} />
-                </a>
-              </div>
-            )}
-          </>
+          </div>
         ) : (
-          <div className="flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center text-center p-6 sm:p-8 bg-zinc-950">
+          <div className="flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center text-center p-5 sm:p-6 bg-[#09090b]">
             {safeExternalUrl &&
             fallbackPosterUrl &&
             failedPosterUrl !== fallbackPosterUrl ? (
@@ -726,30 +658,6 @@ export const ASRVideoModal = () => {
             )}
           </div>
         )}
-
-        {/* Mobile Thumb-Zone Action Bar */}
-        <div className="sm:hidden flex items-center gap-2 px-4 py-3 border-t border-white/[0.08] bg-[#050507] shrink-0">
-          {hasStartTimestamp && embedSpec?.startSeconds !== undefined && (
-            <button
-              type="button"
-              onClick={handleReplayFromTimestamp}
-              className="flex-1 min-h-[44px] px-3 rounded-xl border border-blue-500/35 bg-blue-500/15 active:bg-blue-500/25 text-blue-200 text-xs font-mono font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap"
-            >
-              <RotateCcw size={14} />
-              <span>Replay {formatMediaTimestamp(embedSpec.startSeconds)}</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={handleClose}
-            className={cn(
-              "min-h-[44px] px-4 rounded-xl bg-white/10 active:bg-white/20 text-white text-xs font-display font-black uppercase tracking-wider inline-flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap",
-              hasStartTimestamp ? "w-auto min-w-[88px]" : "flex-1",
-            )}
-          >
-            Done
-          </button>
-        </div>
       </div>
     </div>
   );

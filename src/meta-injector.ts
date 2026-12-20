@@ -9,6 +9,7 @@ import {
   fixCountryEntity,
   matchesRegionTarget,
 } from "./lib/asr-utils.ts";
+import { safeDecodeSegment } from "./lib/core-utils.ts";
 import { computeAllState } from "./lib/asr-data-compute.ts";
 import { validateMinimumFeedIntegrity } from "./lib/asr-data.ts";
 import {
@@ -40,14 +41,6 @@ import type {
 } from "./types.ts";
 
 const SNAPSHOT_TTL_MS = 5 * 60 * 1000;
-
-function safeDecodeSegment(segment: string): string | null {
-  try {
-    return decodeURIComponent(segment);
-  } catch {
-    return null;
-  }
-}
 
 export interface MetaData {
   title: string;
