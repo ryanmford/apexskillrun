@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { MapPin, Waypoints, Play, ChevronDown, Activity } from "lucide-react";
+import { MapPin, Waypoints, ChevronDown, Activity } from "lucide-react";
 import { useDataStore } from "../../../store/useDataStore";
 import { useAppStore } from "../../../store/useAppStore";
 import { useAppNavigation } from "../../../hooks/useDerivedData";
@@ -16,12 +16,13 @@ import {
   getSkillRating,
   getSkillTierConfig,
   parseCalendarDate,
-  resolveVideoThumbnailUrl,
 } from "../../../lib/asr-utils";
 import { PlayerProfile, SkillData } from "../../../types";
 import { ASRWeeklyActivityChart } from "../../inspector/ASRWeeklyActivityChart";
 import { InspectorSegmentedControl } from "../../common/ASRPrimitives";
 import { ASREmptyState } from "../../common/ASREmptyState";
+import { ASRVideoThumb } from "../../common/ASRVideoThumb";
+import { getListFrameClass } from "../../list/list-shared";
 import { ThemeContext } from "../../../theme-context";
 
 type ActivityTab = "sends" | "sets";
@@ -51,84 +52,6 @@ const ACTIVITY_TABS: ReadonlyArray<{ value: ActivityTab; label: string }> = [
   { value: "sends", label: "SENDS" },
   { value: "sets", label: "SETS" },
 ];
-
-const FeedVideoThumbButton = React.memo(
-  ({
-    videoUrl,
-    ariaLabel,
-    accent,
-    onPlay,
-  }: {
-    videoUrl: string;
-    ariaLabel: string;
-    accent: "blue" | "emerald";
-    onPlay: () => void;
-  }) => {
-    const posterUrl = resolveVideoThumbnailUrl(videoUrl, "sm");
-    const [failedUrl, setFailedUrl] = useState<string | null>(null);
-    const imgFailed = failedUrl === posterUrl;
-
-    if (posterUrl && !imgFailed) {
-      return (
-        <button
-          type="button"
-          aria-label={ariaLabel}
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            onPlay();
-          }}
-          className="group/thumb relative w-16 sm:w-[72px] h-11 rounded-lg overflow-hidden bg-zinc-950 border border-black/10 dark:border-white/15 flex items-center justify-center shrink-0 cursor-pointer transition-transform active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-        >
-          <img
-            src={posterUrl}
-            alt=""
-            aria-hidden="true"
-            loading="lazy"
-            referrerPolicy="no-referrer"
-            onError={() => setFailedUrl(posterUrl)}
-            className="absolute inset-0 w-full h-full object-cover transition-transform duration-200 group-hover/thumb:scale-105"
-          />
-          <span
-            aria-hidden="true"
-            className="absolute inset-0 bg-black/25 group-hover/thumb:bg-black/15 transition-colors"
-          />
-          <span
-            aria-hidden="true"
-            className={cn(
-              "relative z-10 w-6 h-6 rounded-full bg-black/75 border border-white/30 text-white flex items-center justify-center shadow-md transition-colors",
-              accent === "blue"
-                ? "group-hover/thumb:bg-blue-600"
-                : "group-hover/thumb:bg-emerald-600",
-            )}
-          >
-            <Play className="w-3 h-3 fill-current ml-0.5" />
-          </span>
-        </button>
-      );
-    }
-
-    return (
-      <button
-        type="button"
-        aria-label={ariaLabel}
-        onClick={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          onPlay();
-        }}
-        className={cn(
-          "min-w-[44px] min-h-[44px] rounded-xl border transition-colors active:scale-95 flex items-center justify-center shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-          accent === "blue"
-            ? "border-blue-500/20 bg-blue-500/[0.06] text-blue-500 hover:bg-blue-500/15"
-            : "border-emerald-500/20 bg-emerald-500/[0.06] text-emerald-500 hover:bg-emerald-500/15",
-        )}
-      >
-        <Play className="w-4 h-4 fill-current ml-0.5" />
-      </button>
-    );
-  },
-);
 
 export const HomeRecentFeeds = React.memo(() => {
   const theme = React.useContext(ThemeContext);
@@ -204,12 +127,7 @@ export const HomeRecentFeeds = React.memo(() => {
       .slice(0, 100);
   }, [masterSkillList]);
 
-  const listFrameCls = cn(
-    "rounded-xl border divide-y overflow-hidden",
-    isDark
-      ? "border-white/[0.08] divide-white/[0.06] bg-white/[0.015]"
-      : "border-black/[0.08] divide-black/[0.06] bg-zinc-50/40",
-  );
+  const listFrameCls = getListFrameClass(isDark, { divide: true });
 
   const renderSkeletonRows = () => (
     <div className={listFrameCls}>
@@ -368,8 +286,9 @@ export const HomeRecentFeeds = React.memo(() => {
                   </div>
 
                   {sendVideoUrl && (
-                    <FeedVideoThumbButton
+                    <ASRVideoThumb
                       videoUrl={sendVideoUrl}
+                      size="md"
                       ariaLabel={`Play send video for ${playerName} on ${skillName}`}
                       accent="blue"
                       onPlay={() =>
@@ -606,8 +525,9 @@ export const HomeRecentFeeds = React.memo(() => {
                   </div>
 
                   {demoVid && (
-                    <FeedVideoThumbButton
+                    <ASRVideoThumb
                       videoUrl={demoVid}
+                      size="md"
                       ariaLabel={`Play video for ${item.name}`}
                       accent="emerald"
                       onPlay={() =>

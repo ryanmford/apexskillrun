@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import fs from "fs";
 import path from "path";
 import http from "http";
@@ -7,6 +7,7 @@ import { idbKv } from "../idb-kv";
 import { registerOgRoutes } from "../../../server/routes/og-routes";
 import { registerSubmitRoutes } from "../../../server/routes/submit-routes";
 import { registerDataRoutes } from "../../../server/routes/data-routes";
+import { signChunkRelayToken } from "../../../server/upstream-relay";
 
 describe("Native IndexedDB KV wrapper (idb-kv)", () => {
   it("stores, reads, and removes values cleanly via automatic fallback when IndexedDB is unavailable", async () => {
@@ -75,6 +76,27 @@ describe("Accessibility, focus containment, offline recovery & map reset contrac
     expect(viteCfg).toContain("ASRSubmitModal");
     expect(viteCfg).toContain("asr-lazy-chunks-cache");
     expect(viteCfg).toContain("StaleWhileRevalidate");
+  });
+
+  it("keeps ASRVideoThumb expanded touch hitbox unclipped and PersonAutocompleteInput label id off the remove button", () => {
+    const thumbSrc = readSrc("src/components/common/ASRVideoThumb.tsx");
+    expect(thumbSrc).toContain("after:-inset-y-1");
+    expect(thumbSrc).toContain("visualFrameCls");
+    // Outer sharedBoxCls must not clip ::after with overflow-hidden
+    const sharedBoxBlock = thumbSrc.slice(
+      thumbSrc.indexOf("const sharedBoxCls"),
+      thumbSrc.indexOf("const visualFrameCls"),
+    );
+    expect(sharedBoxBlock).not.toContain("overflow-hidden");
+
+    const personSrc = readSrc(
+      "src/components/common/submit/PersonAutocompleteInput.tsx",
+    );
+    const removeBtnSlice = personSrc.slice(
+      personSrc.indexOf("onClick={() => removeCommittedAt(idx)}") - 160,
+      personSrc.indexOf("onClick={() => removeCommittedAt(idx)}"),
+    );
+    expect(removeBtnSlice).not.toContain("id={isAtLimit");
   });
 });
 
@@ -174,5 +196,79 @@ describe("Modular Express API route smoke suite", () => {
       body: JSON.stringify({ name: "", coordinates: "not-coords" }),
     });
     expect(chalRes.status).toBe(400);
+  });
+
+  it("PUT /api/submit/upload-chunk rejects invalid relay tokens and neutralizes upstream text/html Content-Type with no-store", async () => {
+    const forged = await fetch(`${baseUrl}/api/submit/upload-chunk`, {
+      method: "PUT",
+      headers: {
+        "X-Upload-Relay-Token": "forged.token",
+        "Content-Range": "bytes */1024",
+      },
+    });
+    expect(forged.status).toBe(403);
+
+    const driveUploadUrl =
+      "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=audit_test_session";
+    const validToken = signChunkRelayToken(driveUploadUrl);
+
+    const badRange = await fetch(`${baseUrl}/api/submit/upload-chunk`, {
+      method: "PUT",
+      headers: {
+        "X-Upload-Relay-Token": validToken,
+        "Content-Range": "invalid-range",
+      },
+    });
+    expect(badRange.status).toBe(400);
+
+    const realFetch = globalThis.fetch;
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input, init) => {
+        const urlStr = typeof input === "string" ? input : input.toString();
+        if (urlStr === driveUploadUrl) {
+          return new Response("<html><script>alert(1)</script></html>", {
+            status: 502,
+            headers: { "Content-Type": "text/html; charset=utf-8" },
+          });
+        }
+        return realFetch(input, init);
+      });
+
+    try {
+      const legacyRes = await realFetch(`${baseUrl}/api/submit/upload-chunk`, {
+        method: "PUT",
+        headers: {
+          "X-Upload-Relay-Token": validToken,
+          "Content-Range": "bytes */1024",
+        },
+      });
+      expect(legacyRes.status).toBe(502);
+      expect(legacyRes.headers.get("content-type")).toBe(
+        "text/plain; charset=utf-8",
+      );
+      expect(legacyRes.headers.get("cache-control")).toBe("no-store");
+
+      const envRes = await realFetch(
+        `${baseUrl}/api/submit/upload-chunk?envelope=1`,
+        {
+          method: "PUT",
+          headers: {
+            "X-Upload-Relay-Token": validToken,
+            "Content-Range": "bytes */1024",
+          },
+        },
+      );
+      expect(envRes.status).toBe(200);
+      expect(envRes.headers.get("cache-control")).toBe("no-store");
+      const envJson = (await envRes.json()) as {
+        ok: boolean;
+        driveStatus: number;
+      };
+      expect(envJson.ok).toBe(false);
+      expect(envJson.driveStatus).toBe(502);
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

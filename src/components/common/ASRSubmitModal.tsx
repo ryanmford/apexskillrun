@@ -2659,7 +2659,7 @@ export function ASRSubmitModal() {
 
   const minimizedLabel = confirmation
     ? confirmation.challengeName
-    : mode === "challenge"
+    : pillController === challengeController
       ? provisionalChallengeName || city.trim().toUpperCase() || "NEW CHALLENGE"
       : selectedChallenge?.name || challengeQuery.trim().toUpperCase() || undefined;
 

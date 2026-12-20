@@ -583,6 +583,55 @@ export const SkillDetails = React.memo(
     const activeRecords =
       contentGender === "M" ? sortedRecordsM : sortedRecordsF;
 
+    const displayActiveRecords = useMemo(() => {
+      if (activeRecords.length === 0) return activeRecords;
+      const hasUndatedLegacy = activeRecords.some(
+        (r) => !r.date || !parseCalendarDate(String(r.date)),
+      );
+
+      return activeRecords.map((r) => {
+        const parsedDate = r.date ? parseCalendarDate(String(r.date)) : null;
+        const dateStr = parsedDate ? formatIsoCalendarDate(String(r.date)) : null;
+        const isFirstSend =
+          !hasUndatedLegacy && Boolean(parsedDate) && Number(r.rank) === 1;
+        const feltLvl = sanitizeFeltLvl(r.feltLvl);
+
+        return {
+          ...r,
+          subtitle: (
+            <span className="inline-flex items-center gap-1.5 font-mono text-[10px] sm:text-[11px] font-bold tabular-nums tracking-tight max-w-full overflow-hidden whitespace-nowrap">
+              <span className={cn("shrink-0", !dateStr && "opacity-60")}>
+                {dateStr || "LEGACY SEND"}
+              </span>
+              {isFirstSend && (
+                <>
+                  <span aria-hidden="true" className="opacity-35 shrink-0">
+                    ·
+                  </span>
+                  <span
+                    className={cn(
+                      "font-black shrink-0",
+                      isDark ? "text-blue-400" : "text-blue-600",
+                    )}
+                  >
+                    1ST SEND
+                  </span>
+                </>
+              )}
+              {feltLvl !== null && (
+                <>
+                  <span aria-hidden="true" className="opacity-35 shrink-0">
+                    ·
+                  </span>
+                  <span className="opacity-75 shrink-0">FELT {feltLvl}</span>
+                </>
+              )}
+            </span>
+          ),
+        };
+      });
+    }, [activeRecords, isDark]);
+
     const atRecordsM = useMemo<SkillSendRecord[]>(
       () =>
         (dataContext.skillRecords_M_AT?.[cName] || []).filter(
@@ -1706,13 +1755,14 @@ export const SkillDetails = React.memo(
                 />
               ) : isAwaitingDirectoryDetail && activeRecords.length === 0 ? (
                 <ListSkeleton count={4} />
-              ) : activeRecords.length > 0 ? (
+              ) : displayActiveRecords.length > 0 ? (
                 <ASRRankList
-                  athletes={activeRecords}
+                  athletes={displayActiveRecords}
                   dataContext={dataContext}
                   onEntityClick={onEntityClick}
                   entityType="player"
                   showDateSubtitle={true}
+                  strictSendVideo={true}
                   hideStats={true}
                 />
               ) : (

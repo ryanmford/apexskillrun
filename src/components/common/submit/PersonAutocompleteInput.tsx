@@ -274,9 +274,11 @@ export function PersonAutocompleteInput({
       {committed.map((name, idx) => (
         <div
           key={`${normalizeName(name)}-${idx}`}
+          id={isAtLimit && idx === 0 ? id : undefined}
+          tabIndex={isAtLimit && idx === 0 ? -1 : undefined}
           data-person-selected="true"
           className={cn(
-            "w-full min-h-[42px] rounded-xl border pl-3 pr-0 flex items-center justify-between gap-2 transition-colors",
+            "w-full min-h-[42px] rounded-xl border pl-3 pr-0 flex items-center justify-between gap-2 transition-colors outline-none",
             isDark
               ? "bg-zinc-950/80 border-white/[0.1] text-white"
               : "bg-white border-black/[0.12] text-zinc-900",
@@ -286,7 +288,6 @@ export function PersonAutocompleteInput({
             {name}
           </span>
           <button
-            id={isAtLimit && idx === 0 ? id : undefined}
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => removeCommittedAt(idx)}

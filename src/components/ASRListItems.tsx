@@ -3,6 +3,13 @@ import { Bookmark, Play, MapPin } from "lucide-react";
 import { cn, trackEvent, formatFlagsWithSpace } from "../lib/asr-utils";
 import { ThemeContext } from "../theme-context";
 import { useAppStore } from "../store/useAppStore";
+import { ASRVideoThumb } from "./common/ASRVideoThumb";
+import {
+  LIST_QUEUE_ACTION_GUTTER_CLS,
+  LIST_VIDEO_ICON_GUTTER_CLS,
+  LIST_VIDEO_THUMB_GUTTER_CLS,
+  getListStatColumnWidthClass,
+} from "./list/list-shared";
 
 export const ASRRankBadge = React.memo(
   ({
@@ -58,6 +65,7 @@ export interface ASRListItemStat {
   valueClassName?: string;
   label?: React.ReactNode;
   color?: string;
+  width?: string;
 }
 
 export interface ASRListItemColumn {
@@ -75,6 +83,8 @@ export interface ASRListItemProps {
   columns?: ASRListItemColumn[];
   videoUrl?: string | null;
   videoTitle?: string;
+  videoVariant?: "thumb" | "icon";
+  videoAccent?: "blue" | "emerald";
   icon?: React.ReactNode;
   onClick?: (e?: React.MouseEvent | React.KeyboardEvent) => void;
   badgeContent?: React.ReactNode;
@@ -103,6 +113,8 @@ export const ASRListItem = React.memo(
     columns = [],
     videoUrl,
     videoTitle,
+    videoVariant = "thumb",
+    videoAccent = "blue",
     icon,
     onClick,
     badgeContent,
@@ -153,8 +165,8 @@ export const ASRListItem = React.memo(
         className={cn(
           "relative group flex items-center justify-between gap-2.5 transition-colors duration-150 text-left w-full",
           isCompact
-            ? "px-3 py-2.5 min-h-[54px]"
-            : "px-3 sm:px-4 py-2.5 sm:py-3.5 min-h-[58px] sm:min-h-[64px]",
+            ? "px-3 py-2 min-h-[58px]"
+            : "px-3 sm:px-4 py-2.5 sm:py-3 min-h-[60px] sm:min-h-[64px]",
           isInteractiveRow
             ? isDark
               ? "hover:bg-white/[0.04] active:bg-white/[0.06]"
@@ -229,7 +241,7 @@ export const ASRListItem = React.memo(
               <div
                 className={cn(
                   "font-display font-black uppercase leading-tight truncate",
-                  isCompact ? "text-[13px]" : "text-[13px] sm:text-[15px]",
+                  isCompact ? "text-[13px] sm:text-[14px]" : "text-[13px] sm:text-[15px]",
                   isUnclaimed
                     ? isDark
                       ? "text-zinc-500"
@@ -255,7 +267,7 @@ export const ASRListItem = React.memo(
             {subtitle !== undefined && subtitle !== null && subtitle !== false && (
               <div
                 className={cn(
-                  "text-[11px] font-bold uppercase mt-0.5 w-fit max-w-full",
+                  "text-[11px] font-bold uppercase mt-0.5 w-fit max-w-full leading-tight",
                   typeof subtitle === "string" && "truncate",
                   isUnclaimed
                     ? isDark
@@ -273,88 +285,129 @@ export const ASRListItem = React.memo(
         </div>
 
         <div className="relative z-10 pointer-events-none flex items-center shrink-0">
-          <div
-            className={cn(
-              "flex items-center justify-end text-right",
-              isCompact ? "gap-2" : "gap-2 sm:gap-4",
-            )}
-          >
-            {(stats || []).map((s, idx) => {
-              const colDef = statCols[idx];
-              return (
-                <div
-                  key={idx}
-                  className={cn(
-                    "flex flex-col items-end justify-center shrink-0",
-                    colDef?.width || (isCompact ? "min-w-[52px]" : "min-w-[56px] sm:min-w-[84px]"),
-                  )}
-                >
-                  <span
+          {stats && stats.length > 0 && (
+            <div
+              className={cn(
+                "flex items-center justify-end text-right",
+                isCompact ? "gap-2" : "gap-2 sm:gap-4",
+              )}
+            >
+              {stats.map((s, idx) => {
+                const colDef = statCols[idx];
+                const widthCls = s.width
+                  ? s.width
+                  : getListStatColumnWidthClass(colDef?.width, isCompact);
+                return (
+                  <div
+                    key={idx}
                     className={cn(
-                      "font-mono font-black tabular-nums tracking-tighter text-right transition-colors",
-                      idx === 0
-                        ? cn(
-                            isCompact
-                              ? "text-[14px] sm:text-[15px]"
-                              : "text-[15px] sm:text-[18px] tracking-tight",
-                            s.value !== undefined && s.value !== null && s.value !== ""
-                              ? accentColor
-                              : "opacity-25",
-                          )
-                        : cn(
-                            "text-[12px] sm:text-[13px] font-bold",
-                            isDark ? "text-zinc-400" : "text-zinc-500",
-                          ),
-                      s.valueClassName,
+                      "flex flex-col items-end justify-center shrink-0",
+                      widthCls,
                     )}
                   >
-                    {s.subValue !== undefined && s.subValue !== null ? (
-                      <span className="flex flex-col items-end leading-none justify-center">
-                        <span>{s.value ?? "--"}</span>
-                        <span className="text-[9px] text-zinc-500 font-bold uppercase tracking-wider mt-1">
-                          {s.subValue}
+                    <span
+                      className={cn(
+                        "font-mono font-black tabular-nums tracking-tighter text-right transition-colors",
+                        idx === 0
+                          ? cn(
+                              isCompact
+                                ? "text-[14px] sm:text-[15px]"
+                                : "text-[15px] sm:text-[18px] tracking-tight",
+                              s.value !== undefined && s.value !== null && s.value !== ""
+                                ? accentColor
+                                : "opacity-25",
+                            )
+                          : cn(
+                              "text-[12px] sm:text-[13px] font-bold",
+                              isDark ? "text-zinc-400" : "text-zinc-500",
+                            ),
+                        s.valueClassName,
+                        idx === 0 && mutePrimaryStat && s.valueClassName && "opacity-55",
+                      )}
+                    >
+                      {s.subValue !== undefined && s.subValue !== null ? (
+                        <span className="flex flex-col items-end leading-none justify-center">
+                          <span>{s.value ?? "--"}</span>
+                          <span className="text-[9px] text-zinc-500 font-bold uppercase tracking-wider mt-1">
+                            {s.subValue}
+                          </span>
                         </span>
-                      </span>
-                    ) : (
-                      s.value ?? "--"
-                    )}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-
-          {showVideoIcon && (
-            <div className="w-11 h-11 flex items-center justify-center shrink-0 ml-1">
-              {videoUrl ? (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    trackEvent("outbound_click", {
-                      link_url: videoUrl,
-                      link_type: "video",
-                    });
-                    openVideo(videoUrl, videoTitle || accessibleTitle);
-                  }}
-                  aria-label={`Watch video for ${accessibleTitle}`}
-                  title="Watch Video"
-                  className={cn(
-                    "pointer-events-auto w-11 h-11 rounded-xl transition-colors active:scale-95 flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                    isDark
-                      ? "text-zinc-400 hover:text-blue-400 hover:bg-white/[0.08]"
-                      : "text-zinc-500 hover:text-blue-600 hover:bg-black/[0.05]",
-                  )}
-                >
-                  <Play className="w-4 h-4 fill-current" strokeWidth={2} />
-                </button>
-              ) : null}
+                      ) : (
+                        s.value ?? "--"
+                      )}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           )}
 
+          {showVideoIcon &&
+            (videoVariant === "thumb" ? (
+              <div
+                className={cn(
+                  LIST_VIDEO_THUMB_GUTTER_CLS,
+                  "h-10 flex items-center justify-center",
+                )}
+              >
+                {videoUrl ? (
+                  <ASRVideoThumb
+                    videoUrl={videoUrl}
+                    size="sm"
+                    accent={videoAccent}
+                    ariaLabel={`Watch video for ${accessibleTitle}`}
+                    title="Watch Video"
+                    onPlay={() => {
+                      trackEvent("outbound_click", {
+                        link_url: videoUrl,
+                        link_type: "video",
+                      });
+                      openVideo(videoUrl, videoTitle || accessibleTitle);
+                    }}
+                  />
+                ) : null}
+              </div>
+            ) : (
+              <div
+                className={cn(
+                  LIST_VIDEO_ICON_GUTTER_CLS,
+                  "h-11 flex items-center justify-center",
+                )}
+              >
+                {videoUrl ? (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      trackEvent("outbound_click", {
+                        link_url: videoUrl,
+                        link_type: "video",
+                      });
+                      openVideo(videoUrl, videoTitle || accessibleTitle);
+                    }}
+                    aria-label={`Watch video for ${accessibleTitle}`}
+                    title="Watch Video"
+                    className={cn(
+                      "pointer-events-auto w-11 h-11 rounded-xl transition-colors active:scale-95 flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                      isDark
+                        ? "text-zinc-400 hover:text-blue-400 hover:bg-white/[0.08]"
+                        : "text-zinc-500 hover:text-blue-600 hover:bg-black/[0.05]",
+                    )}
+                  >
+                    <Play className="w-4 h-4 fill-current" strokeWidth={2} />
+                  </button>
+                ) : null}
+              </div>
+            ))}
+
           {onToggleQueue && (
-            <div className="w-11 h-11 flex items-center justify-center shrink-0 ml-0.5 -mr-1.5">
+            <div
+              className={cn(
+                LIST_QUEUE_ACTION_GUTTER_CLS,
+                "h-10 flex items-center justify-center",
+              )}
+            >
               <button
                 type="button"
                 onClick={(e) => {
@@ -374,7 +427,7 @@ export const ASRListItem = React.memo(
                     : "Add to Session Queue"
                 }
                 className={cn(
-                  "pointer-events-auto w-11 h-11 rounded-xl transition-colors active:scale-95 flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                  "relative pointer-events-auto w-9 h-10 rounded-xl transition-colors active:scale-95 flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 after:content-[''] after:absolute after:-inset-y-1 after:-inset-x-1",
                   isQueued
                     ? "text-blue-500 bg-blue-500/15"
                     : isDark

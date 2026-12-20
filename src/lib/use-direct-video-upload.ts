@@ -445,6 +445,10 @@ export function useModalVideoUploads() {
     challenge: null,
   });
   const nextRunIdRef = useRef(1);
+  const slotStartSeqRef = useRef<Record<UploadSlotKey, number>>({
+    send: 0,
+    challenge: 0,
+  });
   const wakeLockRef = useRef<{ release?: () => Promise<void> } | null>(null);
 
   const updateTaskSlotState = useCallback(
@@ -534,6 +538,7 @@ export function useModalVideoUploads() {
   }, [anySlotBusy]);
 
   const abortSlotTask = useCallback((slot: UploadSlotKey, revokePreview = true) => {
+    slotStartSeqRef.current[slot] += 1;
     const existingTask = slotTasksRef.current[slot];
     if (existingTask) {
       existingTask.aborted = true;
@@ -610,6 +615,7 @@ export function useModalVideoUploads() {
       const keepSameFilePreview =
         slotsRef.current[slot].file === file && Boolean(prevPreview);
       abortSlotTask(slot, !keepSameFilePreview);
+      const startSeq = ++slotStartSeqRef.current[slot];
 
       if (!file || file.size <= 0) {
         updateDirectSlotState(slot, () => ({
@@ -641,6 +647,9 @@ export function useModalVideoUploads() {
       }
 
       const validMagic = await sniffVideoContainer(file);
+      if (slotStartSeqRef.current[slot] !== startSeq) {
+        return;
+      }
       if (!validMagic) {
         updateDirectSlotState(slot, () => ({
           ...INITIAL_SLOT_UPLOAD_STATE,
@@ -883,6 +892,12 @@ export function useModalVideoUploads() {
                 : Date.now(),
           };
         };
+        const clearResumableSession = () => {
+          const ownerSlot = taskOwnerSlotRef.current.get(task);
+          if (ownerSlot) {
+            resumableSessionsRef.current[ownerSlot] = null;
+          }
+        };
         saveResumableSession();
 
         while (offset < file.size) {
@@ -941,6 +956,14 @@ export function useModalVideoUploads() {
                 if (offset > 0 || endExclusive >= file.size) {
                   const probe = await probeDriveSession(session, true);
                   if (task.aborted) return;
+                  if (probe.kind === "expired") {
+                    clearResumableSession();
+                    throw new ChunkPutError(
+                      "HTTP_ERROR",
+                      "Upload session expired. Tap Retry to start fresh.",
+                      410,
+                    );
+                  }
                   if (probe.kind === "done") {
                     parsedChunkResp = {
                       driveStatus: 200,
@@ -962,6 +985,14 @@ export function useModalVideoUploads() {
               if (task.aborted) return;
               const probe = await probeDriveSession(session, useRelay);
               if (task.aborted) return;
+              if (probe.kind === "expired") {
+                clearResumableSession();
+                throw new ChunkPutError(
+                  "HTTP_ERROR",
+                  "Upload session expired. Tap Retry to start fresh.",
+                  410,
+                );
+              }
               if (probe.kind === "done") {
                 parsedChunkResp = {
                   driveStatus: 200,
@@ -993,6 +1024,18 @@ export function useModalVideoUploads() {
               break;
             }
 
+            if (
+              parsedChunkResp.driveStatus === 404 ||
+              parsedChunkResp.driveStatus === 410
+            ) {
+              clearResumableSession();
+              throw new ChunkPutError(
+                "HTTP_ERROR",
+                "Upload session expired. Tap Retry to start fresh.",
+                parsedChunkResp.driveStatus,
+              );
+            }
+
             const retryableHttp =
               parsedChunkResp.driveStatus >= 500 ||
               parsedChunkResp.driveStatus === 408 ||
@@ -1002,6 +1045,14 @@ export function useModalVideoUploads() {
               if (task.aborted) return;
               const probe = await probeDriveSession(session, useRelay);
               if (task.aborted) return;
+              if (probe.kind === "expired") {
+                clearResumableSession();
+                throw new ChunkPutError(
+                  "HTTP_ERROR",
+                  "Upload session expired. Tap Retry to start fresh.",
+                  410,
+                );
+              }
               if (probe.kind === "done") {
                 parsedChunkResp = {
                   driveStatus: 200,
@@ -1043,6 +1094,14 @@ export function useModalVideoUploads() {
             if (committed !== null && committed >= file.size) {
               // Drive has all bytes; probe once for the finalized 200 JSON fileId
               const finalProbe = await probeDriveSession(session, useRelay);
+              if (finalProbe.kind === "expired") {
+                clearResumableSession();
+                throw new ChunkPutError(
+                  "HTTP_ERROR",
+                  "Upload session expired. Tap Retry to start fresh.",
+                  410,
+                );
+              }
               if (finalProbe.kind === "done") {
                 offset = file.size;
                 driveFileId = finalProbe.fileId;
@@ -1069,13 +1128,10 @@ export function useModalVideoUploads() {
         }
 
         if (task.aborted) return;
-        const finishedOwnerSlot = taskOwnerSlotRef.current.get(task);
-        if (finishedOwnerSlot) {
-          resumableSessionsRef.current[finishedOwnerSlot] = null;
-        }
         if (!driveFileId || !session.uploadToken) {
           throw new Error("Upload finished without a Drive file handle. Tap Retry.");
         }
+        clearResumableSession();
 
         updateTaskSlotState(task, (prev) => ({
           ...prev,
@@ -1158,6 +1214,7 @@ export function useModalVideoUploads() {
     async (slot: UploadSlotKey, opts?: Pick<StartSlotUploadOptions, "onUploaded">) => {
       const snapshot = slotsRef.current[slot];
       if (!snapshot.pendingDriveFileId || !snapshot.uploadToken) return;
+      abortSlotTask(slot, false);
 
       const task: ActiveSlotTask = {
         runId: nextRunIdRef.current++,
@@ -1214,7 +1271,7 @@ export function useModalVideoUploads() {
         }));
       }
     },
-    [updateTaskSlotState],
+    [abortSlotTask, updateTaskSlotState],
   );
 
   /**
@@ -1233,6 +1290,7 @@ export function useModalVideoUploads() {
       if (fromSlot === toSlot) return;
       // Clean up destination slot first if it had a separate upload
       abortSlotTask(toSlot, true);
+      slotStartSeqRef.current[fromSlot] += 1;
 
       const movingTask = slotTasksRef.current[fromSlot];
       if (movingTask) {

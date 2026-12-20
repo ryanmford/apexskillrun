@@ -7,7 +7,7 @@ import {
   ChevronDown,
   ChevronUp,
 } from "lucide-react";
-import { cn, parseCalendarDate, resolveCountryEntities } from "../../lib/asr-utils";
+import { cn, resolveCountryEntities } from "../../lib/asr-utils";
 
 interface LocationItem {
   challenge?: string;
@@ -44,8 +44,6 @@ interface CityAgg {
   country: string;
   flag: string;
   count: number;
-  minYear: number | null;
-  maxYear: number | null;
 }
 
 function resolveItemLocation(
@@ -64,11 +62,8 @@ function resolveItemLocation(
   const city =
     rawCity && rawCity.toUpperCase() !== "UNKNOWN" ? rawCity.toUpperCase() : "";
   const flag = resolved?.flag || "";
-  const rawDate = item?.date || item?.dateSet || meta?.dateSet || "";
-  const parsedDate = rawDate ? parseCalendarDate(String(rawDate)) : null;
-  const year = parsedDate ? parsedDate.getFullYear() : null;
 
-  return { country, city, flag, year };
+  return { country, city, flag };
 }
 
 export const ASRLocationsCard = React.memo(
@@ -92,7 +87,7 @@ export const ASRLocationsCard = React.memo(
       const cityMap = new Map<string, CityAgg>();
 
       for (const item of items || []) {
-        const { country, city, flag, year } = resolveItemLocation(item, cMet);
+        const { country, city, flag } = resolveItemLocation(item, cMet);
         if (country) {
           const prev = countryMap.get(country);
           if (prev) {
@@ -107,18 +102,13 @@ export const ASRLocationsCard = React.memo(
           const prev = cityMap.get(cityKey);
           if (prev) {
             prev.count++;
-            if (year) {
-              prev.minYear = prev.minYear ? Math.min(prev.minYear, year) : year;
-              prev.maxYear = prev.maxYear ? Math.max(prev.maxYear, year) : year;
-            }
+            if (!prev.flag && flag) prev.flag = flag;
           } else {
             cityMap.set(cityKey, {
               city,
               country,
               flag,
               count: 1,
-              minYear: year,
-              maxYear: year,
             });
           }
         }
@@ -156,12 +146,6 @@ export const ASRLocationsCard = React.memo(
       ? filteredCities
       : filteredCities.slice(0, 6);
     const isDark = theme === "dark";
-
-    const formatYears = (minY: number | null, maxY: number | null) => {
-      if (!minY && !maxY) return null;
-      if (minY && maxY && minY !== maxY) return `${minY}–${maxY}`;
-      return String(maxY || minY);
-    };
 
     return (
       <div
@@ -270,11 +254,11 @@ export const ASRLocationsCard = React.memo(
                   const isSelected =
                     selectedCity === c.city &&
                     (!selectedCountry || selectedCountry === c.country);
-                  const yearSpan = formatYears(c.minYear, c.maxYear);
                   return (
                     <button
                       key={`${c.city}||${c.country}`}
                       type="button"
+                      title={c.city}
                       onClick={() =>
                         onSelectFilter(
                           isSelected ? null : c.country || null,
@@ -282,7 +266,7 @@ export const ASRLocationsCard = React.memo(
                         )
                       }
                       className={cn(
-                        "flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-left transition-colors active:scale-[0.98] min-w-0 cursor-pointer",
+                        "flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl border text-left transition-colors active:scale-[0.98] min-w-0 cursor-pointer",
                         isSelected
                           ? "bg-blue-600/15 border-blue-500 text-blue-500"
                           : isDark
@@ -290,16 +274,16 @@ export const ASRLocationsCard = React.memo(
                             : "bg-black/[0.02] border-black/[0.06] hover:border-black/15 text-zinc-800",
                       )}
                     >
-                      <div className="min-w-0 flex flex-col">
-                        <span className="text-[11px] font-black uppercase tracking-tight truncate flex items-center gap-1">
+                      <span className="min-w-0 flex items-center gap-1.5 text-[11px] font-black uppercase tracking-tight">
+                        {c.flag ? (
+                          <span className="text-xs leading-none shrink-0">
+                            {c.flag}
+                          </span>
+                        ) : (
                           <MapPin size={10} className="shrink-0 opacity-60" />
-                          <span className="truncate">{c.city}</span>
-                        </span>
-                        <span className="text-[10px] font-mono tabular-nums opacity-50 truncate">
-                          {c.flag ? `${c.flag} ` : ""}
-                          {yearSpan || c.country || "GLOBAL"}
-                        </span>
-                      </div>
+                        )}
+                        <span className="truncate">{c.city}</span>
+                      </span>
                       <span className="font-mono tabular-nums text-xs font-black shrink-0">
                         {c.count}
                       </span>

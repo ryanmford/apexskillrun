@@ -632,7 +632,10 @@ export const MapSkillsView = React.memo(
     location.state,
   ]);
 
+  const runKey = isAllTimeContext ? "totalAllTimeRuns" : (eventType === "2026" ? "season26Runs" : "totalAllTimeRuns");
+
   const skillsWithDistance = useMemo(() => {
+    const isDarkTheme = theme === "dark";
     return validSkillList.map((item) => {
       if (item?.isDivider) return item;
       const upper = (item.name || "").toUpperCase();
@@ -643,21 +646,77 @@ export const MapSkillsView = React.memo(
           ? computeDistanceKm(userLocation, item.parsedCoords)
           : undefined;
 
-      const subtitleParts: string[] = [];
-      if (typeof distKm === "number") subtitleParts.push(`${distKm.toFixed(2)} KM`);
-      if (isCleared) subtitleParts.push("CLEARED");
-      else if (ratingDelta > 0) subtitleParts.push(`+${ratingDelta.toFixed(2)} RATING`);
+      const lvlInt = Math.round(getSkillRating(item));
+      const tier = getSkillTierConfig(lvlInt);
+      const sendsCount = Math.round(Number(item[runKey] || 0));
 
-      if (subtitleParts.length === 0 && typeof distKm !== "number") return item;
+      const subtitle = (
+        <span className="inline-flex items-center gap-1.5 font-mono text-[10px] sm:text-[11px] font-bold tabular-nums tracking-tight max-w-full overflow-hidden whitespace-nowrap">
+          <span
+            className={cn(
+              "font-black shrink-0",
+              lvlInt > 0
+                ? isDarkTheme
+                  ? tier.textDarkCls
+                  : tier.textLightCls
+                : "opacity-45",
+            )}
+          >
+            {lvlInt > 0 ? `LVL ${lvlInt}` : "UNRATED"}
+          </span>
+          <span aria-hidden="true" className="opacity-35 shrink-0">
+            ·
+          </span>
+          <span className="shrink-0">
+            {sendsCount} {sendsCount === 1 ? "SEND" : "SENDS"}
+          </span>
+          {typeof distKm === "number" && (
+            <>
+              <span aria-hidden="true" className="opacity-35 shrink-0">
+                ·
+              </span>
+              <span className="shrink-0">{distKm.toFixed(2)} KM</span>
+            </>
+          )}
+          {isCleared ? (
+            <>
+              <span aria-hidden="true" className="opacity-35 shrink-0">
+                ·
+              </span>
+              <span
+                className={cn(
+                  "font-black shrink-0",
+                  isDarkTheme ? "text-emerald-400" : "text-emerald-600",
+                )}
+              >
+                CLEARED
+              </span>
+            </>
+          ) : ratingDelta > 0 ? (
+            <>
+              <span aria-hidden="true" className="opacity-35 shrink-0">
+                ·
+              </span>
+              <span
+                className={cn(
+                  "font-black shrink-0",
+                  isDarkTheme ? "text-blue-400" : "text-blue-600",
+                )}
+              >
+                +{ratingDelta.toFixed(2)} RTG
+              </span>
+            </>
+          ) : null}
+        </span>
+      );
+
       return {
         ...item,
         ...(typeof distKm === "number" ? { distanceKm: distKm } : {}),
-        subtitle: subtitleParts.join(" · "),
+        subtitle,
       };
     });
-  }, [validSkillList, userLocation, clearedSet, upgradeDeltaMap]);
-
-  const runKey = isAllTimeContext ? "totalAllTimeRuns" : (eventType === "2026" ? "season26Runs" : "totalAllTimeRuns");
+  }, [validSkillList, userLocation, clearedSet, upgradeDeltaMap, runKey, theme]);
 
   const setSearch = (val: string) => {
     startTransition(() => {
@@ -773,60 +832,63 @@ export const MapSkillsView = React.memo(
     });
   }, [setActiveSkillId, setMapFilterMode, setCircuitOnlyFilter, setSearchParams, location.state, searchKey]);
 
-  const columns = React.useMemo(() => {
+  const columns = React.useMemo(() => [], []);
+
+  const headerSortControls = React.useMemo(() => {
     const isLvlSort = sortMode === "easiest" || sortMode === "hardest";
     const isSendsSort = sortMode === "sends_desc" || sortMode === "sends_asc";
+    const isDarkTheme = theme === "dark";
 
-    return [
-      {
-        label: (
-          <span className="inline-flex items-center gap-0.5">
-            <span>LVL</span>
-            {isLvlSort && (
-              <span className="text-[9px] leading-none">
-                {sortMode === "easiest" ? "↑" : "↓"}
-              </span>
-            )}
-          </span>
-        ),
-        key: "points",
-        width: "w-12 sm:w-14",
-        isActiveSort: isLvlSort,
-        onHeaderClick: handleLvlHeaderClick,
-        getValue: (c: SkillData) => {
-          const rating = Math.round(getSkillRating(c));
-          return rating <= 0 ? "--" : rating;
-        },
-        getValueClassName: (c: SkillData) => {
-          const rating = Math.round(getSkillRating(c));
-          if (rating <= 0) {
-            return "opacity-30 !text-xs font-mono";
-          }
-          const tier = getSkillTierConfig(rating);
-          return cn(
-            "font-mono font-black !text-[14px] sm:!text-[15px] tabular-nums tracking-tight",
-            theme === "dark" ? tier.textDarkCls : tier.textLightCls
-          );
-        },
-      },
-      {
-        label: (
-          <span className="inline-flex items-center gap-0.5">
-            <span>SENDS</span>
-            {isSendsSort && (
-              <span className="text-[9px] leading-none">
-                {sortMode === "sends_desc" ? "↓" : "↑"}
-              </span>
-            )}
-          </span>
-        ),
-        key: runKey,
-        width: "w-14 sm:w-16",
-        isActiveSort: isSendsSort,
-        onHeaderClick: handleSendsHeaderClick,
-      },
-    ];
-  }, [runKey, theme, sortMode, handleLvlHeaderClick, handleSendsHeaderClick]);
+    return (
+      <div className="inline-flex items-center gap-2.5">
+        <button
+          type="button"
+          onClick={handleLvlHeaderClick}
+          className={cn(
+            "inline-flex items-center gap-0.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded px-1 -mx-1 py-0.5 active:scale-95",
+            isLvlSort
+              ? isDarkTheme
+                ? "text-white"
+                : "text-zinc-950"
+              : isDarkTheme
+                ? "text-zinc-500 hover:text-zinc-200"
+                : "text-zinc-500 hover:text-zinc-900",
+          )}
+        >
+          <span>LVL</span>
+          {isLvlSort && (
+            <span className="text-[9px] leading-none">
+              {sortMode === "easiest" ? "↑" : "↓"}
+            </span>
+          )}
+        </button>
+        <span aria-hidden="true" className="opacity-30">
+          ·
+        </span>
+        <button
+          type="button"
+          onClick={handleSendsHeaderClick}
+          className={cn(
+            "inline-flex items-center gap-0.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded px-1 -mx-1 py-0.5 active:scale-95",
+            isSendsSort
+              ? isDarkTheme
+                ? "text-white"
+                : "text-zinc-950"
+              : isDarkTheme
+                ? "text-zinc-500 hover:text-zinc-200"
+                : "text-zinc-500 hover:text-zinc-900",
+          )}
+        >
+          <span>SENDS</span>
+          {isSendsSort && (
+            <span className="text-[9px] leading-none">
+              {sortMode === "sends_desc" ? "↓" : "↑"}
+            </span>
+          )}
+        </button>
+      </div>
+    );
+  }, [theme, sortMode, handleLvlHeaderClick, handleSendsHeaderClick]);
 
   const mapResetTrigger = useAppStore(s => s.mapResetTrigger);
   const prevMapResetTrigger = useRef(mapResetTrigger);
@@ -1196,7 +1258,10 @@ export const MapSkillsView = React.memo(
   }, [nearestOverallSkill, isMobile, debouncedSearch, activeRatingRanges.length, minLvlParam, clearAllFilters, setActiveSkillId]);
 
   const hasVideosInView = useMemo(
-    () => visibleData.some((c: SkillData) => !!(c?.videoUrl || c?.demoVideo)),
+    () =>
+      visibleData.some(
+        (c: SkillData) => !!(c?.firstRunVideoUrl || c?.videoUrl || c?.demoVideo),
+      ),
     [visibleData]
   );
 
@@ -1329,7 +1394,9 @@ export const MapSkillsView = React.memo(
       activeRatingRanges.length + (minLvlParam !== null ? 1 : 0);
 
     const headerMiddleLabel =
-      userLocation && sortMode === "nearest" ? "CHALLENGE · DISTANCE" : "CHALLENGE";
+      userLocation && sortMode === "nearest"
+        ? `${visibleRealSkillsCount} NEAREST`
+        : `${visibleRealSkillsCount} ${visibleRealSkillsCount === 1 ? "CHALLENGE" : "CHALLENGES"}`;
 
     const handleOpenCircuitDrawer = () => {
       if (rawCircuitView !== "1") {
@@ -2048,8 +2115,10 @@ export const MapSkillsView = React.memo(
               isLoading={isLoading}
               viewType="hairline"
               isCompact={true}
+              hideRankColumn={true}
               onItemClick={handleItemClick}
               middleLabel={headerMiddleLabel}
+              headerRightControl={headerSortControls}
               columns={columns}
               showVideoColumn={hasVideosInView}
               enableHoverSync={true}

@@ -5,6 +5,7 @@ import {
   isPlaceholderPlayer,
   cleanNumeric,
   getCombinedFlags,
+  getSkillTierConfig,
   formatYYYYMMDD,
   parseCalendarDate,
 } from "../../lib/asr-utils";
@@ -20,6 +21,7 @@ import {
 import { ASRDataContext } from "../../types";
 
 interface RankListSkillRef {
+  firstRunVideoUrl?: string;
   demoVideo?: string;
   videoUrl?: string;
   coordinates?: string;
@@ -40,6 +42,7 @@ interface RankListRowObject extends Record<string, unknown> {
   sends?: number;
   rank?: number | string;
   currentRank?: number | string;
+  firstRunVideoUrl?: string;
   videoUrl?: string;
   demoVideo?: string;
   mapUrl?: string;
@@ -47,6 +50,7 @@ interface RankListRowObject extends Record<string, unknown> {
   city?: string;
   location?: string;
   countryName?: string;
+  subtitle?: React.ReactNode;
   date?: string | null;
   firstDate?: string | null;
   latestDate?: string | null;
@@ -89,6 +93,8 @@ interface ASRRankListProps {
   hideStats?: boolean;
   hideRank?: boolean;
   hideMapPin?: boolean;
+  strictSendVideo?: boolean;
+  videoAccent?: "blue" | "emerald";
   rowVariant?: "hairline" | "card";
   scrollElementRef?: React.RefObject<HTMLElement | null>;
 }
@@ -109,7 +115,9 @@ export const ASRRankList = ({
   isCompact = true,
   hideStats = false,
   hideRank,
-  hideMapPin = false,
+  hideMapPin = true,
+  strictSendVideo = false,
+  videoAccent = "blue",
   rowVariant: _rowVariant = "hairline",
   scrollElementRef,
 }: ASRRankListProps) => {
@@ -133,29 +141,42 @@ export const ASRRankList = ({
     return limit ? displayAthletes.slice(0, limit) : displayAthletes;
   }, [athletes, limit, padTo]);
 
-  // Auto-hide dead 44px video gutter when no row in this list has a video link
+  // Auto-hide video thumbnail gutter when no row in this list has a video link
   const anyRowHasVideo = React.useMemo(() => {
     for (const rawItem of finalAthletes) {
       const item = rawItem as RankListItem;
       const isArray = Array.isArray(item);
       if (isArray) {
         if (item[2]) return true;
-        const pKey = String(item[0] ?? "");
-        const sk = cMet[pKey.toUpperCase()] as RankListSkillRef | undefined;
-        if (sk?.demoVideo || sk?.videoUrl) return true;
+        if (!strictSendVideo) {
+          const pKey = String(item[0] ?? "");
+          const sk = cMet[pKey.toUpperCase()] as RankListSkillRef | undefined;
+          if (sk?.firstRunVideoUrl || sk?.demoVideo || sk?.videoUrl) return true;
+        }
       } else if (item && !item.isDivider) {
+        if (strictSendVideo) {
+          if (item.videoUrl) return true;
+          continue;
+        }
         const pKey = String(item.pKey || item.label || item.id || "");
         const sk =
           (cMet[pKey.toUpperCase()] as RankListSkillRef | undefined) ||
           item.skillMeta ||
           item.rawSkill;
-        if (item.videoUrl || item.demoVideo || sk?.demoVideo || sk?.videoUrl) {
+        if (
+          item.firstRunVideoUrl ||
+          item.videoUrl ||
+          item.demoVideo ||
+          sk?.firstRunVideoUrl ||
+          sk?.demoVideo ||
+          sk?.videoUrl
+        ) {
           return true;
         }
       }
     }
     return false;
-  }, [finalAthletes, cMet]);
+  }, [finalAthletes, cMet, strictSendVideo]);
 
   const [visibleCount, setVisibleCount] = React.useState(20);
   const loaderRef = React.useRef<HTMLDivElement>(null);
@@ -344,43 +365,72 @@ export const ASRRankList = ({
               return null;
             }
 
-            const stats = [];
+            const normalizedValueLabel = String(valueLabel || "").toUpperCase();
+            const isLvlMetric =
+              normalizedValueLabel === "LVL" || normalizedValueLabel === "LEVEL";
+            const stats: Array<{
+              value: React.ReactNode;
+              subValue?: React.ReactNode;
+              valueClassName?: string;
+              label?: React.ReactNode;
+              width?: string;
+            }> = [];
             const isUnclaimedItem = Boolean(obj.isUnclaimed);
 
             if (!hideStats) {
               if (isUnclaimedItem) {
-                stats.push({ value: "---", label: valueLabel });
-              } else if (!isArray && points !== undefined && time !== undefined) {
-                const numPts = cleanNumeric(points) || 0;
                 stats.push({
-                  value: isWholeNumber
-                    ? Math.round(numPts).toLocaleString()
-                    : numPts.toLocaleString(undefined, {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      }),
+                  value: "---",
+                  subValue: valueLabel,
                   label: valueLabel,
+                  width: "min-w-[44px]",
                 });
               } else {
-                const value = isArray
-                  ? item[1]
-                  : (obj.pts ??
-                    obj.points ??
-                    obj.value ??
-                    obj.impact ??
-                    obj.sends ??
-                    obj.num);
+                const rawVal =
+                  !isArray && points !== undefined && time !== undefined
+                    ? cleanNumeric(points) || 0
+                    : isArray
+                      ? item[1]
+                      : (obj.pts ??
+                        obj.points ??
+                        obj.value ??
+                        obj.impact ??
+                        obj.sends ??
+                        obj.num);
+                const numericVal =
+                  typeof rawVal === "number" ? rawVal : cleanNumeric(rawVal);
+
+                let formattedValue: React.ReactNode;
+                let valueClassName: string | undefined;
+
+                if (isLvlMetric) {
+                  const lvlInt = Math.round(numericVal || 0);
+                  formattedValue = lvlInt > 0 ? String(lvlInt) : "--";
+                  if (lvlInt > 0) {
+                    const tier = getSkillTierConfig(lvlInt);
+                    valueClassName = isDark
+                      ? tier.textDarkCls
+                      : tier.textLightCls;
+                  } else {
+                    valueClassName = "opacity-30";
+                  }
+                } else if (typeof rawVal === "number") {
+                  formattedValue = isWholeNumber
+                    ? Math.round(rawVal).toLocaleString()
+                    : rawVal.toLocaleString(undefined, {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      });
+                } else {
+                  formattedValue = rawVal || "--";
+                }
+
                 stats.push({
-                  value:
-                    typeof value === "number"
-                      ? isWholeNumber
-                        ? Math.round(value).toLocaleString()
-                        : value.toLocaleString(undefined, {
-                            minimumFractionDigits: 2,
-                            maximumFractionDigits: 2,
-                          })
-                      : value || "--",
+                  value: formattedValue,
+                  subValue: valueLabel,
+                  valueClassName,
                   label: valueLabel,
+                  width: isLvlMetric ? "min-w-[38px]" : "min-w-[52px]",
                 });
               }
             }
@@ -405,12 +455,18 @@ export const ASRRankList = ({
                           "UNKNOWN",
                   ).toUpperCase();
 
-            const resolvedVideoUrl =
-              explicitVideoUrl ||
-              obj.videoUrl ||
-              obj.demoVideo ||
-              skillMeta.demoVideo ||
-              skillMeta.videoUrl;
+            // Send lists (strictSendVideo) must strictly use that specific send's videoUrl
+            // so unlinked sends never display another player's demo thumbnail.
+            // Challenge catalogs prefer earliest verified send video (firstRunVideoUrl) -> demoVideo.
+            const resolvedVideoUrl = strictSendVideo
+              ? explicitVideoUrl || obj.videoUrl || undefined
+              : explicitVideoUrl ||
+                obj.firstRunVideoUrl ||
+                obj.videoUrl ||
+                obj.demoVideo ||
+                skillMeta.firstRunVideoUrl ||
+                skillMeta.demoVideo ||
+                skillMeta.videoUrl;
 
             const repeatCount = !isArray
               ? Math.round(Number(obj.sendCount || 0))
@@ -461,7 +517,11 @@ export const ASRRankList = ({
                   subtitle={
                     isUnclaimedItem ? (
                       "--"
-                    ) : hideSubtitle ? null : showDateSubtitle ? (
+                    ) : hideSubtitle ? null : !isArray &&
+                      obj.subtitle !== undefined &&
+                      obj.subtitle !== null ? (
+                      obj.subtitle
+                    ) : showDateSubtitle ? (
                       (() => {
                         const rawDate = obj.date || obj.dateSet;
                         const parsedDate = rawDate
@@ -505,6 +565,7 @@ export const ASRRankList = ({
                   stats={stats}
                   videoUrl={resolvedVideoUrl}
                   videoTitle={titleStr}
+                  videoAccent={videoAccent}
                   mapUrl={
                     obj.mapUrl ||
                     obj.coordinates ||

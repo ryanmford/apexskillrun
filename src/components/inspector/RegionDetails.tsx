@@ -6,6 +6,8 @@ import {
   normalizeName,
   fixCountryEntity,
   getCombinedFlags,
+  getSkillRating,
+  getSkillTierConfig,
   isPlaceholderPlayer,
   matchesRegionTarget,
   scrollToTopSmooth,
@@ -57,6 +59,7 @@ interface RankedRegionalSkill extends SkillData {
   sends: number;
   pKey: string;
   rank: number;
+  subtitle?: React.ReactNode;
 }
 
 interface RankedRegionalPlayer extends PlayerProfile {
@@ -286,10 +289,61 @@ export const RegionDetails = React.memo(
         return String(a.name || "").localeCompare(String(b.name || ""));
       });
 
-      return sorted.map((c) => ({
-        ...c,
-        rank: rankByKey.get(c.pKey) || 1,
-      }));
+      const uniqueCities = new Set(
+        sorted
+          .map((c) => String(c.city || "").trim().toUpperCase())
+          .filter((c) => Boolean(c) && c !== "UNKNOWN"),
+      );
+      const isMultiCityRegion = uniqueCities.size > 1;
+
+      return sorted.map((c) => {
+        const lvlInt = Math.round(getSkillRating(c));
+        const tier = getSkillTierConfig(lvlInt);
+        const rawCity = String(c.city || "").trim();
+        const upperTitle = String(c.name || "").toUpperCase();
+        const showCity =
+          isMultiCityRegion &&
+          Boolean(rawCity) &&
+          rawCity.toUpperCase() !== "UNKNOWN" &&
+          !upperTitle.includes(rawCity.toUpperCase());
+
+        const subtitle = (
+          <span className="inline-flex items-center gap-1.5 font-mono text-[10px] sm:text-[11px] font-bold tabular-nums tracking-tight max-w-full overflow-hidden whitespace-nowrap">
+            {skillSort === "level" ? (
+              <span className="shrink-0">
+                {c.sends} {c.sends === 1 ? "SEND" : "SENDS"}
+              </span>
+            ) : (
+              <span
+                className={cn(
+                  "font-black shrink-0",
+                  lvlInt > 0
+                    ? isDark
+                      ? tier.textDarkCls
+                      : tier.textLightCls
+                    : "opacity-45",
+                )}
+              >
+                {lvlInt > 0 ? `LVL ${lvlInt}` : "UNRATED"}
+              </span>
+            )}
+            {showCity && (
+              <>
+                <span aria-hidden="true" className="opacity-35 shrink-0">
+                  ·
+                </span>
+                <span className="truncate opacity-80">{rawCity.toUpperCase()}</span>
+              </>
+            )}
+          </span>
+        );
+
+        return {
+          ...c,
+          rank: rankByKey.get(c.pKey) || 1,
+          subtitle,
+        };
+      });
     }, [
       dataContext.masterSkillList,
       dataContext.skillRecords_M_AT,
@@ -301,6 +355,7 @@ export const RegionDetails = React.memo(
       matchRegion,
       skillSort,
       sortDir,
+      isDark,
     ]);
 
     const inferredSkillCountry = useMemo(() => {
@@ -870,7 +925,7 @@ export const RegionDetails = React.memo(
                   valueLabel={skillSort === "level" ? "LVL" : "SENDS"}
                   onEntityClick={onEntityClick}
                   dataContext={dataContext}
-                  hideSubtitle={true}
+                  hideSubtitle={false}
                   entityType="challenge"
                 />
               ) : (

@@ -14,7 +14,6 @@ import {
   ImageDown,
   Loader2,
   Check,
-  Play,
 } from "lucide-react";
 import { InstagramIcon } from "../common/SocialIcons";
 import {
@@ -33,7 +32,6 @@ import {
   normalizeName,
   normalizeSocialUrl,
   parseCalendarDate,
-  resolveVideoThumbnailUrl,
   slugify,
   fixCountryEntity,
   scrollToTopSmooth,
@@ -66,43 +64,7 @@ import {
   InspectorTabContainer,
 } from "./InspectorComponents";
 import { ASRRankList } from "../list/ASRRankList";
-
-const BestVerifiedSendThumb = React.memo(({ videoUrl }: { videoUrl: string }) => {
-  const thumbUrl = resolveVideoThumbnailUrl(videoUrl, "sm");
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
-
-  if (thumbUrl && failedUrl !== thumbUrl) {
-    return (
-      <span className="relative w-14 h-9 rounded-lg overflow-hidden bg-zinc-950 border border-black/10 dark:border-white/15 flex items-center justify-center shrink-0">
-        <img
-          src={thumbUrl}
-          alt=""
-          aria-hidden="true"
-          loading="lazy"
-          referrerPolicy="no-referrer"
-          onError={() => setFailedUrl(thumbUrl)}
-          className="absolute inset-0 w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
-        />
-        <span
-          aria-hidden="true"
-          className="absolute inset-0 bg-black/25 group-hover:bg-black/15 transition-colors"
-        />
-        <span
-          aria-hidden="true"
-          className="relative z-10 w-5 h-5 rounded-full bg-black/75 group-hover:bg-blue-600 border border-white/30 text-white flex items-center justify-center shadow-sm transition-colors"
-        >
-          <Play size={10} className="fill-current ml-0.5" />
-        </span>
-      </span>
-    );
-  }
-
-  return (
-    <span className="w-8 h-8 rounded-full bg-blue-600 group-hover:bg-blue-500 text-white flex items-center justify-center shrink-0 transition-colors">
-      <Play size={13} className="fill-current ml-0.5" />
-    </span>
-  );
-});
+import { ASRVideoThumb } from "../common/ASRVideoThumb";
 import { ASREmptyState } from "../common/ASREmptyState";
 import { ListSkeleton } from "../common/Skeletons";
 import {
@@ -611,23 +573,81 @@ export const PlayerDetails = React.memo(
     );
 
     const displayRankListRuns = useMemo(() => {
-      if (!top10Summary.hasCutoff || sortedRankListRuns.length === 0) {
-        return sortedRankListRuns;
-      }
+      if (sortedRankListRuns.length === 0) return sortedRankListRuns;
+
+      const buildSendSubtitle = (rec: Record<string, unknown>) => {
+        const parsedDate = rec.date ? parseCalendarDate(String(rec.date)) : null;
+        const dateLabel = parsedDate ? formatYYYYMMDD(parsedDate) : null;
+        const isFirstSend = Boolean(parsedDate && Number(rec.rank) === 1);
+        const challengeTitle = String(
+          rec.label || rec.name || rec.pKey || "",
+        ).toUpperCase();
+        const skillMetaObj =
+          (rec.skillMeta as Record<string, unknown> | undefined) ||
+          dataContext?.cMet?.[challengeTitle];
+        const rawCity = String(rec.city || skillMetaObj?.city || "").trim();
+        const showCity =
+          Boolean(rawCity) &&
+          rawCity.toUpperCase() !== "UNKNOWN" &&
+          !challengeTitle.includes(rawCity.toUpperCase());
+
+        if (!dateLabel && !isFirstSend && !showCity) return null;
+
+        return (
+          <span className="inline-flex items-center gap-1.5 font-mono text-[10px] sm:text-[11px] font-bold tabular-nums tracking-tight max-w-full overflow-hidden whitespace-nowrap">
+            {dateLabel && <span className="shrink-0">{dateLabel}</span>}
+            {isFirstSend && (
+              <>
+                {dateLabel && (
+                  <span aria-hidden="true" className="opacity-35 shrink-0">
+                    ·
+                  </span>
+                )}
+                <span
+                  className={cn(
+                    "font-black shrink-0",
+                    isDark ? "text-blue-400" : "text-blue-600",
+                  )}
+                >
+                  1ST SEND
+                </span>
+              </>
+            )}
+            {showCity && (
+              <>
+                {(dateLabel || isFirstSend) && (
+                  <span aria-hidden="true" className="opacity-35 shrink-0">
+                    ·
+                  </span>
+                )}
+                <span className="truncate opacity-80">{rawCity.toUpperCase()}</span>
+              </>
+            )}
+          </span>
+        );
+      };
 
       const annotated = sortedRankListRuns.map((item) => {
         const rec = item as Record<string, unknown>;
+        const subtitle = buildSendSubtitle(rec);
         const key = resolveRunScorecardKey(rec);
-        const isInTop10 = Boolean(key && top10Summary.top10Keys.has(key));
+        const isInTop10 =
+          top10Summary.hasCutoff &&
+          Boolean(key && top10Summary.top10Keys.has(key));
         return {
           ...rec,
+          subtitle,
           accentRail: isInTop10,
           accentRailTitle: isInTop10
             ? "Counts toward Top-10 Rating"
             : undefined,
-          mutePrimaryStat: !isInTop10,
+          mutePrimaryStat: top10Summary.hasCutoff && !isInTop10,
         };
       });
+
+      if (!top10Summary.hasCutoff) {
+        return annotated;
+      }
 
       const isDefaultLevelDesc =
         sortCategory === "points" &&
@@ -670,7 +690,59 @@ export const PlayerDetails = React.memo(
       sortCategory,
       sortDirection,
       hasActiveLocationFilter,
+      dataContext?.cMet,
+      isDark,
     ]);
+
+    const displayRankListSets = useMemo(() => {
+      return sortedRankListSets.map((item) => {
+        const rec = item as Record<string, unknown>;
+        const rawDate = rec.date || rec.dateSet;
+        const parsedDate = rawDate ? parseCalendarDate(String(rawDate)) : null;
+        const dateLabel = parsedDate ? formatYYYYMMDD(parsedDate) : null;
+        const sendsCount = Math.round(Number(rec.sends ?? rec.impact ?? 0));
+        const roleStr = String(rec.role || "").toUpperCase();
+        const isLead = roleStr === "LEAD";
+
+        return {
+          ...rec,
+          subtitle: (
+            <span className="inline-flex items-center gap-1.5 font-mono text-[10px] sm:text-[11px] font-bold tabular-nums tracking-tight max-w-full overflow-hidden whitespace-nowrap">
+              {dateLabel && (
+                <>
+                  <span className="shrink-0">{dateLabel}</span>
+                  <span aria-hidden="true" className="opacity-35 shrink-0">
+                    ·
+                  </span>
+                </>
+              )}
+              <span className="shrink-0">
+                {sendsCount} {sendsCount === 1 ? "SEND" : "SENDS"}
+              </span>
+              {roleStr && (
+                <>
+                  <span aria-hidden="true" className="opacity-35 shrink-0">
+                    ·
+                  </span>
+                  <span
+                    className={cn(
+                      "font-black shrink-0",
+                      isLead
+                        ? isDark
+                          ? "text-emerald-400"
+                          : "text-emerald-700"
+                        : "opacity-75",
+                    )}
+                  >
+                    {roleStr}
+                  </span>
+                </>
+              )}
+            </span>
+          ),
+        };
+      });
+    }, [sortedRankListSets, isDark]);
 
     const apwUrl = pSlug
       ? buildSisterAppUrl(CONFIG.LINKS.APW, {
@@ -1054,7 +1126,11 @@ export const PlayerDetails = React.memo(
                       )}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <BestVerifiedSendThumb videoUrl={bestVideoSend.videoUrl} />
+                        <ASRVideoThumb
+                          videoUrl={bestVideoSend.videoUrl}
+                          size="xs"
+                          interactive={false}
+                        />
                         <div className="min-w-0">
                           <div className="text-[9px] font-mono font-black uppercase tracking-widest text-blue-500 leading-none">
                             BEST VERIFIED SEND
@@ -1185,6 +1261,7 @@ export const PlayerDetails = React.memo(
                         dataContext={dataContext}
                         hideSubtitle={false}
                         showDateSubtitle={true}
+                        strictSendVideo={true}
                         entityType="challenge"
                       />
                     ) : isAwaitingDirectoryDetail &&
@@ -1346,14 +1423,15 @@ export const PlayerDetails = React.memo(
                       />
                     )}
 
-                    {sortedRankListSets.length > 0 ? (
+                    {displayRankListSets.length > 0 ? (
                       <ASRRankList
-                        athletes={sortedRankListSets}
+                        athletes={displayRankListSets}
                         valueLabel="LVL"
                         onEntityClick={onEntityClick}
                         dataContext={dataContext}
                         hideSubtitle={false}
                         showDateSubtitle={true}
+                        videoAccent="emerald"
                         entityType="challenge"
                       />
                     ) : (

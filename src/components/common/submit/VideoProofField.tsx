@@ -96,7 +96,7 @@ export function VideoProofField({
     }
   }, [uploadedClipMeta, value, uploadController]);
 
-  const buildUploadOptions = () => ({
+  const buildUploadOptions = (fileSizeBytes?: number) => ({
     maxBytes: capabilities.maxBytes,
     maxMb: capabilities.maxMb,
     challengeHint: challengeContext,
@@ -116,7 +116,7 @@ export function VideoProofField({
         coords: meta.coords,
         fps: meta.fps,
         durationSec: meta.durationSec,
-        sizeBytes: slotState.sizeBytes || undefined,
+        sizeBytes: fileSizeBytes || slotState.sizeBytes || undefined,
       });
     },
   });
@@ -129,7 +129,7 @@ export function VideoProofField({
       onUploadedClipMetaChange?.(null);
       onChange("");
     }
-    void uploadController.startUpload(file, buildUploadOptions());
+    void uploadController.startUpload(file, buildUploadOptions(file.size));
   };
 
   const handleRetryUpload = () => {
@@ -143,7 +143,7 @@ export function VideoProofField({
       return;
     }
     if (slotState.file) {
-      void uploadController.retryUpload(buildUploadOptions());
+      void uploadController.retryUpload(buildUploadOptions(slotState.file.size));
       return;
     }
     fileInputRef.current?.click();

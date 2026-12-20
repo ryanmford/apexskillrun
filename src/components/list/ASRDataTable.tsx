@@ -9,7 +9,11 @@ import { useAppStore } from "../../store/useAppStore";
 import { useAppNavigation } from "../../hooks/useDerivedData";
 import {
   ASRListDividerRow,
+  LIST_QUEUE_ACTION_GUTTER_CLS,
+  LIST_VIDEO_ICON_GUTTER_CLS,
+  LIST_VIDEO_THUMB_GUTTER_CLS,
   getListFrameClass,
+  getListStatColumnWidthClass,
   triggerEntityRowPrefetch,
 } from "./list-shared";
 
@@ -40,9 +44,13 @@ interface ASRDataTableProps<T = Record<string, unknown>> {
   observerTarget?: React.RefObject<HTMLDivElement> | null;
   scrollElementRef?: React.RefObject<HTMLElement | null>;
   showRankings?: boolean;
+  hideRankColumn?: boolean;
   hideSubtitle?: boolean;
   middleLabel?: React.ReactNode;
+  headerRightControl?: React.ReactNode;
   showVideoColumn?: boolean;
+  videoVariant?: "thumb" | "icon";
+  videoAccent?: "blue" | "emerald";
   enableHoverSync?: boolean;
   highlightItemKey?: string | null;
   queuedItemKeys?: Set<string> | null;
@@ -61,6 +69,7 @@ interface VirtualTableRowItem extends Record<string, unknown> {
   id?: string;
   flag?: string;
   country?: string;
+  firstRunVideoUrl?: string;
   videoUrl?: string;
   demoVideo?: string;
   mapUrl?: string;
@@ -74,10 +83,13 @@ interface MemoizedVirtualRowProps<T> {
   isLast: boolean;
   theme: "light" | "dark";
   isCompact?: boolean;
+  hideRankColumn?: boolean;
   hideSubtitle?: boolean;
   statColumns: ColumnDef<T>[];
   columns: ColumnDef<T>[];
   showVideoColumn: boolean;
+  videoVariant: "thumb" | "icon";
+  videoAccent: "blue" | "emerald";
   onItemClick?: (item: T) => void;
   onItemHover?: (item: T, isHovering: boolean) => void;
   activeSkillId?: string | null;
@@ -94,10 +106,13 @@ const MemoizedVirtualRow = React.memo(
     isLast,
     theme,
     isCompact,
+    hideRankColumn,
     hideSubtitle,
     statColumns,
     columns,
     showVideoColumn,
+    videoVariant,
+    videoAccent,
     onItemClick,
     onItemHover,
     activeSkillId,
@@ -198,13 +213,16 @@ const MemoizedVirtualRow = React.memo(
         <ASRListItem
           variant="hairline"
           isCompact={isCompact}
-          rank={item.currentRank ?? item.rank ?? null}
+          rank={hideRankColumn ? null : (item.currentRank ?? item.rank ?? null)}
+          hideMapPin={hideRankColumn}
           title={rowTitle}
           subtitle={hideSubtitle ? null : item.subtitle || null}
           flag={getCombinedFlags(item)}
           stats={stats}
-          videoUrl={item.videoUrl || item.demoVideo || null}
+          videoUrl={item.firstRunVideoUrl || item.videoUrl || item.demoVideo || null}
           videoTitle={String(rowTitle).trim() || undefined}
+          videoVariant={videoVariant}
+          videoAccent={videoAccent}
           mapUrl={item.mapUrl || null}
           columns={columns}
           shouldFade={Boolean(item.shouldFade)}
@@ -246,9 +264,13 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
         onItemClick,
         isLoading = false,
         showRankings = true,
+        hideRankColumn = false,
         hideSubtitle = false,
         middleLabel = "PLAYER / DATA",
+        headerRightControl,
         showVideoColumn = false,
+        videoVariant = "thumb",
+        videoAccent = "blue",
         scrollElementRef,
         enableHoverSync = false,
         highlightItemKey = null,
@@ -305,7 +327,7 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
       );
 
       const estimateSize = React.useCallback(() => {
-        return isCompact ? 56 : 64;
+        return isCompact ? 60 : 66;
       }, [isCompact]);
 
       const itemKeys = React.useMemo(() => {
@@ -493,75 +515,94 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
                 )}
               >
                 <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
-                  <div
-                    className={cn(
-                      "shrink-0 text-center",
-                      isCompact ? "w-7" : "w-7 sm:w-9",
-                    )}
-                  >
-                    RANK
-                  </div>
+                  {!hideRankColumn && (
+                    <div
+                      className={cn(
+                        "shrink-0 text-center",
+                        isCompact ? "w-7" : "w-7 sm:w-9",
+                      )}
+                    >
+                      RANK
+                    </div>
+                  )}
                   <div className="flex-1 min-w-0 text-left truncate">
                     {middleLabel}
                   </div>
                 </div>
-                <div
-                  className={cn(
-                    "flex items-center shrink-0",
-                    isCompact ? "gap-2" : "gap-2 sm:gap-4",
-                  )}
-                >
-                  {statColumns.map((c, i: number) => {
-                    const colWidthCls =
-                      c.width ||
-                      (isCompact ? "min-w-[52px]" : "min-w-[56px] sm:min-w-[84px]");
+                {headerRightControl ? (
+                  <div className="flex items-center shrink-0">
+                    {headerRightControl}
+                  </div>
+                ) : (
+                  <div
+                    className={cn(
+                      "flex items-center shrink-0",
+                      isCompact ? "gap-2" : "gap-2 sm:gap-4",
+                    )}
+                  >
+                    {statColumns.map((c, i: number) => {
+                      const colWidthCls = getListStatColumnWidthClass(
+                        c.width,
+                        isCompact,
+                      );
 
-                    if (c.headerControl) {
+                      if (c.headerControl) {
+                        return (
+                          <div
+                            key={i}
+                            className={cn("flex justify-end text-right shrink-0", colWidthCls)}
+                          >
+                            {c.headerControl}
+                          </div>
+                        );
+                      }
+
+                      if (c.onHeaderClick) {
+                        return (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={c.onHeaderClick}
+                            className={cn(
+                              "flex items-center justify-end text-right shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded px-1 -mx-1 py-0.5 active:scale-95",
+                              colWidthCls,
+                              c.isActiveSort
+                                ? isDark
+                                  ? "text-white"
+                                  : "text-zinc-950"
+                                : isDark
+                                  ? "text-zinc-500 hover:text-zinc-200"
+                                  : "text-zinc-500 hover:text-zinc-900",
+                            )}
+                          >
+                            {c.label}
+                          </button>
+                        );
+                      }
+
                       return (
                         <div
                           key={i}
                           className={cn("flex justify-end text-right shrink-0", colWidthCls)}
                         >
-                          {c.headerControl}
+                          {c.label}
                         </div>
                       );
-                    }
-
-                    if (c.onHeaderClick) {
-                      return (
-                        <button
-                          key={i}
-                          type="button"
-                          onClick={c.onHeaderClick}
-                          className={cn(
-                            "flex items-center justify-end text-right shrink-0 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded px-1 -mx-1 py-0.5 active:scale-95",
-                            colWidthCls,
-                            c.isActiveSort
-                              ? isDark
-                                ? "text-white"
-                                : "text-zinc-950"
-                              : isDark
-                                ? "text-zinc-500 hover:text-zinc-200"
-                                : "text-zinc-500 hover:text-zinc-900",
-                          )}
-                        >
-                          {c.label}
-                        </button>
-                      );
-                    }
-
-                    return (
+                    })}
+                    {showVideoColumn && (
                       <div
-                        key={i}
-                        className={cn("flex justify-end text-right shrink-0", colWidthCls)}
-                      >
-                        {c.label}
-                      </div>
-                    );
-                  })}
-                  {showVideoColumn && <div className="w-11 shrink-0 ml-1" />}
-                  {onToggleQueueItem && <div className="w-11 shrink-0 ml-0.5 -mr-1.5" />}
-                </div>
+                        className={
+                          videoVariant === "thumb"
+                            ? LIST_VIDEO_THUMB_GUTTER_CLS
+                            : LIST_VIDEO_ICON_GUTTER_CLS
+                        }
+                      />
+                    )}
+                    {onToggleQueueItem && (
+                      <div className={LIST_QUEUE_ACTION_GUTTER_CLS} />
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -585,10 +626,13 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
                     isLast={virtualRow.index === data.length - 1}
                     theme={theme}
                     isCompact={isCompact}
+                    hideRankColumn={hideRankColumn}
                     hideSubtitle={hideSubtitle}
                     statColumns={statColumns}
                     columns={columns}
                     showVideoColumn={showVideoColumn}
+                    videoVariant={videoVariant}
+                    videoAccent={videoAccent}
                     onItemClick={onItemClick}
                     onItemHover={handleItemHover}
                     activeSkillId={activeSkillId}

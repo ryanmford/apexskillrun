@@ -32,6 +32,24 @@ export function getListFrameClass(
   );
 }
 
+/**
+ * Shared column width and action gutter tokens consumed by both ASRDataTable headers
+ * and ASRListItem body rows so headers and cells remain strictly pixel-aligned.
+ */
+export const LIST_VIDEO_THUMB_GUTTER_CLS = "w-16 shrink-0 ml-2";
+export const LIST_VIDEO_ICON_GUTTER_CLS = "w-11 shrink-0 ml-1";
+export const LIST_QUEUE_ACTION_GUTTER_CLS = "w-9 shrink-0 ml-1 -mr-1";
+
+export function getListStatColumnWidthClass(
+  explicitWidth?: string,
+  isCompact?: boolean,
+): string {
+  return (
+    explicitWidth ||
+    (isCompact ? "min-w-[52px]" : "min-w-[56px] sm:min-w-[84px]")
+  );
+}
+
 interface ASRListDividerRowProps {
   isDark: boolean;
   label: string;

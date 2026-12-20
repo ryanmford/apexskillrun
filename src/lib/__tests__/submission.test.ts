@@ -1147,7 +1147,36 @@ describe("CSV parser pending approval gates & snapshot sync", () => {
       rangeHeader: null,
       fileId: "1DirectFileId987654321",
     });
+
+    // Expired Google Drive resumable sessions (404 / 410) in both envelope and raw modes
+    expect(
+      parseDriveChunkResponse({
+        status: 200,
+        responseText: JSON.stringify({
+          ok: false,
+          driveStatus: 410,
+          rangeHeader: null,
+        }),
+        rangeHeader: null,
+      }),
+    ).toEqual({
+      driveStatus: 410,
+      rangeHeader: null,
+      fileId: "",
+    });
+    expect(
+      parseDriveChunkResponse({
+        status: 404,
+        responseText: "Not Found",
+        rangeHeader: null,
+      }),
+    ).toEqual({
+      driveStatus: 404,
+      rangeHeader: null,
+      fileId: "",
+    });
   });
 });
+
 
 

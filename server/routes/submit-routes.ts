@@ -454,13 +454,17 @@ export function registerSubmitRoutes(
           });
         }
 
+        res.setHeader("Cache-Control", "no-store");
         if (rangeHeader) {
           res.setHeader("Range", rangeHeader);
         }
-        const respContentType = upstreamResp.headers.get("content-type");
-        if (respContentType) {
-          res.setHeader("Content-Type", respContentType);
-        }
+        const respContentType = upstreamResp.headers.get("content-type") || "";
+        res.setHeader(
+          "Content-Type",
+          /\bjson\b/i.test(respContentType)
+            ? "application/json; charset=utf-8"
+            : "text/plain; charset=utf-8",
+        );
         return res.status(upstreamResp.status).send(text);
       } catch {
         return res
@@ -726,9 +730,21 @@ export function registerSubmitRoutes(
                 Origin: UPSTREAM_PRIMARY_SITE_ORIGIN,
               },
               body: JSON.stringify({
-                ...body,
                 sendId: rawSendId,
+                challenge: rawChallenge,
+                player: rawPlayer,
+                division,
+                date,
+                event: sanitizeSheetCell(body.event, 40),
                 videoUrl: finalVideoUrl,
+                filmer: sanitizeSheetCell(body.filmer, 80),
+                camera: sanitizeSheetCell(body.camera, 60),
+                shoes: sanitizeSheetCell(body.shoes, 60),
+                country: resolvedCountry,
+                ...(validFeltLvl !== null ? { feltLvl: validFeltLvl } : {}),
+                ...(typeof body.uploadToken === "string" && body.uploadToken.trim()
+                  ? { uploadToken: body.uploadToken.trim().slice(0, 512) }
+                  : {}),
               }),
               signal: AbortSignal.timeout(55_000),
             },
@@ -949,9 +965,27 @@ export function registerSubmitRoutes(
                 Origin: UPSTREAM_PRIMARY_SITE_ORIGIN,
               },
               body: JSON.stringify({
-                ...body,
                 sendId: rawSendId,
+                city,
+                state,
+                country: resolvedCountry,
+                coordinates: coords.formatted,
+                description,
+                ...(proposedLvl > 0 ? { proposedLvl } : {}),
+                type,
+                textures,
+                leadSetters,
+                assistantSetters,
+                firstSender,
+                division,
+                date,
                 videoUrl: finalVideoUrl,
+                filmer: sanitizeSheetCell(body.filmer, 80),
+                camera: sanitizeSheetCell(body.camera, 60),
+                shoes: sanitizeSheetCell(body.shoes, 60),
+                ...(typeof body.uploadToken === "string" && body.uploadToken.trim()
+                  ? { uploadToken: body.uploadToken.trim().slice(0, 512) }
+                  : {}),
               }),
               signal: AbortSignal.timeout(55_000),
             },
