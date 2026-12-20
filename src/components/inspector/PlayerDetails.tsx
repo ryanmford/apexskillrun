@@ -73,6 +73,7 @@ import {
   ModalStoryActionContext,
 } from "../common/ASRBaseModal";
 import { ASRWeeklyActivityChart } from "./ASRWeeklyActivityChart";
+import { InspectorDisclosure } from "./InspectorDisclosure";
 import { ASRCompareDrawer } from "./ASRCompareDrawer";
 import { ASRRatingSimulator } from "./ASRRatingSimulator";
 import { PlayerProfile, ASRDataContext } from "../../types";
@@ -110,29 +111,31 @@ export const PlayerDetails = React.memo(
     const openVideo = useAppStore((s) => s.openVideo);
     const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
     const setPinnedPlayerKey = useAppStore((s) => s.setPinnedPlayerKey);
-    const snapshotKind = useDataStore((s) => s.snapshotKind);
-    const hydratedPlayers = useDataStore((s) => s.hydratedPlayers);
-    const detailLoading = useDataStore((s) => s.detailLoading);
-
     const playerNormKey = normalizeName(
       String(player?.pKey || player?.name || ""),
     );
-    const isHydratingPlayer = Boolean(detailLoading[`player:${playerNormKey}`]);
+    const snapshotKind = useDataStore((s) => s.snapshotKind);
+    const isPlayerHydrated = useDataStore((s) =>
+      playerNormKey ? Boolean(s.hydratedPlayers[playerNormKey]) : false,
+    );
+    const isHydratingPlayer = useDataStore((s) =>
+      playerNormKey ? Boolean(s.detailLoading[`player:${playerNormKey}`]) : false,
+    );
     const isAwaitingDirectoryDetail =
       isOnline &&
       (isHydratingPlayer ||
         (Boolean(dataContext.isDirectoryOnly || snapshotKind === "directory") &&
-          !hydratedPlayers[playerNormKey]));
+          !isPlayerHydrated));
     const isOfflineUnhydratedDirectory =
       !isOnline &&
       Boolean(dataContext.isDirectoryOnly || snapshotKind === "directory") &&
-      !hydratedPlayers[playerNormKey];
+      !isPlayerHydrated;
 
     useEffect(() => {
       if (
         playerNormKey &&
         snapshotKind === "directory" &&
-        !hydratedPlayers[playerNormKey]
+        !isPlayerHydrated
       ) {
         fetchPlayerDetail(player.pKey || player.name);
       }
@@ -141,7 +144,7 @@ export const PlayerDetails = React.memo(
       player.pKey,
       player.name,
       snapshotKind,
-      hydratedPlayers,
+      isPlayerHydrated,
     ]);
 
     const [locationFilter, setLocationFilter] = useState<{
@@ -1317,12 +1320,20 @@ export const PlayerDetails = React.memo(
                     ]}
                   />
 
-                  <ASRWeeklyActivityChart
-                    sends={mappedSetsChartData}
-                    type="set"
-                    themeColor="emerald"
-                    hideWhenEmpty={true}
-                  />
+                  {mappedSetsChartData.length > 0 && (
+                    <InspectorDisclosure
+                      title="52-WEEK SET ACTIVITY"
+                      summary={`${mappedSetsChartData.length} SETS`}
+                      theme={theme}
+                    >
+                      <ASRWeeklyActivityChart
+                        sends={mappedSetsChartData}
+                        type="set"
+                        themeColor="emerald"
+                        hideWhenEmpty={true}
+                      />
+                    </InspectorDisclosure>
+                  )}
 
                   <div className="flex flex-col gap-3">
                     <div className="flex items-center justify-between gap-2">
@@ -1461,12 +1472,20 @@ export const PlayerDetails = React.memo(
               {contentTab === "bio" && (
                 <InspectorTabContainer tight>
                   {/* Weekly activity locked to All-Time sends */}
-                  <ASRWeeklyActivityChart
-                    sends={allRuns}
-                    type="send"
-                    themeColor="blue"
-                    hideWhenEmpty={true}
-                  />
+                  {allRuns.length > 0 && (
+                    <InspectorDisclosure
+                      title="52-WEEK SEND ACTIVITY"
+                      summary={`${allRuns.length} SENDS`}
+                      theme={theme}
+                    >
+                      <ASRWeeklyActivityChart
+                        sends={allRuns}
+                        type="send"
+                        themeColor="blue"
+                        hideWhenEmpty={true}
+                      />
+                    </InspectorDisclosure>
+                  )}
 
                   {/* Career Details locked to All-Time */}
                   <div className="flex flex-col gap-2">

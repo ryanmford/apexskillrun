@@ -111,6 +111,10 @@ import {
   type VideoMetaDetected,
 } from "./submit/types";
 
+const EMPTY_RECORD: Record<string, never> = {};
+const EMPTY_ARRAY: never[] = [];
+const EMPTY_LB = { M: {}, F: {} } as const;
+
 export function ASRSubmitModal() {
   const navigate = useNavigate();
   const isOpen = useAppStore((s) => s.isSubmitModalOpen);
@@ -123,21 +127,22 @@ export function ASRSubmitModal() {
   const setUserLocationAccuracy = useAppStore((s) => s.setUserLocationAccuracy);
   const openVideo = useAppStore((s) => s.openVideo);
 
-  const atMet = useDataStore((s) => s.atMet);
-  const setterMet = useDataStore((s) => s.setterMet);
-  const lbAT = useDataStore((s) => s.lbAT);
-  const lbSeason26 = useDataStore((s) => s.lbSeason26);
-  const playerLB_AT = useDataStore((s) => s.playerLB_AT);
-  const playerLB_2026 = useDataStore((s) => s.playerLB_2026);
-  const atPerfs = useDataStore((s) => s.atPerfs);
-  const season26Perfs = useDataStore((s) => s.season26Perfs);
+  // Gate heavy catalog/leaderboard subscriptions behind isOpen so closed/minimized uploads never re-render on background data updates
+  const atMet = useDataStore((s) => (isOpen ? s.atMet : EMPTY_RECORD));
+  const setterMet = useDataStore((s) => (isOpen ? s.setterMet : EMPTY_RECORD));
+  const lbAT = useDataStore((s) => (isOpen ? s.lbAT : EMPTY_LB));
+  const lbSeason26 = useDataStore((s) => (isOpen ? s.lbSeason26 : EMPTY_LB));
+  const playerLB_AT = useDataStore((s) => (isOpen ? s.playerLB_AT : EMPTY_LB));
+  const playerLB_2026 = useDataStore((s) => (isOpen ? s.playerLB_2026 : EMPTY_LB));
+  const atPerfs = useDataStore((s) => (isOpen ? s.atPerfs : EMPTY_RECORD));
+  const season26Perfs = useDataStore((s) => (isOpen ? s.season26Perfs : EMPTY_RECORD));
   const storeSeasonYear = useDataStore((s) => s.activeSeasonYear);
-  const snapshotKind = useDataStore((s) => s.snapshotKind);
-  const hydratedPlayers = useDataStore((s) => s.hydratedPlayers);
-  const masterSkillList = useDataStore((s) => s.masterSkillList);
-  const cMet = useDataStore((s) => s.cMet);
-  const skillRunsHistory = useDataStore((s) => s.skillRunsHistory);
-  const submissionStatuses = useDataStore((s) => s.submissionStatuses);
+  const snapshotKind = useDataStore((s) => (isOpen ? s.snapshotKind : "full"));
+  const hydratedPlayers = useDataStore((s) => (isOpen ? s.hydratedPlayers : EMPTY_RECORD));
+  const masterSkillList = useDataStore((s) => (isOpen ? s.masterSkillList : EMPTY_ARRAY));
+  const cMet = useDataStore((s) => (isOpen ? s.cMet : EMPTY_RECORD));
+  const skillRunsHistory = useDataStore((s) => (isOpen ? s.skillRunsHistory : EMPTY_RECORD));
+  const submissionStatuses = useDataStore((s) => (isOpen ? s.submissionStatuses : EMPTY_RECORD));
   const theme = useContext(ThemeContext);
   const activeSeasonYear = storeSeasonYear || ACTIVE_SEASON_YEAR;
   const activeSeasonLabel = String(activeSeasonYear);

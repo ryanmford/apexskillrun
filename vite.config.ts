@@ -27,10 +27,62 @@ function stripPlatformArtifactsPlugin(): Plugin {
   };
 }
 
+const NO_WS_VITE_CLIENT_SHIM = `const sheetsMap = new Map();
+export function updateStyle(id, content) {
+  let style = sheetsMap.get(id);
+  if (!style) {
+    style = document.createElement('style');
+    style.setAttribute('type', 'text/css');
+    style.setAttribute('data-vite-dev-id', id);
+    style.textContent = content;
+    document.head.appendChild(style);
+    sheetsMap.set(id, style);
+  } else {
+    style.textContent = content;
+  }
+}
+export function removeStyle(id) {
+  const style = sheetsMap.get(id);
+  if (style) {
+    document.head.removeChild(style);
+    sheetsMap.delete(id);
+  }
+}
+export function createHotContext() {
+  return {
+    data: {},
+    accept() {},
+    acceptExports() {},
+    dispose() {},
+    prune() {},
+    invalidate() {},
+    on() {},
+    off() {},
+    send() {},
+  };
+}
+export function injectQuery(url) {
+  return url;
+}
+`;
+
 function disableHmrClientWsPlugin(): Plugin {
   return {
     name: 'asr-disable-hmr-ws',
     apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const reqPath = (req.url || '').split('?')[0];
+        if (reqPath === '/@vite/client') {
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-cache');
+          res.end(NO_WS_VITE_CLIENT_SHIM);
+          return;
+        }
+        next();
+      });
+    },
     transformIndexHtml(html) {
       return html.replace(
         /<script type="module" src="\/@vite\/client"><\/script>/g,
@@ -231,6 +283,7 @@ export default defineConfig(({ mode }) => {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: !hmrDisabled,
+      ...(hmrDisabled ? { ws: false } : {}),
       allowedHosts: true,
     },
     test: {

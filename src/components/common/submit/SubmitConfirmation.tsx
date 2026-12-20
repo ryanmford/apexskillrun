@@ -8,6 +8,7 @@ import {
   Copy,
   MapPin,
   Play,
+  Send,
   Share,
   TrendingUp,
 } from "lucide-react";
@@ -20,6 +21,10 @@ import {
   getSkillTierConfig,
   QUALIFICATION_CHALLENGES_REQUIRED,
 } from "../../../lib/asr-utils";
+import {
+  buildChallengeCalloutCopy,
+  buildChallengeCalloutUrl,
+} from "../../../lib/callout-link";
 import type { ConfirmationPayload } from "./types";
 
 interface SubmitConfirmationProps {
@@ -47,10 +52,12 @@ export function SubmitConfirmation({
 }: SubmitConfirmationProps) {
   const [copiedCode, setCopiedCode] = useState(false);
   const [sharedCopied, setSharedCopied] = useState(false);
+  const [calloutCopied, setCalloutCopied] = useState(false);
   const [localBlobUrl, setLocalBlobUrl] = useState<string | null>(null);
   const [showLocalPlayer, setShowLocalPlayer] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
   const shareTimerRef = useRef<number | null>(null);
+  const calloutTimerRef = useRef<number | null>(null);
 
   // Create revocable 0ms local Blob URL so athletes can replay their raw 4K send immediately
   // without waiting for Google Drive's server-side video transcoding delay.
@@ -78,6 +85,7 @@ export function SubmitConfirmation({
     return () => {
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
       if (shareTimerRef.current !== null) window.clearTimeout(shareTimerRef.current);
+      if (calloutTimerRef.current !== null) window.clearTimeout(calloutTimerRef.current);
     };
   }, []);
 
@@ -161,6 +169,45 @@ export function SubmitConfirmation({
       shareTimerRef.current = window.setTimeout(() => {
         setSharedCopied(false);
         shareTimerRef.current = null;
+      }, 2200);
+    }
+  };
+
+  const handleCalloutFriend = async () => {
+    if (!confirmation.challengeName) return;
+    const calloutUrl = buildChallengeCalloutUrl({
+      challengeName: confirmation.challengeName,
+      callerName: confirmation.playerName,
+      lvl: confirmation.lvl,
+    });
+    const calloutText = buildChallengeCalloutCopy({
+      challengeName: confirmation.challengeName,
+      callerName: confirmation.playerName,
+      lvl: confirmation.lvl,
+    });
+
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        await navigator.share({
+          title: `${confirmation.challengeName} · APEX SKILL RUN`,
+          text: calloutText,
+          url: calloutUrl,
+        });
+        return;
+      } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") {
+          return;
+        }
+      }
+    }
+
+    const copied = await copyTextWithFallback(`${calloutText}\n${calloutUrl}`);
+    if (copied) {
+      setCalloutCopied(true);
+      if (calloutTimerRef.current !== null) window.clearTimeout(calloutTimerRef.current);
+      calloutTimerRef.current = window.setTimeout(() => {
+        setCalloutCopied(false);
+        calloutTimerRef.current = null;
       }, 2200);
     }
   };
@@ -375,6 +422,26 @@ export function SubmitConfirmation({
               {sharedCopied ? <Check size={13} /> : <Share size={13} />}
               <span>{sharedCopied ? "LINK COPIED" : "SHARE"}</span>
             </button>
+
+            {confirmation.kind === "send" &&
+              confirmation.canOpenChallenge &&
+              confirmation.challengeName && (
+                <button
+                  type="button"
+                  onClick={() => void handleCalloutFriend()}
+                  className={cn(
+                    "min-h-[44px] px-3.5 rounded-xl border font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    calloutCopied
+                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-500"
+                      : isDark
+                        ? "bg-blue-500/15 border-blue-500/35 text-blue-300 hover:bg-blue-500/25"
+                        : "bg-blue-50 border-blue-500/35 text-blue-800 hover:bg-blue-100",
+                  )}
+                >
+                  {calloutCopied ? <Check size={13} /> : <Send size={13} />}
+                  <span>{calloutCopied ? "CALLOUT COPIED" : "CALLOUT A FRIEND"}</span>
+                </button>
+              )}
 
             {onViewChallenge && confirmation.canOpenChallenge && (
               <button

@@ -209,6 +209,12 @@ function getInitialTheme(): "light" | "dark" {
   if (storedTheme) {
     return storedTheme;
   }
+  if (typeof document !== "undefined") {
+    const datasetTheme = document.documentElement.dataset.asrTheme;
+    if (datasetTheme === "light" || datasetTheme === "dark") {
+      return datasetTheme;
+    }
+  }
   if (typeof window !== "undefined" && window.matchMedia) {
     if (window.matchMedia("(prefers-color-scheme: light)").matches) return "light";
   }
@@ -242,9 +248,6 @@ export default function App() {
     return () => mql.removeListener(onChange);
   }, []);
 
-  // Initiate global data fetching
-  useFetchASRData();
-
   return (
     <GlobalErrorBoundary theme={theme}>
       <ThemeContext.Provider value={theme}>
@@ -267,9 +270,16 @@ function MainAppContent({
   setTheme: (theme: "light" | "dark") => void;
   syncThemeFromStorage: (theme: "light" | "dark") => void;
 }) {
+  // Initiate global data fetching inside GlobalErrorBoundary
+  useFetchASRData();
+
   const isLoading = useDataStore((s) => s.isLoading);
   const snapshotKind = useDataStore((s) => s.snapshotKind);
-  const hydratedPlayers = useDataStore((s) => s.hydratedPlayers);
+  const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
+  const pinnedNormKey = pinnedPlayerKey ? normalizeName(pinnedPlayerKey) : "";
+  const isPinnedPlayerHydrated = useDataStore((s) =>
+    pinnedNormKey ? Boolean(s.hydratedPlayers[pinnedNormKey]) : true,
+  );
   const showOnboarding = useAppStore((s) => s.showOnboarding);
   const setShowOnboarding = useAppStore((s) => s.setShowOnboarding);
   const playingVideoUrl = useAppStore((s) => s.playingVideoUrl);
@@ -278,7 +288,6 @@ function MainAppContent({
   const setIsSearchOpen = useAppStore((s) => s.setIsSearchOpen);
   const storyCardPreview = useAppStore((s) => s.storyCardPreview);
   const openSubmitModal = useAppStore((s) => s.openSubmitModal);
-  const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
   const [hasOpenedSearch, setHasOpenedSearch] = useState(isSearchOpen);
 
   useEffect(() => {
@@ -367,11 +376,10 @@ function MainAppContent({
   // so HomePinnedCard, MapSkillsView ("My Unsent"), and SkillDetails stay accurate.
   useEffect(() => {
     if (!pinnedPlayerKey || snapshotKind !== "directory") return;
-    const norm = normalizeName(pinnedPlayerKey);
-    if (norm && !hydratedPlayers[norm]) {
+    if (pinnedNormKey && !isPinnedPlayerHydrated) {
       fetchPlayerDetail(pinnedPlayerKey);
     }
-  }, [pinnedPlayerKey, snapshotKind, hydratedPlayers]);
+  }, [pinnedPlayerKey, pinnedNormKey, snapshotKind, isPinnedPlayerHydrated]);
 
   useEffect(() => {
     const isDark = theme === "dark";
@@ -489,6 +497,19 @@ function MainAppContent({
   }, [challengeInspectorName, setActiveSkillId]);
 
   const view = backgroundLocation.pathname.split("/")[1] || "home";
+
+  // Scope overscroll-behavior-y: none to the interactive map route so Home & Rankings retain native pull-to-refresh
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    if (view === "challenges") {
+      document.documentElement.setAttribute("data-map-route", "true");
+    } else {
+      document.documentElement.removeAttribute("data-map-route");
+    }
+    return () => {
+      document.documentElement.removeAttribute("data-map-route");
+    };
+  }, [view]);
 
   const [hasVisitedChallenges, setHasVisitedChallenges] = useState(
     view === "challenges",

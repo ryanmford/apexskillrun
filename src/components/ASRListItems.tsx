@@ -83,6 +83,7 @@ export interface ASRListItemProps {
   columns?: ASRListItemColumn[];
   videoUrl?: string | null;
   videoTitle?: string;
+  onOpenVideo?: (url: string, title: string) => void;
   videoVariant?: "thumb" | "icon";
   videoAccent?: "blue" | "emerald";
   icon?: React.ReactNode;
@@ -113,6 +114,7 @@ export const ASRListItem = React.memo(
     columns = [],
     videoUrl,
     videoTitle,
+    onOpenVideo,
     videoVariant = "thumb",
     videoAccent = "blue",
     icon,
@@ -362,7 +364,12 @@ export const ASRListItem = React.memo(
                         link_url: videoUrl,
                         link_type: "video",
                       });
-                      openVideo(videoUrl, videoTitle || accessibleTitle);
+                      const resolvedTitle = videoTitle || accessibleTitle;
+                      if (onOpenVideo) {
+                        onOpenVideo(videoUrl, resolvedTitle);
+                      } else {
+                        openVideo(videoUrl, resolvedTitle);
+                      }
                     }}
                   />
                 ) : null}
@@ -384,7 +391,12 @@ export const ASRListItem = React.memo(
                         link_url: videoUrl,
                         link_type: "video",
                       });
-                      openVideo(videoUrl, videoTitle || accessibleTitle);
+                      const resolvedTitle = videoTitle || accessibleTitle;
+                      if (onOpenVideo) {
+                        onOpenVideo(videoUrl, resolvedTitle);
+                      } else {
+                        openVideo(videoUrl, resolvedTitle);
+                      }
                     }}
                     aria-label={`Watch video for ${accessibleTitle}`}
                     title="Watch Video"

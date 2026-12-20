@@ -18,6 +18,7 @@ import {
   Loader2,
   Globe,
   Eye,
+  Send,
 } from "lucide-react";
 import {
   ACTIVE_SEASON_YEAR,
@@ -46,6 +47,11 @@ import {
   matchesPlayerIdentity,
 } from "../../lib/asr-utils";
 import { collectChallengeConsensusVotes } from "../../lib/asr-client-stats";
+import {
+  buildChallengeCalloutCopy,
+  buildChallengeCalloutUrl,
+  parseCalloutParams,
+} from "../../lib/callout-link";
 import {
   resolveProtectedFirstSender,
   shareOrDownloadChallengeStoryCard,
@@ -87,6 +93,7 @@ import { ASRRankList } from "../list/ASRRankList";
 import { ASREmptyState } from "../common/ASREmptyState";
 import { ListSkeleton } from "../common/Skeletons";
 import { ASRWeeklyActivityChart } from "./ASRWeeklyActivityChart";
+import { InspectorDisclosure } from "./InspectorDisclosure";
 import { SetterDisplay } from "./SetterDisplay";
 import {
   ModalScrollContext,
@@ -202,24 +209,25 @@ export const SkillDetails = React.memo(
     const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
     const atPerfsStore = useDataStore((s) => s.atPerfs);
     const lbATStore = useDataStore((s) => s.lbAT);
-    const snapshotKind = useDataStore((s) => s.snapshotKind);
-    const hydratedChallenges = useDataStore((s) => s.hydratedChallenges);
-    const detailLoading = useDataStore((s) => s.detailLoading);
-
-    const submissionStatuses = useDataStore((s) => s.submissionStatuses);
-
     const cName = (challenge?.name || "").toUpperCase();
     const meta = useMemo(
       () => (cMet[cName] || challenge || {}) as SkillData,
       [cMet, cName, challenge],
     );
     const cSlug = slugify(cName);
-    const isHydratingChallenge = Boolean(detailLoading[`challenge:${cSlug}`]);
+    const snapshotKind = useDataStore((s) => s.snapshotKind);
+    const isChallengeHydrated = useDataStore((s) =>
+      cName ? Boolean(s.hydratedChallenges[cName]) : false,
+    );
+    const isHydratingChallenge = useDataStore((s) =>
+      cSlug ? Boolean(s.detailLoading[`challenge:${cSlug}`]) : false,
+    );
+    const submissionStatuses = useDataStore((s) => s.submissionStatuses);
     const isAwaitingDirectoryDetail =
       isOnline &&
       (isHydratingChallenge ||
         (Boolean(dataContext.isDirectoryOnly || snapshotKind === "directory") &&
-          !hydratedChallenges[cName]));
+          !isChallengeHydrated));
 
     const isQueuedInSession = useSessionQueueStore((s) =>
       cName ? s.queuedNames.includes(cName) : false,
@@ -229,6 +237,7 @@ export const SkillDetails = React.memo(
     const isQueueCapToastVisible = useQueueCapToast();
 
     const [coordsCopied, setCoordsCopied] = useState(false);
+    const [calloutCopied, setCalloutCopied] = useState(false);
     const [notesExpanded, setNotesExpanded] = useState(false);
     const [sessionToast, setSessionToast] = useState<
       "queued" | "removed" | null
@@ -239,6 +248,7 @@ export const SkillDetails = React.memo(
       loadLocalReceipts(),
     );
     const copyTimerRef = useRef<number | null>(null);
+    const calloutTimerRef = useRef<number | null>(null);
     const sessionTimerRef = useRef<number | null>(null);
 
     useEffect(() => {
@@ -281,6 +291,9 @@ export const SkillDetails = React.memo(
         if (copyTimerRef.current !== null) {
           window.clearTimeout(copyTimerRef.current);
         }
+        if (calloutTimerRef.current !== null) {
+          window.clearTimeout(calloutTimerRef.current);
+        }
         if (sessionTimerRef.current !== null) {
           window.clearTimeout(sessionTimerRef.current);
         }
@@ -291,11 +304,11 @@ export const SkillDetails = React.memo(
       if (
         cName &&
         snapshotKind === "directory" &&
-        !hydratedChallenges[cName]
+        !isChallengeHydrated
       ) {
         fetchChallengeDetail(cName);
       }
-    }, [cName, snapshotKind, hydratedChallenges]);
+    }, [cName, snapshotKind, isChallengeHydrated]);
 
     const scrollRef = React.useContext(ModalScrollContext);
     const headerActionsSlot = React.useContext(ModalHeaderActionsContext);
@@ -1237,9 +1250,80 @@ export const SkillDetails = React.memo(
         ? `This challenge is not included in the ${activeSeasonLabel} Season.`
         : null;
 
+    const calloutPayload = useMemo(
+      () => parseCalloutParams(searchParams),
+      [searchParams],
+    );
+
+    const callerSendVideoUrl = useMemo(() => {
+      if (!calloutPayload) return null;
+      const targetKey = normalizeName(calloutPayload.callerName);
+      if (!targetKey) return null;
+      const matched = allSkillRuns.find((r) => {
+        if (!r || !r.videoUrl) return false;
+        const rName = normalizeName(String(r.name || r.pKey || ""));
+        return rName === targetKey;
+      });
+      return matched?.videoUrl ? String(matched.videoUrl) : null;
+    }, [calloutPayload, allSkillRuns]);
+
+    const handleDismissCallout = () => {
+      const next = new URLSearchParams(searchParams);
+      next.delete("callout");
+      next.delete("lvl");
+      setSearchParams(next, { replace: true, preventScrollReset: true });
+    };
+
+    const handleShareCallout = async () => {
+      const callerLabel = pinnedStatus?.playerName || undefined;
+      const calloutUrl = buildChallengeCalloutUrl({
+        challengeName: cName,
+        callerName: callerLabel,
+        lvl: ratingInt > 0 ? ratingInt : undefined,
+      });
+      const calloutText = buildChallengeCalloutCopy({
+        challengeName: cName,
+        callerName: callerLabel,
+        lvl: ratingInt > 0 ? ratingInt : undefined,
+      });
+
+      if (
+        typeof navigator !== "undefined" &&
+        typeof navigator.share === "function"
+      ) {
+        try {
+          await navigator.share({
+            title: `${cName} · APEX SKILL RUN`,
+            text: calloutText,
+            url: calloutUrl,
+          });
+          return;
+        } catch (err) {
+          if (err instanceof Error && err.name === "AbortError") {
+            return;
+          }
+        }
+      }
+
+      const copied = await copyTextWithFallback(`${calloutText}\n${calloutUrl}`);
+      if (copied) {
+        setCalloutCopied(true);
+        if (calloutTimerRef.current !== null) {
+          window.clearTimeout(calloutTimerRef.current);
+        }
+        calloutTimerRef.current = window.setTimeout(() => {
+          setCalloutCopied(false);
+          calloutTimerRef.current = null;
+        }, 2000);
+      }
+    };
+
     const headerUtilityActions = (
       <div className="inline-flex items-center gap-0.5 relative shrink-0">
-        {(isQueueCapToastVisible || sessionToast || storyStatus === "done") && (
+        {(isQueueCapToastVisible ||
+          sessionToast ||
+          calloutCopied ||
+          storyStatus === "done") && (
           <div
             className={cn(
               "absolute -bottom-9 right-0 px-2.5 py-1 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-xl pointer-events-none whitespace-nowrap z-50",
@@ -1248,13 +1332,35 @@ export const SkillDetails = React.memo(
           >
             {isQueueCapToastVisible
               ? `Queue Full (${MAX_SESSION_QUEUE_ITEMS}/${MAX_SESSION_QUEUE_ITEMS} Max)`
-              : storyStatus === "done"
-                ? "Story Saved"
-                : sessionToast === "queued"
-                  ? "Queued in Session"
-                  : "Removed from Session"}
+              : calloutCopied
+                ? "Callout Copied"
+                : storyStatus === "done"
+                  ? "Story Saved"
+                  : sessionToast === "queued"
+                    ? "Queued in Session"
+                    : "Removed from Session"}
           </div>
         )}
+        <button
+          type="button"
+          onClick={() => void handleShareCallout()}
+          aria-label={`Callout a friend to send ${cName}`}
+          title="Callout a friend to send this challenge"
+          className={cn(
+            "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+            calloutCopied
+              ? "text-emerald-500"
+              : isDark
+                ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                : "text-zinc-500 hover:text-zinc-950 hover:bg-black/[0.05]",
+          )}
+        >
+          {calloutCopied ? (
+            <Check size={17} strokeWidth={2.5} />
+          ) : (
+            <Send size={17} strokeWidth={2.5} />
+          )}
+        </button>
         <button
           type="button"
           onClick={handleToggleSessionQueue}
@@ -1578,6 +1684,73 @@ export const SkillDetails = React.memo(
           </div>
         )}
 
+        {calloutPayload && (
+          <div
+            role="status"
+            className={cn(
+              "px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2.5",
+              isDark
+                ? "bg-blue-500/[0.12] border-blue-500/30 text-blue-100"
+                : "bg-blue-50 border-blue-500/25 text-blue-950",
+            )}
+          >
+            <div className="min-w-0 flex-1">
+              <div className="text-[10px] font-display font-black uppercase tracking-widest text-blue-500">
+                FRIEND CALLOUT
+              </div>
+              <p className="text-xs font-semibold leading-snug mt-0.5">
+                <strong>{calloutPayload.callerName}</strong> sent{" "}
+                <strong className="uppercase">{cName}</strong>
+                {(calloutPayload.lvl ?? (ratingInt > 0 ? ratingInt : null)) !==
+                  null && (
+                  <span className="font-mono font-black text-blue-500 ml-1">
+                    (LVL {calloutPayload.lvl ?? ratingInt})
+                  </span>
+                )}
+                . Your turn.
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {callerSendVideoUrl && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    openVideo(
+                      callerSendVideoUrl,
+                      `${cName} · ${calloutPayload.callerName}`,
+                    )
+                  }
+                  className={cn(
+                    "min-h-[38px] px-2.5 rounded-lg border font-mono text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    isDark
+                      ? "bg-white/[0.08] border-white/15 text-white hover:bg-white/[0.14]"
+                      : "bg-white border-black/15 text-zinc-900 hover:bg-black/[0.05]",
+                  )}
+                >
+                  <Play size={11} className="fill-current text-blue-500" />
+                  <span>WATCH</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleOpenSubmit}
+                className="min-h-[38px] px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-display text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
+                <Plus size={12} strokeWidth={2.5} />
+                <span>LOG SEND</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDismissCallout}
+                aria-label="Dismiss callout banner"
+                className="min-w-[38px] min-h-[38px] -mr-1.5 rounded-lg flex items-center justify-center opacity-70 hover:opacity-100 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Single compact sticky tab bar paired with inline division toggle on SENDS */}
         <div
           className={cn(
@@ -1804,12 +1977,20 @@ export const SkillDetails = React.memo(
                 />
               </div>
 
-              <ASRWeeklyActivityChart
-                sends={allSkillRuns}
-                type="send"
-                themeColor="blue"
-                hideWhenEmpty={true}
-              />
+              {allSkillRuns.length > 0 && (
+                <InspectorDisclosure
+                  title="52-WEEK SEND ACTIVITY"
+                  summary={`${allSkillRuns.length} SENDS`}
+                  theme={theme}
+                >
+                  <ASRWeeklyActivityChart
+                    sends={allSkillRuns}
+                    type="send"
+                    themeColor="blue"
+                    hideWhenEmpty={true}
+                  />
+                </InspectorDisclosure>
+              )}
 
               {(meta.leadSetters || meta.assistantsetters || meta.setter) && (
                 <div className="flex flex-col gap-2">

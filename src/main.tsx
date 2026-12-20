@@ -16,27 +16,38 @@ import { registerSW } from 'virtual:pwa-register';
 
 // Tag iOS standalone Home Screen PWAs before first paint to clear the OS top-edge blur zone
 if (typeof window !== "undefined") {
-  const isIOS =
-    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  const isStandalone =
-    (navigator as Navigator & { standalone?: boolean }).standalone === true ||
-    window.matchMedia?.("(display-mode: standalone)").matches;
-  if (isIOS && isStandalone) {
-    document.documentElement.dataset.iosPwa = "true";
+  try {
+    const isIOS =
+      /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const isStandalone =
+      (navigator as Navigator & { standalone?: boolean }).standalone === true ||
+      window.matchMedia?.("(display-mode: standalone)").matches;
+    if (isIOS && isStandalone) {
+      document.documentElement.dataset.iosPwa = "true";
+    }
+  } catch {
+    // ignore environment access errors
   }
 }
 
 // Register Service Worker for PWA
-if ('serviceWorker' in navigator) {
-  if (import.meta.env.PROD) {
-    registerSW({ immediate: true });
-  } else {
-    navigator.serviceWorker.getRegistrations().then(registrations => {
-      for (const registration of registrations) {
-        registration.unregister();
-      }
-    });
+if ("serviceWorker" in navigator) {
+  try {
+    if (import.meta.env.PROD) {
+      registerSW({ immediate: true });
+    } else {
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((registrations) => {
+          for (const registration of registrations) {
+            registration.unregister().catch(() => {});
+          }
+        })
+        .catch(() => {});
+    }
+  } catch {
+    // ignore SW registration failures
   }
 }
 
@@ -58,21 +69,33 @@ if (typeof window !== "undefined") {
   });
 
   // Un-waterfall initial lazy route chunks + snapshot + deep-link entity detail JSON before React mounts
-  for (const key of resolveInitialRouteKeys(window.location.pathname, import.meta.env.BASE_URL)) {
-    preloadRouteChunk(key, { force: true });
+  try {
+    for (const key of resolveInitialRouteKeys(
+      window.location.pathname,
+      import.meta.env.BASE_URL,
+    )) {
+      preloadRouteChunk(key, { force: true });
+    }
+    primeInitialSnapshotFetch();
+    primeInitialEntityDetailFetch(
+      resolveInitialEntityTarget(window.location.pathname, import.meta.env.BASE_URL),
+    );
+  } catch {
+    // non-fatal pre-mount optimization
   }
-  primeInitialSnapshotFetch();
-  primeInitialEntityDetailFetch(
-    resolveInitialEntityTarget(window.location.pathname, import.meta.env.BASE_URL),
-  );
 }
 
-
-createRoot(document.getElementById("root")!).render(
+const rootEl = document.getElementById("root")!;
+rootEl.removeAttribute("data-asr-boot-fallback");
+createRoot(rootEl).render(
   <StrictMode>
     <BrowserRouter basename={import.meta.env.BASE_URL}>
       <App />
     </BrowserRouter>
   </StrictMode>,
 );
+if (typeof window !== "undefined") {
+  const win = window as Window & { __asrMarkMounted?: () => void };
+  win.__asrMarkMounted?.();
+}
 

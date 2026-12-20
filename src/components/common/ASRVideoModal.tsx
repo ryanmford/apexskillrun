@@ -9,6 +9,8 @@ import {
   Copy,
   Play,
   Check,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { useAppStore } from "../../store/useAppStore";
 import {
@@ -32,8 +34,34 @@ const YT_TRUSTED_ORIGINS = new Set([
   "https://www.youtube.com",
 ]);
 
-// Cache probed Google Drive aspect ratios per URL so repeat opens have 0ms layout shift
+// Cache probed Google Drive aspect ratios per URL so repeat opens and queue steps have 0ms layout shift
 const GDRIVE_ASPECT_CACHE = new Map<string, "portrait" | "landscape">();
+const GDRIVE_PROBE_INFLIGHT = new Set<string>();
+
+function prefetchDriveAspect(url: string | null | undefined): void {
+  if (!url || !isSafeHttpUrl(url)) return;
+  if (GDRIVE_ASPECT_CACHE.has(url) || GDRIVE_PROBE_INFLIGHT.has(url)) return;
+  const spec = resolveVideoEmbed(url);
+  if (!spec || spec.provider !== "gdrive-file") return;
+  const thumb = resolveVideoThumbnailUrl(url, "sm");
+  if (!thumb || typeof Image === "undefined") return;
+  GDRIVE_PROBE_INFLIGHT.add(url);
+  const img = new Image();
+  img.referrerPolicy = "no-referrer";
+  img.onload = () => {
+    GDRIVE_PROBE_INFLIGHT.delete(url);
+    if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+      GDRIVE_ASPECT_CACHE.set(
+        url,
+        img.naturalHeight > img.naturalWidth ? "portrait" : "landscape",
+      );
+    }
+  };
+  img.onerror = () => {
+    GDRIVE_PROBE_INFLIGHT.delete(url);
+  };
+  img.src = thumb;
+}
 
 const PROVIDER_LABELS: Record<VideoEmbedProvider, string> = {
   youtube: "YouTube",
@@ -53,6 +81,9 @@ const PROVIDER_LABELS: Record<VideoEmbedProvider, string> = {
 export const ASRVideoModal = () => {
   const playingVideoUrl = useAppStore((s) => s.playingVideoUrl);
   const playingVideoTitle = useAppStore((s) => s.playingVideoTitle);
+  const playingVideoQueue = useAppStore((s) => s.playingVideoQueue);
+  const playingVideoQueueIndex = useAppStore((s) => s.playingVideoQueueIndex);
+  const stepVideoQueue = useAppStore((s) => s.stepVideoQueue);
   const closeVideo = useAppStore((s) => s.closeVideo);
 
   const [isLoading, setIsLoading] = useState(true);
@@ -61,6 +92,7 @@ export const ASRVideoModal = () => {
   const [replayNonce, setReplayNonce] = useState(0);
   const [copiedSourceLink, setCopiedSourceLink] = useState(false);
   const [failedPosterUrl, setFailedPosterUrl] = useState<string | null>(null);
+  const [slowMo, setSlowMo] = useState(false);
   const [probedDriveLayout, setProbedDriveLayout] = useState<{
     url: string;
     layout: "portrait" | "landscape";
@@ -74,8 +106,11 @@ export const ASRVideoModal = () => {
   const copySourceTimerRef = useRef<number | null>(null);
   const ytReadyRef = useRef(false);
   const ytHandshakeTimersRef = useRef<number[]>([]);
+  const queueTouchStartXRef = useRef<number | null>(null);
 
   const isOpen = Boolean(playingVideoUrl);
+  const hasQueue = playingVideoQueue.length > 1;
+  const activeQueueItem = hasQueue ? playingVideoQueue[playingVideoQueueIndex] : null;
   const safeExternalUrl = isSafeHttpUrl(playingVideoUrl) ? playingVideoUrl! : null;
   const embedSpec = resolveVideoEmbed(safeExternalUrl);
   const fallbackPosterUrl = resolveVideoThumbnailUrl(safeExternalUrl, "lg");
@@ -92,6 +127,11 @@ export const ASRVideoModal = () => {
     !bypassIframe &&
     embedSpec?.kind === "iframe" &&
     (embedSpec.provider === "gdrive-file" || embedSpec.provider === "gdrive-folder");
+  const supportsSlowMo =
+    Boolean(embedSpec) &&
+    !hasMediaError &&
+    !bypassIframe &&
+    (embedSpec?.kind === "video" || isYouTubeEmbed);
 
   const clearYtHandshakeTimers = useCallback(() => {
     for (const id of ytHandshakeTimersRef.current) {
@@ -166,10 +206,51 @@ export const ASRVideoModal = () => {
       setReplayNonce(0);
       setCopiedSourceLink(false);
       setFailedPosterUrl(null);
+      setSlowMo(false);
       ytReadyRef.current = false;
       clearYtHandshakeTimers();
     }
   }, [playingVideoUrl, clearYtHandshakeTimers]);
+
+  // Background-probe adjacent Google Drive queue clips so stepping has 0ms orientation shift
+  useEffect(() => {
+    if (!isOpen || !hasQueue) return;
+    const len = playingVideoQueue.length;
+    const prevItem = playingVideoQueue[(playingVideoQueueIndex - 1 + len) % len];
+    const nextItem = playingVideoQueue[(playingVideoQueueIndex + 1) % len];
+    prefetchDriveAspect(nextItem?.url);
+    prefetchDriveAspect(prevItem?.url);
+  }, [isOpen, hasQueue, playingVideoQueue, playingVideoQueueIndex]);
+
+  // Keyboard queue stepping: Shift+ArrowLeft/Right or P/N
+  useEffect(() => {
+    if (!isOpen || !hasQueue) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if ((e.shiftKey && e.key === "ArrowLeft") || (!e.shiftKey && e.key.toLowerCase() === "p")) {
+        e.preventDefault();
+        stepVideoQueue(-1);
+      } else if (
+        (e.shiftKey && e.key === "ArrowRight") ||
+        (!e.shiftKey && e.key.toLowerCase() === "n")
+      ) {
+        e.preventDefault();
+        stepVideoQueue(1);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, hasQueue, stepVideoQueue]);
 
   // Listen for YouTube IFrame JS API readiness so handshake retries stop immediately once connected
   useEffect(() => {
@@ -243,10 +324,26 @@ export const ASRVideoModal = () => {
     };
   }, [isOpen, safeExternalUrl, bypassIframe, embedSpec?.provider, driveProbePosterUrl]);
 
+  const handleToggleSlowMo = useCallback(() => {
+    const nextSlow = !slowMo;
+    const nextRate = nextSlow ? 0.5 : 1;
+    setSlowMo(nextSlow);
+    if (embedSpec?.kind === "video" && videoRef.current) {
+      try {
+        videoRef.current.playbackRate = nextRate;
+      } catch {
+        // ignore unsupported playback rate
+      }
+    } else if (isYouTubeEmbed) {
+      sendYouTubeCommand("setPlaybackRate", [nextRate]);
+    }
+  }, [slowMo, embedSpec?.kind, isYouTubeEmbed, sendYouTubeCommand]);
+
   const handleRetryMedia = useCallback(() => {
     setHasMediaError(false);
     setTimedOut(false);
     setIsLoading(true);
+    setSlowMo(false);
     ytReadyRef.current = false;
     clearYtHandshakeTimers();
     setReplayNonce((n) => n + 1);
@@ -419,6 +516,23 @@ export const ASRVideoModal = () => {
             </div>
 
             <div className="flex items-center gap-0.5 shrink-0 -mr-1.5">
+              {supportsSlowMo && (
+                <button
+                  type="button"
+                  onClick={handleToggleSlowMo}
+                  aria-pressed={slowMo}
+                  title={slowMo ? "Return to 1x speed" : "Study beta at 0.5x speed"}
+                  aria-label={slowMo ? "Return to 1x playback speed" : "Switch to 0.5x slow motion"}
+                  className={cn(
+                    "min-h-[44px] px-2.5 rounded-full text-[11px] font-mono font-black uppercase tracking-wider inline-flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap tabular-nums",
+                    slowMo
+                      ? "bg-blue-500/25 text-blue-300"
+                      : "text-zinc-400 hover:text-white hover:bg-white/10",
+                  )}
+                >
+                  {slowMo ? "0.5x" : "1x"}
+                </button>
+              )}
               {timestampLabel && embedSpec?.startSeconds !== undefined && (
                 <button
                   type="button"
@@ -464,84 +578,89 @@ export const ASRVideoModal = () => {
         {/* Media Viewport */}
         {showEmbed && embedSpec ? (
           <div className="relative flex-1 min-h-0 w-full bg-black flex items-center justify-center overflow-hidden">
-              {isLoading && (
-                <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 p-6 text-center bg-black/80">
-                  {activeLoaderPosterUrl && failedPosterUrl !== activeLoaderPosterUrl && (
-                    <img
-                      src={activeLoaderPosterUrl}
-                      alt=""
-                      aria-hidden="true"
-                      referrerPolicy="no-referrer"
-                      onError={() => setFailedPosterUrl(activeLoaderPosterUrl)}
-                      className="absolute inset-0 w-full h-full object-contain opacity-30 pointer-events-none select-none"
-                    />
-                  )}
-                  <Loader2 className="relative z-10 w-7 h-7 animate-spin text-blue-400" />
-                  <span className="relative z-10 text-xs font-bold uppercase tracking-widest text-zinc-200">
-                    {timedOut ? "Taking longer than expected" : "Loading video"}
-                  </span>
-                  {(timedOut || isGoogleDriveEmbed) && safeExternalUrl && (
-                    <a
-                      href={safeExternalUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="relative z-10 mt-1 min-h-[44px] px-4 py-2 rounded-xl bg-white text-black text-xs font-black uppercase tracking-wider hover:bg-zinc-200 transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
-                    >
-                      <span>
-                        {isGoogleDriveEmbed ? "Open in Drive" : "Open source directly"}
-                      </span>
-                      <ArrowUpRight size={13} />
-                    </a>
-                  )}
-                </div>
-              )}
+            {isLoading && (
+              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 p-6 text-center bg-black/80">
+                {activeLoaderPosterUrl && failedPosterUrl !== activeLoaderPosterUrl && (
+                  <img
+                    src={activeLoaderPosterUrl}
+                    alt=""
+                    aria-hidden="true"
+                    referrerPolicy="no-referrer"
+                    onError={() => setFailedPosterUrl(activeLoaderPosterUrl)}
+                    className="absolute inset-0 w-full h-full object-contain opacity-30 pointer-events-none select-none"
+                  />
+                )}
+                <Loader2 className="relative z-10 w-7 h-7 animate-spin text-blue-400" />
+                <span className="relative z-10 text-xs font-bold uppercase tracking-widest text-zinc-200">
+                  {timedOut ? "Taking longer than expected" : "Loading video"}
+                </span>
+                {(timedOut || isGoogleDriveEmbed) && safeExternalUrl && (
+                  <a
+                    href={safeExternalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="relative z-10 mt-1 min-h-[44px] px-4 py-2 rounded-xl bg-white text-black text-xs font-black uppercase tracking-wider hover:bg-zinc-200 transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                  >
+                    <span>
+                      {isGoogleDriveEmbed ? "Open in Drive" : "Open source directly"}
+                    </span>
+                    <ArrowUpRight size={13} />
+                  </a>
+                )}
+              </div>
+            )}
 
-              {embedSpec.kind === "video" ? (
-                <video
-                  ref={videoRef}
-                  key={`${embedSpec.src}#${replayNonce}`}
-                  src={embedSpec.src}
-                  controls
-                  autoPlay
-                  playsInline
-                  preload="metadata"
-                  onLoadedData={() => setIsLoading(false)}
-                  onCanPlay={() => setIsLoading(false)}
-                  onError={() => {
-                    setIsLoading(false);
-                    setHasMediaError(true);
-                  }}
-                  className={cn(
-                    "w-full h-full object-contain bg-black transition-opacity duration-300",
-                    isLoading ? "opacity-0" : "opacity-100",
-                  )}
-                />
-              ) : (
-                <iframe
-                  ref={iframeRef}
-                  key={`${embedSpec.src}#${replayNonce}`}
-                  onLoad={() => {
-                    setIsLoading(false);
-                    setTimedOut(false);
-                    if (isYouTubeEmbed) {
-                      scheduleYouTubeHandshake();
-                    }
-                  }}
-                  onError={() => {
-                    setIsLoading(false);
-                    setHasMediaError(true);
-                  }}
-                  className={cn(
-                    "w-full h-full border-0 transition-opacity duration-300",
-                    isLoading ? "opacity-0" : "opacity-100",
-                  )}
-                  src={embedSpec.src}
-                  title={playingVideoTitle || `${providerLabel || embedSpec.provider} video player`}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
-                  allowFullScreen
-                  referrerPolicy="strict-origin-when-cross-origin"
-                />
-              )}
+            {embedSpec.kind === "video" ? (
+              <video
+                ref={videoRef}
+                key={`${embedSpec.src}#${replayNonce}`}
+                src={embedSpec.src}
+                controls
+                autoPlay
+                playsInline
+                preload="metadata"
+                onLoadedData={() => {
+                  setIsLoading(false);
+                  if (videoRef.current && slowMo) {
+                    videoRef.current.playbackRate = 0.5;
+                  }
+                }}
+                onCanPlay={() => setIsLoading(false)}
+                onError={() => {
+                  setIsLoading(false);
+                  setHasMediaError(true);
+                }}
+                className={cn(
+                  "w-full h-full object-contain bg-black transition-opacity duration-300",
+                  isLoading ? "opacity-0" : "opacity-100",
+                )}
+              />
+            ) : (
+              <iframe
+                ref={iframeRef}
+                key={`${embedSpec.src}#${replayNonce}`}
+                onLoad={() => {
+                  setIsLoading(false);
+                  setTimedOut(false);
+                  if (isYouTubeEmbed) {
+                    scheduleYouTubeHandshake();
+                  }
+                }}
+                onError={() => {
+                  setIsLoading(false);
+                  setHasMediaError(true);
+                }}
+                className={cn(
+                  "w-full h-full border-0 transition-opacity duration-300",
+                  isLoading ? "opacity-0" : "opacity-100",
+                )}
+                src={embedSpec.src}
+                title={playingVideoTitle || `${providerLabel || embedSpec.provider} video player`}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                allowFullScreen
+                referrerPolicy="strict-origin-when-cross-origin"
+              />
+            )}
           </div>
         ) : (
           <div className="flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center text-center p-5 sm:p-6 bg-[#09090b]">
@@ -656,6 +775,60 @@ export const ASRVideoModal = () => {
                 </button>
               </div>
             )}
+          </div>
+        )}
+
+        {/* Compact Bottom Clip Queue Bar (rendered only when stepping through multi-clip playlists) */}
+        {hasQueue && (
+          <div
+            data-no-swipe="true"
+            onTouchStart={(e) => {
+              queueTouchStartXRef.current = e.touches[0]?.clientX ?? null;
+            }}
+            onTouchEnd={(e) => {
+              const startX = queueTouchStartXRef.current;
+              queueTouchStartXRef.current = null;
+              const endX = e.changedTouches[0]?.clientX;
+              if (startX === null || endX === undefined) return;
+              const dx = endX - startX;
+              if (Math.abs(dx) >= 48) {
+                stepVideoQueue(dx < 0 ? 1 : -1);
+              }
+            }}
+            className="shrink-0 flex items-center justify-between gap-2 px-2 sm:px-3 py-1 border-t border-white/[0.08] bg-[#060608] select-none"
+          >
+            <button
+              type="button"
+              onClick={() => stepVideoQueue(-1)}
+              aria-label="Previous clip"
+              title="Previous clip (P or Shift+←)"
+              className="min-h-[44px] px-2.5 rounded-xl text-zinc-300 hover:text-white hover:bg-white/10 text-[11px] font-mono font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 shrink-0"
+            >
+              <ChevronLeft size={16} strokeWidth={2.5} />
+              <span className="hidden xs:inline">Prev</span>
+            </button>
+
+            <div className="min-w-0 flex-1 text-center px-1">
+              <div className="text-[10px] font-mono font-black uppercase tracking-widest text-blue-400 tabular-nums">
+                CLIP {playingVideoQueueIndex + 1} / {playingVideoQueue.length}
+              </div>
+              {activeQueueItem?.subtitle && (
+                <div className="text-[11px] font-mono text-zinc-400 truncate">
+                  {activeQueueItem.subtitle}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => stepVideoQueue(1)}
+              aria-label="Next clip"
+              title="Next clip (N or Shift+→)"
+              className="min-h-[44px] px-2.5 rounded-xl text-zinc-300 hover:text-white hover:bg-white/10 text-[11px] font-mono font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 shrink-0"
+            >
+              <span className="hidden xs:inline">Next</span>
+              <ChevronRight size={16} strokeWidth={2.5} />
+            </button>
           </div>
         )}
       </div>

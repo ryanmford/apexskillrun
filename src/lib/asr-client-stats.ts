@@ -632,3 +632,128 @@ export function computeTop10ScorecardSummary(
     ratedCount,
   };
 }
+
+export interface NextRankUpPlan {
+  rivalName: string;
+  rivalPKey: string;
+  rivalRank: number;
+  rivalRating: number;
+  playerRank: number;
+  playerRating: number;
+  ratingGap: number;
+  lowestTop10Score: number;
+  minLvlToOvertake: number;
+  targetLvl: number;
+  clearsRivalInOneSend: boolean;
+  projectedRatingAfterTarget: number;
+  projectedRatingGain: number;
+  remainingGapAfterTarget: number;
+}
+
+/**
+ * Computes the Skill-Run-native "Next Rank Up" target for a qualified player (`10+`
+ * unique challenges, ranked `#2+` in their division). Uses exact Top-10 mean math and
+ * guards against unrealistic single-send leaps (`> max(playerMax + 15, floor + 10)` or `> 100`)
+ * by falling back to a realistic first-step LVL target.
+ */
+export function computeNextRankUpPlan(params: {
+  player: PlayerProfile | null | undefined;
+  divisionPlayers: ReadonlyArray<PlayerProfile | { isDivider?: boolean }> | null | undefined;
+  uniqueScores: ReadonlyArray<number> | null | undefined;
+}): NextRankUpPlan | null {
+  const { player, divisionPlayers, uniqueScores } = params;
+  if (!player || !divisionPlayers || divisionPlayers.length < 2) return null;
+
+  const rawRank = Number(player.currentRank);
+  if (!Number.isFinite(rawRank) || rawRank <= 1) return null;
+
+  const cleanScores = (uniqueScores || [])
+    .map((n) => Number(n))
+    .filter((n) => Number.isFinite(n) && n > 0)
+    .sort((a, b) => b - a);
+
+  if (cleanScores.length < RATING_SCORECARD_SLOTS) return null;
+
+  const top10 = cleanScores.slice(0, RATING_SCORECARD_SLOTS);
+  const top10Sum = top10.reduce((sum, v) => sum + v, 0);
+  const lowestTop10Score = Math.round(top10[RATING_SCORECARD_SLOTS - 1]);
+  const playerMaxSentLvl = Math.round(top10[0]);
+  if (lowestTop10Score >= 100) return null;
+
+  const realQualified = divisionPlayers.filter(
+    (entry): entry is PlayerProfile =>
+      Boolean(entry) &&
+      !("isDivider" in entry && entry.isDivider) &&
+      !isPlaceholderPlayer((entry as PlayerProfile).name) &&
+      Number((entry as PlayerProfile).currentRank) >= 1,
+  );
+
+  const playerNormKey = normalizeName(player.pKey || player.name);
+  const playerIdx = realQualified.findIndex(
+    (entry) =>
+      normalizeName(entry.pKey || entry.name) === playerNormKey ||
+      (entry.pKey && player.pKey && entry.pKey === player.pKey),
+  );
+  if (playerIdx <= 0) return null;
+
+  const rival = realQualified[playerIdx - 1];
+  if (!rival) return null;
+
+  const rivalRank = Number(rival.currentRank);
+  if (!Number.isFinite(rivalRank) || rivalRank < 1) return null;
+
+  const playerRating = top10Sum / RATING_SCORECARD_SLOTS;
+  const rivalRating = Number(rival.rating ?? 0);
+  if (!Number.isFinite(rivalRating) || rivalRating <= 0) return null;
+
+  const ratingGap = Math.max(0, rivalRating - playerRating);
+  // Replacing lowestTop10Score with integer L gives (top10Sum - lowestTop10Score + L) / 10.
+  // Require strict rating overtake (+1e-5 margin in sum space) so rank-up is guaranteed regardless of tiebreakers.
+  const exactSumDeltaNeeded = Math.max(0, rivalRating * RATING_SCORECARD_SLOTS - top10Sum);
+  const minLvlToOvertake = Math.floor(lowestTop10Score + exactSumDeltaNeeded + 1e-5) + 1;
+
+  const realisticMaxLvl = Math.min(
+    100,
+    Math.max(playerMaxSentLvl + 15, lowestTop10Score + 10),
+  );
+  const clearsRivalInOneSend =
+    minLvlToOvertake <= 100 && minLvlToOvertake <= realisticMaxLvl;
+
+  const targetLvl = clearsRivalInOneSend
+    ? minLvlToOvertake
+    : Math.min(
+        100,
+        Math.max(
+          lowestTop10Score + 1,
+          Math.min(playerMaxSentLvl + 10, minLvlToOvertake),
+        ),
+      );
+
+  if (targetLvl <= lowestTop10Score || targetLvl > 100) return null;
+
+  const projectedRatingAfterTarget =
+    (top10Sum - lowestTop10Score + targetLvl) / RATING_SCORECARD_SLOTS;
+  const projectedRatingGain = Math.max(0, projectedRatingAfterTarget - playerRating);
+  const remainingGapAfterTarget = Math.max(
+    0,
+    rivalRating - projectedRatingAfterTarget,
+  );
+
+  return {
+    rivalName: rival.name,
+    rivalPKey: rival.pKey || rival.name,
+    rivalRank,
+    rivalRating,
+    playerRank: rawRank,
+    playerRating,
+    ratingGap,
+    lowestTop10Score,
+    minLvlToOvertake,
+    targetLvl,
+    clearsRivalInOneSend,
+    projectedRatingAfterTarget,
+    projectedRatingGain,
+    remainingGapAfterTarget,
+  };
+}
+

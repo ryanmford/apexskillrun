@@ -7,6 +7,7 @@ import {
   X,
   Calendar,
   MapPin,
+  TrendingUp,
 } from "lucide-react";
 import { useAppStore } from "../../../store/useAppStore";
 import { useDataStore } from "../../../store/useDataStore";
@@ -29,6 +30,7 @@ import {
   slugify,
 } from "../../../lib/asr-utils";
 import { computeDistanceKm } from "../../../lib/geo-utils";
+import { computeNextRankUpPlan } from "../../../lib/asr-client-stats";
 import { extractPlayerClearedSkills } from "../../../lib/asr-snapshot";
 import { loadCoarseHomeAnchor } from "../map/map-utils";
 import { CompactKpiStrip } from "../../common/ASRPrimitives";
@@ -67,11 +69,17 @@ export const HomePinnedCard = React.memo(
 
     const pinnedData = useMemo(() => {
       if (!pinnedPlayerKey) return null;
-      const all = [...(playerList_M_AT || []), ...(playerList_F_AT || [])];
-      const player = all.find(
+      const inMens = (playerList_M_AT || []).find(
         (p) => p && !p.isDivider && matchesPlayerIdentity(p, pinnedPlayerKey),
       );
+      const inWomens = !inMens
+        ? (playerList_F_AT || []).find(
+            (p) => p && !p.isDivider && matchesPlayerIdentity(p, pinnedPlayerKey),
+          )
+        : undefined;
+      const player = inMens || inWomens;
       if (!player) return null;
+      const divisionPool = inMens ? playerList_M_AT : playerList_F_AT;
 
       const { cleared, scores: uniqueScores } = extractPlayerClearedSkills(
         player.pKey,
@@ -81,6 +89,11 @@ export const HomePinnedCard = React.memo(
       );
 
       const upgrade = computeRatingUpgradeMetrics(uniqueScores);
+      const nextRankUp = computeNextRankUpPlan({
+        player,
+        divisionPlayers: divisionPool,
+        uniqueScores,
+      });
       const uniqueCount = Math.max(player.challenges || 0, cleared.size);
       const remainingToQualify = Math.max(0, 10 - uniqueCount);
       const playerPerfs = atPerfs?.[player.pKey]
@@ -167,6 +180,7 @@ export const HomePinnedCard = React.memo(
       return {
         player,
         upgrade,
+        nextRankUp,
         uniqueCount,
         remainingToQualify,
         streaks,
@@ -236,6 +250,7 @@ export const HomePinnedCard = React.memo(
     const {
       player,
       upgrade,
+      nextRankUp,
       uniqueCount,
       remainingToQualify,
       streaks,
@@ -427,6 +442,53 @@ export const HomePinnedCard = React.memo(
               </button>
             </div>
           </div>
+
+          {isHydrated && nextRankUp && (
+            <button
+              type="button"
+              onClick={() => {
+                const slug = slugify(player.name);
+                navigate(
+                  `/players/${slug}?compare=${encodeURIComponent(nextRankUp.rivalName)}`,
+                  { state: { backgroundLocation: location } },
+                );
+              }}
+              onMouseEnter={() => prefetchPlayerDetail(nextRankUp.rivalPKey)}
+              onMouseLeave={() => cancelPrefetchPlayerDetail(nextRankUp.rivalPKey)}
+              className={cn(
+                "relative z-10 mt-3 w-full min-h-[42px] px-3 py-2 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-left text-[11px] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                isDark
+                  ? "bg-blue-500/[0.08] border-blue-500/25 hover:border-blue-400/50 text-zinc-100"
+                  : "bg-blue-50/70 border-blue-500/25 hover:border-blue-500/50 text-zinc-900",
+              )}
+            >
+              <span className="inline-flex items-center gap-1.5 min-w-0">
+                <TrendingUp size={13} className="text-blue-500 shrink-0" />
+                <span className="font-display font-black uppercase tracking-wider text-[10px] text-blue-500 shrink-0">
+                  {nextRankUp.clearsRivalInOneSend
+                    ? `Next Rank · #${nextRankUp.rivalRank}`
+                    : `Chasing #${nextRankUp.rivalRank}`}
+                </span>
+                <span className="font-display font-black uppercase truncate">
+                  {nextRankUp.rivalName}
+                </span>
+                <span className="font-mono tabular-nums text-[10px] opacity-65 shrink-0">
+                  ({nextRankUp.rivalRating.toFixed(2)})
+                </span>
+              </span>
+              <span className="font-mono tabular-nums font-black text-[11px] shrink-0">
+                {nextRankUp.clearsRivalInOneSend ? (
+                  <span className="text-blue-500">
+                    1× LVL {nextRankUp.targetLvl}+ → +{nextRankUp.projectedRatingGain.toFixed(2)}
+                  </span>
+                ) : (
+                  <span className="text-blue-500">
+                    STEP 1: LVL {nextRankUp.targetLvl}+ · GAP {nextRankUp.ratingGap.toFixed(2)}
+                  </span>
+                )}
+              </span>
+            </button>
+          )}
 
           {nearestActionChallenge && (
             <button

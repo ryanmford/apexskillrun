@@ -38,6 +38,18 @@ export function RouteScrollRestoration() {
 
     let rafId = 0;
     let timeoutId = 0;
+    let cancelledByUser = false;
+    const cancelRestore = () => {
+      cancelledByUser = true;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (timeoutId) {
+        window.clearTimeout(timeoutId);
+        timeoutId = 0;
+      }
+    };
 
     if (navType === "POP") {
       const savedScroll =
@@ -46,7 +58,11 @@ export function RouteScrollRestoration() {
       if (savedScroll !== null) {
         const targetY = parseInt(savedScroll, 10);
         if (Number.isFinite(targetY)) {
+          window.addEventListener("wheel", cancelRestore, { passive: true, once: true });
+          window.addEventListener("touchstart", cancelRestore, { passive: true, once: true });
+          window.addEventListener("keydown", cancelRestore, { once: true });
           const attemptScroll = () => {
+            if (cancelledByUser) return;
             window.scrollTo({ top: targetY, behavior: "auto" });
           };
           attemptScroll();
@@ -66,6 +82,9 @@ export function RouteScrollRestoration() {
     prevActivePathRef.current = activePath;
 
     return () => {
+      window.removeEventListener("wheel", cancelRestore);
+      window.removeEventListener("touchstart", cancelRestore);
+      window.removeEventListener("keydown", cancelRestore);
       if (rafId) cancelAnimationFrame(rafId);
       if (timeoutId) window.clearTimeout(timeoutId);
     };

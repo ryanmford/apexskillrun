@@ -83,7 +83,8 @@ function isSaveDataEnabled(): boolean {
   return Boolean(
     conn?.saveData ||
       conn?.effectiveType === "slow-2g" ||
-      conn?.effectiveType === "2g",
+      conn?.effectiveType === "2g" ||
+      conn?.effectiveType === "3g",
   );
 }
 
@@ -124,12 +125,31 @@ export const HomeHero = React.memo(
     const [outgoingSlot, setOutgoingSlot] = React.useState<0 | 1 | null>(null);
     const [standbyArmed, setStandbyArmed] = React.useState(false);
     const [hasFirstFrame, setHasFirstFrame] = React.useState(false);
+    const [videoMountReady, setVideoMountReady] = React.useState(false);
     const [reducedMotion, setReducedMotion] = React.useState(() =>
       typeof window !== "undefined" && window.matchMedia
         ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
         : false,
     );
     const [saveData] = React.useState(isSaveDataEnabled);
+
+    // Defer primary <video> mount until after LCP poster paints & browser reaches idle
+    React.useEffect(() => {
+      if (reducedMotion || saveData) return;
+      if (typeof window === "undefined") return;
+      const win = window as Window & {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+        cancelIdleCallback?: (id: number) => void;
+      };
+      if (typeof win.requestIdleCallback === "function") {
+        const idleId = win.requestIdleCallback(() => setVideoMountReady(true), {
+          timeout: 600,
+        });
+        return () => win.cancelIdleCallback?.(idleId);
+      }
+      const timerId = window.setTimeout(() => setVideoMountReady(true), 180);
+      return () => window.clearTimeout(timerId);
+    }, [reducedMotion, saveData]);
 
     const [slotIndices, setSlotIndices] = React.useState<[number, number]>(
       () => {
@@ -532,13 +552,14 @@ export const HomeHero = React.memo(
       (kpiStats?.cities || 0) > 0 &&
       (kpiStats?.challenges || 0) > 0;
 
-    const showVideos = workingEntries.length > 0 && !reducedMotion && !saveData;
+    const showVideos =
+      videoMountReady && workingEntries.length > 0 && !reducedMotion && !saveData;
 
     return (
       <div
         ref={heroContainerRef}
         className={cn(
-          "relative h-[82dvh] md:h-[calc(100dvh-44px)] w-full flex flex-col justify-start overflow-hidden transition-colors duration-500 group z-10",
+          "relative h-[82vh] h-[82dvh] md:h-[calc(100vh-44px)] md:h-[calc(100dvh-44px)] w-full flex flex-col justify-start overflow-hidden transition-colors duration-500 group z-10",
           theme === "dark" ? "bg-[#0A0A0A]" : "bg-black",
         )}
       >

@@ -4,8 +4,10 @@ import path from "path";
 import {
   CONFIG,
   createSlug,
+  formatYYYYMMDD,
   isPlaceholderPlayer,
   normalizeName,
+  parseCalendarDate,
   slugify,
   fixCountryEntity,
 } from "../src/lib/asr-utils.ts";
@@ -166,6 +168,46 @@ interface RouteJob {
   stats?: { value: string; label: string }[];
   coords?: [number, number] | null;
   jsonLd?: Record<string, unknown> | null;
+  lastmod?: string | null;
+  preloadChunk?: string | null;
+}
+
+function toIsoDateOnly(raw: unknown): string | null {
+  if (!raw) return null;
+  const parsed = parseCalendarDate(String(raw));
+  if (!parsed) return null;
+  const iso = formatYYYYMMDD(parsed);
+  return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso : null;
+}
+
+function pickLatestIsoDate(...dates: Array<string | null | undefined>): string | null {
+  let latest: string | null = null;
+  for (const d of dates) {
+    if (!d) continue;
+    if (!latest || d > latest) latest = d;
+  }
+  return latest;
+}
+
+async function resolveLazyRouteChunks(distDir: string): Promise<{
+  home: string | null;
+  challenges: string | null;
+  rankings: string | null;
+}> {
+  try {
+    const files = await fs.readdir(path.join(distDir, "assets"));
+    const findPrefix = (prefix: string) => {
+      const match = files.find((f) => f.startsWith(prefix) && f.endsWith(".js"));
+      return match ? `/assets/${match}` : null;
+    };
+    return {
+      home: findPrefix("HomeView-"),
+      challenges: findPrefix("MapSkillsView-"),
+      rankings: findPrefix("RankingsView-"),
+    };
+  } catch {
+    return { home: null, challenges: null, rankings: null };
+  }
 }
 
 async function runPool<T>(
@@ -420,10 +462,44 @@ async function main() {
   });
 
   const backdropLookup = buildEntityBackdropLookup(computed);
+  const lazyChunks = await resolveLazyRouteChunks(DIST_DIR);
   const setterSetsByNorm = new Map<string, number>();
+  const setterLastModByNorm = new Map<string, string>();
   for (const s of (computed.settersWithImpact || []) as SetterProfile[]) {
     const norm = normalizeName(s?.name || "");
     if (norm) setterSetsByNorm.set(norm, Number(s.sets || 0));
+  }
+
+  // Precompute honest per-challenge & global latest verified send/set dates (YYYY-MM-DD)
+  const challengeLastModByUpper = new Map<string, string>();
+  let latestGlobalDate: string | null = null;
+  for (const skill of (computed.masterSkillList || []) as SkillData[]) {
+    const upper = String(skill?.name || "").toUpperCase();
+    if (!upper) continue;
+    let maxDate = toIsoDateOnly(skill.dateSet);
+    const history = computed.skillRunsHistory?.[upper] || [];
+    for (const run of history) {
+      maxDate = pickLatestIsoDate(maxDate, toIsoDateOnly(run?.date));
+    }
+    if (maxDate) {
+      challengeLastModByUpper.set(upper, maxDate);
+      latestGlobalDate = pickLatestIsoDate(latestGlobalDate, maxDate);
+    }
+    const setDate = toIsoDateOnly(skill.dateSet);
+    if (setDate) {
+      const rawLeads = Array.isArray(skill.leadSetters)
+        ? skill.leadSetters
+        : String(skill.leadSetters || "").split(",");
+      const rawAssists = Array.isArray(skill.assistantsetters)
+        ? skill.assistantsetters
+        : String(skill.assistantsetters || "").split(",");
+      for (const rawSetter of [...rawLeads, ...rawAssists]) {
+        const norm = normalizeName(String(rawSetter || ""));
+        if (!norm) continue;
+        const nextSetterDate = pickLatestIsoDate(setterLastModByNorm.get(norm), setDate);
+        if (nextSetterDate) setterLastModByNorm.set(norm, nextSetterDate);
+      }
+    }
   }
 
   const jobs: RouteJob[] = [
@@ -439,6 +515,8 @@ async function main() {
       ogEyebrow: "GLOBAL NETWORK",
       stats: globalStats,
       jsonLd: webAppJsonLd,
+      lastmod: latestGlobalDate,
+      preloadChunk: lazyChunks.home,
     },
     {
       routePath: "/challenges",
@@ -452,6 +530,8 @@ async function main() {
       ogEyebrow: "GLOBAL MAP",
       stats: globalStats,
       jsonLd: webAppJsonLd,
+      lastmod: latestGlobalDate,
+      preloadChunk: lazyChunks.challenges,
     },
     {
       routePath: "/rankings",
@@ -474,6 +554,8 @@ async function main() {
       ogEyebrow: "LEADERBOARDS",
       stats: globalStats,
       jsonLd: webAppJsonLd,
+      lastmod: latestGlobalDate,
+      preloadChunk: lazyChunks.rankings,
     },
     {
       routePath: "/submit",
@@ -487,6 +569,7 @@ async function main() {
       ogEyebrow: "SUBMISSIONS",
       stats: globalStats,
       jsonLd: webAppJsonLd,
+      lastmod: latestGlobalDate,
     },
   ];
 
@@ -526,6 +609,7 @@ async function main() {
         parsedCoords: skill.parsedCoords || null,
         notes: skill.notes,
       }),
+      lastmod: challengeLastModByUpper.get(String(skill.name || "").toUpperCase()) || null,
     });
   }
 
@@ -574,6 +658,7 @@ async function main() {
         ig: player.ig,
         description: card.description,
       }),
+      lastmod: toIsoDateOnly(player.latestRunDate),
     });
   }
 
@@ -611,6 +696,10 @@ async function main() {
         ig: setter.ig,
         description: card.description,
       }),
+      lastmod: pickLatestIsoDate(
+        norm ? setterLastModByNorm.get(norm) : null,
+        toIsoDateOnly(athleteMeta?.latestRunDate),
+      ),
     });
   }
 
@@ -702,6 +791,14 @@ async function main() {
       stats: card.ogStats,
       coords: backdropLookup.getCountryCoords(upper),
       jsonLd: webAppJsonLd,
+      lastmod: countrySkills.reduce<string | null>(
+        (acc, s) =>
+          pickLatestIsoDate(
+            acc,
+            challengeLastModByUpper.get(String(s.name || "").toUpperCase()),
+          ),
+        null,
+      ),
     });
   }
 
@@ -723,6 +820,9 @@ async function main() {
         canonicalUrl: `${SITE_ORIGIN}/`,
         ogImageUrl: homeOgUrl,
         jsonLd: webAppJsonLd,
+        extraHeadTags: lazyChunks.home
+          ? [`<link rel="modulepreload" href="${lazyChunks.home}" crossorigin />`]
+          : undefined,
       }),
     ),
     uploadPublicOrigin,
@@ -817,6 +917,9 @@ async function main() {
         ogImageUrl: ogUrl,
         ogType: job.ogType || "website",
         jsonLd: job.jsonLd || webAppJsonLd,
+        extraHeadTags: job.preloadChunk
+          ? [`<link rel="modulepreload" href="${job.preloadChunk}" crossorigin />`]
+          : undefined,
       }),
       uploadPublicOrigin,
       staticCspOptions,
@@ -887,17 +990,20 @@ async function main() {
     await fs.unlink(CARD_DIRTY_MARKER).catch(() => {});
   }
 
-  // Write sitemap.xml & robots.txt (canonical `/` only, excluding `/home` alias)
-  const sitemapUrls = [
-    `${SITE_ORIGIN}/`,
+  // Write sitemap.xml & robots.txt (canonical `/` only, excluding `/home` alias, with honest per-route lastmod)
+  const sitemapEntries = [
+    { loc: `${SITE_ORIGIN}/`, lastmod: latestGlobalDate },
     ...jobs
       .filter((j) => j.routePath !== "/home")
-      .map((j) => `${SITE_ORIGIN}${j.routePath}`),
+      .map((j) => ({
+        loc: `${SITE_ORIGIN}${j.routePath}`,
+        lastmod: j.lastmod ?? null,
+      })),
   ];
   await Promise.all([
     fs.writeFile(
       path.join(DIST_DIR, "sitemap.xml"),
-      buildSitemapXml(sitemapUrls),
+      buildSitemapXml(sitemapEntries),
       "utf-8",
     ),
     fs.writeFile(

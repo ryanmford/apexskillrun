@@ -1,18 +1,25 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
+  ArrowUpRight,
   Bookmark,
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   ChevronUp,
+  ClipboardCheck,
+  Compass,
   Filter,
   Link2,
+  List,
   Navigation,
   Pencil,
+  Play,
   Plus,
   Route,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import {
@@ -26,6 +33,7 @@ import { useAppStore } from "../../../store/useAppStore";
 import { simulateMultiSendRating } from "../../inspector/ASRRatingSimulator";
 import {
   buildMultiStopWalkingUrl,
+  buildStreetViewPanoUrl,
   computeCircuitDistanceKm,
   computeDistanceKm,
   isValidCoordPair,
@@ -40,7 +48,31 @@ import {
   getSkillTierConfig,
   matchesPlayerIdentity,
 } from "../../../lib/asr-utils";
+import { formatObstacleMicroSpecs } from "./map-utils";
 import type { PlayerProfile, SkillData } from "../../../types";
+
+const FIELD_DONE_STORAGE_KEY = "asr_field_done_stops_v1";
+
+function loadFieldDoneStops(): string[] {
+  try {
+    const raw = localStorage.getItem(FIELD_DONE_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveFieldDoneStops(stops: string[]): void {
+  try {
+    localStorage.setItem(FIELD_DONE_STORAGE_KEY, JSON.stringify(stops.slice(0, 64)));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export interface SessionCircuitSharedProps {
   theme: "light" | "dark";
@@ -478,13 +510,60 @@ export const SessionCircuitDrawer = React.memo(
       circuitTitle,
     );
 
+    const openVideo = useAppStore((s) => s.openVideo);
+    const openSubmitModal = useAppStore((s) => s.openSubmitModal);
     const [isRenaming, setIsRenaming] = useState(false);
     const [draftTitle, setDraftTitle] = useState(circuitTitle);
     const [confirmClear, setConfirmClear] = useState(false);
     const [justOptimized, setJustOptimized] = useState(false);
+    const [fieldMode, setFieldMode] = useState(false);
+    const [fieldStopIdx, setFieldStopIdx] = useState(0);
+    const [fieldDoneStops, setFieldDoneStops] = useState<string[]>(() =>
+      loadFieldDoneStops(),
+    );
     const clearTimerRef = useRef<number | null>(null);
     const optimizeTimerRef = useRef<number | null>(null);
     const titleInputRef = useRef<HTMLInputElement | null>(null);
+
+    const fieldDoneSet = useMemo(() => new Set(fieldDoneStops), [fieldDoneStops]);
+    const clampedFieldIdx = Math.min(
+      Math.max(0, fieldStopIdx),
+      Math.max(0, queuedItems.length - 1),
+    );
+
+    useEffect(() => {
+      if (fieldStopIdx !== clampedFieldIdx) {
+        setFieldStopIdx(clampedFieldIdx);
+      }
+    }, [fieldStopIdx, clampedFieldIdx]);
+
+    const toggleFieldStopDone = (upperName: string, advanceNext: boolean) => {
+      setFieldDoneStops((prev) => {
+        const has = prev.includes(upperName);
+        const next = has
+          ? prev.filter((item) => item !== upperName)
+          : [...prev, upperName];
+        saveFieldDoneStops(next);
+        if (!has && advanceNext && queuedItems.length > 1) {
+          const nextDoneSet = new Set(next);
+          let nextIdx = -1;
+          for (let offset = 1; offset <= queuedItems.length; offset++) {
+            const candidateIdx = (clampedFieldIdx + offset) % queuedItems.length;
+            const cand = queuedItems[candidateIdx];
+            if (cand && !cand.isCleared && !nextDoneSet.has(cand.upperName)) {
+              nextIdx = candidateIdx;
+              break;
+            }
+          }
+          if (nextIdx >= 0) {
+            setFieldStopIdx(nextIdx);
+          } else if (clampedFieldIdx + 1 < queuedItems.length) {
+            setFieldStopIdx(clampedFieldIdx + 1);
+          }
+        }
+        return next;
+      });
+    };
 
     useEffect(() => {
       if (!isRenaming) {
@@ -785,7 +864,38 @@ export const SessionCircuitDrawer = React.memo(
           </span>
 
           <div className="flex items-center gap-1 shrink-0 -my-1 sm:my-0">
-            {routeMeta.coordinatedCount >= 2 && (
+            <button
+              type="button"
+              aria-pressed={fieldMode}
+              onClick={() => setFieldMode((v) => !v)}
+              title={
+                fieldMode
+                  ? "Return to full stop list"
+                  : "Switch to step-by-step Field Session Checklist"
+              }
+              className={cn(
+                "min-h-[44px] sm:min-h-[34px] px-2 rounded-lg border inline-flex items-center gap-1 text-[10px] font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
+                fieldMode
+                  ? "bg-blue-600 border-blue-500 text-white"
+                  : isDark
+                    ? "border-white/10 text-zinc-300 hover:text-white hover:bg-white/[0.06]"
+                    : "border-black/10 text-zinc-700 hover:text-zinc-950 hover:bg-black/[0.05]",
+              )}
+            >
+              {fieldMode ? (
+                <>
+                  <List size={11} strokeWidth={2.5} />
+                  <span>LIST</span>
+                </>
+              ) : (
+                <>
+                  <ClipboardCheck size={11} strokeWidth={2.5} className="text-blue-500" />
+                  <span>FIELD MODE</span>
+                </>
+              )}
+            </button>
+
+            {routeMeta.coordinatedCount >= 2 && !fieldMode && (
               <button
                 type="button"
                 onClick={handleOptimizeRoute}
@@ -836,15 +946,290 @@ export const SessionCircuitDrawer = React.memo(
           </div>
         </div>
 
-        {/* Full-Height Scrollable Stop List */}
-        <div
-          data-sheet-scrollable={currentSnap >= 0.45 ? "true" : undefined}
-          style={{ touchAction: currentSnap >= 0.45 ? "pan-y" : "none" }}
-          className={cn(
-            "flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y pb-24 md:pb-6 pointer-events-auto",
-            isDark ? "divide-white/[0.06]" : "divide-black/[0.06]",
-          )}
-        >
+        {/* Full-Height Scrollable Stop List or Step-by-Step Field Checklist */}
+        {fieldMode ? (
+          (() => {
+            const activeStop = queuedItems[clampedFieldIdx];
+            if (!activeStop) return null;
+            const { upperName, challenge, lvl, isCleared, distKm } = activeStop;
+            const tier = getSkillTierConfig(lvl);
+            const isMarkedDone = isCleared || fieldDoneSet.has(upperName);
+            const completedCount = queuedItems.filter(
+              (it) => it.isCleared || fieldDoneSet.has(it.upperName),
+            ).length;
+            const betaVideoUrl =
+              challenge.firstRunVideoUrl || challenge.demoVideo || challenge.videoUrl || "";
+            const microSpecs = formatObstacleMicroSpecs(challenge);
+            const stopCoords = isValidCoordPair(challenge.parsedCoords)
+              ? challenge.parsedCoords
+              : null;
+            const directionsUrl = stopCoords
+              ? `https://www.google.com/maps/dir/?api=1&destination=${stopCoords[1]},${stopCoords[0]}&travelmode=walking`
+              : null;
+            const streetViewUrl = stopCoords ? buildStreetViewPanoUrl(stopCoords) : null;
+
+            return (
+              <div
+                data-sheet-scrollable={currentSnap >= 0.45 ? "true" : undefined}
+                style={{ touchAction: currentSnap >= 0.45 ? "pan-y" : "none" }}
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 pb-24 md:pb-6 pointer-events-auto flex flex-col gap-3"
+              >
+                {/* Stepper + Progress Dots */}
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    disabled={queuedItems.length <= 1}
+                    onClick={() =>
+                      setFieldStopIdx(
+                        (clampedFieldIdx - 1 + queuedItems.length) % queuedItems.length,
+                      )
+                    }
+                    aria-label="Previous stop"
+                    className={cn(
+                      "min-w-[44px] min-h-[44px] rounded-xl border inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-30 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                      isDark
+                        ? "border-white/10 text-zinc-200 hover:bg-white/[0.06]"
+                        : "border-black/10 text-zinc-800 hover:bg-black/[0.05]",
+                    )}
+                  >
+                    <ChevronLeft size={16} strokeWidth={2.5} />
+                  </button>
+
+                  <div className="flex flex-col items-center gap-1 min-w-0">
+                    <span className="text-[10px] font-mono font-black uppercase tracking-widest text-blue-500 tabular-nums">
+                      STOP {clampedFieldIdx + 1} / {queuedItems.length} · {completedCount}/
+                      {queuedItems.length} SENT
+                    </span>
+                    <div className="flex items-center gap-1.5 flex-wrap justify-center">
+                      {queuedItems.map((it, i) => {
+                        const done = it.isCleared || fieldDoneSet.has(it.upperName);
+                        const active = i === clampedFieldIdx;
+                        return (
+                          <button
+                            key={it.upperName}
+                            type="button"
+                            onClick={() => setFieldStopIdx(i)}
+                            aria-label={`Jump to stop ${i + 1}: ${it.upperName}`}
+                            className={cn(
+                              "w-2.5 h-2.5 rounded-full transition-all cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                              done
+                                ? "bg-emerald-500"
+                                : active
+                                  ? "bg-blue-500 scale-125"
+                                  : isDark
+                                    ? "bg-white/20 hover:bg-white/40"
+                                    : "bg-black/20 hover:bg-black/40",
+                              active && "ring-2 ring-blue-400/60 ring-offset-1 ring-offset-transparent",
+                            )}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={queuedItems.length <= 1}
+                    onClick={() =>
+                      setFieldStopIdx((clampedFieldIdx + 1) % queuedItems.length)
+                    }
+                    aria-label="Next stop"
+                    className={cn(
+                      "min-w-[44px] min-h-[44px] rounded-xl border inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-30 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                      isDark
+                        ? "border-white/10 text-zinc-200 hover:bg-white/[0.06]"
+                        : "border-black/10 text-zinc-800 hover:bg-black/[0.05]",
+                    )}
+                  >
+                    <ChevronRight size={16} strokeWidth={2.5} />
+                  </button>
+                </div>
+
+                {/* Focused Stop Card */}
+                <div
+                  className={cn(
+                    "rounded-2xl border p-4 flex flex-col gap-3",
+                    isMarkedDone
+                      ? isDark
+                        ? "bg-emerald-500/[0.06] border-emerald-500/30"
+                        : "bg-emerald-50/70 border-emerald-500/30"
+                      : isDark
+                        ? "bg-white/[0.03] border-white/[0.1]"
+                        : "bg-zinc-50 border-black/[0.1]",
+                  )}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSelectChallenge(challenge)}
+                    className="text-left group cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={cn(
+                          "font-mono text-xs font-black uppercase tracking-wider tabular-nums",
+                          lvl > 0
+                            ? isDark
+                              ? tier.textDarkCls
+                              : tier.textLightCls
+                            : "opacity-50",
+                        )}
+                      >
+                        {lvl > 0 ? `LVL ${lvl} · ${tier.label}` : "UNRATED"}
+                      </span>
+                      {isMarkedDone && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-mono font-black uppercase tracking-wider text-emerald-500">
+                          <Check size={12} strokeWidth={2.5} />
+                          <span>{isCleared ? "VERIFIED" : "DONE"}</span>
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="mt-1 font-display text-lg font-black uppercase tracking-tight group-hover:text-blue-500 transition-colors">
+                      {upperName}
+                    </h3>
+                    <div className="mt-0.5 text-[11px] font-mono tabular-nums opacity-65">
+                      {typeof distKm === "number"
+                        ? `${distKm.toFixed(2)} KM · ${formatLocation(challenge)}`
+                        : formatLocation(challenge)}
+                    </div>
+                    {microSpecs && (
+                      <div className="mt-1 text-[10px] font-mono uppercase tracking-wider opacity-60">
+                        {microSpecs}
+                      </div>
+                    )}
+                  </button>
+
+                  {/* Outdoor Quick Actions */}
+                  <div className="grid grid-cols-2 gap-2">
+                    {betaVideoUrl && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openVideo(
+                            betaVideoUrl,
+                            `${upperName} — ${challenge.firstRunVideoUrl ? "1st Send" : "Demo"}`,
+                          )
+                        }
+                        className={cn(
+                          "min-h-[44px] px-3 rounded-xl border text-[11px] font-display font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                          isDark
+                            ? "border-white/12 bg-white/[0.04] hover:bg-white/[0.08] text-white"
+                            : "border-black/12 bg-white hover:bg-black/[0.04] text-zinc-900",
+                        )}
+                      >
+                        <Play size={13} className="fill-current text-blue-500 shrink-0" />
+                        <span>WATCH BETA</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openSubmitModal({
+                          mode: "send",
+                          challengeName: upperName,
+                          challengeLvl: lvl > 0 ? lvl : undefined,
+                        })
+                      }
+                      className={cn(
+                        "min-h-[44px] px-3 rounded-xl border text-[11px] font-display font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                        isDark
+                          ? "border-blue-500/35 bg-blue-500/12 hover:bg-blue-500/20 text-blue-300"
+                          : "border-blue-500/35 bg-blue-50 hover:bg-blue-100 text-blue-700",
+                        !betaVideoUrl && "col-span-2",
+                      )}
+                    >
+                      <Upload size={13} strokeWidth={2.5} className="shrink-0" />
+                      <span>LOG SEND</span>
+                    </button>
+
+                    {directionsUrl && (
+                      <a
+                        href={directionsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={cn(
+                          "min-h-[44px] px-3 rounded-xl border text-[11px] font-display font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                          isDark
+                            ? "border-white/12 bg-white/[0.04] hover:bg-white/[0.08] text-zinc-200"
+                            : "border-black/12 bg-white hover:bg-black/[0.04] text-zinc-800",
+                          !streetViewUrl && "col-span-2",
+                        )}
+                      >
+                        <Navigation size={13} className="text-blue-500 shrink-0" />
+                        <span>MAP</span>
+                        <ArrowUpRight size={12} className="opacity-60 shrink-0" />
+                      </a>
+                    )}
+
+                    {streetViewUrl && (
+                      <a
+                        href={streetViewUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={cn(
+                          "min-h-[44px] px-3 rounded-xl border text-[11px] font-display font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                          isDark
+                            ? "border-white/12 bg-white/[0.04] hover:bg-white/[0.08] text-zinc-200"
+                            : "border-black/12 bg-white hover:bg-black/[0.04] text-zinc-800",
+                        )}
+                      >
+                        <Compass size={13} className="text-blue-500 shrink-0" />
+                        <span>360°</span>
+                        <ArrowUpRight size={12} className="opacity-60 shrink-0" />
+                      </a>
+                    )}
+                  </div>
+
+                  {/* Primary Field Progression Button */}
+                  {isCleared ? (
+                    queuedItems.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFieldStopIdx((clampedFieldIdx + 1) % queuedItems.length)
+                        }
+                        className="w-full min-h-[48px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-display text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                      >
+                        <Check size={15} strokeWidth={2.5} />
+                        <span>ALREADY SENT · NEXT STOP</span>
+                      </button>
+                    )
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => toggleFieldStopDone(upperName, true)}
+                      className={cn(
+                        "w-full min-h-[48px] px-4 rounded-xl font-display text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                        fieldDoneSet.has(upperName)
+                          ? isDark
+                            ? "bg-white/[0.08] hover:bg-white/[0.14] text-zinc-200"
+                            : "bg-black/[0.08] hover:bg-black/[0.12] text-zinc-800"
+                          : "bg-blue-600 hover:bg-blue-500 text-white shadow-sm",
+                      )}
+                    >
+                      <Check size={15} strokeWidth={2.5} />
+                      <span>
+                        {fieldDoneSet.has(upperName)
+                          ? "UNMARK DONE"
+                          : queuedItems.length > 1
+                            ? "MARK SENT · NEXT STOP"
+                            : "MARK SENT"}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })()
+        ) : (
+          <div
+            data-sheet-scrollable={currentSnap >= 0.45 ? "true" : undefined}
+            style={{ touchAction: currentSnap >= 0.45 ? "pan-y" : "none" }}
+            className={cn(
+              "flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y pb-24 md:pb-6 pointer-events-auto",
+              isDark ? "divide-white/[0.06]" : "divide-black/[0.06]",
+            )}
+          >
           {queuedItems.map(({ upperName, challenge, lvl, isCleared, distKm }, idx) => {
             const tier = getSkillTierConfig(lvl);
             return (
@@ -959,6 +1344,7 @@ export const SessionCircuitDrawer = React.memo(
             </div>
           )}
         </div>
+        )}
       </div>
     );
   },

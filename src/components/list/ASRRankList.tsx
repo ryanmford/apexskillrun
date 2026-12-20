@@ -19,6 +19,7 @@ import {
   triggerEntityRowPrefetch,
 } from "./list-shared";
 import { ASRDataContext } from "../../types";
+import { useAppStore, type VideoQueueItem } from "../../store/useAppStore";
 
 interface RankListSkillRef {
   firstRunVideoUrl?: string;
@@ -141,42 +142,84 @@ export const ASRRankList = ({
     return limit ? displayAthletes.slice(0, limit) : displayAthletes;
   }, [athletes, limit, padTo]);
 
-  // Auto-hide video thumbnail gutter when no row in this list has a video link
-  const anyRowHasVideo = React.useMemo(() => {
-    for (const rawItem of finalAthletes) {
-      const item = rawItem as RankListItem;
+  const openVideo = useAppStore((s) => s.openVideo);
+
+  // Auto-hide video thumbnail gutter when no row in this list has a video link,
+  // and build a synchronized clip queue across all playable rows in this list.
+  const { anyRowHasVideo, listVideoQueue, queueIndexByRow } = React.useMemo(() => {
+    const queue: VideoQueueItem[] = [];
+    const indexByRow = new Map<number, number>();
+
+    for (let idx = 0; idx < finalAthletes.length; idx++) {
+      const item = finalAthletes[idx] as RankListItem;
       const isArray = Array.isArray(item);
-      if (isArray) {
-        if (item[2]) return true;
-        if (!strictSendVideo) {
-          const pKey = String(item[0] ?? "");
-          const sk = cMet[pKey.toUpperCase()] as RankListSkillRef | undefined;
-          if (sk?.firstRunVideoUrl || sk?.demoVideo || sk?.videoUrl) return true;
-        }
-      } else if (item && !item.isDivider) {
-        if (strictSendVideo) {
-          if (item.videoUrl) return true;
-          continue;
-        }
-        const pKey = String(item.pKey || item.label || item.id || "");
-        const sk =
-          (cMet[pKey.toUpperCase()] as RankListSkillRef | undefined) ||
-          item.skillMeta ||
-          item.rawSkill;
-        if (
-          item.firstRunVideoUrl ||
-          item.videoUrl ||
-          item.demoVideo ||
-          sk?.firstRunVideoUrl ||
-          sk?.demoVideo ||
-          sk?.videoUrl
-        ) {
-          return true;
-        }
+      if (!isArray && (!item || item.isDivider || item.isUnclaimed || item.isInterim)) {
+        continue;
       }
+
+      const obj: RankListRowObject = isArray ? {} : item;
+      const pKey = isArray
+        ? String(item[0] ?? "")
+        : String(obj.pKey || obj.label || obj.id || "");
+      const meta: RankListRowObject =
+        (atMet[pKey] as RankListRowObject | undefined) ||
+        (cMet[String(pKey).toUpperCase()] as RankListRowObject | undefined) ||
+        (isArray ? { name: pKey } : obj);
+
+      if (isPlaceholderPlayer(meta.name) && pKey !== "UNCLAIMED RANK") {
+        continue;
+      }
+
+      const explicitVideoUrl = isArray ? item[2] : obj.videoUrl;
+      const skillMeta: RankListSkillRef =
+        (cMet[String(pKey).toUpperCase()] as RankListSkillRef | undefined) ||
+        obj.skillMeta ||
+        obj.rawSkill ||
+        {};
+
+      const resolvedUrl = strictSendVideo
+        ? explicitVideoUrl || obj.videoUrl || undefined
+        : explicitVideoUrl ||
+          obj.firstRunVideoUrl ||
+          obj.videoUrl ||
+          obj.demoVideo ||
+          skillMeta.firstRunVideoUrl ||
+          skillMeta.demoVideo ||
+          skillMeta.videoUrl;
+
+      if (!resolvedUrl) continue;
+
+      const rowTitle = String(
+        isArray
+          ? meta.name || pKey
+          : obj.label || obj.name || meta.name || pKey || "UNKNOWN",
+      ).toUpperCase();
+
+      const rawDate = !isArray ? obj.date || obj.dateSet : undefined;
+      const parsedDate = rawDate ? parseCalendarDate(String(rawDate)) : null;
+      const locText = isArray
+        ? meta.location || meta.countryName || null
+        : obj.city || obj.location || meta.location || meta.city;
+      const subtitle = parsedDate
+        ? formatYYYYMMDD(parsedDate)
+        : locText && locText !== "UNKNOWN"
+          ? String(locText)
+          : undefined;
+
+      indexByRow.set(idx, queue.length);
+      queue.push({
+        url: String(resolvedUrl),
+        title: rowTitle,
+        subtitle,
+      });
     }
-    return false;
-  }, [finalAthletes, cMet, strictSendVideo]);
+
+    return {
+      anyRowHasVideo: queue.length > 0,
+      listVideoQueue: queue,
+      queueIndexByRow: indexByRow,
+    };
+  }, [finalAthletes, atMet, cMet, strictSendVideo]);
 
   const [visibleCount, setVisibleCount] = React.useState(20);
   const loaderRef = React.useRef<HTMLDivElement>(null);
@@ -566,6 +609,18 @@ export const ASRRankList = ({
                   videoUrl={resolvedVideoUrl}
                   videoTitle={titleStr}
                   videoAccent={videoAccent}
+                  onOpenVideo={
+                    resolvedVideoUrl
+                      ? (url, videoTitle) => {
+                          const qIdx = queueIndexByRow.get(i);
+                          if (listVideoQueue.length > 1 && qIdx !== undefined) {
+                            openVideo(url, videoTitle, listVideoQueue, qIdx);
+                          } else {
+                            openVideo(url, videoTitle);
+                          }
+                        }
+                      : undefined
+                  }
                   mapUrl={
                     obj.mapUrl ||
                     obj.coordinates ||

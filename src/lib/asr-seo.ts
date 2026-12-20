@@ -728,10 +728,33 @@ export function buildRobotsTxt(origin: string): string {
   ].join("\n");
 }
 
-export function buildSitemapXml(urls: string[]): string {
-  const uniqueUrls = Array.from(new Set(urls.filter(Boolean)));
-  const entries = uniqueUrls
-    .map((u) => `  <url><loc>${escapeHtml(u)}</loc></url>`)
+export interface SitemapEntry {
+  loc: string;
+  lastmod?: string | null;
+}
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function buildSitemapXml(
+  urls: ReadonlyArray<string | SitemapEntry>,
+): string {
+  const seen = new Map<string, string | null>();
+  for (const item of urls) {
+    const loc = typeof item === "string" ? item : item?.loc;
+    if (!loc) continue;
+    const rawMod = typeof item === "string" ? null : item?.lastmod ?? null;
+    const validMod = rawMod && ISO_DATE_RE.test(rawMod) ? rawMod : null;
+    const existing = seen.get(loc);
+    if (!seen.has(loc) || (validMod && (!existing || validMod > existing))) {
+      seen.set(loc, validMod);
+    }
+  }
+  const entries = Array.from(seen.entries())
+    .map(([loc, lastmod]) =>
+      lastmod
+        ? `  <url><loc>${escapeHtml(loc)}</loc><lastmod>${escapeHtml(lastmod)}</lastmod></url>`
+        : `  <url><loc>${escapeHtml(loc)}</loc></url>`,
+    )
     .join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries}\n</urlset>\n`;
 }

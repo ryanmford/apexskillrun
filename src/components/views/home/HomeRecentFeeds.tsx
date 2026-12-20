@@ -160,12 +160,30 @@ export const HomeRecentFeeds = React.memo(() => {
 
     if (isLoading) return renderSkeletonRows();
 
+    const visibleSends = (recentFeed as RecentFeedEntry[]).slice(
+      0,
+      homeVisibleRuns,
+    );
+    const sendsVideoQueue = visibleSends
+      .map((entry) => {
+        const url = String(entry.videoUrl || "").trim();
+        if (!url) return null;
+        const pName = String(entry.name || "").trim();
+        const sName = String(
+          entry.skillName || entry.challenge?.name || "UNKNOWN CHALLENGE",
+        ).trim();
+        return {
+          url,
+          title: `${pName} — ${sName}`,
+          subtitle: entry.timeString && entry.timeString !== "LATEST" ? entry.timeString : null,
+        };
+      })
+      .filter((q): q is { url: string; title: string; subtitle: string | null } => q !== null);
+
     return (
       <div className="flex flex-col gap-3 w-full">
         <div className={listFrameCls}>
-          {(recentFeed as RecentFeedEntry[])
-            .slice(0, homeVisibleRuns)
-            .map((item, idx) => {
+          {visibleSends.map((item, idx) => {
               const playerName = String(item.name || "").trim();
               const skillName = String(
                 item.skillName || item.challenge?.name || "UNKNOWN CHALLENGE",
@@ -291,12 +309,18 @@ export const HomeRecentFeeds = React.memo(() => {
                       size="md"
                       ariaLabel={`Play send video for ${playerName} on ${skillName}`}
                       accent="blue"
-                      onPlay={() =>
+                      onPlay={() => {
+                        const title = `${playerName} — ${skillName}`;
+                        const qIdx = sendsVideoQueue.findIndex(
+                          (q) => q.url === sendVideoUrl && q.title === title,
+                        );
                         openVideo(
                           sendVideoUrl,
-                          `${playerName} — ${skillName}`,
-                        )
-                      }
+                          title,
+                          sendsVideoQueue,
+                          qIdx >= 0 ? qIdx : undefined,
+                        );
+                      }}
                     />
                   )}
                 </div>
@@ -530,12 +554,28 @@ export const HomeRecentFeeds = React.memo(() => {
                       size="md"
                       ariaLabel={`Play video for ${item.name}`}
                       accent="emerald"
-                      onPlay={() =>
-                        openVideo(
-                          demoVid,
-                          `${item.name} — ${item.firstRunVideoUrl ? "1st Send" : "Demo"}`,
-                        )
-                      }
+                      onPlay={() => {
+                        const setsQueue = (recentSets || [])
+                          .slice(0, homeVisibleSets)
+                          .map((s) => {
+                            const vid = s.firstRunVideoUrl || s.demoVideo || s.videoUrl || "";
+                            if (!vid) return null;
+                            return {
+                              url: vid,
+                              title: `${s.name} — ${s.firstRunVideoUrl ? "1st Send" : "Demo"}`,
+                              subtitle: s.dateSet || null,
+                            };
+                          })
+                          .filter(
+                            (q): q is { url: string; title: string; subtitle: string | null } =>
+                              q !== null,
+                          );
+                        const title = `${item.name} — ${item.firstRunVideoUrl ? "1st Send" : "Demo"}`;
+                        const qIdx = setsQueue.findIndex(
+                          (q) => q.url === demoVid && q.title === title,
+                        );
+                        openVideo(demoVid, title, setsQueue, qIdx >= 0 ? qIdx : undefined);
+                      }}
                     />
                   )}
                 </div>

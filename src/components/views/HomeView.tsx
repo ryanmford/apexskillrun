@@ -35,9 +35,9 @@ export const HomeView = React.memo(() => {
 
         <HomeSpotlights theme={theme} />
 
-        <HomeKpiGrid theme={theme} />
-
         <HomeRecentFeeds />
+
+        <HomeKpiGrid theme={theme} />
 
         <div className="w-full max-w-4xl mx-auto px-2">
           <CompactPromoFooter scope="page" entityKey="home" theme={theme} />

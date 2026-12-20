@@ -29,6 +29,12 @@ export interface StoryCardPreviewPayload {
   shareTitle: string;
 }
 
+export interface VideoQueueItem {
+  url: string;
+  title?: string | null;
+  subtitle?: string | null;
+}
+
 export interface AppState {
   gen: "M" | "F";
   setGen: (gen: "M" | "F") => void;
@@ -36,7 +42,16 @@ export interface AppState {
   setTeamCategory: (cat: "gyms" | "teams") => void;
   playingVideoUrl: string | null;
   playingVideoTitle: string | null;
-  openVideo: (url: string, title?: string | null) => void;
+  playingVideoQueue: VideoQueueItem[];
+  playingVideoQueueIndex: number;
+  openVideo: (
+    url: string,
+    title?: string | null,
+    queue?: VideoQueueItem[],
+    startIndex?: number,
+  ) => void;
+  stepVideoQueue: (delta: -1 | 1) => void;
+  selectVideoQueueIndex: (index: number) => void;
   closeVideo: () => void;
   showOnboarding: boolean;
   setShowOnboarding: (show: boolean) => void;
@@ -171,8 +186,68 @@ export const useAppStore = create<AppState>((set) => ({
   },
   playingVideoUrl: null,
   playingVideoTitle: null,
-  openVideo: (url, title = null) => set({ playingVideoUrl: url, playingVideoTitle: title }),
-  closeVideo: () => set({ playingVideoUrl: null, playingVideoTitle: null }),
+  playingVideoQueue: [],
+  playingVideoQueueIndex: 0,
+  openVideo: (url, title = null, queue, startIndex) => {
+    const validQueue = Array.isArray(queue)
+      ? queue.filter((q) => q && typeof q.url === "string" && q.url.trim().length > 0)
+      : [];
+    if (validQueue.length > 1) {
+      let resolvedIdx =
+        typeof startIndex === "number" &&
+        startIndex >= 0 &&
+        startIndex < validQueue.length
+          ? startIndex
+          : validQueue.findIndex((q) => q.url === url);
+      if (resolvedIdx < 0) resolvedIdx = 0;
+      const active = validQueue[resolvedIdx];
+      set({
+        playingVideoUrl: active.url,
+        playingVideoTitle: active.title ?? title ?? null,
+        playingVideoQueue: validQueue,
+        playingVideoQueueIndex: resolvedIdx,
+      });
+      return;
+    }
+    set({
+      playingVideoUrl: url,
+      playingVideoTitle: title,
+      playingVideoQueue: [],
+      playingVideoQueueIndex: 0,
+    });
+  },
+  stepVideoQueue: (delta) =>
+    set((prev) => {
+      const len = prev.playingVideoQueue.length;
+      if (len <= 1) return prev;
+      const nextIdx = (prev.playingVideoQueueIndex + delta + len) % len;
+      const nextItem = prev.playingVideoQueue[nextIdx];
+      if (!nextItem) return prev;
+      return {
+        playingVideoUrl: nextItem.url,
+        playingVideoTitle: nextItem.title ?? null,
+        playingVideoQueueIndex: nextIdx,
+      };
+    }),
+  selectVideoQueueIndex: (index) =>
+    set((prev) => {
+      const len = prev.playingVideoQueue.length;
+      if (len <= 1 || index < 0 || index >= len) return prev;
+      const nextItem = prev.playingVideoQueue[index];
+      if (!nextItem) return prev;
+      return {
+        playingVideoUrl: nextItem.url,
+        playingVideoTitle: nextItem.title ?? null,
+        playingVideoQueueIndex: index,
+      };
+    }),
+  closeVideo: () =>
+    set({
+      playingVideoUrl: null,
+      playingVideoTitle: null,
+      playingVideoQueue: [],
+      playingVideoQueueIndex: 0,
+    }),
   showOnboarding: false,
   setShowOnboarding: (showOnboarding) => set({ showOnboarding }),
   isSubmitModalOpen: false,
