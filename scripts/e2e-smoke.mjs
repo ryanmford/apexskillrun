@@ -186,6 +186,51 @@ async function runViewportSmoke(browser, baseUrl, label, viewport, isMobile) {
       }),
   );
 
+  // When testing the static dist/ build on ephemeral http://127.0.0.1:<port>, production
+  // VITE_API_ORIGIN backends rightfully reject 127.0.0.1 via strict CORS allowlisting.
+  // Stub cross-origin /api/submit/* and /api/resolve-map-link with CORS-safe responses so
+  // smoke runs never flake on Render wake-up/CORS races or hit live production endpoints.
+  if (SERVE_DIST) {
+    const localOrigin = new URL(baseUrl).origin;
+    await page.route(
+      (url) =>
+        url.origin !== localOrigin &&
+        (url.pathname.startsWith("/api/submit/") ||
+          url.pathname === "/api/resolve-map-link"),
+      (route) => {
+        const req = route.request();
+        const corsHeaders = {
+          "Access-Control-Allow-Origin": localOrigin,
+          "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type, Content-Range, X-Upload-Relay-Token",
+          Vary: "Origin",
+        };
+        if (req.method() === "OPTIONS") {
+          return route.fulfill({ status: 204, headers: corsHeaders, body: "" });
+        }
+        const pathname = new URL(req.url()).pathname;
+        const payload =
+          pathname === "/api/submit/capabilities"
+            ? {
+                ok: true,
+                directUpload: false,
+                provider: null,
+                maxBytes: 0,
+                maxMb: 0,
+                publicOrigin: null,
+                webhookConfigured: false,
+              }
+            : { ok: true };
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json; charset=utf-8",
+          headers: corsHeaders,
+          body: JSON.stringify(payload),
+        });
+      },
+    );
+  }
+
   const consoleErrors = [];
   const pageErrors = [];
   let currentStep = "init";
@@ -363,7 +408,7 @@ async function main() {
     "| :--- | :--- | :--- | :--- | :--- | :--- |",
     ...results.map(
       (r) =>
-        `| \`${r.label}\` | ${r.viewport} | ${r.status === "PASS" ? "✅ PASS" : "❌ FAIL"} | \`${r.step}\` | ${r.durationSec}s | ${r.error ? r.error.replace(/\|/g, "\\|").slice(0, 220) : "—"} |`,
+        `| \`${r.label}\` | ${r.viewport} | ${r.status === "PASS" ? "✅ PASS" : "❌ FAIL"} | \`${r.step}\` | ${r.durationSec}s | ${r.error ? r.error.replace(/\|/g, "\\|").slice(0, 400) : "—"} |`,
     ),
   ];
   await appendStepSummary(summaryLines);
