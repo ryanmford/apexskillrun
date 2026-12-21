@@ -88,10 +88,51 @@ async function startStaticDistServer() {
       }
 
       const ext = path.extname(filePath).toLowerCase();
+      const contentType = MIME_TYPES[ext] || "application/octet-stream";
+      const stat = await fsp.stat(filePath);
+      const totalSize = stat.size;
+      const rangeHeader = req.headers.range;
+
+      if (statusCode === 200 && typeof rangeHeader === "string" && rangeHeader.startsWith("bytes=")) {
+        const [rawStart, rawEnd] = rangeHeader.slice(6).split("-");
+        const start = rawStart ? Number.parseInt(rawStart, 10) : 0;
+        const end = rawEnd ? Number.parseInt(rawEnd, 10) : totalSize - 1;
+        if (
+          Number.isFinite(start) &&
+          Number.isFinite(end) &&
+          start >= 0 &&
+          end >= start &&
+          start < totalSize
+        ) {
+          const clampedEnd = Math.min(end, totalSize - 1);
+          const chunkLen = clampedEnd - start + 1;
+          res.writeHead(206, {
+            "Content-Type": contentType,
+            "Accept-Ranges": "bytes",
+            "Content-Range": `bytes ${start}-${clampedEnd}/${totalSize}`,
+            "Content-Length": chunkLen,
+          });
+          if (req.method === "HEAD") {
+            res.end();
+            return;
+          }
+          fs.createReadStream(filePath, { start, end: clampedEnd }).pipe(res);
+          return;
+        }
+      }
+
+      const headers = {
+        "Content-Type": contentType,
+        "Content-Length": totalSize,
+        ...(ext === ".mp4" ? { "Accept-Ranges": "bytes" } : {}),
+      };
+      if (req.method === "HEAD") {
+        res.writeHead(statusCode, headers);
+        res.end();
+        return;
+      }
       const body = await fsp.readFile(filePath);
-      res.writeHead(statusCode, {
-        "Content-Type": MIME_TYPES[ext] || "application/octet-stream",
-      });
+      res.writeHead(statusCode, headers);
       res.end(body);
     } catch {
       res.statusCode = 500;
@@ -248,12 +289,40 @@ async function runViewportSmoke(browser, baseUrl, label, viewport, isMobile) {
   });
 
   try {
-    // 1. Home route boot
+    // 1. Home route boot + Hero <video> autoplay verification
     currentStep = "1.home-boot";
     await page.goto(`${baseUrl}/`, { waitUntil: "domcontentloaded", timeout: 25_000 });
     await page.waitForSelector("#root > *", { timeout: 15_000 });
     const homeTitle = await page.title();
     assert(homeTitle.toUpperCase().includes("APEX SKILL RUN"), `[${label}] unexpected title: ${homeTitle}`);
+
+    currentStep = "1b.home-hero-video";
+    await page.waitForFunction(
+      () => {
+        const v = document.querySelector(
+          'video[data-asr-hero-video="true"][data-asr-hero-active="true"]',
+        );
+        if (!(v instanceof HTMLVideoElement)) return false;
+        const hasAttrs =
+          v.muted &&
+          v.defaultMuted &&
+          v.playsInline &&
+          v.autoplay &&
+          v.hasAttribute("muted") &&
+          v.hasAttribute("playsinline") &&
+          v.hasAttribute("webkit-playsinline") &&
+          window.getComputedStyle(v).opacity !== "0";
+        if (!hasAttrs) return false;
+        const supportsH264 = Boolean(
+          v.canPlayType('video/mp4; codecs="avc1.640033"') ||
+            v.canPlayType('video/mp4; codecs="avc1.42E01E"'),
+        );
+        if (!supportsH264) return true;
+        return !v.paused && v.readyState >= 2 && v.currentTime > 0;
+      },
+      null,
+      { timeout: 12_000 },
+    );
 
     // 2. Wait for global keyboard shortcut listener to register, then open Global Search via "/"
     currentStep = "2.global-search-shortcut";

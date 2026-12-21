@@ -199,10 +199,17 @@ p {
   text-wrap: pretty;
 }
 
-/* Hide iOS Safari's default large play button on videos in low power mode */
-video::-webkit-media-controls-start-playback-button {
+/* Hide iOS Safari / WKWebView native play overlays & media chrome on background hero videos */
+video::-webkit-media-controls-start-playback-button,
+.asr-hero-video::-webkit-media-controls,
+.asr-hero-video::-webkit-media-controls-enclosure,
+.asr-hero-video::-webkit-media-controls-panel,
+.asr-hero-video::-webkit-media-controls-play-button,
+.asr-hero-video::-webkit-media-controls-overlay-play-button {
   display: none !important;
   -webkit-appearance: none !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 
 /* Generic Utility for iOS Clipping 

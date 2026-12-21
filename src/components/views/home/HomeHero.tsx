@@ -2,6 +2,7 @@ import React, { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { MapPin, Trophy } from "lucide-react";
 import { cn } from "../../../lib/core-utils";
+import { useAppStore } from "../../../store/useAppStore";
 import { useDataStore } from "../../../store/useDataStore";
 import { preloadRouteChunk } from "../../../lib/route-preload";
 
@@ -38,8 +39,48 @@ type VideoWithFrameCallback = HTMLVideoElement & {
   cancelVideoFrameCallback?: (handle: number) => void;
 };
 
+type NetworkInformationLike = {
+  saveData?: boolean;
+  effectiveType?: string;
+  addEventListener?: (type: string, listener: () => void) => void;
+  removeEventListener?: (type: string, listener: () => void) => void;
+};
+
 const CROSSFADE_MS = 320;
 const PRE_END_LEAD_SEC = 0.35;
+const MAX_AUTO_RESUME_RETRIES = 3;
+
+function getNetworkConnection(): NetworkInformationLike | undefined {
+  if (typeof navigator === "undefined") return undefined;
+  return (
+    navigator as Navigator & {
+      connection?: NetworkInformationLike;
+    }
+  ).connection;
+}
+
+function isSaveDataEnabled(): boolean {
+  const conn = getNetworkConnection();
+  // Only suppress video for explicit user Data Saver or crippled 2G links.
+  // Never gate on "3g": Chromium classifies high-RTT (>270ms) Wi-Fi/VPNs as "3g".
+  return Boolean(
+    conn?.saveData ||
+      conn?.effectiveType === "slow-2g" ||
+      conn?.effectiveType === "2g",
+  );
+}
+
+function enforceMutedInlineVideoAttrs(el: HTMLVideoElement | null): void {
+  if (!el) return;
+  el.defaultMuted = true;
+  el.muted = true;
+  el.playsInline = true;
+  if (!el.hasAttribute("muted")) el.setAttribute("muted", "");
+  if (!el.hasAttribute("playsinline")) el.setAttribute("playsinline", "");
+  if (!el.hasAttribute("webkit-playsinline")) {
+    el.setAttribute("webkit-playsinline", "");
+  }
+}
 
 function resolveWorkingSrc(
   video: HeroVideoAsset,
@@ -71,21 +112,6 @@ function getNextWorkingIndex(
   const pos = workingEntries.findIndex((e) => e.index === currentIndex);
   if (pos === -1) return workingEntries[0].index;
   return workingEntries[(pos + 1) % workingEntries.length].index;
-}
-
-function isSaveDataEnabled(): boolean {
-  if (typeof navigator === "undefined") return false;
-  const conn = (
-    navigator as Navigator & {
-      connection?: { saveData?: boolean; effectiveType?: string };
-    }
-  ).connection;
-  return Boolean(
-    conn?.saveData ||
-      conn?.effectiveType === "slow-2g" ||
-      conn?.effectiveType === "2g" ||
-      conn?.effectiveType === "3g",
-  );
 }
 
 function pickInitialHeroIndex(): number {
@@ -120,6 +146,7 @@ export const HomeHero = React.memo(
   ({ theme, onGetStarted }: HomeHeroProps) => {
     const navigate = useNavigate();
     const kpiStats = useDataStore((s) => s.kpiStats);
+    const isVideoModalOpen = useAppStore((s) => Boolean(s.playingVideoUrl));
     const [failedUrls, setFailedUrls] = React.useState<string[]>([]);
     const [activeSlot, setActiveSlot] = React.useState<0 | 1>(0);
     const [outgoingSlot, setOutgoingSlot] = React.useState<0 | 1 | null>(null);
@@ -131,24 +158,47 @@ export const HomeHero = React.memo(
         ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
         : false,
     );
-    const [saveData] = React.useState(isSaveDataEnabled);
+    const [saveData, setSaveData] = React.useState(isSaveDataEnabled);
 
-    // Defer primary <video> mount until after LCP poster paints & browser reaches idle
+    // Track live Data Saver / connection changes so transient cold-boot readings self-correct
+    React.useEffect(() => {
+      const conn = getNetworkConnection();
+      if (!conn || typeof conn.addEventListener !== "function") return;
+      const onConnectionChange = () => {
+        setSaveData(isSaveDataEnabled());
+      };
+      conn.addEventListener("change", onConnectionChange);
+      return () => {
+        conn.removeEventListener?.("change", onConnectionChange);
+      };
+    }, []);
+
+    // Mount primary <video> immediately after the Frame-0 LCP poster commits (~2 frames)
+    // with a 120ms timer fallback so backgrounded tabs (throttled rAF) still arm cleanly.
     React.useEffect(() => {
       if (reducedMotion || saveData) return;
       if (typeof window === "undefined") return;
-      const win = window as Window & {
-        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-        cancelIdleCallback?: (id: number) => void;
+      let cancelled = false;
+      let raf1: number | null = null;
+      let raf2: number | null = null;
+      const markReady = () => {
+        if (!cancelled) setVideoMountReady(true);
       };
-      if (typeof win.requestIdleCallback === "function") {
-        const idleId = win.requestIdleCallback(() => setVideoMountReady(true), {
-          timeout: 600,
+      const fallbackTimer = window.setTimeout(markReady, 120);
+      if (typeof window.requestAnimationFrame === "function") {
+        raf1 = window.requestAnimationFrame(() => {
+          raf2 = window.requestAnimationFrame(() => {
+            window.clearTimeout(fallbackTimer);
+            markReady();
+          });
         });
-        return () => win.cancelIdleCallback?.(idleId);
       }
-      const timerId = window.setTimeout(() => setVideoMountReady(true), 180);
-      return () => window.clearTimeout(timerId);
+      return () => {
+        cancelled = true;
+        window.clearTimeout(fallbackTimer);
+        if (raf1 !== null) window.cancelAnimationFrame(raf1);
+        if (raf2 !== null) window.cancelAnimationFrame(raf2);
+      };
     }, [reducedMotion, saveData]);
 
     const [slotIndices, setSlotIndices] = React.useState<[number, number]>(
@@ -197,29 +247,45 @@ export const HomeHero = React.memo(
       ALL_HERO_VIDEOS[slotIndices[activeSlot]]?.poster ??
       ALL_HERO_VIDEOS[0].poster;
 
+    const showVideos =
+      videoMountReady &&
+      workingEntries.length > 0 &&
+      !reducedMotion &&
+      !saveData;
+
     const slotRefs = React.useRef<
       [HTMLVideoElement | null, HTMLVideoElement | null]
     >([null, null]);
     const heroContainerRef = React.useRef<HTMLDivElement>(null);
     const isHeroVisibleRef = React.useRef(true);
     const reducedMotionRef = React.useRef(reducedMotion);
+    const saveDataRef = React.useRef(saveData);
+    const isVideoModalOpenRef = React.useRef(isVideoModalOpen);
+    const showVideosRef = React.useRef(showVideos);
     const activeSlotRef = React.useRef<0 | 1>(activeSlot);
     const workingEntriesRef = React.useRef<WorkingHeroEntry[]>(workingEntries);
     const isSwappingRef = React.useRef(false);
     const swapCleanupTimerRef = React.useRef<number | null>(null);
     const swapWaitCleanupRef = React.useRef<(() => void) | null>(null);
+    const firstFrameCleanupRef = React.useRef<(() => void) | null>(null);
+    const pauseResumeTimerRef = React.useRef<number | null>(null);
+    const wakeSettleTimerRef = React.useRef<number | null>(null);
+    const autoResumeCountRef = React.useRef(0);
+    const needsGestureUnlockRef = React.useRef(false);
+
+    activeSlotRef.current = activeSlot;
+    workingEntriesRef.current = workingEntries;
+    reducedMotionRef.current = reducedMotion;
+    saveDataRef.current = saveData;
+    isVideoModalOpenRef.current = isVideoModalOpen;
+    showVideosRef.current = showVideos;
 
     React.useEffect(() => {
-      activeSlotRef.current = activeSlot;
-    }, [activeSlot]);
-
-    React.useEffect(() => {
-      workingEntriesRef.current = workingEntries;
-    }, [workingEntries]);
-
-    React.useEffect(() => {
-      reducedMotionRef.current = reducedMotion;
-    }, [reducedMotion]);
+      if (!showVideos) {
+        setHasFirstFrame(false);
+        setStandbyArmed(false);
+      }
+    }, [showVideos]);
 
     const clearPendingSwapTimers = React.useCallback(() => {
       if (swapCleanupTimerRef.current !== null) {
@@ -233,57 +299,98 @@ export const HomeHero = React.memo(
       isSwappingRef.current = false;
     }, []);
 
-    React.useEffect(() => clearPendingSwapTimers, [clearPendingSwapTimers]);
+    React.useEffect(
+      () => () => {
+        clearPendingSwapTimers();
+        if (firstFrameCleanupRef.current) {
+          firstFrameCleanupRef.current();
+          firstFrameCleanupRef.current = null;
+        }
+        if (pauseResumeTimerRef.current !== null) {
+          window.clearTimeout(pauseResumeTimerRef.current);
+          pauseResumeTimerRef.current = null;
+        }
+        if (wakeSettleTimerRef.current !== null) {
+          window.clearTimeout(wakeSettleTimerRef.current);
+          wakeSettleTimerRef.current = null;
+        }
+      },
+      [clearPendingSwapTimers],
+    );
 
-    // Ensure the active video plays whenever its resolved src changes (initial mount or fallback swap)
+    const shouldPlayActive = React.useCallback((): boolean => {
+      return (
+        showVideosRef.current &&
+        !reducedMotionRef.current &&
+        !saveDataRef.current &&
+        !isVideoModalOpenRef.current &&
+        isHeroVisibleRef.current &&
+        (typeof document === "undefined" ||
+          document.visibilityState !== "hidden")
+      );
+    }, []);
+
+    const syncPlayback = React.useCallback(() => {
+      const currentSlot = activeSlotRef.current;
+      const activeVideo = slotRefs.current[currentSlot];
+      const inactiveVideo = slotRefs.current[currentSlot === 0 ? 1 : 0];
+
+      if (inactiveVideo && !isSwappingRef.current && !inactiveVideo.paused) {
+        inactiveVideo.pause();
+      }
+      if (!activeVideo) return;
+
+      enforceMutedInlineVideoAttrs(activeVideo);
+
+      if (shouldPlayActive()) {
+        if (activeVideo.ended && workingEntriesRef.current.length <= 1) {
+          try {
+            activeVideo.currentTime = 0;
+          } catch {
+            // ignore seek errors before metadata is ready
+          }
+        }
+        if (activeVideo.paused) {
+          const playPromise = activeVideo.play();
+          if (playPromise && typeof playPromise.then === "function") {
+            playPromise
+              .then(() => {
+                needsGestureUnlockRef.current = false;
+              })
+              .catch(() => {
+                // Autoplay gated (e.g. iOS Low Power Mode or strict browser setting);
+                // retry passively on the user's first pointer/touch/key interaction.
+                needsGestureUnlockRef.current = true;
+              });
+          }
+        }
+      } else if (!activeVideo.paused) {
+        activeVideo.pause();
+      }
+    }, [shouldPlayActive]);
+
+    // Kick playback whenever <video> mounts (`showVideos`), active source/slot swaps, or modal/motion flags change
     const activeSrc = activeEntry?.src ?? null;
     React.useEffect(() => {
-      const video = slotRefs.current[activeSlotRef.current];
-      if (!video || !activeSrc) return;
-      video.muted = true;
-      if (reducedMotionRef.current) {
-        video.pause();
-        return;
-      }
-      if (isHeroVisibleRef.current && document.visibilityState === "visible") {
-        if (video.paused) {
-          video.play()?.catch(() => {
-            // Safe catch for autoplay restrictions
-          });
-        }
-      }
-    }, [activeSrc, activeSlot]);
+      autoResumeCountRef.current = 0;
+      syncPlayback();
+    }, [
+      showVideos,
+      activeSrc,
+      activeSlot,
+      isVideoModalOpen,
+      reducedMotion,
+      saveData,
+      syncPlayback,
+    ]);
 
-    // Pause/resume active video on viewport visibility, tab visibility, and reduced-motion changes
+    // Pause/resume active video on viewport intersection, tab/PWA wake, BFCache restore, reduced-motion, and first user gesture
     React.useEffect(() => {
       const container = heroContainerRef.current;
       const mq =
         typeof window !== "undefined" && window.matchMedia
           ? window.matchMedia("(prefers-reduced-motion: reduce)")
           : null;
-
-      const syncPlayback = () => {
-        const activeVideo = slotRefs.current[activeSlotRef.current];
-        const inactiveVideo =
-          slotRefs.current[activeSlotRef.current === 0 ? 1 : 0];
-
-        if (inactiveVideo && !isSwappingRef.current && !inactiveVideo.paused) {
-          inactiveVideo.pause();
-        }
-        if (!activeVideo) return;
-
-        const shouldPlay =
-          !reducedMotionRef.current &&
-          isHeroVisibleRef.current &&
-          (typeof document === "undefined" ||
-            document.visibilityState === "visible");
-        if (shouldPlay) {
-          activeVideo.muted = true;
-          if (activeVideo.paused) activeVideo.play()?.catch(() => {});
-        } else if (!activeVideo.paused) {
-          activeVideo.pause();
-        }
-      };
 
       const onMotionChange = (e: MediaQueryListEvent) => {
         reducedMotionRef.current = e.matches;
@@ -305,12 +412,54 @@ export const HomeHero = React.memo(
             isHeroVisibleRef.current = Boolean(entries[0]?.isIntersecting);
             syncPlayback();
           },
-          { threshold: 0.05 },
+          { threshold: 0.01 },
         );
         observer.observe(container);
       }
 
-      document.addEventListener("visibilitychange", syncPlayback);
+      const handleWakeOrVisibility = () => {
+        autoResumeCountRef.current = 0;
+        syncPlayback();
+        if (wakeSettleTimerRef.current !== null) {
+          window.clearTimeout(wakeSettleTimerRef.current);
+          wakeSettleTimerRef.current = null;
+        }
+        // iOS Standalone PWA (WKWebView) can take ~100ms to wake AVPlayer after app-switch or lock screen
+        if (
+          typeof document !== "undefined" &&
+          document.visibilityState !== "hidden"
+        ) {
+          wakeSettleTimerRef.current = window.setTimeout(() => {
+            wakeSettleTimerRef.current = null;
+            syncPlayback();
+          }, 160);
+        }
+      };
+
+      const handleUserGestureUnlock = () => {
+        const activeVideo = slotRefs.current[activeSlotRef.current];
+        if (!activeVideo) return;
+        if (
+          (needsGestureUnlockRef.current || activeVideo.paused) &&
+          shouldPlayActive()
+        ) {
+          syncPlayback();
+        }
+      };
+
+      document.addEventListener("visibilitychange", handleWakeOrVisibility);
+      window.addEventListener("pageshow", handleWakeOrVisibility);
+      window.addEventListener("focus", handleWakeOrVisibility);
+      window.addEventListener("pointerdown", handleUserGestureUnlock, {
+        passive: true,
+      });
+      window.addEventListener("touchstart", handleUserGestureUnlock, {
+        passive: true,
+      });
+      window.addEventListener("keydown", handleUserGestureUnlock, {
+        passive: true,
+      });
+
       return () => {
         observer?.disconnect();
         if (mq) {
@@ -320,25 +469,50 @@ export const HomeHero = React.memo(
             mq.removeListener(onMotionChange);
           }
         }
-        document.removeEventListener("visibilitychange", syncPlayback);
+        document.removeEventListener(
+          "visibilitychange",
+          handleWakeOrVisibility,
+        );
+        window.removeEventListener("pageshow", handleWakeOrVisibility);
+        window.removeEventListener("focus", handleWakeOrVisibility);
+        window.removeEventListener("pointerdown", handleUserGestureUnlock);
+        window.removeEventListener("touchstart", handleUserGestureUnlock);
+        window.removeEventListener("keydown", handleUserGestureUnlock);
       };
-    }, []);
+    }, [syncPlayback, shouldPlayActive]);
+
+    const replaySlotFromStart = React.useCallback(
+      (slot: 0 | 1) => {
+        const v = slotRefs.current[slot];
+        if (!v || !shouldPlayActive()) return;
+        enforceMutedInlineVideoAttrs(v);
+        try {
+          v.currentTime = 0;
+        } catch {
+          // ignore seek errors before metadata loads
+        }
+        v.play()?.catch(() => {});
+      },
+      [shouldPlayActive],
+    );
 
     const beginSwapToStandby = React.useCallback(
-      (fromSlot: 0 | 1, requireBuffered: boolean) => {
+      (fromSlot: 0 | 1, requireBuffered: boolean): boolean => {
         if (
           isSwappingRef.current ||
           fromSlot !== activeSlotRef.current ||
-          reducedMotionRef.current ||
+          !shouldPlayActive() ||
           workingEntriesRef.current.length <= 1
         ) {
-          return;
+          return false;
         }
 
         const toSlot: 0 | 1 = fromSlot === 0 ? 1 : 0;
-        const nextVideo = slotRefs.current[toSlot] as VideoWithFrameCallback | null;
-        if (!nextVideo || !standbyEntry) return;
-        if (requireBuffered && nextVideo.readyState < 2) return;
+        const nextVideo = slotRefs.current[
+          toSlot
+        ] as VideoWithFrameCallback | null;
+        if (!nextVideo || !standbyEntry) return false;
+        if (requireBuffered && nextVideo.readyState < 2) return false;
 
         isSwappingRef.current = true;
         const targetIndex = standbyEntry.index;
@@ -350,11 +524,12 @@ export const HomeHero = React.memo(
             // ignore seek errors before metadata loads
           }
         }
-        nextVideo.muted = true;
+        enforceMutedInlineVideoAttrs(nextVideo);
 
         let committed = false;
         let frameWaitStarted = false;
         let frameCbHandle: number | null = null;
+        let frameCapTimer: number | null = null;
         let fallbackTimer: number | null = null;
         let rafHandle: number | null = null;
 
@@ -367,6 +542,10 @@ export const HomeHero = React.memo(
           ) {
             nextVideo.cancelVideoFrameCallback(frameCbHandle);
             frameCbHandle = null;
+          }
+          if (frameCapTimer !== null) {
+            window.clearTimeout(frameCapTimer);
+            frameCapTimer = null;
           }
           if (fallbackTimer !== null) {
             window.clearTimeout(fallbackTimer);
@@ -381,11 +560,25 @@ export const HomeHero = React.memo(
           }
         };
 
+        const abortSwapAndKeepMotion = () => {
+          detachWaiters();
+          isSwappingRef.current = false;
+          const activeVideo = slotRefs.current[fromSlot];
+          if (
+            activeVideo &&
+            fromSlot === activeSlotRef.current &&
+            (activeVideo.ended || activeVideo.paused)
+          ) {
+            replaySlotFromStart(fromSlot);
+          }
+        };
+
         const commitSwap = () => {
           if (committed) return;
           committed = true;
           detachWaiters();
 
+          autoResumeCountRef.current = 0;
           setOutgoingSlot(fromSlot);
           setActiveSlot(toSlot);
           activeSlotRef.current = toSlot;
@@ -418,6 +611,11 @@ export const HomeHero = React.memo(
           if (frameWaitStarted || committed) return;
           frameWaitStarted = true;
           if (typeof nextVideo.requestVideoFrameCallback === "function") {
+            // Cap rVFC wait at 120ms so WebKit background-layer throttling never delays crossfades
+            frameCapTimer = window.setTimeout(() => {
+              frameCapTimer = null;
+              commitSwap();
+            }, 120);
             frameCbHandle = nextVideo.requestVideoFrameCallback(() => {
               frameCbHandle = null;
               commitSwap();
@@ -431,28 +629,26 @@ export const HomeHero = React.memo(
         };
 
         const onNextError = () => {
-          detachWaiters();
-          isSwappingRef.current = false;
+          abortSwapAndKeepMotion();
         };
 
         swapWaitCleanupRef.current = detachWaiters;
         nextVideo.addEventListener("playing", onNextPlaying, { once: true });
         nextVideo.addEventListener("error", onNextError, { once: true });
 
-        // Safety fallback so a slow/stalled clip never permanently locks swapping
+        // Tight safety cap: commit if buffered & playing, otherwise replay active clip so motion never freezes
         fallbackTimer = window.setTimeout(() => {
           if (!committed) {
-            if (nextVideo.readyState >= 2) {
+            if (nextVideo.readyState >= 2 && !nextVideo.paused) {
               commitSwap();
             } else {
-              detachWaiters();
-              isSwappingRef.current = false;
+              abortSwapAndKeepMotion();
             }
           }
-        }, 2500);
+        }, 1200);
 
         const playPromise = nextVideo.play();
-        if (playPromise) {
+        if (playPromise && typeof playPromise.then === "function") {
           playPromise
             .then(() => {
               if (!committed && nextVideo.readyState >= 2 && !nextVideo.paused) {
@@ -460,47 +656,118 @@ export const HomeHero = React.memo(
               }
             })
             .catch(() => {
-              detachWaiters();
-              isSwappingRef.current = false;
+              abortSwapAndKeepMotion();
             });
         }
+        return true;
       },
-      [standbyEntry],
+      [standbyEntry, shouldPlayActive, replaySlotFromStart],
     );
 
-    // If the active clip already ended while standby was recovering from an error, advance once standby has a new src
+    // If the active clip ended while standby was recovering from an error, advance once standby resolves
     const standbySrc = standbyEntry?.src ?? null;
     React.useEffect(() => {
       if (!standbySrc || !standbyArmed || isSwappingRef.current) return;
       const currentSlot = activeSlotRef.current;
       const activeVideo = slotRefs.current[currentSlot];
       if (activeVideo?.ended) {
-        beginSwapToStandby(currentSlot, false);
+        if (!beginSwapToStandby(currentSlot, true)) {
+          replaySlotFromStart(currentSlot);
+        }
       }
-    }, [standbySrc, standbyArmed, beginSwapToStandby]);
+    }, [standbySrc, standbyArmed, beginSwapToStandby, replaySlotFromStart]);
 
-    // Defer arming the standby video slot until 1.2s after the first clip starts playing
+    // Defer arming the standby video slot until 1.0s after the first clip starts playing
     // so cold-boot bandwidth prioritizes the active clip and live snapshot over a second MP4 fetch.
     React.useEffect(() => {
       if (!hasFirstFrame || standbyArmed || reducedMotion || saveData) return;
       const timer = window.setTimeout(() => {
         setStandbyArmed(true);
-      }, 1200);
+      }, 1000);
       return () => window.clearTimeout(timer);
     }, [hasFirstFrame, standbyArmed, reducedMotion, saveData]);
 
+    const handleSlotCanPlay = React.useCallback(
+      (slot: 0 | 1) => {
+        if (slot !== activeSlotRef.current || isSwappingRef.current) return;
+        const v = slotRefs.current[slot];
+        if (v && v.paused && shouldPlayActive()) {
+          syncPlayback();
+        }
+      },
+      [shouldPlayActive, syncPlayback],
+    );
+
     const handleSlotPlaying = React.useCallback((slot: 0 | 1) => {
-      if (slot === activeSlotRef.current) {
+      if (slot !== activeSlotRef.current) return;
+      const v = slotRefs.current[slot] as VideoWithFrameCallback | null;
+      if (!v) {
+        setHasFirstFrame(true);
+        return;
+      }
+      if (firstFrameCleanupRef.current) {
+        firstFrameCleanupRef.current();
+        firstFrameCleanupRef.current = null;
+      }
+      if (typeof v.requestVideoFrameCallback === "function") {
+        let handle: number | null = null;
+        const timer = window.setTimeout(() => {
+          firstFrameCleanupRef.current = null;
+          if (!v.paused && v.readyState >= 2) {
+            setHasFirstFrame(true);
+          }
+        }, 120);
+        handle = v.requestVideoFrameCallback(() => {
+          window.clearTimeout(timer);
+          firstFrameCleanupRef.current = null;
+          setHasFirstFrame(true);
+        });
+        firstFrameCleanupRef.current = () => {
+          window.clearTimeout(timer);
+          if (
+            handle !== null &&
+            typeof v.cancelVideoFrameCallback === "function"
+          ) {
+            v.cancelVideoFrameCallback(handle);
+          }
+        };
+      } else {
         setHasFirstFrame(true);
       }
     }, []);
+
+    const handleSlotPause = React.useCallback(
+      (slot: 0 | 1, e: React.SyntheticEvent<HTMLVideoElement>) => {
+        if (slot !== activeSlotRef.current || isSwappingRef.current) return;
+        const v = e.currentTarget;
+        if (v.ended || !shouldPlayActive()) return;
+        // Self-heal transient browser pauses (AirPods connect/disconnect, iOS Control Center swipe, PWA launch)
+        if (autoResumeCountRef.current >= MAX_AUTO_RESUME_RETRIES) return;
+        autoResumeCountRef.current += 1;
+        if (pauseResumeTimerRef.current !== null) {
+          window.clearTimeout(pauseResumeTimerRef.current);
+        }
+        pauseResumeTimerRef.current = window.setTimeout(() => {
+          pauseResumeTimerRef.current = null;
+          if (slot === activeSlotRef.current && shouldPlayActive()) {
+            syncPlayback();
+          }
+        }, 180);
+      },
+      [shouldPlayActive, syncPlayback],
+    );
 
     const handleSlotTimeUpdate = React.useCallback(
       (slot: 0 | 1, e: React.SyntheticEvent<HTMLVideoElement>) => {
         if (slot !== activeSlotRef.current || isSwappingRef.current) return;
         const v = e.currentTarget;
-        if (!hasFirstFrame && v.currentTime > 0) {
-          setHasFirstFrame(true);
+        if (v.currentTime > 0.02) {
+          if (!hasFirstFrame) {
+            setHasFirstFrame(true);
+          }
+          if (v.currentTime > 0.1) {
+            autoResumeCountRef.current = 0;
+          }
         }
         if (
           !standbyArmed &&
@@ -527,11 +794,25 @@ export const HomeHero = React.memo(
     const handleSlotEnded = React.useCallback(
       (slot: 0 | 1) => {
         if (slot !== activeSlotRef.current) return;
-        if (workingEntriesRef.current.length <= 1) return;
-        if (!standbyArmed) setStandbyArmed(true);
-        beginSwapToStandby(slot, false);
+        if (workingEntriesRef.current.length <= 1) {
+          replaySlotFromStart(slot);
+          return;
+        }
+        if (!standbyArmed) {
+          setStandbyArmed(true);
+        }
+        const toSlot: 0 | 1 = slot === 0 ? 1 : 0;
+        const nextVideo = slotRefs.current[toSlot];
+        // If standby is already buffered, swap immediately; otherwise loop active clip so motion never freezes
+        if (nextVideo && nextVideo.readyState >= 2) {
+          if (!beginSwapToStandby(slot, false)) {
+            replaySlotFromStart(slot);
+          }
+        } else {
+          replaySlotFromStart(slot);
+        }
       },
-      [standbyArmed, beginSwapToStandby],
+      [standbyArmed, beginSwapToStandby, replaySlotFromStart],
     );
 
     const handleSlotError = React.useCallback(
@@ -552,9 +833,6 @@ export const HomeHero = React.memo(
       (kpiStats?.cities || 0) > 0 &&
       (kpiStats?.challenges || 0) > 0;
 
-    const showVideos =
-      videoMountReady && workingEntries.length > 0 && !reducedMotion && !saveData;
-
     return (
       <div
         ref={heroContainerRef}
@@ -565,51 +843,67 @@ export const HomeHero = React.memo(
       >
         <div className="absolute inset-0 z-0 bg-black">
           <div className="absolute inset-0 opacity-85">
-            <img
-              src={fallbackPosterSrc}
-              alt=""
-              aria-hidden="true"
-              className={cn(
-                "absolute inset-0 w-full h-full object-cover z-0 transition-opacity duration-300",
-                showVideos && hasFirstFrame ? "opacity-0" : "opacity-100",
-              )}
-            />
             {showVideos &&
               ([0, 1] as const).map((slot) => {
                 const entry = slotEntries[slot];
                 if (!entry) return null;
                 const isActive = slot === activeSlot;
                 const isOutgoing = slot === outgoingSlot;
-                const isVisible = (isActive && hasFirstFrame) || isOutgoing;
 
                 return (
                   <video
                     key={slot}
                     ref={(el) => {
                       slotRefs.current[slot] = el;
+                      enforceMutedInlineVideoAttrs(el);
                     }}
                     src={entry.src}
                     preload="auto"
+                    autoPlay={isActive}
                     playsInline
                     muted
+                    disablePictureInPicture
+                    disableRemotePlayback
+                    tabIndex={-1}
+                    aria-hidden="true"
+                    data-asr-hero-video="true"
+                    data-asr-hero-active={isActive ? "true" : "false"}
                     loop={isActive && workingEntries.length <= 1}
+                    onLoadedMetadata={() => handleSlotCanPlay(slot)}
+                    onLoadedData={() => handleSlotCanPlay(slot)}
+                    onCanPlay={() => handleSlotCanPlay(slot)}
                     onPlaying={() => handleSlotPlaying(slot)}
+                    onPause={(e) => handleSlotPause(slot, e)}
                     onTimeUpdate={(e) => handleSlotTimeUpdate(slot, e)}
                     onEnded={() => handleSlotEnded(slot)}
                     onError={() => handleSlotError(slot, entry.src)}
                     className={cn(
-                      "absolute inset-0 w-full h-full object-cover",
-                      isActive ? "z-[2] transition-opacity duration-300" : "z-[1]",
-                      isVisible
-                        ? "opacity-100"
-                        : "opacity-0 pointer-events-none",
+                      "asr-hero-video absolute inset-0 w-full h-full object-cover pointer-events-none",
+                      isActive
+                        ? "z-[2] opacity-100 transition-opacity duration-300"
+                        : isOutgoing
+                          ? "z-[1] opacity-100"
+                          : "z-[1] opacity-[0.01]",
                     )}
                   />
                 );
               })}
+            {/* Frame-0 LCP poster sits above video at z-[3] and fades out once active video renders its first frame,
+                so active <video> mounts at opacity:1 (never opacity:0, avoiding WebKit invisible-media throttling) */}
+            <img
+              src={fallbackPosterSrc}
+              alt=""
+              aria-hidden="true"
+              fetchPriority="high"
+              decoding="sync"
+              className={cn(
+                "absolute inset-0 w-full h-full object-cover z-[3] pointer-events-none transition-opacity duration-300",
+                showVideos && hasFirstFrame ? "opacity-0" : "opacity-100",
+              )}
+            />
           </div>
-          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_0%,rgba(0,0,0,0.65)_100%)] pointer-events-none z-[3]" />
-          <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/20 to-black/85 pointer-events-none z-[3]" />
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_0%,rgba(0,0,0,0.65)_100%)] pointer-events-none z-[4]" />
+          <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/20 to-black/85 pointer-events-none z-[4]" />
         </div>
 
         <div

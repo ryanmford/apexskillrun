@@ -161,6 +161,7 @@ export default defineConfig(({ mode }) => {
             /^\/api\//,
             /\/snapshot(?:-directory)?\.json$/,
             /\/data\/.*\.json$/,
+            /\.(?:mp4|webm|mov|m4v)$/i,
           ],
           runtimeCaching: [
             {

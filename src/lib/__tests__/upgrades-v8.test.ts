@@ -230,6 +230,43 @@ describe("Ecosystem Convergence v8 — OG Font Integrity, Next Rank Up, Callouts
       expect(viteConfig).toContain("NO_WS_VITE_CLIENT_SHIM");
       expect(viteConfig).toContain("/@vite/client");
       expect(viteConfig).toContain("ws: false");
+      expect(viteConfig).toContain("mp4|webm|mov|m4v");
+    });
+  });
+
+  describe("HomeHero cross-browser & iPhone PWA video playback guards", () => {
+    it("enforces post-mount syncPlayback, autoPlay, synchronous WebKit muted/playsinline attrs, non-zero active opacity, and no 3g false-positive block", () => {
+      const heroSrc = fs.readFileSync(
+        path.resolve(
+          process.cwd(),
+          "src/components/views/home/HomeHero.tsx",
+        ),
+        "utf-8",
+      );
+
+      // Must include autoPlay on active <video> AND re-run syncPlayback when `showVideos` mounts the element
+      expect(heroSrc).toContain("autoPlay={isActive}");
+      expect(heroSrc).toMatch(
+        /useEffect\(\s*\(\)\s*=>\s*\{[\s\S]*?syncPlayback\(\);[\s\S]*?\},\s*\[[\s\S]*?showVideos[\s\S]*?activeSrc[\s\S]*?activeSlot[\s\S]*?\]/,
+      );
+
+      // Must synchronously enforce muted + playsinline + webkit-playsinline DOM attributes for iOS WKWebView / React
+      expect(heroSrc).toContain("el.defaultMuted = true");
+      expect(heroSrc).toContain('el.setAttribute("muted", "")');
+      expect(heroSrc).toContain('el.setAttribute("playsinline", "")');
+      expect(heroSrc).toContain('el.setAttribute("webkit-playsinline", "")');
+
+      // Must never suppress video on Chromium's high-RTT "3g" heuristic
+      expect(heroSrc).not.toContain('effectiveType === "3g"');
+
+      // Active <video> must mount at opacity-100 (with poster layered above until first frame) so WebKit never throttles opacity:0 media
+      expect(heroSrc).not.toContain('? "opacity-100"\n                        : "opacity-0 pointer-events-none"');
+      expect(heroSrc).toContain('isActive\n                        ? "z-[2] opacity-100');
+
+      // Must recover across iPhone PWA app-switch / BFCache / transient pause events
+      expect(heroSrc).toContain('window.addEventListener("pageshow"');
+      expect(heroSrc).toContain("onCanPlay={() => handleSlotCanPlay(slot)}");
+      expect(heroSrc).toContain("onPause={(e) => handleSlotPause(slot, e)}");
     });
   });
 });
