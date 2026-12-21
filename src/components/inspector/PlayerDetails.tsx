@@ -14,6 +14,7 @@ import {
   ImageDown,
   Loader2,
   Check,
+  Sliders,
 } from "lucide-react";
 import { InstagramIcon } from "../common/SocialIcons";
 import {
@@ -32,6 +33,7 @@ import {
   normalizeName,
   normalizeSocialUrl,
   parseCalendarDate,
+  prefersReducedMotion,
   slugify,
   fixCountryEntity,
   scrollToTopSmooth,
@@ -54,6 +56,7 @@ import { BioRow } from "./BioComponents";
 import { FallbackAvatar } from "../common/FallbackAvatar";
 import {
   ProfileHeader,
+  InspectorVideoStage,
   CompactKpiStrip,
   CompactPromoFooter,
   InspectorSegmentedControl,
@@ -64,7 +67,6 @@ import {
   InspectorTabContainer,
 } from "./InspectorComponents";
 import { ASRRankList } from "../list/ASRRankList";
-import { ASRVideoThumb } from "../common/ASRVideoThumb";
 import { ASREmptyState } from "../common/ASREmptyState";
 import { ListSkeleton } from "../common/Skeletons";
 import {
@@ -93,6 +95,38 @@ interface PlayerDetailsProps {
 
 const PLAYER_VALID_TABS: PlayerTab[] = ["sends", "sets", "bio"];
 const PLAYER_VALID_MODES: PlayerDivision[] = ["all-time", "2026"];
+
+interface SendVideoHighlight {
+  videoUrl: string;
+  challengeName: string;
+  lvl: number;
+  dateMs: number;
+  dateStr: string;
+}
+
+function toSendVideoHighlight(
+  item: Record<string, unknown>,
+): SendVideoHighlight | null {
+  const rawUrl = String(item?.videoUrl || "").trim();
+  if (!rawUrl) return null;
+  const rawName = String(
+    item?.challenge || item?.label || item?.name || "",
+  ).trim();
+  if (!rawName) return null;
+  const lvl = Math.round(
+    Number(item?.pts ?? item?.skillPoints ?? item?.points ?? 0),
+  );
+  const parsedDate = item?.date ? parseCalendarDate(String(item.date)) : null;
+  const dateMs = parsedDate?.getTime() || 0;
+  const dateStr = parsedDate ? formatYYYYMMDD(parsedDate) : "";
+  return {
+    videoUrl: rawUrl,
+    challengeName: rawName.toUpperCase(),
+    lvl,
+    dateMs,
+    dateStr,
+  };
+}
 
 export const PlayerDetails = React.memo(
   ({
@@ -152,6 +186,11 @@ export const PlayerDetails = React.memo(
       city: string | null;
     }>({ country: null, city: null });
     const [showLocations, setShowLocations] = useState(false);
+    const [showSimulator, setShowSimulator] = useState(false);
+    const [videoPickSeed] = useState(() => ({
+      sets: Math.random(),
+      bio: Math.random(),
+    }));
 
     const urlTab = searchParams.get("tab");
     const defaultTabSafe: PlayerTab = PLAYER_VALID_TABS.includes(
@@ -210,6 +249,11 @@ export const PlayerDetails = React.memo(
       setShowLocations(false);
     }, [playerNormKey, contentMode]);
 
+    // Reset simulator drawer when switching player (keep open across division toggles)
+    useEffect(() => {
+      setShowSimulator(false);
+    }, [playerNormKey]);
+
     const urlSort = searchParams.get("sort");
     const urlDir = searchParams.get("dir");
     const sortCategory: PlayerSortKey =
@@ -245,6 +289,10 @@ export const PlayerDetails = React.memo(
     };
 
     const scrollRef = React.useContext(ModalScrollContext);
+    const stickyTabBarRef = useRef<HTMLDivElement>(null);
+    const sendsHeaderRowRef = useRef<HTMLDivElement>(null);
+    const setsHeaderRowRef = useRef<HTMLDivElement>(null);
+    const pendingScrollTabRef = useRef<"sends" | "sets" | null>(null);
     const headerActionsSlot = React.useContext(ModalHeaderActionsContext);
     const registerStoryAction = React.useContext(ModalStoryActionContext);
     const scrollToTop = () => {
@@ -252,6 +300,42 @@ export const PlayerDetails = React.memo(
         scrollToTopSmooth(scrollRef.current);
       }
     };
+
+    const scrollHeaderRowIntoView = React.useCallback(
+      (headerEl: HTMLDivElement | null) => {
+        const scroller = scrollRef?.current;
+        if (!scroller || !headerEl) return;
+        const scrollerRect = scroller.getBoundingClientRect();
+        const headerRect = headerEl.getBoundingClientRect();
+        const stickyBarHeight =
+          stickyTabBarRef.current?.getBoundingClientRect().height || 0;
+        const delta =
+          headerRect.top - scrollerRect.top - (stickyBarHeight + 12);
+        if (Math.abs(delta) > 8) {
+          scroller.scrollTo({
+            top: Math.max(0, scroller.scrollTop + delta),
+            behavior: prefersReducedMotion() ? "auto" : "smooth",
+          });
+        }
+      },
+      [scrollRef],
+    );
+
+    useEffect(() => {
+      const targetTab = pendingScrollTabRef.current;
+      if (!targetTab) return;
+      pendingScrollTabRef.current = null;
+      if (!showSimulator && !showLocations) return;
+      const targetEl =
+        targetTab === "sets"
+          ? setsHeaderRowRef.current
+          : sendsHeaderRowRef.current;
+      if (!targetEl) return;
+      const rafId = requestAnimationFrame(() => {
+        scrollHeaderRowIntoView(targetEl);
+      });
+      return () => cancelAnimationFrame(rafId);
+    }, [showSimulator, showLocations, scrollHeaderRowIntoView]);
 
     const {
       meta,
@@ -423,41 +507,67 @@ export const PlayerDetails = React.memo(
     }, [rankListRuns, matchesLocationFilter, sortCategory, sortDirection]);
 
     const bestVideoSend = useMemo(() => {
-      let best: {
-        videoUrl: string;
-        challengeName: string;
-        lvl: number;
-        dateMs: number;
-      } | null = null;
-
+      let best: SendVideoHighlight | null = null;
       for (const item of rankListRuns as Array<Record<string, unknown>>) {
-        const rawUrl = String(item?.videoUrl || "").trim();
-        if (!rawUrl) continue;
-        const rawName = String(
-          item?.challenge || item?.label || item?.name || "",
-        ).trim();
-        if (!rawName) continue;
-        const lvl = Math.round(
-          Number(item?.pts ?? item?.skillPoints ?? item?.points ?? 0),
-        );
-        const dateMs = item?.date
-          ? parseCalendarDate(String(item.date))?.getTime() || 0
-          : 0;
+        const highlight = toSendVideoHighlight(item);
+        if (!highlight) continue;
         if (
           !best ||
-          lvl > best.lvl ||
-          (lvl === best.lvl && dateMs > best.dateMs)
+          highlight.lvl > best.lvl ||
+          (highlight.lvl === best.lvl && highlight.dateMs > best.dateMs)
         ) {
-          best = {
-            videoUrl: rawUrl,
-            challengeName: rawName.toUpperCase(),
-            lvl,
-            dateMs,
-          };
+          best = highlight;
         }
       }
       return best;
     }, [rankListRuns]);
+
+    const allVideoSends = useMemo(() => {
+      const seen = new Set<string>();
+      const list: SendVideoHighlight[] = [];
+      for (const item of allRuns as Array<Record<string, unknown>>) {
+        const highlight = toSendVideoHighlight(item);
+        if (!highlight || seen.has(highlight.videoUrl)) continue;
+        seen.add(highlight.videoUrl);
+        list.push(highlight);
+      }
+      return list;
+    }, [allRuns]);
+
+    const { setsVideoSend, bioVideoSend } = useMemo(() => {
+      if (allVideoSends.length === 0) {
+        return { setsVideoSend: bestVideoSend, bioVideoSend: bestVideoSend };
+      }
+      const pickFrom = (pool: SendVideoHighlight[], seed: number) =>
+        pool[Math.floor(seed * pool.length) % pool.length];
+
+      const setsPool = bestVideoSend
+        ? allVideoSends.filter((v) => v.videoUrl !== bestVideoSend.videoUrl)
+        : allVideoSends;
+      const pickedSets = pickFrom(
+        setsPool.length > 0 ? setsPool : allVideoSends,
+        videoPickSeed.sets,
+      );
+
+      const bioPool = allVideoSends.filter(
+        (v) =>
+          v.videoUrl !== bestVideoSend?.videoUrl &&
+          v.videoUrl !== pickedSets?.videoUrl,
+      );
+      const bioFallbackPool = bestVideoSend
+        ? allVideoSends.filter((v) => v.videoUrl !== bestVideoSend.videoUrl)
+        : allVideoSends;
+      const pickedBio = pickFrom(
+        bioPool.length > 0
+          ? bioPool
+          : bioFallbackPool.length > 0
+            ? bioFallbackPool
+            : allVideoSends,
+        videoPickSeed.bio,
+      );
+
+      return { setsVideoSend: pickedSets, bioVideoSend: pickedBio };
+    }, [allVideoSends, bestVideoSend, videoPickSeed]);
 
     const sortedRankListSets = useMemo(() => {
       const filtered = rankListSets.filter((item) =>
@@ -959,74 +1069,168 @@ export const PlayerDetails = React.memo(
       </div>
     );
 
+    const renderHeroVideo = (
+      video: SendVideoHighlight | null,
+      prefixLabel: string,
+      ariaPrefix: string,
+    ) => {
+      if (!video) return null;
+      const tier = getSkillTierConfig(video.lvl);
+      return (
+        <div className="flex flex-col gap-1.5">
+          <InspectorVideoStage
+            videoUrl={video.videoUrl}
+            ariaLabel={`${ariaPrefix}: ${video.challengeName}`}
+            theme={theme}
+            onPlay={() =>
+              openVideo(
+                video.videoUrl,
+                `${displayName} · ${video.challengeName}`,
+              )
+            }
+          />
+          <div className="flex items-center justify-between gap-2 px-0.5 text-[10px] font-mono font-bold uppercase tracking-wider min-w-0">
+            <span className="opacity-65 truncate">
+              {[prefixLabel, video.challengeName, video.dateStr]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+            {video.lvl > 0 && tier && (
+              <span
+                className={cn(
+                  "font-black tabular-nums shrink-0",
+                  isDark ? tier.textDarkCls : tier.textLightCls,
+                )}
+              >
+                LVL {video.lvl} · {tier.tierName}
+              </span>
+            )}
+          </div>
+        </div>
+      );
+    };
+
     const headerExtra =
       !compareParam && uiTab === "sends" ? (
-        <CompactKpiStrip
-          theme={theme}
-          statContext="player"
-          items={[
-            {
-              label: "RANK",
-              value: stats.rank === "UR" ? "UR" : `#${stats.rank}`,
-              hintTitle:
-                stats.rank === "UR" ? "Unranked (UR)" : "Global Rank",
-              hint: "Requires 10+ unique challenges sent in this division to qualify.",
-            },
-            {
-              label: "RATING",
-              value: stats.rating.toFixed(2),
-              hint: "Average level of Top 10 unique challenges sent (or all unique rated challenges if under 10).",
-            },
-            {
-              label: "POINTS",
-              value: stats.pts.toFixed(2),
-              hint: "Total points across all unique challenges sent.",
-            },
-            {
-              label: "SENDS",
-              value: stats.sends,
-              hint: `${stats.firstSends} first send${stats.firstSends === 1 ? "" : "s"} in this division.`,
-            },
-          ]}
-        />
-      ) : !compareParam && uiTab === "sets" && skillsSet.length > 0 ? (
-        <CompactKpiStrip
-          theme={theme}
-          statContext="setter"
-          items={[
-            {
-              label: "LEVEL",
-              value: setterLevel ? (
-                <span className="inline-flex items-center justify-center bg-red-600 text-white rounded px-1.5 py-0.5 text-xs leading-none">
-                  L{setterLevel}
-                </span>
-              ) : (
-                "-"
-              ),
-              hint: "Setter certification tier (L1: 10+ impact & 3+ sets).",
-            },
-            {
-              label: "IMPACT",
-              value: setterInfo?.impact || 0,
-              hint: "Total verified community sends across challenges set.",
-            },
-            {
-              label: "SETS",
-              value: skillsSet.length,
-              hint: `${setterLeads} leads · ${setterAssists} assists`,
-            },
-            {
-              label: "🪙",
-              value: (meta.contributionScore || 0).toFixed(2),
-              hint: "Contribution score: sends × 0.1 + leads × 0.2 + assists × 0.1.",
-            },
-          ]}
-        />
-      ) : undefined;
+        <div className="flex flex-col gap-3">
+          {renderHeroVideo(
+            bestVideoSend,
+            "BEST SEND",
+            "Play best verified send",
+          )}
 
-    const bestVideoTier = bestVideoSend
-      ? getSkillTierConfig(bestVideoSend.lvl)
-      : null;
+          <CompactKpiStrip
+            theme={theme}
+            statContext="player"
+            items={[
+              {
+                label: "RANK",
+                value: stats.rank === "UR" ? "UR" : `#${stats.rank}`,
+                hintTitle:
+                  stats.rank === "UR" ? "Unranked (UR)" : "Global Rank",
+                hint: "Requires 10+ unique challenges sent in this division to qualify.",
+              },
+              {
+                label: "RATING",
+                value: stats.rating.toFixed(2),
+                hint: "Average level of Top 10 unique challenges sent (or all unique rated challenges if under 10).",
+              },
+              {
+                label: "POINTS",
+                value: stats.pts.toFixed(2),
+                hint: "Total points across all unique challenges sent.",
+              },
+              {
+                label: "SENDS",
+                value: stats.sends,
+                hint: `${stats.firstSends} first send${stats.firstSends === 1 ? "" : "s"} in this division.`,
+              },
+            ]}
+          />
+        </div>
+      ) : !compareParam && uiTab === "sets" && skillsSet.length > 0 ? (
+        <div className="flex flex-col gap-3">
+          {renderHeroVideo(
+            setsVideoSend,
+            setsVideoSend?.videoUrl === bestVideoSend?.videoUrl
+              ? "BEST SEND"
+              : "SEND",
+            "Play verified send",
+          )}
+
+          <CompactKpiStrip
+            theme={theme}
+            statContext="setter"
+            items={[
+              {
+                label: "LEVEL",
+                value: setterLevel ? (
+                  <span className="inline-flex items-center justify-center bg-red-600 text-white rounded px-1.5 py-0.5 text-xs leading-none">
+                    L{setterLevel}
+                  </span>
+                ) : (
+                  "-"
+                ),
+                hint: "Setter certification tier (L1: 10+ impact & 3+ sets).",
+              },
+              {
+                label: "IMPACT",
+                value: setterInfo?.impact || 0,
+                hint: "Total verified community sends across challenges set.",
+              },
+              {
+                label: "SETS",
+                value: skillsSet.length,
+                hint: `${setterLeads} leads · ${setterAssists} assists`,
+              },
+              {
+                label: "🪙",
+                value: (meta.contributionScore || 0).toFixed(2),
+                hint: "Contribution score: sends × 0.1 + leads × 0.2 + assists × 0.1.",
+              },
+            ]}
+          />
+        </div>
+      ) : !compareParam && uiTab === "bio" ? (
+        <div className="flex flex-col gap-3">
+          {renderHeroVideo(
+            bioVideoSend,
+            bioVideoSend?.videoUrl === bestVideoSend?.videoUrl
+              ? "BEST SEND"
+              : "SEND",
+            "Play verified send",
+          )}
+
+          <CompactKpiStrip
+            theme={theme}
+            statContext="player"
+            items={[
+              {
+                label: "JOINED",
+                value: memberSince ? memberSince.slice(0, 4) : "-",
+                hint: memberSince
+                  ? `Earliest verified send or set: ${memberSince}.`
+                  : "No dated sends or sets recorded yet.",
+              },
+              {
+                label: "CITIES",
+                value: Math.round(Number(meta.cities || 0)),
+                hint: "Unique cities with verified sends all-time.",
+              },
+              {
+                label: "NATIONS",
+                value: Math.round(Number(meta.countries || 0)),
+                hint: "Unique countries with verified sends all-time.",
+              },
+              {
+                label: "FILMS",
+                value: Math.round(Number(meta.films || 0)),
+                hint: "Total verified filming credits.",
+              },
+            ]}
+          />
+        </div>
+      ) : undefined;
 
     return (
       <div
@@ -1076,10 +1280,11 @@ export const PlayerDetails = React.memo(
           />
         ) : (
           <>
-            {/* Single sticky tab bar paired with inline division toggle on SENDS */}
+            {/* Sticky tab bar with division toggle stacked on its own row */}
             <div
+              ref={stickyTabBarRef}
               className={cn(
-                "sticky -top-px z-40 px-4 py-2 border-b flex items-center gap-2 transition-colors",
+                "sticky -top-px z-40 px-4 py-2 border-b flex flex-col gap-2 transition-colors",
                 isDark
                   ? "bg-[#030303] border-white/[0.08]"
                   : "bg-white border-black/[0.08]",
@@ -1090,7 +1295,6 @@ export const PlayerDetails = React.memo(
                 ariaLabel="Player sections"
                 theme={theme}
                 fullWidth
-                className="flex-1 min-w-0"
                 value={uiTab === "sets" && skillsSet.length === 0 ? "sends" : uiTab}
                 onChange={(t) => handleTabChange(t as PlayerTab)}
                 options={tabOptions}
@@ -1101,6 +1305,7 @@ export const PlayerDetails = React.memo(
                   theme={theme}
                   tone="subtle"
                   size="sm"
+                  fullWidth
                   seasonLabel={activeSeasonLabel}
                   value={uiMode}
                   onChange={handleModeChange}
@@ -1111,68 +1316,11 @@ export const PlayerDetails = React.memo(
             <div className="flex flex-col flex-1">
               {contentTab === "sends" && (
                 <InspectorTabContainer tight>
-                  {bestVideoSend && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        openVideo(
-                          bestVideoSend.videoUrl,
-                          `${displayName} · ${bestVideoSend.challengeName}`,
-                        )
-                      }
-                      aria-label={`Play best verified send: ${bestVideoSend.challengeName}`}
-                      className={cn(
-                        "group w-full min-h-[48px] px-3 py-2 rounded-2xl border flex items-center justify-between gap-3 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                        isDark
-                          ? "bg-zinc-950/80 text-zinc-100 border-white/[0.08] hover:border-blue-500/40"
-                          : "bg-zinc-50/90 text-zinc-900 border-black/[0.08] hover:border-blue-500/40",
-                      )}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <ASRVideoThumb
-                          videoUrl={bestVideoSend.videoUrl}
-                          size="xs"
-                          interactive={false}
-                        />
-                        <div className="min-w-0">
-                          <div className="text-[9px] font-mono font-black uppercase tracking-widest text-blue-500 leading-none">
-                            BEST VERIFIED SEND
-                          </div>
-                          <div
-                            className={cn(
-                              "font-display text-xs font-black uppercase tracking-wide truncate mt-0.5",
-                              isDark ? "text-zinc-100" : "text-zinc-900",
-                            )}
-                          >
-                            {bestVideoSend.challengeName}
-                          </div>
-                        </div>
-                      </div>
-                      {bestVideoSend.lvl > 0 && bestVideoTier && (
-                        <span
-                          className={cn(
-                            "text-[11px] font-mono font-black tabular-nums uppercase tracking-wider shrink-0",
-                            isDark
-                              ? bestVideoTier.textDarkCls
-                              : bestVideoTier.textLightCls,
-                          )}
-                        >
-                          LVL {bestVideoSend.lvl} · {bestVideoTier.tierName}
-                        </span>
-                      )}
-                    </button>
-                  )}
-
-                  <ASRRatingSimulator
-                    player={player}
-                    playerNormKey={playerNormKey}
-                    division={contentMode}
-                    onEntityClick={onEntityClick}
-                    theme={theme}
-                  />
-
                   <div className="flex flex-col gap-3">
-                    <div className="flex items-center justify-between gap-2">
+                    <div
+                      ref={sendsHeaderRowRef}
+                      className="flex items-center justify-between gap-2"
+                    >
                       <SectionTitle noPadding>
                         VERIFIED SENDS (
                         {isOfflineUnhydratedDirectory &&
@@ -1184,10 +1332,45 @@ export const PlayerDetails = React.memo(
                         )
                       </SectionTitle>
                       <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setShowSimulator((prev) => {
+                              const next = !prev;
+                              if (next) {
+                                setShowLocations(false);
+                                pendingScrollTabRef.current = "sends";
+                              }
+                              return next;
+                            })
+                          }
+                          aria-expanded={showSimulator}
+                          aria-label="Toggle stat simulator"
+                          title="Stat simulator"
+                          className={cn(
+                            "relative inline-flex items-center justify-center gap-1 px-2.5 min-h-[36px] rounded-xl border text-[10px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap after:content-[''] after:absolute after:-inset-y-1 after:-inset-x-0.5",
+                            showSimulator
+                              ? "bg-blue-600 border-blue-500 text-white"
+                              : isDark
+                                ? "bg-zinc-900/80 border-white/10 text-zinc-300 hover:text-white"
+                                : "bg-zinc-100/90 border-black/10 text-zinc-700 hover:text-black",
+                          )}
+                        >
+                          <Sliders size={12} strokeWidth={2.5} />
+                        </button>
                         {rankListRuns.length > 0 && (
                           <button
                             type="button"
-                            onClick={() => setShowLocations((prev) => !prev)}
+                            onClick={() =>
+                              setShowLocations((prev) => {
+                                const next = !prev;
+                                if (next) {
+                                  setShowSimulator(false);
+                                  pendingScrollTabRef.current = "sends";
+                                }
+                                return next;
+                              })
+                            }
                             aria-expanded={showLocations}
                             aria-label="Filter sends by country or city"
                             title="Filter by location"
@@ -1236,6 +1419,18 @@ export const PlayerDetails = React.memo(
                         />
                       </div>
                     </div>
+
+                    {showSimulator && (
+                      <ASRRatingSimulator
+                        player={player}
+                        playerNormKey={playerNormKey}
+                        division={contentMode}
+                        onEntityClick={onEntityClick}
+                        theme={theme}
+                        defaultOpen={true}
+                        onClose={() => setShowSimulator(false)}
+                      />
+                    )}
 
                     {showLocations && rankListRuns.length > 0 && (
                       <ASRLocationsCard
@@ -1336,7 +1531,10 @@ export const PlayerDetails = React.memo(
                   )}
 
                   <div className="flex flex-col gap-3">
-                    <div className="flex items-center justify-between gap-2">
+                    <div
+                      ref={setsHeaderRowRef}
+                      className="flex items-center justify-between gap-2"
+                    >
                       <SectionTitle noPadding>
                         VERIFIED SETS ({sortedRankListSets.length})
                       </SectionTitle>
@@ -1345,7 +1543,13 @@ export const PlayerDetails = React.memo(
                         {rankListSets.length > 0 && (
                           <button
                             type="button"
-                            onClick={() => setShowLocations((prev) => !prev)}
+                            onClick={() =>
+                              setShowLocations((prev) => {
+                                const next = !prev;
+                                if (next) pendingScrollTabRef.current = "sets";
+                                return next;
+                              })
+                            }
                             aria-expanded={showLocations}
                             aria-label="Filter sets by country or city"
                             title="Filter by location"

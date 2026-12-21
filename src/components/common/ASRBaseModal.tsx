@@ -16,6 +16,7 @@ import { useSwipeSheet } from "../../hooks/useSwipeSheet";
 interface ModalHistoryItem {
   type?: string;
   requestedId?: string;
+  titleFlags?: string;
   data?: {
     name?: string;
     skillName?: string;
@@ -34,6 +35,7 @@ interface ASRBaseModalProps {
   footer?: React.ReactNode;
   headerActions?: React.ReactNode;
   title?: string;
+  titleFlags?: string;
   theme: "light" | "dark";
   onBack?: () => void;
   onForward?: () => void;
@@ -69,6 +71,7 @@ export const ASRBaseModal = React.memo(
     footer,
     headerActions,
     title,
+    titleFlags,
     theme,
     onBack,
     onForward,
@@ -270,6 +273,7 @@ export const ASRBaseModal = React.memo(
       activeItem?.data?.athleteName ||
       title ||
       "DETAIL";
+    const currentFlags = (activeItem?.titleFlags ?? titleFlags ?? "").trim();
 
     const modalNode = (
       <div
@@ -402,11 +406,17 @@ export const ASRBaseModal = React.memo(
                     <span
                       id={stickyTitleId}
                       className={cn(
-                        "text-[11px] font-black uppercase tracking-wider truncate px-1",
+                        "inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider min-w-0 px-1",
+                        ancestorItems.length > 0 ? "shrink-0" : "max-w-full",
                         isDark ? "text-white" : "text-zinc-950",
                       )}
                     >
-                      {currentLabel}
+                      {currentFlags && (
+                        <span className="shrink-0 leading-none" aria-hidden="true">
+                          {currentFlags}
+                        </span>
+                      )}
+                      <span className="truncate">{currentLabel}</span>
                     </span>
                   )}
                 </div>

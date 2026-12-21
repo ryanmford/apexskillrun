@@ -1591,8 +1591,8 @@ export function InspectorSortMenu<T extends string>({
     <div ref={containerRef} className="relative flex items-center shrink-0">
       <div
         className={cn(
-          "inline-flex items-center border overflow-hidden",
-          isSmall ? "rounded-lg" : "rounded-xl",
+          "inline-flex items-center border",
+          isSmall ? "rounded-xl" : "rounded-xl overflow-hidden",
           isDark
             ? "bg-zinc-900 border-white/[0.08]"
             : "bg-zinc-100 border-black/[0.08]",
@@ -1613,7 +1613,7 @@ export function InspectorSortMenu<T extends string>({
           }}
           className={cn(
             isSmall
-              ? "pl-2 pr-1.5 min-h-[44px] sm:min-h-[28px]"
+              ? "relative pl-2.5 pr-1.5 min-h-[36px] rounded-l-xl after:content-[''] after:absolute after:-inset-y-1 after:inset-x-0"
               : "pl-2.5 pr-2 min-h-[44px] sm:min-h-[36px]",
             "inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 whitespace-nowrap",
             isDark
@@ -1637,7 +1637,7 @@ export function InspectorSortMenu<T extends string>({
           title={direction === "asc" ? "Ascending" : "Descending"}
           className={cn(
             isSmall
-              ? "min-w-[34px] sm:min-w-[28px] min-h-[44px] sm:min-h-[28px]"
+              ? "relative min-w-[34px] min-h-[36px] rounded-r-xl after:content-[''] after:absolute after:-inset-y-1 after:-inset-x-0.5"
               : "min-w-[40px] sm:min-w-[34px] min-h-[44px] sm:min-h-[36px]",
             "flex items-center justify-center border-l transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500",
             isDark

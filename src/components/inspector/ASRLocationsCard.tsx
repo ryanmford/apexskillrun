@@ -172,10 +172,12 @@ export const ASRLocationsCard = React.memo(
             >
               {mode === "sets" ? "LOCATIONS" : "LOCATIONS"}
             </span>
-            <span className="font-mono tabular-nums text-[10px] font-bold text-zinc-500 truncate">
-              {countries.length} {countries.length === 1 ? "COUNTRY" : "COUNTRIES"} ·{" "}
-              {cities.length} {cities.length === 1 ? "CITY" : "CITIES"}
-            </span>
+            {!open && (
+              <span className="font-mono tabular-nums text-[10px] font-bold text-zinc-500 truncate">
+                {countries.length} {countries.length === 1 ? "COUNTRY" : "COUNTRIES"} ·{" "}
+                {cities.length} {cities.length === 1 ? "CITY" : "CITIES"}
+              </span>
+            )}
             {open ? (
               <ChevronUp size={14} className="text-zinc-500 shrink-0 ml-auto" />
             ) : (
@@ -208,13 +210,19 @@ export const ASRLocationsCard = React.memo(
             )}
           >
             {countries.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-col gap-1.5">
+                <div className="px-0.5 text-[10px] font-mono font-bold uppercase tracking-widest text-zinc-500 tabular-nums">
+                  {countries.length}{" "}
+                  {countries.length === 1 ? "COUNTRY" : "COUNTRIES"}
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
                 {countries.map((c) => {
                   const isSelected = selectedCountry === c.country && !selectedCity;
                   return (
                     <button
                       key={c.country}
                       type="button"
+                      title={c.country}
                       onClick={() =>
                         onSelectFilter(
                           selectedCountry === c.country && !selectedCity
@@ -224,7 +232,7 @@ export const ASRLocationsCard = React.memo(
                         )
                       }
                       className={cn(
-                        "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-black uppercase tracking-tight transition-colors active:scale-95 cursor-pointer",
+                        "flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl border text-left transition-colors active:scale-[0.98] min-w-0 cursor-pointer",
                         isSelected
                           ? "bg-blue-600 border-blue-500 text-white"
                           : isDark
@@ -232,11 +240,17 @@ export const ASRLocationsCard = React.memo(
                             : "bg-black/[0.02] border-black/[0.08] text-zinc-800 hover:border-black/20",
                       )}
                     >
-                      {c.flag && <span className="text-xs leading-none">{c.flag}</span>}
-                      <span>{c.country}</span>
+                      <span className="min-w-0 flex items-center gap-1.5 text-[11px] font-black uppercase tracking-tight">
+                        {c.flag && (
+                          <span className="text-xs leading-none shrink-0">
+                            {c.flag}
+                          </span>
+                        )}
+                        <span className="truncate">{c.country}</span>
+                      </span>
                       <span
                         className={cn(
-                          "font-mono tabular-nums text-[10px]",
+                          "font-mono tabular-nums text-xs font-black shrink-0",
                           isSelected ? "text-blue-100" : "opacity-55",
                         )}
                       >
@@ -245,11 +259,17 @@ export const ASRLocationsCard = React.memo(
                     </button>
                   );
                 })}
+                </div>
               </div>
             )}
 
             {visibleCities.length > 0 && (
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+              <div className="flex flex-col gap-1.5">
+                <div className="px-0.5 text-[10px] font-mono font-bold uppercase tracking-widest text-zinc-500 tabular-nums">
+                  {filteredCities.length}{" "}
+                  {filteredCities.length === 1 ? "CITY" : "CITIES"}
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
                 {visibleCities.map((c) => {
                   const isSelected =
                     selectedCity === c.city &&
@@ -290,6 +310,7 @@ export const ASRLocationsCard = React.memo(
                     </button>
                   );
                 })}
+                </div>
               </div>
             )}
 

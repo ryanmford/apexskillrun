@@ -1552,7 +1552,7 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     expect(primitivesSrc).toContain("isInsideStatPopout");
     expect(playerDetailsSrc).toContain("if (aHasDate && !bHasDate) return -1;");
     expect(
-      skillDetailsSrc.indexOf("<ChallengeVideoStage"),
+      skillDetailsSrc.indexOf("<InspectorVideoStage"),
     ).toBeLessThan(skillDetailsSrc.indexOf('ariaLabel="Challenge video source"'));
     expect(skillDetailsSrc).toContain("<span>MAP</span>");
     expect(skillDetailsSrc).toContain("<span>360°</span>");

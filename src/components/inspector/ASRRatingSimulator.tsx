@@ -10,6 +10,7 @@ import {
   Sliders,
   Target,
   Trash2,
+  X,
 } from "lucide-react";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
@@ -233,6 +234,8 @@ interface ASRRatingSimulatorProps {
   division?: "all-time" | "2026";
   onEntityClick: (type: string, data: Record<string, unknown>) => void;
   theme: "light" | "dark";
+  defaultOpen?: boolean;
+  onClose?: () => void;
 }
 
 interface HypotheticalSend {
@@ -247,6 +250,8 @@ export const ASRRatingSimulator = React.memo(
     division = "all-time",
     onEntityClick,
     theme,
+    defaultOpen = false,
+    onClose,
   }: ASRRatingSimulatorProps) => {
     const navigate = useNavigate();
     const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
@@ -267,7 +272,7 @@ export const ASRRatingSimulator = React.memo(
     const playerList_M_2026 = useDataStore((s) => s.playerList_M_2026);
     const playerList_F_2026 = useDataStore((s) => s.playerList_F_2026);
 
-    const [isOpen, setIsOpen] = useState(false);
+    const [isOpen, setIsOpen] = useState(Boolean(defaultOpen));
     const [tab, setTab] = useState<"sandbox" | "goal">("sandbox");
 
     const is2026 = division === "2026";
@@ -483,52 +488,96 @@ export const ASRRatingSimulator = React.memo(
               : "bg-white text-zinc-900 border-black/[0.08]",
           )}
         >
-          {/* Collapsible Header */}
-          <button
-            type="button"
-            onClick={() => setIsOpen((v) => !v)}
-            aria-expanded={isOpen}
-            className={cn(
-              "w-full min-h-[48px] px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500",
-              isDark
-                ? "text-zinc-100 hover:bg-white/[0.03]"
-                : "text-zinc-900 hover:bg-black/[0.03]",
-            )}
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-blue-500/15 text-blue-500 flex items-center justify-center shrink-0">
-                <Sliders size={15} strokeWidth={2.5} />
-              </div>
-              <div className="min-w-0">
-                <div
-                  className={cn(
-                    "font-display font-black text-xs uppercase tracking-widest truncate",
-                    isDark ? "text-zinc-100" : "text-zinc-900",
-                  )}
-                >
-                  {is2026 ? "2026 RATING & RANK SIMULATOR" : "RATING & RANK SIMULATOR"}
+          {/* Header: direct close button in toolbar-drawer mode, collapsible otherwise */}
+          {onClose ? (
+            <div className="w-full min-h-[48px] pl-3.5 pr-1.5 py-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-blue-500/15 text-blue-500 flex items-center justify-center shrink-0">
+                  <Sliders size={15} strokeWidth={2.5} />
                 </div>
-                <div
-                  className={cn(
-                    "text-[10px] font-mono truncate",
-                    isDark ? "text-zinc-400" : "text-zinc-500",
-                  )}
-                >
-                  {upgradeMetrics.slotsRemainingInTop10 > 0
-                    ? `${upgradeMetrics.slotsRemainingInTop10} OPEN TOP-10 SLOTS · LVL ${upgradeMetrics.minLvlToRaiseRating}+ RAISES RATING`
-                    : `TOP-10 FLOOR LVL ${Math.round(upgradeMetrics.lowestTop10Score)} · LVL ${upgradeMetrics.minLvlToRaiseRating}+ RAISES RATING`}
+                <div className="min-w-0">
+                  <div
+                    className={cn(
+                      "font-display font-black text-xs uppercase tracking-widest truncate",
+                      isDark ? "text-zinc-100" : "text-zinc-900",
+                    )}
+                  >
+                    {is2026 ? "2026 STAT SIMULATOR" : "STAT SIMULATOR"}
+                  </div>
+                  <div
+                    className={cn(
+                      "text-[10px] font-mono truncate",
+                      isDark ? "text-zinc-400" : "text-zinc-500",
+                    )}
+                  >
+                    {upgradeMetrics.slotsRemainingInTop10 > 0
+                      ? `${upgradeMetrics.slotsRemainingInTop10} OPEN TOP-10 SLOTS · LVL ${upgradeMetrics.minLvlToRaiseRating}+ RAISES RATING`
+                      : `TOP-10 FLOOR LVL ${Math.round(upgradeMetrics.lowestTop10Score)} · LVL ${upgradeMetrics.minLvlToRaiseRating}+ RAISES RATING`}
+                  </div>
                 </div>
               </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close stat simulator"
+                title="Close"
+                className={cn(
+                  "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 shrink-0",
+                  isDark
+                    ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                    : "text-zinc-500 hover:text-zinc-950 hover:bg-black/[0.05]",
+                )}
+              >
+                <X size={16} strokeWidth={2.5} />
+              </button>
             </div>
-            <ChevronDown
-              size={16}
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsOpen((v) => !v)}
+              aria-expanded={isOpen}
               className={cn(
-                "transition-transform duration-200 shrink-0",
-                isDark ? "text-zinc-400" : "text-zinc-500",
-                isOpen && "rotate-180",
+                "w-full min-h-[48px] px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500",
+                isDark
+                  ? "text-zinc-100 hover:bg-white/[0.03]"
+                  : "text-zinc-900 hover:bg-black/[0.03]",
               )}
-            />
-          </button>
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-blue-500/15 text-blue-500 flex items-center justify-center shrink-0">
+                  <Sliders size={15} strokeWidth={2.5} />
+                </div>
+                <div className="min-w-0">
+                  <div
+                    className={cn(
+                      "font-display font-black text-xs uppercase tracking-widest truncate",
+                      isDark ? "text-zinc-100" : "text-zinc-900",
+                    )}
+                  >
+                    {is2026 ? "2026 STAT SIMULATOR" : "STAT SIMULATOR"}
+                  </div>
+                  <div
+                    className={cn(
+                      "text-[10px] font-mono truncate",
+                      isDark ? "text-zinc-400" : "text-zinc-500",
+                    )}
+                  >
+                    {upgradeMetrics.slotsRemainingInTop10 > 0
+                      ? `${upgradeMetrics.slotsRemainingInTop10} OPEN TOP-10 SLOTS · LVL ${upgradeMetrics.minLvlToRaiseRating}+ RAISES RATING`
+                      : `TOP-10 FLOOR LVL ${Math.round(upgradeMetrics.lowestTop10Score)} · LVL ${upgradeMetrics.minLvlToRaiseRating}+ RAISES RATING`}
+                  </div>
+                </div>
+              </div>
+              <ChevronDown
+                size={16}
+                className={cn(
+                  "transition-transform duration-200 shrink-0",
+                  isDark ? "text-zinc-400" : "text-zinc-500",
+                  isOpen && "rotate-180",
+                )}
+              />
+            </button>
+          )}
 
           {isOpen && (
             <div

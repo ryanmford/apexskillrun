@@ -37,7 +37,6 @@ import {
   formatIsoCalendarDate,
   normalizeDivisionParam,
   parseCalendarDate,
-  resolveVideoThumbnailUrl,
   sanitizeFeltLvl,
   scrollToTopSmooth,
   slugify,
@@ -76,6 +75,7 @@ import {
 } from "../../store/useSessionQueueStore";
 import {
   ProfileHeader,
+  InspectorVideoStage,
   ASRPatronPill,
   AdoptChallengeStrip,
   CompactKpiStrip,
@@ -129,57 +129,6 @@ function resolveInitialGender(urlTab: string | null, urlGender: string | null): 
   if (urlGender === "F" || urlGender === "women" || urlTab === "women") return "F";
   return "M";
 }
-
-const ChallengeVideoStage = React.memo(
-  ({
-    videoUrl,
-    ariaLabel,
-    onPlay,
-  }: {
-    videoUrl: string;
-    ariaLabel: string;
-    onPlay: () => void;
-  }) => {
-    const posterUrl = resolveVideoThumbnailUrl(videoUrl, "lg");
-    const [failedUrl, setFailedUrl] = useState<string | null>(null);
-    const imgFailed = failedUrl === posterUrl;
-
-    return (
-      <button
-        type="button"
-        onClick={onPlay}
-        aria-label={ariaLabel}
-        className="group/vid relative w-full aspect-video rounded-xl overflow-hidden bg-zinc-950 border border-white/[0.08] flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-      >
-        {posterUrl && !imgFailed ? (
-          <img
-            src={posterUrl}
-            alt={ariaLabel}
-            referrerPolicy="no-referrer"
-            loading="lazy"
-            onError={() => setFailedUrl(posterUrl)}
-            className="absolute inset-0 w-full h-full object-cover transition-transform duration-300 group-hover/vid:scale-[1.02]"
-          />
-        ) : (
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(59,130,246,0.22),rgba(9,9,11,0.96))]"
-          />
-        )}
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 bg-black/25 group-hover/vid:bg-black/15 transition-colors"
-        />
-        <span
-          aria-hidden="true"
-          className="relative z-10 w-14 h-14 rounded-full bg-black/70 group-hover/vid:bg-blue-600 border border-white/25 flex items-center justify-center text-white shadow-2xl transition-all duration-150 group-hover/vid:scale-105 group-active/vid:scale-95"
-        >
-          <Play size={22} className="fill-current ml-0.5" />
-        </span>
-      </button>
-    );
-  },
-);
 
 interface SkillDetailsProps {
   challenge: SkillData;
@@ -1482,9 +1431,10 @@ export const SkillDetails = React.memo(
             <div className="flex flex-col gap-2.5">
               {activeShowcaseVideo && (
                 <div className="flex flex-col gap-1.5">
-                  <ChallengeVideoStage
+                  <InspectorVideoStage
                     videoUrl={activeShowcaseVideo.url}
                     ariaLabel={`Play ${cName} ${activeShowcaseVideo.label} video`}
+                    theme={theme}
                     onPlay={() =>
                       openVideo(
                         activeShowcaseVideo.url,

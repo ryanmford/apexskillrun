@@ -12,6 +12,7 @@ import {
   fixCountryEntity,
   formatCountryDisplayName,
   formatLocation,
+  getCombinedFlags,
   normalizeCountryKey,
   normalizeDivisionParam,
   normalizeName,
@@ -826,17 +827,25 @@ export const useInspectorData = () => {
         searchLocations,
       );
       if (data) {
-        if (data.type === "region" && currentLoc.state?.regionMeta) {
-          history.unshift({
-            ...data,
-            data: {
-              ...(data.data as Record<string, unknown>),
-              ...currentLoc.state.regionMeta,
-            },
-          });
-        } else {
-          history.unshift(data);
-        }
+        const mergedData =
+          data.type === "region" && currentLoc.state?.regionMeta
+            ? {
+                ...(data.data as Record<string, unknown>),
+                ...currentLoc.state.regionMeta,
+              }
+            : (data.data as Record<string, unknown> | null | undefined);
+        const flagSource =
+          data.type === "setter" && mergedData
+            ? atMet?.[normalizeName(String(mergedData.pKey || mergedData.name || ""))] ||
+              mergedData
+            : mergedData;
+        const titleFlags = flagSource ? getCombinedFlags(flagSource).trim() : "";
+
+        history.unshift({
+          ...data,
+          data: mergedData,
+          titleFlags,
+        });
       }
       if (currentLoc.state && currentLoc.state.backgroundLocation) {
         currentLoc = currentLoc.state.backgroundLocation as {

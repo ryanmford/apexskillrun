@@ -8,6 +8,36 @@ Keep entries concise (4–6 lines). Do **not** log Skill-Run-only scoring math o
 
 ## Shipped Here (Available for Sister Apps)
 
+### [SKILL-096] 2026-12-21 — Distinct Per-Tab Hero Send Videos Across Player `SENDS`, `SETS` & `BIO`
+* **Files:** `src/components/inspector/PlayerDetails.tsx`
+* **Change:** Extended the 16:9 `InspectorVideoStage` hero header to `SETS` and `BIO` tabs using randomly selected deduplicated send videos from `allRuns` (excluding `BEST SEND` on `SETS` and excluding both `BEST SEND` and `SETS` on `BIO` whenever 3+ videos exist; seeded once per modal visit via `useState` so tab switches never flicker), unifying visual rhythm across all 3 tabs.
+* **Applies To:** `apexspeedrun`, `apexparkourworld` (optional visual parity port for multi-tab player profiles)
+
+### [SKILL-095] 2026-12-21 — Auto-Scroll Toolbar Drawers Into View & Uniform 36px Sort Control
+* **Files:** `src/components/inspector/PlayerDetails.tsx`, `src/components/common/ASRPrimitives.tsx`
+* **Change:** Smoothly scrolls `ModalScrollContext` after `requestAnimationFrame` whenever the user opens the inline `STAT SIMULATOR` or `LOCATIONS` drawer so the `VERIFIED SENDS`/`VERIFIED SETS` header row lands right beneath the sticky tab bar (respecting `prefersReducedMotion`, triggered strictly via user open clicks), and matched `InspectorSortMenu` `size="sm"` visual height (`min-h-[36px]`, `rounded-xl`) to adjacent toolbar icon buttons while keeping unclipped `>=44px` `::after` mobile touch targets.
+* **Applies To:** `apexspeedrun`, `apexparkourworld` (direct port for below-the-fold toolbar drawer visibility & toolbar height parity)
+
+### [SKILL-094] 2026-12-21 — Aligned 2-Column Country & City Grid in `ASRLocationsCard`
+* **Files:** `src/components/inspector/ASRLocationsCard.tsx`
+* **Change:** Replaced the ragged `flex-wrap` country chip row with a matching `grid-cols-2` layout (`justify-between`, `shrink-0` flag, truncated name, flush-right `tabular-nums` count) and locked cities to `grid-cols-2` inside the `520px` modal so every flag, label, and count aligns across two consistent vertical columns.
+* **Applies To:** `apexspeedrun`, `apexparkourworld` (direct port for location filter card alignment)
+
+### [SKILL-093] 2026-12-21 — 2-Row Player Sticky Tab Bar & Toolbar-Triggered `STAT SIMULATOR`
+* **Files:** `src/components/inspector/PlayerDetails.tsx`, `src/components/inspector/ASRRatingSimulator.tsx`
+* **Change:** Stacked `SENDS / SETS / BIO` and `ALL-TIME / 2026` onto two full-width rows inside `PlayerDetails`'s sticky bar (eliminating tab-width jumps on switch), renamed `RATING & RANK SIMULATOR` to `STAT SIMULATOR`, moved it behind a `Sliders` icon button in the `VERIFIED SENDS` header row styled identically to the `Globe` location filter button (mutually exclusive drawers on mobile, preserved across division toggles, reset on player switch), and added `defaultOpen` + `onClose` drawer mode on `ASRRatingSimulator` so one tap opens it immediately.
+* **Applies To:** `apexspeedrun`, `apexparkourworld` (direct port for keeping send/score lists above the fold while exposing secondary tools from the section toolbar)
+
+### [SKILL-092] 2026-12-21 — Shared 16:9 `InspectorVideoStage` & Player Profile Best-Send Header Parity
+* **Files:** `src/components/inspector/InspectorComponents.tsx`, `src/components/inspector/SkillDetails.tsx`, `src/components/inspector/PlayerDetails.tsx`
+* **Change:** Extracted `ChallengeVideoStage` from `SkillDetails` into a shared theme-aware `InspectorVideoStage` in `InspectorComponents` (light/dark border support), replaced the compact horizontal `BEST VERIFIED SEND` pill card on `PlayerDetails`'s `SENDS` tab with the full-width 16:9 `InspectorVideoStage` directly beneath the player name/location (`ProfileHeader` `extra`, above `CompactKpiStrip`), and matched the single-line caption (`BEST SEND · <CHALLENGE> · <YYYY-MM-DD>` + tier-colored `LVL N · TIER`).
+* **Applies To:** `apexspeedrun`, `apexparkourworld` (direct port for unified course/player hero video stage)
+
+### [SKILL-091] 2026-12-21 — Preserve Entity Flag(s) in Scrolled Sticky `ASRBaseModal` Header
+* **Files:** `src/components/common/ASRBaseModal.tsx`, `src/hooks/useDerivedData.tsx`
+* **Change:** Attached resolved `titleFlags` via `getCombinedFlags` to every inspector modal history entry in `useInspectorData()` (preferring the matching `atMet` player record for setter profiles) and rendered `titleFlags` (`aria-hidden="true"`, `shrink-0`) ahead of the sticky scrolled title in `ASRBaseModal` (`inline-flex items-center gap-1.5 min-w-0`), keeping single and dual-country flags visible beside the entity name on scroll while keeping `ASRBaseModal` free of `asr-utils` imports.
+* **Applies To:** `apexspeedrun`, `apexparkourworld` (direct port for scrolled sticky inspector modal headers)
+
 ### [SKILL-090] 2026-12-21 — Restored `1080×1920` `[SKILL-049]` Hero Videos & Frame-0 Posters, `?v=3` / `asr-posters-v3-cache` Rotation & Poster Size Guard
 * **Files:** `public/*.mp4`, `public/posters/*.webp`, `src/components/views/home/HomeHero.tsx`, `index.html`, `src/lib/asr-seo.ts`, `vite.config.ts`, `src/lib/__tests__/asr-core.test.ts`
 * **Change:** Reverted the Dec 19 `b636128` hero asset regression that downscaled all 5 clips from `1080×1920` (`3.72–4.25 Mbps`, `1.76–3.18 MB`, `11.91 MB` total, `SSIM Y: 0.956`) to `720×1280` (`1.31–1.58 Mbps`, `0.65–1.13 MB`, `SSIM Y: 0.861`, `-5.6 dB` PSNR) and crushed all 5 Frame-0 posters from `1080×1920` (`147–281 KB`) to `600×1066` (`45–101 KB`); restored the exact `[SKILL-049]` (`51171e5`) faststart H.264 High MP4s and pixel-aligned `1080×1920` WebP posters without re-encoding, rotated `?v=2` -> `?v=3` across `HomeHero.tsx`, `index.html`, and `asr-seo.ts` plus `asr-posters-v3-cache` in `vite.config.ts` to evict cached degraded assets, and restored the `1.2MB–3.5MB` MP4 + `>120KB` poster regression guards in `asr-core.test.ts`.
