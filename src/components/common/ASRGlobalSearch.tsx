@@ -24,7 +24,6 @@ import { useAppStore, RecentSearchItem } from "../../store/useAppStore";
 import { useAppNavigation, useURLState } from "../../hooks/useDerivedData";
 import {
   useModalBehavior,
-  hasBlockingModalForSearch,
   hasActiveModalHistorySlot,
 } from "../../hooks/useModalBehavior";
 import {
@@ -182,49 +181,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
     };
   }, [isOpen]);
 
-  // Global keyboard shortcuts: Cmd/Ctrl+K and `/`
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const isEditable = Boolean(
-        target &&
-          (target.tagName === "INPUT" ||
-            target.tagName === "TEXTAREA" ||
-            target.tagName === "SELECT" ||
-            target.isContentEditable),
-      );
-
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        if (isOpen) {
-          handleClose();
-        } else if (!hasBlockingModalForSearch()) {
-          setIsOpen(true);
-        }
-        return;
-      }
-
-      if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !isEditable && !isOpen) {
-        const hasVisibleLocalSearch = Array.from(
-          document.querySelectorAll<HTMLInputElement>('input[data-asr-slash-search="true"]'),
-        ).some(
-          (el) =>
-            el.isConnected &&
-            el.getClientRects().length > 0 &&
-            !el.closest('[inert], [aria-hidden="true"]'),
-        );
-        if (hasVisibleLocalSearch) return;
-        if (!hasBlockingModalForSearch()) {
-          e.preventDefault();
-          setIsOpen(true);
-        }
-      }
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, setIsOpen, handleClose]);
-
+  // Focus input on open and always reset query/selection when closed via any trigger (Esc, Cmd/Ctrl+K, backdrop, nav)
   useEffect(() => {
     if (isOpen) {
       setActiveIndex(0);
@@ -233,6 +190,8 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
       }, 20);
       return () => window.clearTimeout(t);
     }
+    setQuery("");
+    setActiveIndex(0);
   }, [isOpen]);
 
   const allPlayers = useMemo<PlayerProfile[]>(() => {

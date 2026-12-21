@@ -285,7 +285,6 @@ function MainAppContent({
   const playingVideoUrl = useAppStore((s) => s.playingVideoUrl);
   const isSubmitModalOpen = useAppStore((s) => s.isSubmitModalOpen);
   const isSearchOpen = useAppStore((s) => s.isSearchOpen);
-  const setIsSearchOpen = useAppStore((s) => s.setIsSearchOpen);
   const storyCardPreview = useAppStore((s) => s.storyCardPreview);
   const openSubmitModal = useAppStore((s) => s.openSubmitModal);
   const [hasOpenedSearch, setHasOpenedSearch] = useState(isSearchOpen);
@@ -294,9 +293,9 @@ function MainAppContent({
     if (isSearchOpen) setHasOpenedSearch(true);
   }, [isSearchOpen]);
 
-  // Cold-boot global search keyboard shortcuts (Cmd/Ctrl+K and '/') before lazy chunk mounts
+  // Single authoritative global search keyboard shortcuts (Cmd/Ctrl+K and '/')
+  // Keeps shortcuts active immediately on boot and across lazy ASRGlobalSearch mount.
   useEffect(() => {
-    if (hasOpenedSearch) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const isEditable = Boolean(
@@ -307,13 +306,20 @@ function MainAppContent({
             target.isContentEditable),
       );
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        if (!hasBlockingModalForSearch()) {
-          e.preventDefault();
-          setIsSearchOpen(true);
+        e.preventDefault();
+        const { isSearchOpen: openNow, setIsSearchOpen: setOpenNow } =
+          useAppStore.getState();
+        if (openNow) {
+          setOpenNow(false);
+        } else if (!hasBlockingModalForSearch()) {
+          setOpenNow(true);
         }
         return;
       }
       if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !isEditable) {
+        const { isSearchOpen: openNow, setIsSearchOpen: setOpenNow } =
+          useAppStore.getState();
+        if (openNow) return;
         const hasVisibleLocalSearch = Array.from(
           document.querySelectorAll<HTMLInputElement>('input[data-asr-slash-search="true"]'),
         ).some(
@@ -325,13 +331,17 @@ function MainAppContent({
         if (hasVisibleLocalSearch) return;
         if (!hasBlockingModalForSearch()) {
           e.preventDefault();
-          setIsSearchOpen(true);
+          setOpenNow(true);
         }
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [hasOpenedSearch, setIsSearchOpen]);
+    document.documentElement.dataset.asrShortcutsReady = "true";
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      delete document.documentElement.dataset.asrShortcutsReady;
+    };
+  }, []);
 
   const {
     navigateToEntity,

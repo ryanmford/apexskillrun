@@ -4,7 +4,7 @@ on:
   push:
     branches: ["main"]
   schedule:
-    - cron: "0 * * * *"
+    - cron: "17 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -118,7 +118,7 @@ jobs:
         run: rm -rf dist/assets/aistudio
       - name: Real-browser E2E smoke test (Mobile + Desktop)
         run: |
-          npm install --no-save --no-audit --no-fund playwright-core
+          npm install --no-save --no-audit --no-fund playwright-core || (sleep 3 && npm install --no-save --no-audit --no-fund playwright-core)
           SERVE_DIST=1 PLAYWRIGHT_USE_SYSTEM_CHROME=1 node scripts/e2e-smoke.mjs
       - name: Setup Pages
         uses: actions/configure-pages@v6

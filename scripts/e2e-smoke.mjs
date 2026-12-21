@@ -17,6 +17,7 @@ import path from "node:path";
 
 const SERVE_DIST = process.env.SERVE_DIST === "1";
 const DIST_DIR = path.resolve(process.cwd(), "dist");
+const STEP_SUMMARY_PATH = process.env.GITHUB_STEP_SUMMARY || "";
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -36,6 +37,15 @@ const MIME_TYPES = {
   ".txt": "text/plain; charset=utf-8",
   ".ico": "image/x-icon",
 };
+
+async function appendStepSummary(lines) {
+  if (!STEP_SUMMARY_PATH) return;
+  try {
+    await fsp.appendFile(STEP_SUMMARY_PATH, `${lines.join("\n")}\n`, "utf-8");
+  } catch {
+    // non-fatal summary write
+  }
+}
 
 async function startStaticDistServer() {
   const server = http.createServer(async (req, res) => {
@@ -59,11 +69,12 @@ async function startStaticDistServer() {
       let filePath = null;
       let statusCode = 200;
       for (const candidate of candidates) {
-        if (!candidate.startsWith(DIST_DIR)) continue;
+        const resolved = path.resolve(candidate);
+        if (resolved !== DIST_DIR && !resolved.startsWith(DIST_DIR + path.sep)) continue;
         try {
-          const stat = await fsp.stat(candidate);
+          const stat = await fsp.stat(resolved);
           if (stat.isFile()) {
-            filePath = candidate;
+            filePath = resolved;
             break;
           }
         } catch {
@@ -136,17 +147,53 @@ function assert(condition, message) {
   }
 }
 
+async function waitForRootAriaHidden(page, expected, timeoutMs, label) {
+  await page
+    .waitForFunction(
+      (exp) => {
+        const root = document.getElementById("root");
+        if (!root) return false;
+        const val = root.getAttribute("aria-hidden");
+        return exp === null ? val === null : val === exp;
+      },
+      expected,
+      { timeout: timeoutMs },
+    )
+    .catch(() => {
+      throw new Error(
+        `[${label}] #root aria-hidden did not become ${expected === null ? "null" : `"${expected}"`} within ${timeoutMs}ms`,
+      );
+    });
+}
+
 async function runViewportSmoke(browser, baseUrl, label, viewport, isMobile) {
-  const context = await browser.newContext({ viewport, hasTouch: isMobile });
+  const startedAt = Date.now();
+  const context = await browser.newContext({
+    viewport,
+    hasTouch: isMobile,
+    serviceWorkers: "block",
+  });
   const page = await context.newPage();
+
+  // Stub third-party analytics so CI smoke tests don't emit bot traffic or flake on external requests.
+  await page.route(
+    /^https?:\/\/(www\.)?(googletagmanager|google-analytics)\.com\//i,
+    (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/javascript; charset=utf-8",
+        body: "",
+      }),
+  );
 
   const consoleErrors = [];
   const pageErrors = [];
+  let currentStep = "init";
 
   page.on("console", (msg) => {
     if (msg.type() === "error") {
       const txt = msg.text();
-      // Ignore Mapbox WebGL warnings and expected 404 resource log during /nonexistent test
+      // Ignore Mapbox WebGL warnings on software-rendered CI boxes and expected 404 resource log during /nonexistent test
       if (/mapbox|webgl|failed to load resource.*(tiles|404)|status of 404/i.test(txt)) return;
       consoleErrors.push(txt);
     }
@@ -155,67 +202,121 @@ async function runViewportSmoke(browser, baseUrl, label, viewport, isMobile) {
     pageErrors.push(String(err?.message || err));
   });
 
-  // 1. Home route boot
-  await page.goto(`${baseUrl}/`, { waitUntil: "domcontentloaded", timeout: 25_000 });
-  await page.waitForSelector("#root > *", { timeout: 15_000 });
-  const homeTitle = await page.title();
-  assert(homeTitle.toUpperCase().includes("APEX SKILL RUN"), `[${label}] unexpected title: ${homeTitle}`);
+  try {
+    // 1. Home route boot
+    currentStep = "1.home-boot";
+    await page.goto(`${baseUrl}/`, { waitUntil: "domcontentloaded", timeout: 25_000 });
+    await page.waitForSelector("#root > *", { timeout: 15_000 });
+    const homeTitle = await page.title();
+    assert(homeTitle.toUpperCase().includes("APEX SKILL RUN"), `[${label}] unexpected title: ${homeTitle}`);
 
-  // 2. Open Global Search via "/" shortcut & verify #root aria-hidden/inert isolation
-  await page.keyboard.press("/");
-  const searchDialog = page.locator('[role="dialog"]').first();
-  await searchDialog.waitFor({ state: "visible", timeout: 10_000 });
-  const rootAriaHiddenWhileOpen = await page.locator("#root").getAttribute("aria-hidden");
-  assert(rootAriaHiddenWhileOpen === "true", `[${label}] #root must be aria-hidden="true" while dialog is open`);
-  await page.keyboard.press("Escape");
-  await searchDialog.waitFor({ state: "hidden", timeout: 5_000 });
-  const rootAriaHiddenAfterClose = await page.locator("#root").getAttribute("aria-hidden");
-  assert(rootAriaHiddenAfterClose === null, `[${label}] #root aria-hidden must clear when dialog closes`);
+    // 2. Wait for global keyboard shortcut listener to register, then open Global Search via "/"
+    currentStep = "2.global-search-shortcut";
+    await page.waitForFunction(
+      () => document.documentElement.dataset.asrShortcutsReady === "true",
+      null,
+      { timeout: 15_000 },
+    );
+    await page.keyboard.press("/");
+    const searchDialog = page.locator('[role="dialog"]').first();
+    await searchDialog.waitFor({ state: "visible", timeout: 15_000 });
+    await waitForRootAriaHidden(page, "true", 5_000, label);
+    await page.keyboard.press("Escape");
+    await searchDialog.waitFor({ state: "hidden", timeout: 5_000 });
+    await waitForRootAriaHidden(page, null, 5_000, label);
 
-  // 3. Rankings route
-  await page.goto(`${baseUrl}/rankings`, { waitUntil: "domcontentloaded", timeout: 25_000 });
-  await page.waitForSelector("main, [role='main'], #root > *", { timeout: 10_000 });
+    // 3. Rankings route
+    currentStep = "3.rankings";
+    await page.goto(`${baseUrl}/rankings`, { waitUntil: "domcontentloaded", timeout: 25_000 });
+    await page.waitForSelector("main, [role='main'], #root > *", { timeout: 10_000 });
 
-  // 4. Challenges Map route + mobile bottom sheet handle keyboard test
-  await page.goto(`${baseUrl}/challenges`, { waitUntil: "domcontentloaded", timeout: 25_000 });
-  await page.waitForSelector("#root > *", { timeout: 10_000 });
-  if (isMobile) {
-    const handle = page.locator('[data-sheet-handle="true"]').first();
-    if (await handle.count()) {
-      await handle.focus();
-      await page.keyboard.press("ArrowUp");
-      await page.keyboard.press("ArrowDown");
+    // 4. Challenges Map route + mobile bottom sheet handle keyboard test
+    currentStep = "4.challenges-map";
+    await page.goto(`${baseUrl}/challenges`, { waitUntil: "domcontentloaded", timeout: 25_000 });
+    await page.waitForSelector("#root > *", { timeout: 10_000 });
+    if (isMobile) {
+      const handle = page.locator('[data-sheet-handle="true"]').first();
+      if (await handle.count()) {
+        await handle.focus();
+        await page.keyboard.press("ArrowUp");
+        await page.keyboard.press("ArrowDown");
+      }
     }
+
+    // 5. Hall of Fame route (/hof)
+    currentStep = "5.hof";
+    await page.goto(`${baseUrl}/hof`, { waitUntil: "domcontentloaded", timeout: 25_000 });
+    await page.waitForSelector("#root > *", { timeout: 10_000 });
+
+    // 6. 404 route recovery
+    currentStep = "6.not-found";
+    const notFoundRes = await page.goto(`${baseUrl}/nonexistent-smoke-route-404`, {
+      waitUntil: "domcontentloaded",
+      timeout: 25_000,
+    });
+    assert(notFoundRes && (notFoundRes.status() === 404 || notFoundRes.status() === 200), `[${label}] invalid 404 status`);
+
+    // 7. Submit modal via /submit deep-link
+    currentStep = "7.submit-modal";
+    await page.goto(`${baseUrl}/submit`, { waitUntil: "domcontentloaded", timeout: 25_000 });
+    const submitDialog = page.locator('[role="dialog"]').first();
+    await submitDialog.waitFor({ state: "visible", timeout: 15_000 });
+    await waitForRootAriaHidden(page, "true", 5_000, label);
+    await page.keyboard.press("Escape");
+    await submitDialog.waitFor({ state: "hidden", timeout: 5_000 });
+    await waitForRootAriaHidden(page, null, 5_000, label);
+
+    currentStep = "8.error-assertions";
+    assert(
+      consoleErrors.length === 0,
+      `[${label}] unexpected console errors:\n  - ${consoleErrors.join("\n  - ")}`,
+    );
+    assert(
+      pageErrors.length === 0,
+      `[${label}] uncaught page errors:\n  - ${pageErrors.join("\n  - ")}`,
+    );
+
+    const durationSec = ((Date.now() - startedAt) / 1000).toFixed(2);
+    console.log(`[e2e-smoke] PASS ${label} (${viewport.width}x${viewport.height}) in ${durationSec}s`);
+    return {
+      label,
+      viewport: `${viewport.width}x${viewport.height}`,
+      status: "PASS",
+      durationSec,
+      step: "all",
+      error: "",
+    };
+  } catch (err) {
+    const durationSec = ((Date.now() - startedAt) / 1000).toFixed(2);
+    const dialogCount = await page.locator('[role="dialog"]').count().catch(() => -1);
+    const currentUrl = page.url();
+    const details = [
+      `[${label}] FAILED at step "${currentStep}" after ${durationSec}s`,
+      `  url: ${currentUrl}`,
+      `  dialogs: ${dialogCount}`,
+      `  error: ${String(err?.message || err)}`,
+    ];
+    if (consoleErrors.length > 0) {
+      details.push(`  consoleErrors (${consoleErrors.length}): ${consoleErrors.join(" | ")}`);
+    }
+    if (pageErrors.length > 0) {
+      details.push(`  pageErrors (${pageErrors.length}): ${pageErrors.join(" | ")}`);
+    }
+    const diag = details.join("\n");
+    console.error(`[e2e-smoke] ${diag}`);
+    const wrapped = new Error(diag);
+    wrapped.smokeResult = {
+      label,
+      viewport: `${viewport.width}x${viewport.height}`,
+      status: "FAIL",
+      durationSec,
+      step: currentStep,
+      error: String(err?.message || err).replace(/\n/g, " "),
+    };
+    throw wrapped;
+  } finally {
+    await context.close();
   }
-
-  // 5. Hall of Fame route
-  await page.goto(`${baseUrl}/hall-of-fame`, { waitUntil: "domcontentloaded", timeout: 25_000 });
-  await page.waitForSelector("#root > *", { timeout: 10_000 });
-
-  // 6. 404 route recovery
-  const notFoundRes = await page.goto(`${baseUrl}/nonexistent-smoke-route-404`, {
-    waitUntil: "domcontentloaded",
-    timeout: 25_000,
-  });
-  assert(notFoundRes && (notFoundRes.status() === 404 || notFoundRes.status() === 200), `[${label}] invalid 404 status`);
-
-  // 7. Submit modal via /submit deep-link
-  await page.goto(`${baseUrl}/submit`, { waitUntil: "domcontentloaded", timeout: 25_000 });
-  const submitDialog = page.locator('[role="dialog"]').first();
-  await submitDialog.waitFor({ state: "visible", timeout: 10_000 });
-  await page.keyboard.press("Escape");
-
-  assert(
-    consoleErrors.length === 0,
-    `[${label}] unexpected console errors:\n  - ${consoleErrors.join("\n  - ")}`,
-  );
-  assert(
-    pageErrors.length === 0,
-    `[${label}] uncaught page errors:\n  - ${pageErrors.join("\n  - ")}`,
-  );
-
-  await context.close();
-  console.log(`[e2e-smoke] PASS ${label} (${viewport.width}x${viewport.height})`);
 }
 
 async function main() {
@@ -228,20 +329,52 @@ async function main() {
   const executablePath = resolveChromeExecutable();
   const browser = await chromium.launch({
     headless: true,
+    args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu-sandbox"],
     ...(executablePath ? { executablePath } : {}),
   });
 
+  const results = [];
+  let failure = null;
+
   try {
-    await runViewportSmoke(browser, baseUrl, "mobile-iphone14", { width: 390, height: 844 }, true);
-    await runViewportSmoke(browser, baseUrl, "desktop-1280", { width: 1280, height: 800 }, false);
-    console.log("[e2e-smoke] All viewport smoke checks passed.");
+    for (const target of [
+      { label: "mobile-iphone14", viewport: { width: 390, height: 844 }, isMobile: true },
+      { label: "desktop-1280", viewport: { width: 1280, height: 800 }, isMobile: false },
+    ]) {
+      try {
+        results.push(
+          await runViewportSmoke(browser, baseUrl, target.label, target.viewport, target.isMobile),
+        );
+      } catch (err) {
+        if (err?.smokeResult) results.push(err.smokeResult);
+        failure = err;
+        break;
+      }
+    }
   } finally {
     await browser.close();
     if (distServer) await distServer.close();
   }
+
+  const summaryLines = [
+    "### E2E Smoke Test (Mobile + Desktop)",
+    "",
+    "| Viewport | Size | Status | Step | Duration | Details |",
+    "| :--- | :--- | :--- | :--- | :--- | :--- |",
+    ...results.map(
+      (r) =>
+        `| \`${r.label}\` | ${r.viewport} | ${r.status === "PASS" ? "✅ PASS" : "❌ FAIL"} | \`${r.step}\` | ${r.durationSec}s | ${r.error ? r.error.replace(/\|/g, "\\|").slice(0, 220) : "—"} |`,
+    ),
+  ];
+  await appendStepSummary(summaryLines);
+
+  if (failure) {
+    throw failure;
+  }
+  console.log("[e2e-smoke] All viewport smoke checks passed.");
 }
 
 main().catch((err) => {
-  console.error("[e2e-smoke] FAIL:", err);
+  console.error("[e2e-smoke] FAIL:", err?.message || err);
   process.exit(1);
 });
