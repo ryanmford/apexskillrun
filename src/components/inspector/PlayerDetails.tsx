@@ -30,6 +30,7 @@ import {
   getCombinedFlags,
   getSetterLevel,
   getSkillTierConfig,
+  isSafeHttpUrl,
   formatYYYYMMDD,
   normalizeCountryKey,
   normalizeName,
@@ -50,7 +51,7 @@ import {
   shareOrDownloadPlayerStoryCard,
 } from "../../lib/asr-story-card";
 import { useDataStore } from "../../store/useDataStore";
-import { useAppStore } from "../../store/useAppStore";
+import { useAppStore, type VideoQueueItem } from "../../store/useAppStore";
 import { fetchPlayerDetail } from "../../hooks/useASRData";
 import { useOnlineStatus } from "../../hooks/useOnlineStatus";
 import { ASRLocationsCard } from "./ASRLocationsCard";
@@ -190,7 +191,6 @@ export const PlayerDetails = React.memo(
     const [showLocations, setShowLocations] = useState(false);
     const [showSimulator, setShowSimulator] = useState(false);
     const [videoPickSeed] = useState(() => ({
-      sets: Math.random(),
       bio: Math.random(),
     }));
 
@@ -536,40 +536,43 @@ export const PlayerDetails = React.memo(
       return list;
     }, [allRuns]);
 
-    const { setsVideoSend, bioVideoSend } = useMemo(() => {
+    const bioVideoSend = useMemo(() => {
       if (allVideoSends.length === 0) {
-        return { setsVideoSend: bestVideoSend, bioVideoSend: bestVideoSend };
+        return bestVideoSend;
       }
       const pickFrom = (pool: SendVideoHighlight[], seed: number) =>
         pool[Math.floor(seed * pool.length) % pool.length];
 
-      const setsPool = bestVideoSend
+      const bioPool = bestVideoSend
         ? allVideoSends.filter((v) => v.videoUrl !== bestVideoSend.videoUrl)
         : allVideoSends;
-      const pickedSets = pickFrom(
-        setsPool.length > 0 ? setsPool : allVideoSends,
-        videoPickSeed.sets,
-      );
-
-      const bioPool = allVideoSends.filter(
-        (v) =>
-          v.videoUrl !== bestVideoSend?.videoUrl &&
-          v.videoUrl !== pickedSets?.videoUrl,
-      );
-      const bioFallbackPool = bestVideoSend
-        ? allVideoSends.filter((v) => v.videoUrl !== bestVideoSend.videoUrl)
-        : allVideoSends;
-      const pickedBio = pickFrom(
-        bioPool.length > 0
-          ? bioPool
-          : bioFallbackPool.length > 0
-            ? bioFallbackPool
-            : allVideoSends,
+      return pickFrom(
+        bioPool.length > 0 ? bioPool : allVideoSends,
         videoPickSeed.bio,
       );
+    }, [allVideoSends, bestVideoSend, videoPickSeed.bio]);
 
-      return { setsVideoSend: pickedSets, bioVideoSend: pickedBio };
-    }, [allVideoSends, bestVideoSend, videoPickSeed]);
+    const sendsVideoQueue = useMemo<VideoQueueItem[] | undefined>(() => {
+      const source =
+        sortedRankListRuns.length > 0 ? sortedRankListRuns : allRuns;
+      const seenUrls = new Set<string>();
+      const queue: VideoQueueItem[] = [];
+      for (const item of source as Array<Record<string, unknown>>) {
+        const highlight = toSendVideoHighlight(item);
+        if (!highlight || !isSafeHttpUrl(highlight.videoUrl)) continue;
+        if (seenUrls.has(highlight.videoUrl)) continue;
+        seenUrls.add(highlight.videoUrl);
+        queue.push({
+          url: highlight.videoUrl,
+          title:
+            highlight.lvl > 0
+              ? `${displayName} · ${highlight.challengeName} (LVL ${highlight.lvl})`
+              : `${displayName} · ${highlight.challengeName}`,
+          subtitle: highlight.dateStr || null,
+        });
+      }
+      return queue.length > 1 ? queue : undefined;
+    }, [sortedRankListRuns, allRuns, displayName]);
 
     const sortedRankListSets = useMemo(() => {
       const filtered = rankListSets.filter((item) =>
@@ -609,6 +612,154 @@ export const PlayerDetails = React.memo(
       });
       return sorted;
     }, [rankListSets, matchesLocationFilter, sortCategory, sortDirection]);
+
+    const { featuredSetVideo, setsVideoQueue } = useMemo(() => {
+      const setsPool = (
+        sortedRankListSets.length > 0 ? sortedRankListSets : rankListSets
+      ) as Array<Record<string, unknown>>;
+      if (setsPool.length === 0) {
+        return {
+          featuredSetVideo: null as {
+            videoUrl: string;
+            challengeName: string;
+            lvl: number;
+            sends: number;
+            role: string;
+            dateMs: number;
+            dateStr: string;
+          } | null,
+          setsVideoQueue: undefined as VideoQueueItem[] | undefined,
+        };
+      }
+
+      const resolveSetChallengeVideo = (rec: Record<string, unknown>): string => {
+        const challengeKey = String(
+          rec.name || rec.label || rec.challenge || rec.pKey || "",
+        )
+          .trim()
+          .toUpperCase();
+        const skillMeta = challengeKey
+          ? (dataContext?.cMet?.[challengeKey] as Record<string, unknown> | undefined)
+          : undefined;
+        const historyRuns = challengeKey
+          ? dataContext?.skillRunsHistory?.[challengeKey]
+          : undefined;
+        const earliestHistoryVid = Array.isArray(historyRuns)
+          ? historyRuns.find(
+              (h) => typeof h?.videoUrl === "string" && isSafeHttpUrl(h.videoUrl.trim()),
+            )?.videoUrl
+          : undefined;
+
+        const candidates = [
+          rec.videoUrl,
+          rec.firstRunVideoUrl,
+          rec.demoVideo,
+          skillMeta?.firstRunVideoUrl,
+          earliestHistoryVid,
+          skillMeta?.demoVideo,
+        ];
+        for (const c of candidates) {
+          if (typeof c === "string" && isSafeHttpUrl(c.trim())) {
+            return c.trim();
+          }
+        }
+        return "";
+      };
+
+      const withVideo: Array<{
+        videoUrl: string;
+        challengeName: string;
+        lvl: number;
+        sends: number;
+        role: string;
+        dateMs: number;
+        dateStr: string;
+      }> = [];
+      const seenUrls = new Set<string>();
+
+      for (const rec of setsPool) {
+        const videoUrl = resolveSetChallengeVideo(rec);
+        if (!videoUrl || seenUrls.has(videoUrl)) continue;
+        seenUrls.add(videoUrl);
+        const challengeName = String(
+          rec.name || rec.label || rec.challenge || rec.pKey || "CHALLENGE",
+        )
+          .trim()
+          .toUpperCase();
+        const skillMeta = dataContext?.cMet?.[challengeName];
+        const lvl = Math.round(
+          Number(rec.pts ?? rec.points ?? skillMeta?.points ?? 0),
+        );
+        const sends = Math.max(
+          0,
+          Math.round(
+            Number(
+              rec.sends ??
+                rec.impact ??
+                skillMeta?.totalAllTimeRuns ??
+                skillMeta?.totalRuns ??
+                0,
+            ),
+          ),
+        );
+        const role = String(rec.role || "SET").trim().toUpperCase();
+        const rawDate = rec.date || rec.dateSet || skillMeta?.dateSet;
+        const parsedDate = rawDate ? parseCalendarDate(String(rawDate)) : null;
+        withVideo.push({
+          videoUrl,
+          challengeName,
+          lvl,
+          sends,
+          role,
+          dateMs: parsedDate?.getTime() || 0,
+          dateStr: parsedDate ? formatYYYYMMDD(parsedDate) : "",
+        });
+      }
+
+      if (withVideo.length === 0) {
+        return { featuredSetVideo: null, setsVideoQueue: undefined };
+      }
+
+      // Highlight the setter's highest-impact Set Challenge (most community sends -> highest LVL -> LEAD -> newest)
+      const bestSet = [...withVideo].sort((a, b) => {
+        if (b.sends !== a.sends) return b.sends - a.sends;
+        if (b.lvl !== a.lvl) return b.lvl - a.lvl;
+        const aLead = a.role === "LEAD" ? 1 : 0;
+        const bLead = b.role === "LEAD" ? 1 : 0;
+        if (bLead !== aLead) return bLead - aLead;
+        return b.dateMs - a.dateMs;
+      })[0];
+
+      const queue: VideoQueueItem[] | undefined =
+        withVideo.length > 1
+          ? withVideo.map((v) => ({
+              url: v.videoUrl,
+              title:
+                v.lvl > 0
+                  ? `${v.challengeName} (LVL ${v.lvl}) · Set by ${displayName}`
+                  : `${v.challengeName} · Set by ${displayName}`,
+              subtitle:
+                [
+                  `${v.sends} ${v.sends === 1 ? "SEND" : "SENDS"}`,
+                  v.role,
+                  v.dateStr,
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || null,
+            }))
+          : undefined;
+
+      return {
+        featuredSetVideo: bestSet || null,
+        setsVideoQueue: queue,
+      };
+    }, [
+      sortedRankListSets,
+      rankListSets,
+      dataContext?.cMet,
+      dataContext?.skillRunsHistory,
+      displayName,
+    ]);
 
     // Non-fabricated Joined date: only compute from real dated sends/sets
     const memberSince = useMemo(() => {
@@ -1082,12 +1233,21 @@ export const PlayerDetails = React.memo(
     );
 
     const renderHeroVideo = (
-      video: SendVideoHighlight | null,
-      prefixLabel: string,
+      video: {
+        videoUrl: string;
+        challengeName: string;
+        lvl: number;
+        metaTokens: Array<string | null | undefined>;
+      } | null,
       ariaPrefix: string,
+      modalTitle: string,
+      queue?: VideoQueueItem[],
     ) => {
       if (!video) return null;
       const tier = getSkillTierConfig(video.lvl);
+      const startIndex = queue
+        ? queue.findIndex((q) => q.url === video.videoUrl)
+        : undefined;
       return (
         <div className="flex flex-col gap-1.5">
           <InspectorVideoStage
@@ -1097,15 +1257,17 @@ export const PlayerDetails = React.memo(
             onPlay={() =>
               openVideo(
                 video.videoUrl,
-                `${displayName} · ${video.challengeName}`,
+                modalTitle,
+                queue,
+                typeof startIndex === "number" && startIndex >= 0
+                  ? startIndex
+                  : undefined,
               )
             }
           />
           <div className="flex items-center justify-between gap-2 px-0.5 text-[10px] font-mono font-bold uppercase tracking-wider min-w-0">
             <span className="opacity-65 truncate">
-              {[prefixLabel, video.challengeName, video.dateStr]
-                .filter(Boolean)
-                .join(" · ")}
+              {video.metaTokens.filter(Boolean).join(" · ")}
             </span>
             {video.lvl > 0 && tier && (
               <span
@@ -1126,9 +1288,23 @@ export const PlayerDetails = React.memo(
       !compareParam && uiTab === "sends" ? (
         <div className="flex flex-col gap-3">
           {renderHeroVideo(
-            bestVideoSend,
-            "BEST SEND",
+            bestVideoSend
+              ? {
+                  videoUrl: bestVideoSend.videoUrl,
+                  challengeName: bestVideoSend.challengeName,
+                  lvl: bestVideoSend.lvl,
+                  metaTokens: [
+                    "BEST SEND",
+                    bestVideoSend.challengeName,
+                    bestVideoSend.dateStr,
+                  ],
+                }
+              : null,
             "Play best verified send",
+            bestVideoSend
+              ? `${displayName} · ${bestVideoSend.challengeName}`
+              : displayName,
+            sendsVideoQueue,
           )}
 
           <CompactKpiStrip
@@ -1163,11 +1339,26 @@ export const PlayerDetails = React.memo(
       ) : !compareParam && uiTab === "sets" && skillsSet.length > 0 ? (
         <div className="flex flex-col gap-3">
           {renderHeroVideo(
-            setsVideoSend,
-            setsVideoSend?.videoUrl === bestVideoSend?.videoUrl
-              ? "BEST SEND"
-              : "SEND",
-            "Play verified send",
+            featuredSetVideo
+              ? {
+                  videoUrl: featuredSetVideo.videoUrl,
+                  challengeName: featuredSetVideo.challengeName,
+                  lvl: featuredSetVideo.lvl,
+                  metaTokens: [
+                    "TOP SET",
+                    featuredSetVideo.challengeName,
+                    `${featuredSetVideo.sends} ${
+                      featuredSetVideo.sends === 1 ? "SEND" : "SENDS"
+                    }`,
+                    featuredSetVideo.role,
+                  ],
+                }
+              : null,
+            "Play featured set challenge",
+            featuredSetVideo
+              ? `${featuredSetVideo.challengeName} · Set by ${displayName}`
+              : displayName,
+            setsVideoQueue,
           )}
 
           <CompactKpiStrip
@@ -1206,11 +1397,25 @@ export const PlayerDetails = React.memo(
       ) : !compareParam && uiTab === "bio" ? (
         <div className="flex flex-col gap-3">
           {renderHeroVideo(
-            bioVideoSend,
-            bioVideoSend?.videoUrl === bestVideoSend?.videoUrl
-              ? "BEST SEND"
-              : "SEND",
+            bioVideoSend
+              ? {
+                  videoUrl: bioVideoSend.videoUrl,
+                  challengeName: bioVideoSend.challengeName,
+                  lvl: bioVideoSend.lvl,
+                  metaTokens: [
+                    bioVideoSend.videoUrl === bestVideoSend?.videoUrl
+                      ? "BEST SEND"
+                      : "SEND",
+                    bioVideoSend.challengeName,
+                    bioVideoSend.dateStr,
+                  ],
+                }
+              : null,
             "Play verified send",
+            bioVideoSend
+              ? `${displayName} · ${bioVideoSend.challengeName}`
+              : displayName,
+            sendsVideoQueue,
           )}
 
           <CompactKpiStrip

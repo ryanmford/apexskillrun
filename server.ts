@@ -71,9 +71,14 @@ const COMPRESSIBLE_EXT_MIME: Record<string, string> = {
   ".webmanifest": "application/manifest+json; charset=utf-8",
 };
 
-async function startServer() {
+export interface CreateAppOptions {
+  isProd?: boolean;
+  skipViteDevMiddleware?: boolean;
+}
+
+export async function createApp(options?: CreateAppOptions) {
   const app = express();
-  const isProd = process.env.NODE_ENV === "production";
+  const isProd = options?.isProd ?? process.env.NODE_ENV === "production";
   const PORT = Number(process.env.PORT) || 3000;
 
   app.disable("x-powered-by");
@@ -369,7 +374,11 @@ async function startServer() {
     }
   });
 
-  if (!isProd) {
+  if (!isProd && options?.skipViteDevMiddleware) {
+    app.get("*", (_req, res) => {
+      res.status(404).end();
+    });
+  } else if (!isProd) {
     const vitePromise = import("vite").then(
       ({ createServer: createViteServer }) =>
         createViteServer({
@@ -507,14 +516,17 @@ async function startServer() {
     );
 
     const MAX_SSR_HTML_CACHE = 256;
+    const MAX_SSR_HTML_BYTES = 32 * 1024 * 1024;
     interface CachedSsrHtmlEntry {
       statusCode: number;
       etag: string;
       raw: Buffer;
       gzip: Buffer;
       brotli: Buffer;
+      bytes: number;
     }
     const ssrHtmlCache = new Map<string, CachedSsrHtmlEntry>();
+    let ssrHtmlBytes = 0;
     let ssrHtmlSnapshotTag = "";
 
     app.get("*", async (req, res, next) => {
@@ -535,6 +547,7 @@ async function startServer() {
         const activeSnapTag = currentHealth.etag || "";
         if (activeSnapTag && activeSnapTag !== ssrHtmlSnapshotTag) {
           ssrHtmlCache.clear();
+          ssrHtmlBytes = 0;
           ssrHtmlSnapshotTag = activeSnapTag;
         }
 
@@ -578,16 +591,34 @@ async function startServer() {
           const postTag = postHealth.etag || "";
           if (postTag && postTag !== ssrHtmlSnapshotTag) {
             ssrHtmlCache.clear();
+            ssrHtmlBytes = 0;
             ssrHtmlSnapshotTag = postTag;
           }
 
-          cached = { statusCode, etag, raw, gzip, brotli };
-          if (statusCode === 200 && postTag) {
-            if (ssrHtmlCache.size >= MAX_SSR_HTML_CACHE) {
+          const entryBytes =
+            raw.byteLength + gzip.byteLength + brotli.byteLength;
+          cached = { statusCode, etag, raw, gzip, brotli, bytes: entryBytes };
+          if (statusCode === 200 && postTag && entryBytes <= MAX_SSR_HTML_BYTES) {
+            const existing = ssrHtmlCache.get(cacheKey);
+            if (existing) {
+              ssrHtmlBytes = Math.max(0, ssrHtmlBytes - existing.bytes);
+              ssrHtmlCache.delete(cacheKey);
+            }
+            while (
+              ssrHtmlCache.size > 0 &&
+              (ssrHtmlCache.size >= MAX_SSR_HTML_CACHE ||
+                ssrHtmlBytes + entryBytes > MAX_SSR_HTML_BYTES)
+            ) {
               const oldest = ssrHtmlCache.keys().next().value;
-              if (oldest !== undefined) ssrHtmlCache.delete(oldest);
+              if (oldest === undefined) break;
+              const oldestEntry = ssrHtmlCache.get(oldest);
+              ssrHtmlCache.delete(oldest);
+              if (oldestEntry) {
+                ssrHtmlBytes = Math.max(0, ssrHtmlBytes - oldestEntry.bytes);
+              }
             }
             ssrHtmlCache.set(cacheKey, cached);
+            ssrHtmlBytes += entryBytes;
           }
         }
 
@@ -616,6 +647,12 @@ async function startServer() {
       }
     });
   }
+
+  return { app, isProd, PORT, ensureProductionIndexHtml };
+}
+
+async function startServer() {
+  const { app, PORT } = await createApp();
 
   const server = app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
@@ -650,4 +687,6 @@ async function startServer() {
   process.on("SIGINT", () => gracefulShutdown("SIGINT"));
 }
 
-startServer();
+if (!process.env.VITEST) {
+  void startServer();
+}

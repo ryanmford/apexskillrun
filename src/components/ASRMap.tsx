@@ -10,6 +10,7 @@ import React, {
 } from "react";
 import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
+import "./views/map/map-mapbox.css";
 import {
   LocateFixed,
   Compass,
@@ -974,7 +975,39 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         setCameraPitch(map.getPitch());
       });
 
+      let moveBoundsTimer: number | null = null;
+      let lastMoveBoundsEmitAt = 0;
+      const LIVE_MOVE_BOUNDS_THROTTLE_MS = 120;
+
+      map.on("move", () => {
+        const now = Date.now();
+        if (now - lastMoveBoundsEmitAt >= LIVE_MOVE_BOUNDS_THROTTLE_MS) {
+          lastMoveBoundsEmitAt = now;
+          if (moveBoundsTimer !== null) {
+            window.clearTimeout(moveBoundsTimer);
+            moveBoundsTimer = null;
+          }
+          emitBoundsRef.current(map);
+          return;
+        }
+        if (moveBoundsTimer === null) {
+          moveBoundsTimer = window.setTimeout(
+            () => {
+              moveBoundsTimer = null;
+              lastMoveBoundsEmitAt = Date.now();
+              emitBoundsRef.current(map);
+            },
+            Math.max(16, LIVE_MOVE_BOUNDS_THROTTLE_MS - (now - lastMoveBoundsEmitAt)),
+          );
+        }
+      });
+
       map.on("moveend", () => {
+        if (moveBoundsTimer !== null) {
+          window.clearTimeout(moveBoundsTimer);
+          moveBoundsTimer = null;
+        }
+        lastMoveBoundsEmitAt = Date.now();
         programmaticCameraRef.current = false;
         emitBoundsRef.current(map);
         setCameraBearing(map.getBearing());
@@ -1234,6 +1267,10 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       map.on("zoomstart", clearPinHover);
 
       return () => {
+        if (moveBoundsTimer !== null) {
+          window.clearTimeout(moveBoundsTimer);
+          moveBoundsTimer = null;
+        }
         if (contextRestoreTimer !== null) {
           window.clearTimeout(contextRestoreTimer);
           contextRestoreTimer = null;

@@ -365,3 +365,65 @@ export const useAppStore = create<AppState>((set) => ({
   homeVisibleSets: 10,
   setHomeVisibleSets: (homeVisibleSets) => set({ homeVisibleSets }),
 }));
+
+export function applyCrossTabAppStorageEvent(
+  key: string | null,
+  newValue: string | null,
+): void {
+  if (!key) return;
+  if (key === PINNED_PLAYER_STORAGE_KEY) {
+    const nextPinned = newValue && newValue.trim() ? newValue.trim() : null;
+    useAppStore.setState((prev) =>
+      prev.pinnedPlayerKey === nextPinned
+        ? prev
+        : {
+            pinnedPlayerKey: nextPinned,
+            mapFilterMode: nextPinned ? prev.mapFilterMode : "all",
+          },
+    );
+    return;
+  }
+  if (key === RECENT_SEARCHES_STORAGE_KEY) {
+    try {
+      const parsed = newValue ? JSON.parse(newValue) : [];
+      const next = Array.isArray(parsed) ? parsed.slice(0, 6) : [];
+      useAppStore.setState({ recentSearchItems: next });
+    } catch {
+      // ignore malformed payloads
+    }
+    return;
+  }
+  if (key === MAP_LAYER_STORAGE_KEY) {
+    const nextMode = newValue === "satellite" ? "satellite" : "street";
+    useAppStore.setState({ mapLayerMode: nextMode });
+    return;
+  }
+  if (key === "gen") {
+    try {
+      const parsed = newValue ? JSON.parse(newValue) : null;
+      if (parsed === "M" || parsed === "F") {
+        useAppStore.setState({ gen: parsed });
+      }
+    } catch {
+      // ignore malformed payloads
+    }
+    return;
+  }
+  if (key === "teamCategory") {
+    try {
+      const parsed = newValue ? JSON.parse(newValue) : null;
+      if (parsed === "gyms" || parsed === "teams") {
+        useAppStore.setState({ teamCategory: parsed });
+      }
+    } catch {
+      // ignore malformed payloads
+    }
+  }
+}
+
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("storage", (e: StorageEvent) => {
+    applyCrossTabAppStorageEvent(e.key, e.newValue);
+  });
+}
+

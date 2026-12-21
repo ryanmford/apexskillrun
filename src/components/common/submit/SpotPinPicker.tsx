@@ -272,6 +272,7 @@ export function SpotPinPicker({
         const [mapboxMod] = await Promise.all([
           import("mapbox-gl"),
           import("mapbox-gl/dist/mapbox-gl.css"),
+          import("../../views/map/map-mapbox.css"),
         ]);
         if (cancelled || !mapContainerRef.current) return;
         const mapboxgl = mapboxMod.default;

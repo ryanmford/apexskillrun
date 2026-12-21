@@ -38,21 +38,45 @@ export interface PrecompressedBuffers {
  */
 export class CompressedEntityCache {
   private readonly maxEntries: number;
+  private readonly maxBytes: number;
+  private totalBytes = 0;
   private snapshotTag = "";
   private readonly cache = new Map<
     string,
-    { etag: string; raw: Buffer; gzip?: Buffer; brotli?: Buffer }
+    {
+      etag: string;
+      raw: Buffer;
+      gzip?: Buffer;
+      brotli?: Buffer;
+      bytes: number;
+    }
   >();
 
-  constructor(maxEntries = 200) {
-    this.maxEntries = maxEntries;
+  constructor(maxEntries = 200, maxBytes = 24 * 1024 * 1024) {
+    this.maxEntries = Math.max(1, maxEntries);
+    this.maxBytes = Math.max(1024, maxBytes);
   }
 
   private syncSnapshotTag(tag: string): void {
     if (tag && tag !== this.snapshotTag) {
       this.cache.clear();
+      this.totalBytes = 0;
       this.snapshotTag = tag;
     }
+  }
+
+  getStats(): {
+    entries: number;
+    totalBytes: number;
+    maxEntries: number;
+    maxBytes: number;
+  } {
+    return {
+      entries: this.cache.size,
+      totalBytes: this.totalBytes,
+      maxEntries: this.maxEntries,
+      maxBytes: this.maxBytes,
+    };
   }
 
   get(
@@ -78,14 +102,39 @@ export class CompressedEntityCache {
     let gzip: Buffer | undefined;
     let brotli: Buffer | undefined;
     if (raw.byteLength >= 1024) {
-      [gzip, brotli] = await Promise.all([gzipAsync(raw, 6), brotliAsync(raw, 4)]);
+      [gzip, brotli] = await Promise.all([
+        gzipAsync(raw, 6),
+        brotliAsync(raw, 4),
+      ]);
     }
-    const entry = { etag, raw, gzip, brotli };
-    if (this.cache.size >= this.maxEntries) {
-      const oldest = this.cache.keys().next().value;
-      if (oldest !== undefined) this.cache.delete(oldest);
+    const bytes =
+      raw.byteLength + (gzip?.byteLength || 0) + (brotli?.byteLength || 0);
+    const entry = { etag, raw, gzip, brotli, bytes };
+
+    const existing = this.cache.get(key);
+    if (existing) {
+      this.totalBytes = Math.max(0, this.totalBytes - existing.bytes);
+      this.cache.delete(key);
     }
-    this.cache.set(key, entry);
+
+    if (bytes <= this.maxBytes && this.maxEntries > 0) {
+      while (
+        this.cache.size > 0 &&
+        (this.cache.size >= this.maxEntries ||
+          this.totalBytes + bytes > this.maxBytes)
+      ) {
+        const oldestKey = this.cache.keys().next().value;
+        if (oldestKey === undefined) break;
+        const oldestEntry = this.cache.get(oldestKey);
+        this.cache.delete(oldestKey);
+        if (oldestEntry) {
+          this.totalBytes = Math.max(0, this.totalBytes - oldestEntry.bytes);
+        }
+      }
+      this.cache.set(key, entry);
+      this.totalBytes += bytes;
+    }
+
     return entry;
   }
 }

@@ -10,6 +10,7 @@
  * on CI runners so no 200MB browser download is required).
  */
 
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import http from "node:http";
@@ -165,8 +166,21 @@ async function loadPlaywright() {
   process.exit(1);
 }
 
+function isRunnableBrowserBinary(binPath) {
+  try {
+    execFileSync(binPath, ["--version"], { stdio: "ignore", timeout: 3000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function resolveChromeExecutable() {
-  if (process.env.PLAYWRIGHT_CHROME_PATH && fs.existsSync(process.env.PLAYWRIGHT_CHROME_PATH)) {
+  if (
+    process.env.PLAYWRIGHT_CHROME_PATH &&
+    fs.existsSync(process.env.PLAYWRIGHT_CHROME_PATH) &&
+    isRunnableBrowserBinary(process.env.PLAYWRIGHT_CHROME_PATH)
+  ) {
     return process.env.PLAYWRIGHT_CHROME_PATH;
   }
   if (process.env.PLAYWRIGHT_USE_SYSTEM_CHROME === "1") {
@@ -176,7 +190,9 @@ function resolveChromeExecutable() {
       "/usr/bin/chromium",
       "/usr/bin/chromium-browser",
     ]) {
-      if (fs.existsSync(candidate)) return candidate;
+      if (fs.existsSync(candidate) && isRunnableBrowserBinary(candidate)) {
+        return candidate;
+      }
     }
   }
   return undefined;
@@ -279,9 +295,17 @@ async function runViewportSmoke(browser, baseUrl, label, viewport, isMobile) {
   page.on("console", (msg) => {
     if (msg.type() === "error") {
       const txt = msg.text();
+      const loc = msg.location()?.url || "";
+      const formatted = loc ? `${txt} (${loc})` : txt;
       // Ignore Mapbox WebGL warnings on software-rendered CI boxes and expected 404 resource log during /nonexistent test
-      if (/mapbox|webgl|failed to load resource.*(tiles|404)|status of 404/i.test(txt)) return;
-      consoleErrors.push(txt);
+      if (
+        /mapbox|webgl|failed to load resource.*(tiles|404)|status of 404|nonexistent-smoke-route-404/i.test(
+          formatted,
+        )
+      ) {
+        return;
+      }
+      consoleErrors.push(formatted);
     }
   });
   page.on("pageerror", (err) => {

@@ -54,6 +54,7 @@ import {
 } from "../src/lib/asr-seo.ts";
 import { injectStaticCspMetaTag } from "../src/lib/server-utils.ts";
 import { getConfiguredUploadPublicOrigin } from "../src/lib/direct-upload.ts";
+import { auditSnapshotIntegrity } from "../src/lib/snapshot-integrity.ts";
 import type {
   ASRDataContext,
   PlayerProfile,
@@ -170,6 +171,7 @@ interface RouteJob {
   jsonLd?: Record<string, unknown> | null;
   lastmod?: string | null;
   preloadChunk?: string | null;
+  preloadChunks?: Array<string | null | undefined>;
 }
 
 function toIsoDateOnly(raw: unknown): string | null {
@@ -193,6 +195,7 @@ async function resolveLazyRouteChunks(distDir: string): Promise<{
   home: string | null;
   challenges: string | null;
   rankings: string | null;
+  inspector: string | null;
 }> {
   try {
     const files = await fs.readdir(path.join(distDir, "assets"));
@@ -204,9 +207,10 @@ async function resolveLazyRouteChunks(distDir: string): Promise<{
       home: findPrefix("HomeView-"),
       challenges: findPrefix("MapSkillsView-"),
       rankings: findPrefix("RankingsView-"),
+      inspector: findPrefix("InspectorBody-"),
     };
   } catch {
-    return { home: null, challenges: null, rankings: null };
+    return { home: null, challenges: null, rankings: null, inspector: null };
   }
 }
 
@@ -327,6 +331,19 @@ async function main() {
   );
   if (!integrity.ok) {
     console.error(`[prerender] Snapshot integrity check failed: ${integrity.reason}`);
+    process.exit(1);
+  }
+
+  const structuralIntegrity = auditSnapshotIntegrity(computed);
+  if (structuralIntegrity.warnings.length > 0) {
+    console.warn(
+      `[prerender] Snapshot integrity warnings (${structuralIntegrity.warnings.length}): ${structuralIntegrity.warnings.slice(0, 6).join(" | ")}`,
+    );
+  }
+  if (!structuralIntegrity.ok) {
+    console.error(
+      `[prerender] Snapshot structural integrity audit failed (${structuralIntegrity.errors.length} errors):\n  - ${structuralIntegrity.errors.slice(0, 15).join("\n  - ")}`,
+    );
     process.exit(1);
   }
 
@@ -570,6 +587,7 @@ async function main() {
       stats: globalStats,
       jsonLd: webAppJsonLd,
       lastmod: latestGlobalDate,
+      preloadChunks: [lazyChunks.home],
     },
   ];
 
@@ -610,6 +628,7 @@ async function main() {
         notes: skill.notes,
       }),
       lastmod: challengeLastModByUpper.get(String(skill.name || "").toUpperCase()) || null,
+      preloadChunks: [lazyChunks.challenges, lazyChunks.inspector],
     });
   }
 
@@ -659,6 +678,7 @@ async function main() {
         description: card.description,
       }),
       lastmod: toIsoDateOnly(player.latestRunDate),
+      preloadChunks: [lazyChunks.rankings, lazyChunks.inspector],
     });
   }
 
@@ -700,6 +720,7 @@ async function main() {
         norm ? setterLastModByNorm.get(norm) : null,
         toIsoDateOnly(athleteMeta?.latestRunDate),
       ),
+      preloadChunks: [lazyChunks.rankings, lazyChunks.inspector],
     });
   }
 
@@ -743,6 +764,7 @@ async function main() {
         stats: card.ogStats,
         coords: backdropLookup.getTeamCoords(entity),
         jsonLd: webAppJsonLd,
+        preloadChunks: [lazyChunks.rankings, lazyChunks.inspector],
       });
     });
   }
@@ -799,6 +821,7 @@ async function main() {
           ),
         null,
       ),
+      preloadChunks: [lazyChunks.rankings, lazyChunks.inspector],
     });
   }
 
@@ -908,6 +931,14 @@ async function main() {
       console.warn(`[prerender] OG render fallback for ${job.routePath}:`, err);
     }
 
+    const jobPreloadChunks = Array.from(
+      new Set(
+        [job.preloadChunk, ...(job.preloadChunks || [])].filter(
+          (chunk): chunk is string => Boolean(chunk),
+        ),
+      ),
+    );
+
     const html = injectStaticCspMetaTag(
       injectMetaTags(baseHtml, {
         title: job.title,
@@ -917,9 +948,13 @@ async function main() {
         ogImageUrl: ogUrl,
         ogType: job.ogType || "website",
         jsonLd: job.jsonLd || webAppJsonLd,
-        extraHeadTags: job.preloadChunk
-          ? [`<link rel="modulepreload" href="${job.preloadChunk}" crossorigin />`]
-          : undefined,
+        extraHeadTags:
+          jobPreloadChunks.length > 0
+            ? jobPreloadChunks.map(
+                (chunk) =>
+                  `<link rel="modulepreload" href="${chunk}" crossorigin />`,
+              )
+            : undefined,
       }),
       uploadPublicOrigin,
       staticCspOptions,

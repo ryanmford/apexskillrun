@@ -1,4 +1,10 @@
-import { useEffect, useId, useRef, type RefObject } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useSyncExternalStore,
+  type RefObject,
+} from "react";
 
 /**
  * Global LIFO modal stack so only the top-most open modal responds to Escape
@@ -10,6 +16,34 @@ interface ModalEntry {
 }
 
 const modalStack: ModalEntry[] = [];
+const modalStackListeners = new Set<() => void>();
+
+function notifyModalStackListeners() {
+  modalStackListeners.forEach((listener) => listener());
+}
+
+function subscribeModalStack(listener: () => void): () => void {
+  modalStackListeners.add(listener);
+  return () => {
+    modalStackListeners.delete(listener);
+  };
+}
+
+function getHasOpenModalSnapshot(): boolean {
+  return modalStack.length > 0;
+}
+
+function getServerHasOpenModalSnapshot(): boolean {
+  return false;
+}
+
+export function useHasOpenModal(): boolean {
+  return useSyncExternalStore(
+    subscribeModalStack,
+    getHasOpenModalSnapshot,
+    getServerHasOpenModalSnapshot,
+  );
+}
 let savedBodyOverflow: string | null = null;
 let savedBodyPaddingRight: string | null = null;
 let savedBodyPosition: string | null = null;
@@ -109,7 +143,11 @@ function pushModal(id: string, allowGlobalSearch: boolean) {
     }
     setBackgroundRootInert(true);
   }
+  const wasEmpty = modalStack.length === 0;
   modalStack.push({ id, allowGlobalSearch });
+  if (wasEmpty) {
+    notifyModalStackListeners();
+  }
 }
 
 function popModal(id: string) {
@@ -140,6 +178,9 @@ function popModal(id: string) {
     setBackgroundRootInert(false);
     savedBodyOverflow = null;
     savedBodyPaddingRight = null;
+  }
+  if (idx !== -1 && modalStack.length === 0) {
+    notifyModalStackListeners();
   }
 }
 

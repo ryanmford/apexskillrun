@@ -11,6 +11,7 @@ import {
   getNormalizedNameList,
   getSkillRating,
   isPlaceholderPlayer,
+  matchesPlayerIdentity,
   normalizeCountryKey,
   normalizeForSearch,
   normalizeName,
@@ -1086,18 +1087,17 @@ export function selectBestOpportunityChallenge(params: {
 
   // Case 1: Unranked player (< 10 unique Challenges) — guide toward qualification sweet spot
   if (remainingToQualify > 0) {
+    const isZeroSendNewcomer = uniqueCount === 0 || cleanScores.length === 0;
     const medianScore =
       cleanScores.length > 0
         ? cleanScores[Math.floor(cleanScores.length / 2)]
         : 25;
     const idealLvl = Math.max(15, Math.min(72, Math.round(medianScore)));
 
-    for (const tier of bucketize(candidates)) {
-      const withinBand = tier.items.filter(
-        (c) => Math.abs(c.lvl - idealLvl) <= 22,
-      );
-      const activeItems = withinBand.length > 0 ? withinBand : tier.items;
-      const sorted = [...activeItems].sort((a, b) => {
+    const tiers = bucketize(candidates);
+    const pickFromPool = (pool: EvaluatedCandidate[]): EvaluatedCandidate | null => {
+      if (pool.length === 0) return null;
+      const sorted = [...pool].sort((a, b) => {
         const scoreA =
           Math.abs(a.lvl - idealLvl) * 1.4 +
           (a.distanceKm !== null ? Math.min(a.distanceKm, 200) * 0.2 : 0) -
@@ -1109,8 +1109,30 @@ export function selectBestOpportunityChallenge(params: {
         if (Math.abs(scoreA - scoreB) > 1e-6) return scoreA - scoreB;
         return String(a.skill.name).localeCompare(String(b.skill.name));
       });
-      if (sorted[0]) {
-        return toPlan(sorted[0], "qualify", tier.source);
+      return sorted[0] || null;
+    };
+
+    // For 0-send newcomers, cascade outward across nearby -> city -> country -> global
+    // looking for ENTRY/CORE/low-SOLID (<= LVL 49) starter lines first so a newcomer
+    // in a city that only has HARD/APEX (LVL 60+) lines isn't told to start on LVL 80.
+    if (isZeroSendNewcomer) {
+      for (const tier of tiers) {
+        const starterItems = tier.items.filter((c) => c.lvl <= 49);
+        const chosen = pickFromPool(starterItems);
+        if (chosen) {
+          return toPlan(chosen, "qualify", tier.source);
+        }
+      }
+    }
+
+    for (const tier of tiers) {
+      const withinBand = tier.items.filter(
+        (c) => Math.abs(c.lvl - idealLvl) <= 22,
+      );
+      const activeItems = withinBand.length > 0 ? withinBand : tier.items;
+      const chosen = pickFromPool(activeItems);
+      if (chosen) {
+        return toPlan(chosen, "qualify", tier.source);
       }
     }
     return null;
@@ -1200,5 +1222,184 @@ export function selectBestOpportunityChallenge(params: {
 
   return null;
 }
+
+export interface ChallengeSendImpact {
+  playerName: string;
+  isCleared: boolean;
+  delta: number;
+  ptsGain: number;
+  uniqueBefore: number;
+  uniqueAfter: number;
+  currentRank: number | "UR";
+  projectedRank: number | "UR";
+  rankGain: number;
+  qualifiesOnSend: boolean;
+}
+
+/**
+ * Deterministic Pass/Fail projection for what sending a fixed-LVL Challenge
+ * does to a pinned player's Top-10 Rating, Total Points, Qualification progress,
+ * and numerical Rank in the active division (`AGENTS.md` §4 tiebreakers).
+ */
+export function computeChallengeSendImpact(params: {
+  player: PlayerProfile | null | undefined;
+  divisionPool: ReadonlyArray<PlayerProfile> | null | undefined;
+  cleared: ReadonlySet<string>;
+  uniqueScores: ReadonlyArray<number>;
+  challengeName: string;
+  challengeLvl: number;
+}): ChallengeSendImpact | null {
+  const {
+    player,
+    divisionPool,
+    cleared,
+    uniqueScores,
+    challengeName,
+    challengeLvl,
+  } = params;
+
+  if (!player || !player.name) return null;
+  const upper = String(challengeName || "").trim().toUpperCase();
+  const lvl = Math.max(0, Math.round(Number(challengeLvl || 0)));
+
+  const cleanScores = [...(uniqueScores || [])]
+    .map((n) => Number(n))
+    .filter((n) => Number.isFinite(n) && n > 0)
+    .sort((a, b) => b - a);
+
+  const uniqueBefore = Math.max(
+    Number(player.challenges || 0),
+    cleared.size,
+    cleanScores.length,
+  );
+  const isCleared = Boolean(upper && cleared.has(upper));
+  const playerKey = player.pKey || normalizeName(player.name);
+
+  const qualifiedRivals: PlayerProfile[] = [];
+  for (const r of divisionPool || []) {
+    if (!r || r.isDivider || !r.name || isPlaceholderPlayer(r.name)) continue;
+    if (matchesPlayerIdentity(r, playerKey)) continue;
+    if (Number(r.challenges || 0) >= QUALIFICATION_CHALLENGES_REQUIRED) {
+      qualifiedRivals.push(r);
+    }
+  }
+
+  const countRivalsAhead = (
+    rating: number,
+    pts: number,
+    sends: number,
+    isNewSendToday: boolean,
+    existingDateStr?: Date | string | null,
+  ): number => {
+    const playerDayMs = isNewSendToday
+      ? Number.POSITIVE_INFINITY
+      : parseCanonicalDayMs(existingDateStr);
+    let ahead = 0;
+    for (const r of qualifiedRivals) {
+      const rRating = Number(r.rating || 0);
+      if (Math.abs(rRating - rating) > 1e-6) {
+        if (rRating > rating) ahead++;
+        continue;
+      }
+      const rPts = Number(r.pts || 0);
+      if (Math.abs(rPts - pts) > 1e-6) {
+        if (rPts > pts) ahead++;
+        continue;
+      }
+      const rSends = Number(r.sends || 0);
+      if (rSends !== sends) {
+        if (rSends > sends) ahead++;
+        continue;
+      }
+      const rDayMs = parseCanonicalDayMs(r.latestRunDate);
+      if (rDayMs < playerDayMs) {
+        ahead++;
+      }
+    }
+    return ahead;
+  };
+
+  const currentRating =
+    cleanScores.length > 0
+      ? computePlayerRatingFromScores(cleanScores)
+      : Number(player.rating || 0);
+  const currentPts = Number(player.pts || 0);
+  const currentSends = Number(player.sends || 0);
+  const explicitRank = Number(player.currentRank ?? player.rank);
+  const currentRank: number | "UR" =
+    uniqueBefore >= QUALIFICATION_CHALLENGES_REQUIRED
+      ? Number.isFinite(explicitRank) && explicitRank >= 1
+        ? explicitRank
+        : 1 +
+          countRivalsAhead(
+            currentRating,
+            currentPts,
+            currentSends,
+            false,
+            player.latestRunDate,
+          )
+      : "UR";
+
+  if (isCleared || lvl <= 0) {
+    return {
+      playerName: player.name,
+      isCleared,
+      delta: 0,
+      ptsGain: 0,
+      uniqueBefore,
+      uniqueAfter: uniqueBefore,
+      currentRank,
+      projectedRank: currentRank,
+      rankGain: 0,
+      qualifiesOnSend: false,
+    };
+  }
+
+  const uniqueAfter = uniqueBefore + 1;
+  const upgrade = computeRatingUpgradeMetrics(cleanScores);
+  const projectedRating =
+    cleanScores.length >= RATING_SCORECARD_SLOTS
+      ? currentRating + upgrade.simulateNewSendDelta(lvl)
+      : computePlayerRatingFromScores([...cleanScores, lvl]);
+  const delta =
+    cleanScores.length >= RATING_SCORECARD_SLOTS
+      ? upgrade.simulateNewSendDelta(lvl)
+      : Math.max(0, projectedRating - currentRating);
+  const projectedPts = currentPts + lvl;
+  const projectedSends = currentSends + 1;
+
+  const projectedRank: number | "UR" =
+    uniqueAfter >= QUALIFICATION_CHALLENGES_REQUIRED
+      ? 1 +
+        countRivalsAhead(
+          projectedRating,
+          projectedPts,
+          projectedSends,
+          true,
+          null,
+        )
+      : "UR";
+
+  const qualifiesOnSend =
+    currentRank === "UR" && typeof projectedRank === "number";
+  const rankGain =
+    typeof currentRank === "number" && typeof projectedRank === "number"
+      ? Math.max(0, currentRank - projectedRank)
+      : 0;
+
+  return {
+    playerName: player.name,
+    isCleared: false,
+    delta,
+    ptsGain: lvl,
+    uniqueBefore,
+    uniqueAfter,
+    currentRank,
+    projectedRank,
+    rankGain,
+    qualifiesOnSend,
+  };
+}
+
 
 

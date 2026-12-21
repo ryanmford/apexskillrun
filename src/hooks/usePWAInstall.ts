@@ -8,9 +8,21 @@ interface BeforeInstallPromptEvent extends Event {
 export function detectIOSBrowserState(
   rawUserAgent: string,
   isStandalone = false,
+  platform?: string,
+  maxTouchPoints?: number,
 ): { isIOS: boolean; isIOSNonSafari: boolean } {
   const ua = (rawUserAgent || "").toLowerCase();
-  const isIOS = /iphone|ipad|ipod/.test(ua);
+  const resolvedPlatform =
+    platform ?? (typeof navigator !== "undefined" ? navigator.platform : "");
+  const resolvedTouchPoints =
+    typeof maxTouchPoints === "number"
+      ? maxTouchPoints
+      : typeof navigator !== "undefined"
+        ? Number(navigator.maxTouchPoints || 0)
+        : 0;
+  const isIPadDesktopMode =
+    resolvedPlatform === "MacIntel" && resolvedTouchPoints > 1;
+  const isIOS = /iphone|ipad|ipod/.test(ua) || isIPadDesktopMode;
   if (!isIOS || isStandalone) {
     return { isIOS, isIOSNonSafari: false };
   }
@@ -33,7 +45,12 @@ export function usePWAInstall() {
       (window.navigator as unknown as { standalone?: boolean }).standalone === true;
     setIsInstalled(isStandalone);
 
-    const detected = detectIOSBrowserState(window.navigator.userAgent, isStandalone);
+    const detected = detectIOSBrowserState(
+      window.navigator.userAgent,
+      isStandalone,
+      window.navigator.platform,
+      window.navigator.maxTouchPoints,
+    );
     setIsIOS(detected.isIOS);
     setIsIOSNonSafari(detected.isIOSNonSafari);
 

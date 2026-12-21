@@ -32,7 +32,7 @@ import {
   getSkillTierConfig,
   isPlaceholderPlayer,
   isQualifiedAthlete,
-  computeRatingUpgradeMetrics,
+  QUALIFICATION_CHALLENGES_REQUIRED,
   copyTextWithFallback,
   formatIsoCalendarDate,
   normalizeDivisionParam,
@@ -47,7 +47,10 @@ import {
   normalizeName,
   matchesPlayerIdentity,
 } from "../../lib/asr-utils";
-import { collectChallengeConsensusVotes } from "../../lib/asr-client-stats";
+import {
+  collectChallengeConsensusVotes,
+  computeChallengeSendImpact,
+} from "../../lib/asr-client-stats";
 import {
   buildChallengeCalloutCopy,
   buildChallengeCalloutUrl,
@@ -158,8 +161,12 @@ export const SkillDetails = React.memo(
     );
     const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
     const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
+    const playerList_M_2026 = useDataStore((s) => s.playerList_M_2026);
+    const playerList_F_2026 = useDataStore((s) => s.playerList_F_2026);
     const atPerfsStore = useDataStore((s) => s.atPerfs);
+    const season26PerfsStore = useDataStore((s) => s.season26Perfs);
     const lbATStore = useDataStore((s) => s.lbAT);
+    const lbSeason26Store = useDataStore((s) => s.lbSeason26);
     const cName = (challenge?.name || "").toUpperCase();
     const meta = useMemo(
       () => (cMet[cName] || challenge || {}) as SkillData,
@@ -841,35 +848,85 @@ export const SkillDetails = React.memo(
 
     const pinnedStatus = useMemo(() => {
       if (!pinnedPlayerKey) return null;
-      const all = [...(playerList_M_AT || []), ...(playerList_F_AT || [])];
-      const player = all.find(
-        (p: PlayerProfile) => p && !p.isDivider && matchesPlayerIdentity(p, pinnedPlayerKey),
+      const useSeasonPool =
+        contentMode === "2026" && Boolean(meta.is2026Skill);
+      const mensPool = useSeasonPool ? playerList_M_2026 : playerList_M_AT;
+      const womensPool = useSeasonPool ? playerList_F_2026 : playerList_F_AT;
+
+      let matchedMens = (mensPool || []).find(
+        (p: PlayerProfile) =>
+          p && !p.isDivider && matchesPlayerIdentity(p, pinnedPlayerKey),
       );
+      let matchedWomens = !matchedMens
+        ? (womensPool || []).find(
+            (p: PlayerProfile) =>
+              p && !p.isDivider && matchesPlayerIdentity(p, pinnedPlayerKey),
+          )
+        : undefined;
+
+      // If pinned player has 0 sends in 2026 so far, synthesize their 0-send 2026 baseline from All-Time identity
+      if (!matchedMens && !matchedWomens && useSeasonPool) {
+        const atM = (playerList_M_AT || []).find(
+          (p: PlayerProfile) =>
+            p && !p.isDivider && matchesPlayerIdentity(p, pinnedPlayerKey),
+        );
+        const atF = !atM
+          ? (playerList_F_AT || []).find(
+              (p: PlayerProfile) =>
+                p && !p.isDivider && matchesPlayerIdentity(p, pinnedPlayerKey),
+            )
+          : undefined;
+        const base = atM || atF;
+        if (base) {
+          const zeroBaseline: PlayerProfile = {
+            ...base,
+            rank: "UR",
+            currentRank: "UR",
+            rating: 0,
+            pts: 0,
+            sends: 0,
+            challenges: 0,
+            firstSends: 0,
+          };
+          if (atM) matchedMens = zeroBaseline;
+          else matchedWomens = zeroBaseline;
+        }
+      }
+
+      const player = matchedMens || matchedWomens;
       if (!player) return null;
+
+      const divisionPool = matchedMens ? mensPool : womensPool;
+      const perfsSource = useSeasonPool ? season26PerfsStore : atPerfsStore;
+      const lbSource = useSeasonPool ? lbSeason26Store : lbATStore;
+
       const { cleared, scores } = extractPlayerClearedSkills(
         player.pKey,
-        atPerfsStore,
-        lbATStore,
+        perfsSource,
+        lbSource,
         cMet,
       );
-      const isCleared = cleared.has(cName);
-      const upgrade = computeRatingUpgradeMetrics(scores);
-      const delta =
-        !isCleared && ratingInt > 0
-          ? upgrade.simulateNewSendDelta(ratingInt)
-          : 0;
 
-      return {
-        playerName: player.name,
-        isCleared,
-        delta,
-      };
+      return computeChallengeSendImpact({
+        player,
+        divisionPool,
+        cleared,
+        uniqueScores: scores,
+        challengeName: cName,
+        challengeLvl: ratingInt,
+      });
     }, [
       pinnedPlayerKey,
+      contentMode,
+      meta.is2026Skill,
       playerList_M_AT,
       playerList_F_AT,
+      playerList_M_2026,
+      playerList_F_2026,
       atPerfsStore,
+      season26PerfsStore,
       lbATStore,
+      lbSeason26Store,
       cMet,
       cName,
       ratingInt,
@@ -1612,7 +1669,9 @@ export const SkillDetails = React.memo(
                 ? isDark
                   ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-300"
                   : "bg-emerald-500/8 border-emerald-500/20 text-emerald-700"
-                : pinnedStatus.delta > 0
+                : pinnedStatus.rankGain > 0 ||
+                    pinnedStatus.qualifiesOnSend ||
+                    pinnedStatus.delta > 0
                   ? isDark
                     ? "bg-blue-500/10 border-blue-500/25 text-blue-200"
                     : "bg-blue-500/8 border-blue-500/20 text-blue-800"
@@ -1624,15 +1683,38 @@ export const SkillDetails = React.memo(
             <span className="truncate">
               {pinnedStatus.isCleared
                 ? `Cleared by ${pinnedStatus.playerName}`
-                : pinnedStatus.delta > 0
-                  ? `Raises ${pinnedStatus.playerName}'s Rating`
-                  : `Unsent by ${pinnedStatus.playerName}`}
+                : pinnedStatus.qualifiesOnSend
+                  ? `Qualifies ${pinnedStatus.playerName} at #${pinnedStatus.projectedRank}`
+                  : pinnedStatus.rankGain > 0
+                    ? `Moves ${pinnedStatus.playerName} #${pinnedStatus.currentRank} → #${pinnedStatus.projectedRank}`
+                    : pinnedStatus.delta > 0
+                      ? `Raises ${pinnedStatus.playerName}'s Rating`
+                      : pinnedStatus.uniqueAfter <
+                          QUALIFICATION_CHALLENGES_REQUIRED &&
+                          pinnedStatus.ptsGain > 0
+                        ? `Unsent by ${pinnedStatus.playerName} · Qualify ${pinnedStatus.uniqueBefore}/${QUALIFICATION_CHALLENGES_REQUIRED} → ${pinnedStatus.uniqueAfter}/${QUALIFICATION_CHALLENGES_REQUIRED}`
+                        : `Unsent by ${pinnedStatus.playerName}`}
             </span>
-            {pinnedStatus.delta > 0 && (
+            {pinnedStatus.isCleared ? (
+              typeof pinnedStatus.currentRank === "number" && (
+                <span className="font-mono font-black tabular-nums opacity-80 shrink-0">
+                  #{pinnedStatus.currentRank}
+                </span>
+              )
+            ) : pinnedStatus.qualifiesOnSend ? (
               <span className="font-mono font-black tabular-nums text-blue-500 shrink-0">
-                +{pinnedStatus.delta.toFixed(2)}
+                {pinnedStatus.uniqueBefore}/{QUALIFICATION_CHALLENGES_REQUIRED} → #
+                {pinnedStatus.projectedRank} · +{pinnedStatus.ptsGain} PTS
               </span>
-            )}
+            ) : pinnedStatus.delta > 0 ? (
+              <span className="font-mono font-black tabular-nums text-blue-500 shrink-0">
+                +{pinnedStatus.delta.toFixed(2)} RTG · +{pinnedStatus.ptsGain} PTS
+              </span>
+            ) : pinnedStatus.ptsGain > 0 ? (
+              <span className="font-mono font-bold tabular-nums opacity-80 shrink-0">
+                +{pinnedStatus.ptsGain} PTS
+              </span>
+            ) : null}
           </div>
         )}
 

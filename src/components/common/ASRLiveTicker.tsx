@@ -18,6 +18,7 @@ import {
   prefetchPlayerDetail,
   cancelPrefetchPlayerDetail,
 } from "../../hooks/useASRData";
+import { useHasOpenModal } from "../../hooks/useModalBehavior";
 import { useAppStore } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
 import type {
@@ -561,6 +562,7 @@ export const ASRLiveTicker = React.memo(
     const [isReducedMotion, setIsReducedMotion] = useState<boolean>(() =>
       prefersReducedMotion(),
     );
+    const hasAnyOpenModal = useHasOpenModal();
 
     const triggerTouchPause = React.useCallback(() => {
       setIsTouchPaused(true);
@@ -709,6 +711,7 @@ export const ASRLiveTicker = React.memo(
     }
 
     const isOverlayOpen =
+      hasAnyOpenModal ||
       isVideoModalOpen ||
       isSearchOpen ||
       isOnboardingOpen ||
