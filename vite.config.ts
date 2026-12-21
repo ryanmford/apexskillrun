@@ -191,7 +191,7 @@ export default defineConfig(({ mode }) => {
               urlPattern: ({ url }) => /\/posters\/[^/]+\.webp$/i.test(url.pathname),
               handler: 'CacheFirst',
               options: {
-                cacheName: 'asr-posters-v2-cache',
+                cacheName: 'asr-posters-v3-cache',
                 expiration: { maxEntries: 20, maxAgeSeconds: 60 * 60 * 24 * 30 },
                 cacheableResponse: { statuses: [0, 200] },
               },

@@ -775,8 +775,8 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
 
     const indexHtml = fs.readFileSync(path.join(repoRoot, "index.html"), "utf-8");
     const viteConfig = fs.readFileSync(path.join(repoRoot, "vite.config.ts"), "utf-8");
-    expect(heroSource).toContain('HERO_ASSET_REV = "?v=2"');
-    expect(indexHtml).toContain('.webp?v=2"');
+    expect(heroSource).toContain('HERO_ASSET_REV = "?v=3"');
+    expect(indexHtml).toContain('.webp?v=3"');
     expect(indexHtml).toContain("fonts/space-grotesk-latin-wght-normal.woff2");
     expect(viteConfig).toContain("allowedHosts: true");
 
@@ -790,9 +790,14 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
       const mp4Path = path.join(repoRoot, "public", `${mp4Base}.mp4`);
       expect(fs.existsSync(mp4Path)).toBe(true);
       const mp4Bytes = fs.statSync(mp4Path).size;
-      // Guard against corrupt <400KB clips and bloated >1.5MB exports
-      expect(mp4Bytes).toBeGreaterThan(400_000);
-      expect(mp4Bytes).toBeLessThan(1_500_000);
+      // Guard against both over-compressed <1.2MB mush and bloated >3.5MB raw exports
+      expect(mp4Bytes).toBeGreaterThan(1_200_000);
+      expect(mp4Bytes).toBeLessThan(3_500_000);
+
+      const posterPath = path.join(repoRoot, "public", "posters", `${mp4Base}.webp`);
+      const posterBytes = fs.statSync(posterPath).size;
+      // Guard against downscaled 600x1066 poster regressions on Retina laptop screens
+      expect(posterBytes).toBeGreaterThan(120_000);
     }
 
     for (const fontFile of [

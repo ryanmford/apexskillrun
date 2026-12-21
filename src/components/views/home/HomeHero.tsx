@@ -11,7 +11,7 @@ interface HeroVideoAsset {
   poster: string;
 }
 
-const HERO_ASSET_REV = "?v=2";
+const HERO_ASSET_REV = "?v=3";
 const RAW_HERO_BASE =
   "https://raw.githubusercontent.com/ryanmford/apexskillrun/main/public";
 
