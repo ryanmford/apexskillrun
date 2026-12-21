@@ -156,16 +156,22 @@ const FOCUSABLE_SELECTOR =
 
 let modalTokenSeq = 0;
 
-type ModalHistoryKind = "shell" | "video";
-type ModalHistoryKey = "__asrModalShell" | "__asrVideoModal";
+type ModalHistoryKind = "shell" | "video" | "inspector";
+type ModalHistoryKey =
+  | "__asrModalShell"
+  | "__asrVideoModal"
+  | "__asrInspectorModal";
 
 const pendingReleasedTokenByKind: Record<ModalHistoryKind, string | null> = {
   shell: null,
   video: null,
+  inspector: null,
 };
 
 function getHistoryStateKey(kind: ModalHistoryKind): ModalHistoryKey {
-  return kind === "video" ? "__asrVideoModal" : "__asrModalShell";
+  if (kind === "video") return "__asrVideoModal";
+  if (kind === "inspector") return "__asrInspectorModal";
+  return "__asrModalShell";
 }
 
 function readHistoryToken(key: ModalHistoryKey): string | undefined {
@@ -196,7 +202,12 @@ export function hasActiveModalHistorySlot(): boolean {
   const st = window.history?.state;
   if (!st || typeof st !== "object") return false;
   const rec = st as Record<string, unknown>;
-  return Boolean(rec.__asrModalShell || rec.__asrVideoModal || rec.__asrModalToken);
+  return Boolean(
+    rec.__asrModalShell ||
+      rec.__asrVideoModal ||
+      rec.__asrInspectorModal ||
+      rec.__asrModalToken,
+  );
 }
 
 export function useModalBehavior(
@@ -209,6 +220,7 @@ export function useModalBehavior(
     preventDismiss?: boolean;
     onPreventedDismiss?: () => void;
     kind?: ModalHistoryKind;
+    coldEntryBaseUrl?: string | null;
   },
 ) {
   const id = useId();
@@ -221,7 +233,13 @@ export function useModalBehavior(
 
   const allowGlobalSearch = Boolean(options?.allowGlobalSearch);
   const enableBackClose = Boolean(options?.enableBackClose);
-  const historyKind: ModalHistoryKind = options?.kind === "video" ? "video" : "shell";
+  const historyKind: ModalHistoryKind =
+    options?.kind === "video"
+      ? "video"
+      : options?.kind === "inspector"
+        ? "inspector"
+        : "shell";
+  const coldEntryBaseUrl = options?.coldEntryBaseUrl ?? null;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -234,39 +252,94 @@ export function useModalBehavior(
     const stateKey = getHistoryStateKey(historyKind);
     let stateToken: string | null = null;
     let closedViaPopState = false;
+    let listenColdReloadPopState = false;
 
     if (
       enableBackClose &&
       typeof window !== "undefined" &&
       typeof window.history?.pushState === "function"
     ) {
-      stateToken = `asr-modal-${historyKind}-${++modalTokenSeq}`;
-      try {
-        const nextState = buildModalHistoryState(
-          window.history.state,
-          stateKey,
-          stateToken,
-        );
-        const releasedToken = pendingReleasedTokenByKind[historyKind];
-        if (
-          releasedToken &&
-          readHistoryToken(stateKey) === releasedToken &&
-          typeof window.history?.replaceState === "function"
-        ) {
-          // Same-tick modal-to-modal handoff (e.g. Onboarding -> Submit or Search -> Submit):
-          // claim the released slot in-place instead of pushing a second entry or racing history.back()
-          pendingReleasedTokenByKind[historyKind] = null;
-          window.history.replaceState(nextState, "");
-        } else {
-          pendingReleasedTokenByKind[historyKind] = null;
-          window.history.pushState(nextState, "");
+      if (historyKind === "inspector" && coldEntryBaseUrl) {
+        const rawCurrent = window.history.state;
+        const currentRec =
+          rawCurrent && typeof rawCurrent === "object"
+            ? (rawCurrent as Record<string, unknown>)
+            : {};
+        if (currentRec.__asrColdChild === true) {
+          // Reloaded on an already-synthesized cold deep-link child entry:
+          // Entry 0 (coldEntryBaseUrl) is already underneath in session history, so never double-push.
+          listenColdReloadPopState = true;
+        } else if (typeof window.history?.replaceState === "function") {
+          stateToken = `asr-modal-${historyKind}-${++modalTokenSeq}`;
+          try {
+            const currentFullUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+            const origIdx = typeof currentRec.idx === "number" ? currentRec.idx : 0;
+            // Replace Entry 0 in-place with the parent view URL so System Back or × close
+            // always lands on the parent view (/challenges or /rankings) and never loops.
+            window.history.replaceState(
+              {
+                usr: {},
+                key: `cold-base-${modalTokenSeq}`,
+                idx: origIdx,
+                __asrColdEntryBase: true,
+              },
+              "",
+              coldEntryBaseUrl,
+            );
+            const childState: Record<string, unknown> = {
+              ...currentRec,
+              idx: origIdx + 1,
+              __asrColdChild: true,
+              [stateKey]: stateToken,
+            };
+            delete childState.__asrColdEntryBase;
+            pendingReleasedTokenByKind[historyKind] = null;
+            window.history.pushState(childState, "", currentFullUrl);
+          } catch {
+            stateToken = null;
+          }
         }
-      } catch {
-        stateToken = null;
+      } else {
+        stateToken = `asr-modal-${historyKind}-${++modalTokenSeq}`;
+        try {
+          const nextState = buildModalHistoryState(
+            window.history.state,
+            stateKey,
+            stateToken,
+          );
+          const releasedToken = pendingReleasedTokenByKind[historyKind];
+          if (
+            releasedToken &&
+            readHistoryToken(stateKey) === releasedToken &&
+            typeof window.history?.replaceState === "function"
+          ) {
+            // Same-tick modal-to-modal handoff (e.g. Onboarding -> Submit or Search -> Submit):
+            // claim the released slot in-place instead of pushing a second entry or racing history.back()
+            pendingReleasedTokenByKind[historyKind] = null;
+            window.history.replaceState(nextState, "");
+          } else {
+            pendingReleasedTokenByKind[historyKind] = null;
+            window.history.pushState(nextState, "");
+          }
+        } catch {
+          stateToken = null;
+        }
       }
     }
 
     const handlePopState = () => {
+      if (listenColdReloadPopState) {
+        const st = window.history?.state;
+        const isBase =
+          st &&
+          typeof st === "object" &&
+          (st as Record<string, unknown>).__asrColdEntryBase === true;
+        if (isBase && isTopModal(id)) {
+          closedViaPopState = true;
+          onCloseRef.current();
+        }
+        return;
+      }
       if (!stateToken) return;
       const activeToken = readHistoryToken(stateKey);
       if (activeToken !== stateToken && isTopModal(id)) {
@@ -291,7 +364,7 @@ export function useModalBehavior(
       }
     };
 
-    if (stateToken) {
+    if (stateToken || listenColdReloadPopState) {
       window.addEventListener("popstate", handlePopState);
     }
 
@@ -404,5 +477,14 @@ export function useModalBehavior(
         }
       }
     };
-  }, [isOpen, id, containerRef, allowGlobalSearch, enableBackClose, historyKind]);
+  }, [
+    isOpen,
+    id,
+    containerRef,
+    allowGlobalSearch,
+    enableBackClose,
+    historyKind,
+    coldEntryBaseUrl,
+  ]);
 }
+

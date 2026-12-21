@@ -54,6 +54,7 @@ export const ASRModalShell = ({
   scrollResetKey,
   children,
 }: ASRModalShellProps) => {
+  const overlayRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const scrollBodyRef = useRef<HTMLDivElement>(null);
@@ -92,17 +93,19 @@ export const ASRModalShell = ({
   useVisualViewportHeight(isOpen && !isMinimized, containerRef, "--asr-modal-max-h", {
     minHeight: 260,
     verticalMargin: mobileSheet ? 12 : 24,
+    overlayRef,
   });
 
   if (!isOpen) return null;
 
   const modalNode = (
     <div
+      ref={overlayRef}
       className={cn(
-        "fixed inset-0 flex justify-center overflow-hidden pointer-events-auto",
+        "group/modal fixed inset-0 flex justify-center overflow-hidden pointer-events-auto",
         mobileSheet
-          ? "items-end p-0 sm:items-center sm:p-6"
-          : "items-center p-4 sm:p-6",
+          ? "items-end px-0 pt-[var(--asr-vv-top,0px)] pb-[var(--asr-vv-bottom,0px)] sm:items-center sm:px-6 sm:pt-[max(1.5rem,var(--asr-vv-top,0px))] sm:pb-[max(1.5rem,var(--asr-vv-bottom,0px))]"
+          : "items-center px-4 pt-[max(1rem,var(--asr-vv-top,0px))] pb-[max(1rem,var(--asr-vv-bottom,0px))] sm:px-6 sm:pt-[max(1.5rem,var(--asr-vv-top,0px))] sm:pb-[max(1.5rem,var(--asr-vv-bottom,0px))]",
         zLayer,
         isMinimized && "hidden pointer-events-none",
       )}
@@ -127,7 +130,9 @@ export const ASRModalShell = ({
             ? "rounded-t-2xl rounded-b-none sm:rounded-2xl max-h-[min(94dvh,var(--asr-modal-max-h,94dvh))] sm:max-h-[min(90dvh,var(--asr-modal-max-h,90dvh))]"
             : "rounded-2xl max-h-[min(92dvh,var(--asr-modal-max-h,92dvh))]",
           heightClass,
-          mobileSheet && !footer && "pb-[env(safe-area-inset-bottom,0px)] sm:pb-0",
+          mobileSheet &&
+            !footer &&
+            "pb-[env(safe-area-inset-bottom,0px)] group-data-[kb-open=true]/modal:pb-0 sm:pb-0",
           maxWidthClass,
           theme === "dark"
             ? "bg-[#050507] text-zinc-100 border-white/[0.08]"
@@ -211,7 +216,8 @@ export const ASRModalShell = ({
           <div
             className={cn(
               "shrink-0 border-t px-4 sm:px-5 py-3",
-              mobileSheet && "pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:pb-3",
+              mobileSheet &&
+                "pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] group-data-[kb-open=true]/modal:pb-3 sm:pb-3",
               theme === "dark"
                 ? "bg-[#050507] border-white/[0.08]"
                 : "bg-white border-black/[0.08]",

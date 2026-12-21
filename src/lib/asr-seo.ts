@@ -7,9 +7,6 @@ import {
   normalizeName,
   resolvePlayerCountries,
 } from "./asr-utils.ts";
-import { resolveChallengeOgAccent, type OgStat } from "./asr-og.ts";
-import { escapeHtml } from "./server-utils.ts";
-export { escapeHtml };
 import type {
   ASRDataContext,
   PlayerLeaderboardEntry,
@@ -18,6 +15,44 @@ import type {
   SkillData,
   TeamProfile,
 } from "../types.ts";
+
+export interface OgStat {
+  value: string;
+  label: string;
+}
+
+export function escapeHtml(str: string): string {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+export function resolveChallengeOgAccent(level: number): {
+  tierName: string;
+  accentHex: string;
+  accentLightHex: string;
+} {
+  const n = Number(level) || 0;
+  if (n >= 80) {
+    return { tierName: "APEX", accentHex: "#a855f7", accentLightHex: "#c084fc" };
+  }
+  if (n >= 60) {
+    return { tierName: "HARD", accentHex: "#f43f5e", accentLightHex: "#fb7185" };
+  }
+  if (n >= 40) {
+    return { tierName: "SOLID", accentHex: "#f59e0b", accentLightHex: "#fbbf24" };
+  }
+  if (n >= 20) {
+    return { tierName: "CORE", accentHex: "#0ea5e9", accentLightHex: "#38bdf8" };
+  }
+  if (n >= 1) {
+    return { tierName: "ENTRY", accentHex: "#10b981", accentLightHex: "#34d399" };
+  }
+  return { tierName: "UNRATED", accentHex: "#71717a", accentLightHex: "#a1a1aa" };
+}
 
 export interface SeoInjectionOptions {
   title: string;
@@ -953,4 +988,37 @@ export function buildChallengeJsonLd(
       : {}),
     ...(additionalProperty.length > 0 ? { additionalProperty } : {}),
   };
+}
+
+export function syncClientJsonLdTag(
+  doc: Pick<Document, "head" | "querySelector" | "querySelectorAll" | "createElement"> | null | undefined,
+  jsonLd: Record<string, unknown> | null,
+): void {
+  if (!doc || !doc.head) return;
+  const existingNodes = Array.from(
+    doc.querySelectorAll('script[data-asr-jsonld="true"]'),
+  );
+  if (!jsonLd) {
+    for (const node of existingNodes) {
+      node.remove();
+    }
+    return;
+  }
+  const serialized = JSON.stringify(jsonLd);
+  let target = existingNodes[0] as HTMLScriptElement | undefined;
+  if (existingNodes.length > 1) {
+    for (let i = 1; i < existingNodes.length; i++) {
+      existingNodes[i].remove();
+    }
+  }
+  if (!target) {
+    target = doc.createElement("script");
+    target.setAttribute("type", "application/ld+json");
+    target.setAttribute("id", "asr-jsonld");
+    target.setAttribute("data-asr-jsonld", "true");
+    doc.head.appendChild(target);
+  }
+  if (target.textContent !== serialized) {
+    target.textContent = serialized;
+  }
 }

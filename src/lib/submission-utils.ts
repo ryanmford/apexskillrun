@@ -1,5 +1,10 @@
 import type { SkillData } from "../types.ts";
-import { normalizeName, parseMediaTimestampSeconds } from "./asr-utils.ts";
+import {
+  INAUGURAL_SEASON_YEAR,
+  normalizeName,
+  parseMediaTimestampSeconds,
+  resolveActiveSeasonYear,
+} from "./asr-utils.ts";
 
 export type VideoPlatform = "youtube" | "vimeo" | "instagram" | "gdrive" | "upload";
 
@@ -1069,6 +1074,28 @@ export function isValidSubmissionDate(dateStr: string): boolean {
   const minTime = Date.UTC(2015, 0, 1);
   const ts = parsed.getTime();
   return ts >= minTime && ts <= nowPlusTwoDays;
+}
+
+/**
+ * Derives the LIVE FEED `Event` year tag (e.g. "2026", "2027") from a validated
+ * `YYYY-MM-DD` submission date, clamped to `[INAUGURAL_SEASON_YEAR, activeSeasonYear]`
+ * so historical pre-2026 backfills do not invent pre-league season tags while
+ * New Year rollovers tag 2027+ sends automatically.
+ */
+export function resolveSubmissionEventYear(
+  dateStr: string,
+  now: Date = new Date(),
+): string {
+  const maxYear = resolveActiveSeasonYear(now);
+  const yearPrefix = Number(String(dateStr || "").slice(0, 4));
+  if (
+    Number.isFinite(yearPrefix) &&
+    yearPrefix >= INAUGURAL_SEASON_YEAR &&
+    yearPrefix <= maxYear + 1
+  ) {
+    return String(Math.min(yearPrefix, maxYear));
+  }
+  return String(maxYear);
 }
 
 /**

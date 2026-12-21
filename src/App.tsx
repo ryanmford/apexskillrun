@@ -7,6 +7,7 @@ import React, {
   useState,
   useCallback,
   useEffect,
+  useRef,
 } from "react";
 import { useLocation, useNavigate, useParams, Routes, Route, Navigate } from "react-router-dom";
 import { ASRHeader } from "./components/common/ASRHeader";
@@ -94,6 +95,7 @@ import { ThemeContext } from "./theme-context";
 import { GlobalErrorBoundary } from "./components/common/GlobalErrorBoundary";
 import { ErrorBoundary as RouteErrorBoundary } from "./components/common/ErrorBoundary";
 import {
+  resolveEntityFallbackCloseUrl,
   useAppNavigation,
   useInspectorData,
 } from "./hooks/useDerivedData";
@@ -106,6 +108,12 @@ import {
   prefetchSubmitCapabilities,
 } from "./lib/submission-utils";
 import { preloadRouteChunk } from "./lib/route-preload";
+import {
+  buildChallengeJsonLd,
+  buildPersonJsonLd,
+  buildWebAppJsonLd,
+  syncClientJsonLdTag,
+} from "./lib/asr-seo";
 
 function LegacyMapRedirect() {
   const { id } = useParams();
@@ -491,6 +499,16 @@ function MainAppContent({
     historyIndex: -1,
   };
   const inspectorData = inspectorDataObj.current;
+  const activeSeasonYear = useDataStore((s) => s.activeSeasonYear);
+  const hasModalBackgroundLocation = backgroundLocation !== activeLocation;
+  const coldEntryBaseUrl =
+    !hasModalBackgroundLocation && inspectorData
+      ? resolveEntityFallbackCloseUrl(
+          activeLocation.pathname,
+          activeLocation.search,
+          activeSeasonYear || undefined,
+        )
+      : null;
   const setActiveSkillId = useAppStore((s) => s.setActiveSkillId);
   const triggerMapReset = useAppStore((s) => s.triggerMapReset);
 
@@ -507,6 +525,179 @@ function MainAppContent({
   }, [challengeInspectorName, setActiveSkillId]);
 
   const view = backgroundLocation.pathname.split("/")[1] || "home";
+  const kpiStats = useDataStore((s) => s.kpiStats);
+  const initialHydrationPathRef = useRef(activeLocation.pathname);
+
+  // Sync client-side SPA document.title & Schema.org JSON-LD across route and entity transitions
+  // while preserving server-injected metadata on initial hydration until store finishes loading.
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof document === "undefined") return;
+    if (isLoading && activeLocation.pathname === initialHydrationPathRef.current) {
+      return;
+    }
+
+    const origin = window.location.origin || CONFIG.LINKS.SKILL_RUN;
+    const bgSegments = backgroundLocation.pathname.split("/").filter(Boolean);
+    const knownRootViews = new Set([
+      "",
+      "home",
+      "challenges",
+      "map",
+      "rankings",
+      "stats",
+      "players",
+      "teams",
+      "gyms",
+      "regions",
+      "setters",
+      "hof",
+      "wof",
+      "submit",
+    ]);
+    const isUnknownRootRoute =
+      !inspectorData &&
+      (bgSegments.length > 1 ||
+        (bgSegments.length === 1 && !knownRootViews.has(bgSegments[0])));
+
+    if (isUnknownRootRoute) {
+      syncClientJsonLdTag(document, null);
+      return;
+    }
+
+    if (inspectorData) {
+      if (inspectorData.isNotFound) {
+        document.title = "Not Found — APEX SKILL RUN";
+        syncClientJsonLdTag(document, null);
+        return;
+      }
+      const entity = (inspectorData.data || {}) as Record<string, unknown>;
+      const rawName = String(entity.name || inspectorData.requestedId || "").trim();
+      const upperName = rawName.toUpperCase();
+      const entitySlug = slugify(rawName || String(inspectorData.requestedId || ""));
+
+      if (inspectorData.type === "player" || inspectorData.type === "setter") {
+        const roleLabel =
+          inspectorData.type === "setter" ? "CHALLENGE SETTER" : "PLAYER";
+        if (upperName) {
+          document.title = `${upperName} — ${roleLabel} — APEX SKILL RUN`;
+        }
+        if (rawName && entitySlug) {
+          syncClientJsonLdTag(
+            document,
+            buildPersonJsonLd(origin, {
+              name: rawName,
+              slug: entitySlug,
+              role: inspectorData.type === "setter" ? "setter" : "player",
+              countryName:
+                typeof entity.countryName === "string"
+                  ? entity.countryName
+                  : typeof entity.country === "string"
+                    ? entity.country
+                    : undefined,
+              homeGym:
+                typeof entity.homeGym === "string" ? entity.homeGym : undefined,
+              ig:
+                typeof entity.igHandle === "string"
+                  ? entity.igHandle
+                  : typeof entity.ig === "string"
+                    ? entity.ig
+                    : undefined,
+            }),
+          );
+        }
+        return;
+      }
+
+      if (inspectorData.type === "challenge") {
+        const pts = Math.round(Number(entity.points || 0));
+        const lvlSuffix = pts > 0 ? `LVL ${pts} CHALLENGE` : "CHALLENGE";
+        if (upperName) {
+          document.title = `${upperName} — ${lvlSuffix} — APEX SKILL RUN`;
+        }
+        if (rawName && entitySlug) {
+          syncClientJsonLdTag(
+            document,
+            buildChallengeJsonLd(origin, {
+              name: rawName,
+              slug: entitySlug,
+              city: typeof entity.city === "string" ? entity.city : undefined,
+              stateProv:
+                typeof entity.stateProv === "string"
+                  ? entity.stateProv
+                  : undefined,
+              country:
+                typeof entity.country === "string" ? entity.country : undefined,
+              points: pts > 0 ? pts : undefined,
+              length:
+                typeof entity.length === "number"
+                  ? entity.length
+                  : Number(entity.length) || undefined,
+              elevation:
+                typeof entity.elevation === "number"
+                  ? entity.elevation
+                  : Number.isFinite(Number(entity.elevation)) &&
+                      entity.elevation !== "" &&
+                      entity.elevation != null
+                    ? Number(entity.elevation)
+                    : undefined,
+              parsedCoords: Array.isArray(entity.parsedCoords)
+                ? (entity.parsedCoords as [number, number])
+                : null,
+              notes: typeof entity.notes === "string" ? entity.notes : undefined,
+            }),
+          );
+        }
+        return;
+      }
+
+      if (upperName) {
+        const kindLabel =
+          inspectorData.type === "gym"
+            ? "GYM"
+            : inspectorData.type === "team"
+              ? "TEAM"
+              : "REGION";
+        document.title = `${upperName} — ${kindLabel} — APEX SKILL RUN`;
+      }
+      syncClientJsonLdTag(
+        document,
+        buildWebAppJsonLd(origin, kpiStats || undefined),
+      );
+      return;
+    }
+
+    if (view === "challenges" || view === "map") {
+      document.title = "CHALLENGE MAP — APEX SKILL RUN";
+    } else if (view === "hof" || view === "wof") {
+      document.title = "HALL OF FAME — APEX SKILL RUN";
+    } else if (
+      [
+        "rankings",
+        "stats",
+        "players",
+        "teams",
+        "gyms",
+        "regions",
+        "setters",
+      ].includes(view)
+    ) {
+      document.title = "LEADERBOARDS — APEX SKILL RUN";
+    } else {
+      document.title =
+        "APEX SKILL RUN — Global Skill Parkour League & Challenge Map";
+    }
+    syncClientJsonLdTag(
+      document,
+      buildWebAppJsonLd(origin, kpiStats || undefined),
+    );
+  }, [
+    isLoading,
+    activeLocation.pathname,
+    backgroundLocation.pathname,
+    inspectorData,
+    view,
+    kpiStats,
+  ]);
 
   // Scope overscroll-behavior-y: none to the interactive map route so Home & Rankings retain native pull-to-refresh
   useEffect(() => {
@@ -656,6 +847,7 @@ function MainAppContent({
       )}
 
       <div
+        data-asr-fixed-chrome={view === "home" ? "true" : undefined}
         className={cn(
           "w-full flex flex-col pointer-events-auto z-[70]",
           view === "home" ? "fixed top-0 left-0 right-0" : "sticky top-0",
@@ -839,6 +1031,7 @@ function MainAppContent({
         canForward={canGoForward}
         theme={theme}
         scrollKey={inspectorScrollKey}
+        coldEntryBaseUrl={coldEntryBaseUrl}
         history={inspectorDataObj.history}
         historyIndex={inspectorDataObj.historyIndex}
         onJump={(idx) => {

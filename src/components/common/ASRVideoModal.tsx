@@ -487,7 +487,7 @@ export const ASRVideoModal = () => {
         ref={containerRef}
         tabIndex={-1}
         className={cn(
-          "relative mx-auto overflow-hidden flex flex-col pointer-events-auto text-white shadow-[0_25px_80px_rgba(0,0,0,0.85)] outline-none asr-sheet-in sm:asr-dialog-in",
+          "relative mx-auto overflow-hidden flex flex-col pointer-events-auto text-white [color-scheme:dark] shadow-[0_25px_80px_rgba(0,0,0,0.85)] outline-none asr-sheet-in sm:asr-dialog-in",
           frameSizeClass,
         )}
       >
@@ -639,6 +639,11 @@ export const ASRVideoModal = () => {
               <iframe
                 ref={iframeRef}
                 key={`${embedSpec.src}#${replayNonce}`}
+                {...(isGoogleDriveEmbed
+                  ? ({
+                      credentialless: true,
+                    } as React.IframeHTMLAttributes<HTMLIFrameElement>)
+                  : undefined)}
                 onLoad={() => {
                   setIsLoading(false);
                   setTimedOut(false);
@@ -651,12 +656,12 @@ export const ASRVideoModal = () => {
                   setHasMediaError(true);
                 }}
                 className={cn(
-                  "w-full h-full border-0 transition-opacity duration-300",
+                  "w-full h-full border-0 bg-black [color-scheme:dark] transition-opacity duration-300",
                   isLoading ? "opacity-0" : "opacity-100",
                 )}
                 src={embedSpec.src}
                 title={playingVideoTitle || `${providerLabel || embedSpec.provider} video player`}
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
                 allowFullScreen
                 referrerPolicy="strict-origin-when-cross-origin"
               />
@@ -835,7 +840,7 @@ export const ASRVideoModal = () => {
     </div>
   );
 
-  return typeof document !== "undefined"
+  return typeof document !== "undefined" && document.body
     ? createPortal(modalNode, document.body)
     : modalNode;
 };

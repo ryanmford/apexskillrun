@@ -332,7 +332,7 @@ export function buildCspPolicy({
     "img-src 'self' data: blob: https:",
     "media-src 'self' blob: https:",
     `connect-src ${connectSources}`,
-    "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://drive.google.com https://player.vimeo.com https://www.tiktok.com https://www.loom.com https://streamable.com",
+    "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://drive.google.com https://docs.google.com https://accounts.google.com https://player.vimeo.com https://www.tiktok.com https://www.loom.com https://streamable.com",
     ...(includeFrameAncestors ? ["frame-ancestors 'self'"] : []),
     "object-src 'none'",
     "base-uri 'self'",

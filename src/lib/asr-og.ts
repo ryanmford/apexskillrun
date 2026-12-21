@@ -3,6 +3,8 @@ import fs from "fs/promises";
 import path from "path";
 import type satori from "satori";
 import { getMapboxStaticImageUrl, getMapboxServerToken } from "./mapbox.ts";
+import { resolveChallengeOgAccent, type OgStat } from "./asr-seo.ts";
+export { resolveChallengeOgAccent, type OgStat };
 
 let satoriLoader: Promise<typeof import("satori").default> | null = null;
 let resvgLoader: Promise<typeof import("@resvg/resvg-js").Resvg> | null = null;
@@ -86,10 +88,7 @@ export class OgImageCache {
   }
 }
 
-export interface OgStat {
-  value: string;
-  label: string;
-}
+
 
 export interface OgCardVisualOptions {
   eyebrow?: string | null;
@@ -150,30 +149,6 @@ export const OG_SAFE_ZONE_MAX_Y = 474;
 export const OG_SAFE_ZONE_PADDING_X = 84;
 export const OG_CARD_TEMPLATE_VERSION = "v5-safezone-borderbox-blue";
 export const OG_IMAGE_CACHE_BUST = "v5";
-
-export function resolveChallengeOgAccent(level: number): {
-  tierName: string;
-  accentHex: string;
-  accentLightHex: string;
-} {
-  const n = Number(level) || 0;
-  if (n >= 80) {
-    return { tierName: "APEX", accentHex: "#a855f7", accentLightHex: "#c084fc" };
-  }
-  if (n >= 60) {
-    return { tierName: "HARD", accentHex: "#f43f5e", accentLightHex: "#fb7185" };
-  }
-  if (n >= 40) {
-    return { tierName: "SOLID", accentHex: "#f59e0b", accentLightHex: "#fbbf24" };
-  }
-  if (n >= 20) {
-    return { tierName: "CORE", accentHex: "#0ea5e9", accentLightHex: "#38bdf8" };
-  }
-  if (n >= 1) {
-    return { tierName: "ENTRY", accentHex: "#10b981", accentLightHex: "#34d399" };
-  }
-  return { tierName: "UNRATED", accentHex: "#71717a", accentLightHex: "#a1a1aa" };
-}
 
 let cachedInterFontData: Buffer | null = null;
 let cachedDisplayFontData: Buffer | null = null;

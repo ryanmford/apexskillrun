@@ -123,14 +123,24 @@ export function hasValidVideoMagicBytes(bytes: Uint8Array): boolean {
   return false;
 }
 
-export async function sniffVideoContainer(file: Blob): Promise<boolean> {
-  if (!file || file.size < 16) return false;
+export type VideoContainerSniffResult = "valid" | "unreadable" | "invalid";
+
+export async function sniffVideoContainerDetailed(
+  file: Blob,
+): Promise<VideoContainerSniffResult> {
+  if (!file || file.size < 16) return "invalid";
   try {
     const headerBuf = await file.slice(0, Math.min(file.size, 256)).arrayBuffer();
-    return hasValidVideoMagicBytes(new Uint8Array(headerBuf));
+    return hasValidVideoMagicBytes(new Uint8Array(headerBuf))
+      ? "valid"
+      : "invalid";
   } catch {
-    return false;
+    return "unreadable";
   }
+}
+
+export async function sniffVideoContainer(file: Blob): Promise<boolean> {
+  return (await sniffVideoContainerDetailed(file)) === "valid";
 }
 
 export function formatFileSizeMb(bytes: number): string {
@@ -233,13 +243,15 @@ export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMet
     end: number,
     depth: number,
     trackCtx?: TrackScanContext,
+    parentType?: string,
   ) => {
-    if (depth > 8 || scannedAtoms > 1200) return;
+    if (depth > 9 || scannedAtoms > 1400) return;
     let pos = start;
 
-    while (pos + 8 <= end && scannedAtoms < 1200) {
+    while (pos + 8 <= end && scannedAtoms < 1400) {
       scannedAtoms++;
       let size = view.getUint32(pos, false);
+      const rawTypeUint = view.getUint32(pos + 4, false);
       const type = readFourCC(view, pos + 4);
       let headerLen = 8;
 
@@ -256,7 +268,7 @@ export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMet
       if (size < headerLen || pos + size > end) {
         // If this is a truncated top-level `moov` inside a head/tail slice, still descend into what we have
         if (type === "moov" && pos + headerLen < end) {
-          walk(pos + headerLen, end, depth + 1, trackCtx);
+          walk(pos + headerLen, end, depth + 1, trackCtx, type);
         }
         break;
       }
@@ -319,7 +331,14 @@ export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMet
           trackCtx.totalSamples = samples;
           trackCtx.totalDelta = deltaSum;
         }
-      } else if (CONTAINER_ATOMS.has(type)) {
+      } else if (
+        CONTAINER_ATOMS.has(type) ||
+        (parentType === "ilst" && rawTypeUint >= 1 && rawTypeUint <= 512)
+      ) {
+        const nextParent =
+          parentType === "ilst" && rawTypeUint >= 1 && rawTypeUint <= 512
+            ? "ilst-item"
+            : type;
         if (type === "trak") {
           const nextTrack: TrackScanContext = {
             timescale: 0,
@@ -327,7 +346,7 @@ export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMet
             totalSamples: 0,
             totalDelta: 0,
           };
-          walk(bodyStart, bodyEnd, depth + 1, nextTrack);
+          walk(bodyStart, bodyEnd, depth + 1, nextTrack, nextParent);
           if (
             !result.fps &&
             nextTrack.isVideo &&
@@ -347,12 +366,12 @@ export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMet
           // before child boxes (`hdlr`, `keys`, `ilst`); probe both offsets safely.
           const maybeChild = readFourCC(view, bodyStart + 8);
           if (maybeChild === "hdlr" || maybeChild === "keys" || maybeChild === "ilst") {
-            walk(bodyStart + 4, bodyEnd, depth + 1, trackCtx);
+            walk(bodyStart + 4, bodyEnd, depth + 1, trackCtx, nextParent);
           } else {
-            walk(bodyStart, bodyEnd, depth + 1, trackCtx);
+            walk(bodyStart, bodyEnd, depth + 1, trackCtx, nextParent);
           }
         } else {
-          walk(bodyStart, bodyEnd, depth + 1, trackCtx);
+          walk(bodyStart, bodyEnd, depth + 1, trackCtx, nextParent);
         }
       }
 
@@ -362,14 +381,14 @@ export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMet
 
   walk(0, view.byteLength, 0);
 
-  // Fallback linear scan inside this bounded slice for ISO 6709 QuickTime location strings
-  // (covers non-standard vendor `meta`/`keys`/`ilst` wrapping in iPhone/Pixel recordings)
+  // Fallback linear scan inside this bounded slice for ISO 6709 QuickTime/Android location strings
+  // (covers multi-key `meta`/`keys`/`ilst` tables >400B and Android/GoPro vendor tags)
   if (!result.coords) {
     const marker = "location.ISO6709";
     const ascii = decodeAsciiSlice(bytes, 0, bytes.byteLength);
     const markerIdx = ascii.indexOf(marker);
     if (markerIdx >= 0) {
-      const snippet = ascii.slice(markerIdx, markerIdx + 400);
+      const snippet = ascii.slice(markerIdx, Math.min(ascii.length, markerIdx + 4096));
       const found = parseIso6709Coords(snippet);
       if (found) result.coords = found;
     }
@@ -382,13 +401,23 @@ export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMet
           bytes[i + 2] === 0x79 &&
           bytes[i + 3] === 0x7a
         ) {
-          const snippet = decodeAsciiSlice(bytes, i + 4, Math.min(bytes.byteLength, i + 96));
+          const snippet = decodeAsciiSlice(bytes, i + 4, Math.min(bytes.byteLength, i + 128));
           const found = parseIso6709Coords(snippet);
           if (found) {
             result.coords = found;
             break;
           }
         }
+      }
+    }
+    if (!result.coords) {
+      // Strict ISO-6709 trailing-slash coordinate scan (+DD.DDDD±DDD.DDDD/) for Android/camera boxes without Apple keys
+      const strictIsoMatch = ascii.match(
+        /([+-]\d{1,2}\.\d{3,8}[+-]\d{1,3}\.\d{3,8}(?:[+-]\d+(?:\.\d+)?)?\/)/,
+      );
+      if (strictIsoMatch) {
+        const found = parseIso6709Coords(strictIsoMatch[1]);
+        if (found) result.coords = found;
       }
     }
   }

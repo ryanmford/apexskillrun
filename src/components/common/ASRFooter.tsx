@@ -1,9 +1,15 @@
 import React, { useContext, useState } from "react";
-import { cn, CONFIG, buildSisterAppUrl } from "../../lib/core-utils";
+import {
+  cn,
+  CONFIG,
+  appendEcosystemUtm,
+  buildSisterAppUrl,
+  trackEvent,
+} from "../../lib/core-utils";
 import { ThemeContext } from "../../theme-context";
 import { useDataStore } from "../../store/useDataStore";
-import { Link2, ArrowUpRight } from "lucide-react";
-import { InstagramIcon, YoutubeIcon } from "./SocialIcons";
+import { ArrowUpRight } from "lucide-react";
+import { InstagramIcon, SubstackIcon, YoutubeIcon } from "./SocialIcons";
 import { ASRModalShell } from "./ASRModalShell";
 
 export const ASRFooter = React.memo(() => {
@@ -85,59 +91,124 @@ export const ASRFooter = React.memo(() => {
         <div className="flex flex-col md:flex-row items-center justify-between w-full max-w-7xl gap-6">
           <div className="flex items-center gap-2 text-zinc-400">
             <a
-              href={CONFIG.LINKS.INSTAGRAM}
+              href={appendEcosystemUtm(CONFIG.LINKS.INSTAGRAM, "footer", "instagram")}
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Apex Skill Run Instagram"
+              onClick={() =>
+                trackEvent("outbound_click", {
+                  link_url: CONFIG.LINKS.INSTAGRAM,
+                  link_type: "footer_instagram",
+                })
+              }
               className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               <InstagramIcon className="w-5 h-5" />
             </a>
             <a
-              href={CONFIG.LINKS.YOUTUBE}
+              href={appendEcosystemUtm(CONFIG.LINKS.YOUTUBE, "footer", "youtube")}
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Apex Movement CO YouTube"
+              onClick={() =>
+                trackEvent("outbound_click", {
+                  link_url: CONFIG.LINKS.YOUTUBE,
+                  link_type: "footer_youtube",
+                })
+              }
               className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               <YoutubeIcon className="w-5 h-5" />
             </a>
             <a
-              href={CONFIG.LINKS.BEACONS}
+              href={appendEcosystemUtm(CONFIG.LINKS.SUBSTACK, "footer", "apex-blog")}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="Apex Skill Run Links"
+              aria-label="Apex Movement Substack"
+              onClick={() =>
+                trackEvent("outbound_click", {
+                  link_url: CONFIG.LINKS.SUBSTACK,
+                  link_type: "footer_substack",
+                })
+              }
               className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl hover:text-zinc-900 dark:hover:text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
-              <Link2 className="w-5 h-5" strokeWidth={2} />
+              <SubstackIcon className="w-5 h-5" />
             </a>
           </div>
 
           {/* Apex Network Ecosystem Cross-Links */}
           <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-[11px] font-bold tracking-widest uppercase">
             <a
-              href={buildSisterAppUrl(CONFIG.LINKS.HQ, { theme })}
+              href={appendEcosystemUtm(
+                buildSisterAppUrl(CONFIG.LINKS.HQ, { theme, forwardUtms: false }),
+                "footer",
+                "apex-co",
+              )}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() =>
+                trackEvent("outbound_click", {
+                  link_url: CONFIG.LINKS.HQ,
+                  link_type: "footer_apex_co",
+                })
+              }
               className="inline-flex items-center gap-1 min-h-[44px] hover:text-zinc-900 dark:hover:text-white transition-colors"
             >
               Apex Movement CO <ArrowUpRight className="w-3 h-3 opacity-60" />
             </a>
             <a
-              href={buildSisterAppUrl(CONFIG.LINKS.APW, { theme })}
+              href={appendEcosystemUtm(
+                buildSisterAppUrl(CONFIG.LINKS.APW, { theme, forwardUtms: false }),
+                "footer",
+                "apw",
+              )}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() =>
+                trackEvent("outbound_click", {
+                  link_url: CONFIG.LINKS.APW,
+                  link_type: "footer_apw",
+                })
+              }
               className="inline-flex items-center gap-1 min-h-[44px] hover:text-zinc-900 dark:hover:text-white transition-colors"
             >
               Apex Parkour World <ArrowUpRight className="w-3 h-3 opacity-60" />
             </a>
             <a
-              href={buildSisterAppUrl(CONFIG.LINKS.SPEED_RUN, { theme })}
+              href={appendEcosystemUtm(
+                buildSisterAppUrl(CONFIG.LINKS.SPEED_RUN, {
+                  theme,
+                  forwardUtms: false,
+                }),
+                "footer",
+                "speed-run",
+              )}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() =>
+                trackEvent("outbound_click", {
+                  link_url: CONFIG.LINKS.SPEED_RUN,
+                  link_type: "footer_speed_run",
+                })
+              }
               className="inline-flex items-center gap-1 min-h-[44px] hover:text-zinc-900 dark:hover:text-white transition-colors"
             >
               Apex Speed Run <ArrowUpRight className="w-3 h-3 opacity-60" />
+            </a>
+            <a
+              href={appendEcosystemUtm(CONFIG.LINKS.SHOP, "footer", "apex-merch")}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() =>
+                trackEvent("outbound_click", {
+                  link_url: CONFIG.LINKS.SHOP,
+                  link_type: "footer_shop",
+                })
+              }
+              className="inline-flex items-center gap-1 min-h-[44px] hover:text-zinc-900 dark:hover:text-white transition-colors"
+            >
+              Shop <ArrowUpRight className="w-3 h-3 opacity-60" />
             </a>
           </div>
 

@@ -319,6 +319,14 @@ const KNOWN_ENTITY_ROUTES = new Set([
   "regions",
 ]);
 
+function hasAsciiControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
 export function isKnownAppRoute(urlPath: string): boolean {
   const clean = String(urlPath || "").split("?")[0].split("#")[0];
   const parts = clean.replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
@@ -333,6 +341,8 @@ export function isKnownAppRoute(urlPath: string): boolean {
       const decodedSlug = decodeURIComponent(parts[1]).trim();
       if (
         !decodedSlug ||
+        decodedSlug.length > 160 ||
+        hasAsciiControlChar(decodedSlug) ||
         decodedSlug === "." ||
         decodedSlug === ".." ||
         decodedSlug.includes("..") ||

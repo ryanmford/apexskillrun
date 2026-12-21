@@ -7,7 +7,7 @@ import {
 import {
   extractVideoFileMetadata,
   isLikelyVideoFile,
-  sniffVideoContainer,
+  sniffVideoContainerDetailed,
   type ExtractedVideoMetadata,
 } from "./video-metadata";
 
@@ -646,17 +646,20 @@ export function useModalVideoUploads() {
         return;
       }
 
-      const validMagic = await sniffVideoContainer(file);
+      const sniffResult = await sniffVideoContainerDetailed(file);
       if (slotStartSeqRef.current[slot] !== startSeq) {
         return;
       }
-      if (!validMagic) {
+      if (sniffResult !== "valid") {
         updateDirectSlotState(slot, () => ({
           ...INITIAL_SLOT_UPLOAD_STATE,
           phase: "error",
           fileName: file.name,
           sizeBytes: file.size,
-          error: "File header is not a recognized video container. Pick the original camera-roll video.",
+          error:
+            sniffResult === "unreadable"
+              ? "Could not read this video from your picker. If it is cloud-only in Google Photos ('Backed up'), download it to your device first and re-select it."
+              : "File header is not a recognized video container. Pick the original camera-roll video.",
         }));
         return;
       }

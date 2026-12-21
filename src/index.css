@@ -152,11 +152,15 @@ html {
   background-color: #FAFAFA;
   color: #18181b;
   color-scheme: light;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 0, 0, 0.18) transparent;
 }
 html.dark {
   background-color: #030303;
   color: #f4f4f5;
   color-scheme: dark;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
 }
 
 html,
@@ -179,6 +183,10 @@ html[data-modal-lock="true"] body,
 html[data-map-route="true"],
 html[data-map-route="true"] body {
   overscroll-behavior-y: none;
+}
+
+html[data-modal-lock="true"] [data-asr-fixed-chrome="true"] {
+  padding-right: var(--asr-scrollbar-comp, 0px);
 }
 
 h1,

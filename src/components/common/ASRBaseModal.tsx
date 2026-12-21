@@ -41,6 +41,7 @@ interface ASRBaseModalProps {
   onForward?: () => void;
   canForward?: boolean;
   scrollKey?: string;
+  coldEntryBaseUrl?: string | null;
 }
 
 export interface ModalStoryAction {
@@ -77,6 +78,7 @@ export const ASRBaseModal = React.memo(
     onForward,
     canForward,
     scrollKey,
+    coldEntryBaseUrl,
   }: ASRBaseModalProps) => {
     const modalRef = useRef<HTMLDivElement>(null);
     const backdropRef = useRef<HTMLDivElement>(null);
@@ -98,7 +100,12 @@ export const ASRBaseModal = React.memo(
       scrollKey ||
       `${historyIndex}:${activeItem?.type || ""}:${activeItem?.requestedId || activeItem?.data?.name || ""}`;
 
-    useModalBehavior(isOpen, onClose, modalRef, { allowGlobalSearch: true });
+    useModalBehavior(isOpen, onClose, modalRef, {
+      allowGlobalSearch: true,
+      enableBackClose: Boolean(coldEntryBaseUrl),
+      kind: "inspector",
+      coldEntryBaseUrl,
+    });
 
     const { handleProps } = useSwipeSheet({
       sheetRef: modalRef,
@@ -383,17 +390,27 @@ export const ASRBaseModal = React.memo(
                         type="button"
                         onClick={() => onJump?.(idx)}
                         className={cn(
-                          "text-[10px] min-h-[44px] px-1.5 flex items-center font-black uppercase tracking-widest transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg shrink-0",
+                          "text-[10px] min-h-[44px] px-1.5 flex items-center gap-1 font-black uppercase tracking-widest transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg shrink-0",
                           isDark
                             ? "text-zinc-500 hover:text-zinc-200"
                             : "text-zinc-400 hover:text-zinc-800",
                         )}
                       >
-                        {item.data?.name ||
-                          item.data?.skillName ||
-                          item.data?.level ||
-                          item.data?.athleteName ||
-                          "DETAIL"}
+                        {item.titleFlags && (
+                          <span
+                            className="shrink-0 leading-none tracking-normal"
+                            aria-hidden="true"
+                          >
+                            {item.titleFlags}
+                          </span>
+                        )}
+                        <span>
+                          {item.data?.name ||
+                            item.data?.skillName ||
+                            item.data?.level ||
+                            item.data?.athleteName ||
+                            "DETAIL"}
+                        </span>
                       </button>
                     </React.Fragment>
                   ))}
@@ -412,7 +429,10 @@ export const ASRBaseModal = React.memo(
                       )}
                     >
                       {currentFlags && (
-                        <span className="shrink-0 leading-none" aria-hidden="true">
+                        <span
+                          className="shrink-0 leading-none tracking-normal"
+                          aria-hidden="true"
+                        >
                           {currentFlags}
                         </span>
                       )}

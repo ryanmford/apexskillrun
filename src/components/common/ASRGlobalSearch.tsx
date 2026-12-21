@@ -131,6 +131,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
   const deferredQuery = useDeferredValue(query);
   const [activeIndex, setActiveIndex] = useState(0);
 
+  const overlayRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -161,23 +162,36 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
     if (!isOpen || typeof window === "undefined") return;
     const vv = window.visualViewport;
     const dialogEl = dialogRef.current;
+    const initialOverlayEl = overlayRef.current;
     if (!vv) return;
 
     const syncViewportHeight = () => {
       const dialog = dialogRef.current;
+      const overlay = overlayRef.current;
       if (!dialog) return;
+      if (overlay) {
+        const vvTop =
+          (vv.scale ?? 1) <= 1.05 ? Math.max(0, Math.round(vv.offsetTop)) : 0;
+        overlay.style.setProperty("--asr-search-vv-top", `${vvTop}px`);
+      }
       const topOffset = dialog.getBoundingClientRect().top;
-      const available = Math.max(220, Math.floor(vv.height + vv.offsetTop - topOffset - 12));
+      const available = Math.max(
+        140,
+        Math.floor(vv.height + vv.offsetTop - topOffset - 10),
+      );
       dialog.style.setProperty("--asr-search-max-h", `${available}px`);
     };
 
     syncViewportHeight();
     vv.addEventListener("resize", syncViewportHeight);
     vv.addEventListener("scroll", syncViewportHeight);
+    window.addEventListener("resize", syncViewportHeight, { passive: true });
     return () => {
       vv.removeEventListener("resize", syncViewportHeight);
       vv.removeEventListener("scroll", syncViewportHeight);
+      window.removeEventListener("resize", syncViewportHeight);
       dialogEl?.style.removeProperty("--asr-search-max-h");
+      initialOverlayEl?.style.removeProperty("--asr-search-vv-top");
     };
   }, [isOpen]);
 
@@ -936,7 +950,8 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
 
   const modalNode = (
     <div
-      className="fixed inset-0 z-[150] flex items-start justify-center pt-[max(12px,calc(var(--safe-top)+8px))] sm:pt-[12vh] px-3 sm:px-6 pointer-events-auto"
+      ref={overlayRef}
+      className="fixed inset-0 z-[150] flex items-start justify-center pt-[calc(var(--asr-search-vv-top,0px)+max(12px,calc(var(--safe-top)+8px)))] sm:pt-[calc(var(--asr-search-vv-top,0px)+12vh)] [@media(max-height:520px)]:pt-[calc(var(--asr-search-vv-top,0px)+10px)] px-3 sm:px-6 pointer-events-auto"
       role="dialog"
       aria-modal="true"
       aria-label="Global Search"

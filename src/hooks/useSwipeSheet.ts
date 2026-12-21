@@ -11,8 +11,10 @@ export interface UseSwipeSheetOptions {
   onClose: () => void;
   /** Whether the sheet is currently open/active */
   enabled: boolean;
-  /** Only enable swipe gestures on mobile viewports (< 768px). Default: true */
+  /** Only enable swipe gestures on mobile sheet viewports (< maxWidthPx, default 640px matching Tailwind `sm:`). Default: true */
   mobileOnly?: boolean;
+  /** Maximum viewport width (px) where mobile sheet swipe-to-dismiss is active when `mobileOnly` is true. Default: 640 */
+  maxWidthPx?: number;
   /** Vertical drag distance (px) required to dismiss. Default: 110 */
   distanceThreshold?: number;
   /** Downward velocity (px/ms) required to dismiss when dragged >= 40px. Default: 0.55 */
@@ -88,6 +90,7 @@ export function useSwipeSheet({
   onClose,
   enabled,
   mobileOnly = true,
+  maxWidthPx = 640,
   distanceThreshold = 110,
   velocityThreshold = 0.55,
   slop = 6,
@@ -122,8 +125,8 @@ export function useSwipeSheet({
   const isViewportEligible = useCallback(() => {
     if (!enabled) return false;
     if (!mobileOnly) return true;
-    return typeof window !== 'undefined' && window.innerWidth < 768;
-  }, [enabled, mobileOnly]);
+    return typeof window !== 'undefined' && window.innerWidth < maxWidthPx;
+  }, [enabled, mobileOnly, maxWidthPx]);
 
   const applyDragTransform = useCallback(
     (dy: number) => {
@@ -193,15 +196,30 @@ export function useSwipeSheet({
     }, 250);
   }, [distanceThreshold, velocityThreshold, sheetRef, backdropRef, clearSnapBackTimer, resetStylesImmediate]);
 
-  // Reset inline styles & cancel pending snap-back timers whenever enabled toggles or component unmounts
+  // Reset inline styles & cancel pending snap-back timers whenever enabled toggles, component unmounts,
+  // or a foldable device (e.g. Pixel Fold 412px -> 884px) unfolds past the sheet breakpoint mid-gesture
   useEffect(() => {
     dragRef.current = { ...INITIAL_DRAG_STATE };
     resetStylesImmediate();
+    if (!enabled || !mobileOnly || typeof window === 'undefined') {
+      return () => {
+        dragRef.current = { ...INITIAL_DRAG_STATE };
+        resetStylesImmediate();
+      };
+    }
+    const onResize = () => {
+      if (window.innerWidth >= maxWidthPx && (dragRef.current.active || snapBackTimerRef.current !== null)) {
+        dragRef.current = { ...INITIAL_DRAG_STATE };
+        resetStylesImmediate();
+      }
+    };
+    window.addEventListener('resize', onResize, { passive: true });
     return () => {
+      window.removeEventListener('resize', onResize);
       dragRef.current = { ...INITIAL_DRAG_STATE };
       resetStylesImmediate();
     };
-  }, [enabled, resetStylesImmediate]);
+  }, [enabled, mobileOnly, maxWidthPx, resetStylesImmediate]);
 
   // Body pull-to-dismiss via touch events when scrollRef is scrolled to the very top (scrollTop <= 0)
   useEffect(() => {

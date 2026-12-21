@@ -76,16 +76,29 @@ export function useVisualViewportHeight(
   enabled: boolean,
   targetRef: RefObject<HTMLElement | null>,
   cssVarName = "--asr-modal-max-h",
-  options?: { minHeight?: number; verticalMargin?: number },
+  options?: {
+    minHeight?: number;
+    verticalMargin?: number;
+    overlayRef?: RefObject<HTMLElement | null>;
+  },
 ): void {
   const minHeight = options?.minHeight ?? 240;
   const verticalMargin = options?.verticalMargin ?? 16;
+  const overlayRef = options?.overlayRef;
 
   useEffect(() => {
     if (!enabled || typeof window === "undefined") return;
     const vv = window.visualViewport;
     const targetEl = targetRef.current;
+    const initialOverlayEl = overlayRef?.current ?? null;
     if (!vv || !targetEl) return;
+
+    const clearOverlayVars = (overlay: HTMLElement | null) => {
+      if (!overlay) return;
+      overlay.style.removeProperty("--asr-vv-bottom");
+      overlay.style.removeProperty("--asr-vv-top");
+      overlay.removeAttribute("data-kb-open");
+    };
 
     const sync = () => {
       const el = targetRef.current;
@@ -95,15 +108,44 @@ export function useVisualViewportHeight(
         Math.floor(vv.height - verticalMargin),
       );
       el.style.setProperty(cssVarName, `${available}px`);
+
+      const overlay = overlayRef?.current ?? null;
+      if (!overlay) return;
+
+      // Only shift fixed overlays for unzoomed software-keyboard / toolbar occlusion
+      if ((vv.scale ?? 1) > 1.05) {
+        clearOverlayVars(overlay);
+        return;
+      }
+
+      const layoutHeight = overlay.clientHeight || window.innerHeight;
+      const occludedBottom = Math.max(
+        0,
+        Math.round(layoutHeight - (vv.height + vv.offsetTop)),
+      );
+      const offsetTop = Math.max(0, Math.round(vv.offsetTop));
+
+      overlay.style.setProperty("--asr-vv-bottom", `${occludedBottom}px`);
+      overlay.style.setProperty("--asr-vv-top", `${offsetTop}px`);
+      if (occludedBottom > 48) {
+        overlay.setAttribute("data-kb-open", "true");
+      } else {
+        overlay.removeAttribute("data-kb-open");
+      }
     };
 
     sync();
     vv.addEventListener("resize", sync);
     vv.addEventListener("scroll", sync);
+    window.addEventListener("resize", sync, { passive: true });
     return () => {
       vv.removeEventListener("resize", sync);
       vv.removeEventListener("scroll", sync);
+      window.removeEventListener("resize", sync);
       targetEl.style.removeProperty(cssVarName);
+      clearOverlayVars(initialOverlayEl);
     };
-  }, [enabled, targetRef, cssVarName, minHeight, verticalMargin]);
+  }, [enabled, targetRef, overlayRef, cssVarName, minHeight, verticalMargin]);
 }
+
+

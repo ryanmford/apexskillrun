@@ -97,6 +97,7 @@ interface MemoizedVirtualRowProps<T> {
   isQueued?: boolean;
   onToggleQueueItem?: (item: T) => void;
   measureElement: (node: Element | null) => void;
+  scrollMargin?: number;
 }
 
 const MemoizedVirtualRow = React.memo(
@@ -120,8 +121,9 @@ const MemoizedVirtualRow = React.memo(
     isQueued,
     onToggleQueueItem,
     measureElement,
+    scrollMargin = 0,
   }: MemoizedVirtualRowProps<Record<string, unknown>>) => {
-    const absoluteTransform = `translateY(${virtualRow.start}px)`;
+    const absoluteTransform = `translateY(${virtualRow.start - scrollMargin}px)`;
     const isDark = theme === "dark";
 
     const itemRef = React.useRef(item);
@@ -355,10 +357,40 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
         [itemKeys],
       );
 
+      const listContainerRef = React.useRef<HTMLDivElement | null>(null);
+      const [scrollMargin, setScrollMargin] = React.useState(0);
+
+      React.useLayoutEffect(() => {
+        if (scrollElementRef || typeof window === "undefined") return;
+        const measureMargin = () => {
+          const el = listContainerRef.current;
+          if (!el) return;
+          const next = Math.max(
+            0,
+            Math.round(el.getBoundingClientRect().top + window.scrollY),
+          );
+          setScrollMargin((prev) => (Math.abs(prev - next) > 1 ? next : prev));
+        };
+        measureMargin();
+
+        let ro: ResizeObserver | null = null;
+        if (typeof ResizeObserver !== "undefined") {
+          ro = new ResizeObserver(measureMargin);
+          if (listContainerRef.current) ro.observe(listContainerRef.current);
+          if (document.body) ro.observe(document.body);
+        }
+        window.addEventListener("resize", measureMargin, { passive: true });
+        return () => {
+          window.removeEventListener("resize", measureMargin);
+          ro?.disconnect();
+        };
+      }, [scrollElementRef, data?.length, showRankings, isCompact]);
+
       const windowVirtualizer = useWindowVirtualizer({
         count: !scrollElementRef ? data?.length || 0 : 0,
         estimateSize,
         overscan: 6,
+        scrollMargin,
         initialRect: { width: 400, height: 640 },
         getItemKey,
       });
@@ -389,6 +421,9 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
       const virtualizer = scrollElementRef
         ? elementVirtualizer
         : windowVirtualizer;
+      const activeScrollMargin = scrollElementRef
+        ? 0
+        : (windowVirtualizer.options.scrollMargin ?? scrollMargin);
 
       React.useImperativeHandle(
         ref,
@@ -397,10 +432,71 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
             index: number,
             align: "start" | "center" | "end" | "auto" = "center",
           ) => {
+            if (!data || index < 0 || index >= data.length) return;
+            if (!scrollElementRef && typeof window !== "undefined") {
+              const containerEl = listContainerRef.current;
+              const liveMargin = containerEl
+                ? Math.max(
+                    0,
+                    Math.round(
+                      containerEl.getBoundingClientRect().top + window.scrollY,
+                    ),
+                  )
+                : activeScrollMargin;
+
+              const headerEl = document.querySelector("header");
+              const topObstruction = headerEl
+                ? Math.max(0, headerEl.getBoundingClientRect().bottom)
+                : 0;
+              const mobileNavEl = document.querySelector(
+                'nav[aria-label="Mobile navigation"]',
+              );
+              const navRect = mobileNavEl?.getBoundingClientRect();
+              const bottomObstruction =
+                navRect && navRect.height > 0 && navRect.top < window.innerHeight
+                  ? Math.max(0, window.innerHeight - navRect.top)
+                  : 0;
+              const visibleTop = topObstruction;
+              const visibleBottom = Math.max(
+                visibleTop + 120,
+                window.innerHeight - bottomObstruction,
+              );
+              const visibleCenterY = (visibleTop + visibleBottom) / 2;
+
+              virtualizer.scrollToIndex(index, { align });
+
+              window.requestAnimationFrame(() => {
+                const renderedRow = listContainerRef.current?.querySelector(
+                  `[data-index="${index}"]`,
+                ) as HTMLElement | null;
+                if (renderedRow) {
+                  const rect = renderedRow.getBoundingClientRect();
+                  const desiredViewportY =
+                    align === "start"
+                      ? visibleTop + 12
+                      : align === "end"
+                        ? visibleBottom - rect.height - 12
+                        : visibleCenterY - rect.height / 2;
+                  const delta = rect.top - desiredViewportY;
+                  if (Math.abs(delta) > 2) {
+                    window.scrollTo({
+                      top: Math.max(0, window.scrollY + delta),
+                    });
+                  }
+                } else if (align === "center") {
+                  const estRow = estimateSize();
+                  const approxDocY = liveMargin + index * estRow + estRow / 2;
+                  window.scrollTo({
+                    top: Math.max(0, approxDocY - visibleCenterY),
+                  });
+                }
+              });
+              return;
+            }
             virtualizer.scrollToIndex(index, { align });
           },
         }),
-        [virtualizer],
+        [virtualizer, data, scrollElementRef, activeScrollMargin, estimateSize],
       );
 
       const statColumns = React.useMemo(
@@ -607,6 +703,7 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
             )}
 
             <div
+              ref={listContainerRef}
               className="overflow-hidden rounded-b-2xl"
               style={{
                 width: "100%",
@@ -640,6 +737,7 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
                     isQueued={Boolean(upperKey && queuedItemKeys?.has(upperKey))}
                     onToggleQueueItem={onToggleQueueItem}
                     measureElement={virtualizer.measureElement}
+                    scrollMargin={activeScrollMargin}
                   />
                 );
               })}

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   Pin,
@@ -8,6 +8,11 @@ import {
   Calendar,
   MapPin,
   TrendingUp,
+  LocateFixed,
+  Loader2,
+  Play,
+  Plus,
+  Trophy,
 } from "lucide-react";
 import { useAppStore } from "../../../store/useAppStore";
 import { useDataStore } from "../../../store/useDataStore";
@@ -25,14 +30,18 @@ import {
   computeRatingUpgradeMetrics,
   getCombinedFlags,
   getSkillRating,
+  getSkillTierConfig,
   matchesPlayerIdentity,
   normalizeName,
   slugify,
 } from "../../../lib/asr-utils";
 import { computeDistanceKm } from "../../../lib/geo-utils";
-import { computeNextRankUpPlan } from "../../../lib/asr-client-stats";
+import {
+  computeNextRankUpPlan,
+  selectBestOpportunityChallenge,
+} from "../../../lib/asr-client-stats";
 import { extractPlayerClearedSkills } from "../../../lib/asr-snapshot";
-import { loadCoarseHomeAnchor } from "../map/map-utils";
+import { loadCoarseHomeAnchor, saveCoarseHomeAnchor } from "../map/map-utils";
 import { CompactKpiStrip } from "../../common/ASRPrimitives";
 import { HomePinPromptCard } from "./HomePinPromptCard";
 import type { SkillData } from "../../../types";
@@ -44,6 +53,14 @@ export const HomePinnedCard = React.memo(
     const setPinnedPlayerKey = useAppStore((s) => s.setPinnedPlayerKey);
     const setMapFilterMode = useAppStore((s) => s.setMapFilterMode);
     const userLocation = useAppStore((s) => s.userLocation);
+    const setUserLocation = useAppStore((s) => s.setUserLocation);
+    const setUserLocationAccuracy = useAppStore(
+      (s) => s.setUserLocationAccuracy,
+    );
+    const openVideo = useAppStore((s) => s.openVideo);
+    const openSubmitModal = useAppStore((s) => s.openSubmitModal);
+
+    const [isLocatingHome, setIsLocatingHome] = useState(false);
 
     const playerList_M_AT = useDataStore((s) => s.playerList_M_AT);
     const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
@@ -67,6 +84,78 @@ export const HomePinnedCard = React.memo(
       }
     }, [pinnedPlayerKey, snapshotKind, hydratedPlayers]);
 
+    // Silent GPS refresh when geolocation permission was ALREADY granted (never prompts cold)
+    useEffect(() => {
+      if (!pinnedPlayerKey || userLocation) return;
+      if (
+        typeof navigator === "undefined" ||
+        !navigator.geolocation ||
+        !navigator.permissions?.query
+      ) {
+        return;
+      }
+      let cancelled = false;
+      navigator.permissions
+        .query({ name: "geolocation" as PermissionName })
+        .then((status) => {
+          if (cancelled || status.state !== "granted") return;
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              if (cancelled) return;
+              const coords: [number, number] = [
+                pos.coords.latitude,
+                pos.coords.longitude,
+              ];
+              setUserLocation(coords);
+              setUserLocationAccuracy(pos.coords.accuracy || null);
+              saveCoarseHomeAnchor(coords);
+            },
+            () => {
+              // Silent background check — ignore transient GPS timeout
+            },
+            { enableHighAccuracy: false, maximumAge: 300_000, timeout: 8_000 },
+          );
+        })
+        .catch(() => {
+          // Permissions API unsupported in older WebViews
+        });
+      return () => {
+        cancelled = true;
+      };
+    }, [
+      pinnedPlayerKey,
+      userLocation,
+      setUserLocation,
+      setUserLocationAccuracy,
+    ]);
+
+    const handleRequestGps = useCallback(() => {
+      if (
+        isLocatingHome ||
+        typeof navigator === "undefined" ||
+        !navigator.geolocation
+      ) {
+        return;
+      }
+      setIsLocatingHome(true);
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const coords: [number, number] = [
+            pos.coords.latitude,
+            pos.coords.longitude,
+          ];
+          setUserLocation(coords);
+          setUserLocationAccuracy(pos.coords.accuracy || null);
+          saveCoarseHomeAnchor(coords);
+          setIsLocatingHome(false);
+        },
+        () => {
+          setIsLocatingHome(false);
+        },
+        { enableHighAccuracy: false, maximumAge: 120_000, timeout: 10_000 },
+      );
+    }, [isLocatingHome, setUserLocation, setUserLocationAccuracy]);
+
     const pinnedData = useMemo(() => {
       if (!pinnedPlayerKey) return null;
       const inMens = (playerList_M_AT || []).find(
@@ -74,7 +163,8 @@ export const HomePinnedCard = React.memo(
       );
       const inWomens = !inMens
         ? (playerList_F_AT || []).find(
-            (p) => p && !p.isDivider && matchesPlayerIdentity(p, pinnedPlayerKey),
+            (p) =>
+              p && !p.isDivider && matchesPlayerIdentity(p, pinnedPlayerKey),
           )
         : undefined;
       const player = inMens || inWomens;
@@ -97,9 +187,9 @@ export const HomePinnedCard = React.memo(
       const uniqueCount = Math.max(player.challenges || 0, cleared.size);
       const remainingToQualify = Math.max(0, 10 - uniqueCount);
       const playerPerfs = atPerfs?.[player.pKey]
-        ? (Object.values(atPerfs[player.pKey]) as Array<{
-            date?: string | null;
-          }>)
+        ? (Object.values(atPerfs[player.pKey]) as Array<
+            Record<string, unknown> & { date?: string | null }
+          >)
         : [];
       const streaks = computeActivityStreaks(playerPerfs);
       const isHydrated =
@@ -107,25 +197,30 @@ export const HomePinnedCard = React.memo(
         Boolean(hydratedPlayers[normalizeName(player.pKey || player.name)]) ||
         uniqueScores.length > 0;
 
-      // GPS or cached coarse-anchor nearest upgrade / unsent challenge (zero extra network calls)
       const coarseAnchor = !userLocation ? loadCoarseHomeAnchor() : null;
       const effectiveCoords = userLocation || coarseAnchor;
       const isApproximateAnchor = !userLocation && Boolean(coarseAnchor);
-      let nearestUpgrade: {
+
+      const opportunity = isHydrated
+        ? selectBestOpportunityChallenge({
+            player,
+            masterSkillList,
+            cleared,
+            uniqueScores,
+            nextRankUp,
+            effectiveCoords,
+            isApproximateAnchor,
+            playerPerfs,
+            cMet,
+          })
+        : null;
+
+      let nearestLocalAction: {
         skill: SkillData;
         distanceKm: number;
         approximate: boolean;
         kind: "upgrade" | "unsent";
         lvl: number;
-        delta: number;
-      } | null = null;
-      let nearestUnsent: {
-        skill: SkillData;
-        distanceKm: number;
-        approximate: boolean;
-        kind: "upgrade" | "unsent";
-        lvl: number;
-        delta: number;
       } | null = null;
 
       if (
@@ -134,12 +229,14 @@ export const HomePinnedCard = React.memo(
         masterSkillList &&
         masterSkillList.length > 0
       ) {
+        let nearestUpgrade: typeof nearestLocalAction = null;
+        let nearestUnsent: typeof nearestLocalAction = null;
         for (const s of masterSkillList) {
           if (!s || s.isDivider || !s.parsedCoords || !s.name) continue;
           const upper = s.name.toUpperCase();
           if (cleared.has(upper)) continue;
           const dist = computeDistanceKm(effectiveCoords, s.parsedCoords);
-          if (!Number.isFinite(dist)) continue;
+          if (!Number.isFinite(dist) || dist > 150) continue;
           const lvl = Math.round(getSkillRating(s));
           const delta = lvl > 0 ? upgrade.simulateNewSendDelta(lvl) : 0;
           const isUpgradeTarget =
@@ -155,7 +252,6 @@ export const HomePinnedCard = React.memo(
                 approximate: isApproximateAnchor,
                 kind: "upgrade",
                 lvl,
-                delta,
               };
             }
           }
@@ -166,26 +262,33 @@ export const HomePinnedCard = React.memo(
               approximate: isApproximateAnchor,
               kind: "unsent",
               lvl,
-              delta,
             };
           }
         }
+        nearestLocalAction =
+          remainingToQualify > 0
+            ? nearestUnsent
+            : nearestUpgrade || nearestUnsent;
       }
 
-      const nearestActionChallenge =
-        remainingToQualify > 0
-          ? nearestUnsent
-          : nearestUpgrade || nearestUnsent;
+      const showSecondaryNearest = Boolean(
+        nearestLocalAction &&
+          (!opportunity ||
+            normalizeName(nearestLocalAction.skill.name) !==
+              normalizeName(opportunity.skill.name)),
+      );
 
       return {
         player,
         upgrade,
         nextRankUp,
+        opportunity,
         uniqueCount,
         remainingToQualify,
         streaks,
         isHydrated,
-        nearestActionChallenge,
+        hasEffectiveCoords: Boolean(effectiveCoords),
+        nearestActionChallenge: showSecondaryNearest ? nearestLocalAction : null,
       };
     }, [
       pinnedPlayerKey,
@@ -251,10 +354,12 @@ export const HomePinnedCard = React.memo(
       player,
       upgrade,
       nextRankUp,
+      opportunity,
       uniqueCount,
       remainingToQualify,
       streaks,
       isHydrated,
+      hasEffectiveCoords,
       nearestActionChallenge,
     } = pinnedData;
     const flag = getCombinedFlags(player).trim();
@@ -283,6 +388,10 @@ export const HomePinnedCard = React.memo(
       setMapFilterMode("upgrades");
       navigate("/challenges?filter=upgrades");
     };
+
+    const opportunityTier = opportunity
+      ? getSkillTierConfig(opportunity.lvl)
+      : null;
 
     return (
       <section
@@ -328,7 +437,11 @@ export const HomePinnedCard = React.memo(
                 onFocus={handlePrefetch}
                 className="mt-1 flex items-center gap-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg cursor-pointer after:content-[''] after:absolute after:inset-0 after:rounded-2xl"
               >
-                {flag && <span className="text-lg leading-none">{flag}</span>}
+                {flag && (
+                  <span className="text-lg leading-none tracking-normal">
+                    {flag}
+                  </span>
+                )}
                 <h2 className="font-display text-xl sm:text-2xl font-black uppercase tracking-tight truncate group-hover:text-blue-500 transition-colors">
                   {player.name}
                 </h2>
@@ -443,51 +556,218 @@ export const HomePinnedCard = React.memo(
             </div>
           </div>
 
-          {isHydrated && nextRankUp && (
-            <button
-              type="button"
-              onClick={() => {
-                const slug = slugify(player.name);
-                navigate(
-                  `/players/${slug}?compare=${encodeURIComponent(nextRankUp.rivalName)}`,
-                  { state: { backgroundLocation: location } },
-                );
-              }}
-              onMouseEnter={() => prefetchPlayerDetail(nextRankUp.rivalPKey)}
-              onMouseLeave={() => cancelPrefetchPlayerDetail(nextRankUp.rivalPKey)}
+          {isHydrated && (nextRankUp || opportunity) && (
+            <div
               className={cn(
-                "relative z-10 mt-3 w-full min-h-[42px] px-3 py-2 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-left text-[11px] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                "relative z-10 mt-3 rounded-xl border overflow-hidden",
                 isDark
-                  ? "bg-blue-500/[0.08] border-blue-500/25 hover:border-blue-400/50 text-zinc-100"
-                  : "bg-blue-50/70 border-blue-500/25 hover:border-blue-500/50 text-zinc-900",
+                  ? "bg-blue-500/[0.06] border-blue-500/25"
+                  : "bg-blue-50/60 border-blue-500/25",
               )}
             >
-              <span className="inline-flex items-center gap-1.5 min-w-0">
-                <TrendingUp size={13} className="text-blue-500 shrink-0" />
-                <span className="font-display font-black uppercase tracking-wider text-[10px] text-blue-500 shrink-0">
-                  {nextRankUp.clearsRivalInOneSend
-                    ? `Next Rank · #${nextRankUp.rivalRank}`
-                    : `Chasing #${nextRankUp.rivalRank}`}
-                </span>
-                <span className="font-display font-black uppercase truncate">
-                  {nextRankUp.rivalName}
-                </span>
-                <span className="font-mono tabular-nums text-[10px] opacity-65 shrink-0">
-                  ({nextRankUp.rivalRating.toFixed(2)})
-                </span>
-              </span>
-              <span className="font-mono tabular-nums font-black text-[11px] shrink-0">
-                {nextRankUp.clearsRivalInOneSend ? (
-                  <span className="text-blue-500">
-                    1× LVL {nextRankUp.targetLvl}+ → +{nextRankUp.projectedRatingGain.toFixed(2)}
+              {/* Row 1: Rank-up rival target or qualification / #1 leader header */}
+              <div
+                className={cn(
+                  "px-3 py-1.5 flex items-center justify-between gap-2 text-[11px]",
+                  opportunity &&
+                    (isDark
+                      ? "border-b border-blue-500/15"
+                      : "border-b border-blue-500/15"),
+                )}
+              >
+                {nextRankUp ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const slug = slugify(player.name);
+                      navigate(
+                        `/players/${slug}?compare=${encodeURIComponent(nextRankUp.rivalName)}`,
+                        { state: { backgroundLocation: location } },
+                      );
+                    }}
+                    onMouseEnter={() =>
+                      prefetchPlayerDetail(nextRankUp.rivalPKey)
+                    }
+                    onMouseLeave={() =>
+                      cancelPrefetchPlayerDetail(nextRankUp.rivalPKey)
+                    }
+                    className={cn(
+                      "min-h-[30px] flex items-center gap-1.5 min-w-0 text-left rounded-md outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer group/rival",
+                      isDark ? "text-zinc-100" : "text-zinc-900",
+                    )}
+                  >
+                    <TrendingUp size={13} className="text-blue-500 shrink-0" />
+                    <span className="font-display font-black uppercase tracking-wider text-[10px] text-blue-500 shrink-0">
+                      {nextRankUp.clearsRivalInOneSend
+                        ? `Pass for #${nextRankUp.rivalRank}`
+                        : `Chasing #${nextRankUp.rivalRank}`}
+                    </span>
+                    <span className="font-display font-black uppercase truncate group-hover/rival:text-blue-500 transition-colors">
+                      {nextRankUp.rivalName}
+                    </span>
+                    <span className="font-mono tabular-nums text-[10px] opacity-65 shrink-0">
+                      ({nextRankUp.rivalRating.toFixed(2)})
+                    </span>
+                  </button>
+                ) : remainingToQualify > 0 ? (
+                  <span
+                    className={cn(
+                      "min-h-[30px] inline-flex items-center gap-1.5 min-w-0",
+                      isDark ? "text-zinc-100" : "text-zinc-900",
+                    )}
+                  >
+                    <TrendingUp size={13} className="text-blue-500 shrink-0" />
+                    <span className="font-display font-black uppercase tracking-wider text-[10px] text-blue-500">
+                      Qualification Target
+                    </span>
                   </span>
                 ) : (
-                  <span className="text-blue-500">
-                    STEP 1: LVL {nextRankUp.targetLvl}+ · GAP {nextRankUp.ratingGap.toFixed(2)}
+                  <span
+                    className={cn(
+                      "min-h-[30px] inline-flex items-center gap-1.5 min-w-0",
+                      isDark ? "text-zinc-100" : "text-zinc-900",
+                    )}
+                  >
+                    <Trophy size={13} className="text-blue-500 shrink-0" />
+                    <span className="font-display font-black uppercase tracking-wider text-[10px] text-blue-500">
+                      Extend #1 Lead
+                    </span>
                   </span>
                 )}
-              </span>
-            </button>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {nextRankUp ? (
+                    <span className="font-mono tabular-nums font-black text-[10px] text-blue-500">
+                      {nextRankUp.clearsRivalInOneSend
+                        ? `1× LVL ${nextRankUp.minLvlToOvertake}+`
+                        : `GAP ${nextRankUp.ratingGap.toFixed(2)}`}
+                    </span>
+                  ) : remainingToQualify > 0 ? (
+                    <span className="font-mono tabular-nums font-black text-[10px] text-blue-500">
+                      {uniqueCount}/10 SENT
+                    </span>
+                  ) : null}
+
+                  {!hasEffectiveCoords &&
+                    typeof navigator !== "undefined" &&
+                    Boolean(navigator.geolocation) && (
+                      <button
+                        type="button"
+                        onClick={handleRequestGps}
+                        disabled={isLocatingHome}
+                        aria-label="Locate nearby challenges"
+                        title="Use GPS for nearby target"
+                        className={cn(
+                          "min-w-[30px] min-h-[30px] px-1.5 rounded-lg border inline-flex items-center justify-center gap-1 text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                          isDark
+                            ? "border-white/12 bg-white/[0.04] text-zinc-300 hover:text-white hover:border-blue-400/50"
+                            : "border-black/10 bg-white/80 text-zinc-700 hover:text-zinc-950 hover:border-blue-500/50",
+                        )}
+                      >
+                        {isLocatingHome ? (
+                          <Loader2 size={12} className="animate-spin" />
+                        ) : (
+                          <LocateFixed size={12} className="text-blue-500" />
+                        )}
+                      </button>
+                    )}
+                </div>
+              </div>
+
+              {/* Row 2: Concrete recommended unsent Challenge + 1-tap Beta & Log actions */}
+              {opportunity && (
+                <div className="px-3 py-2 flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigateToEntity(
+                        "challenge",
+                        opportunity.skill as unknown as Record<string, unknown>,
+                      )
+                    }
+                    onMouseEnter={() =>
+                      prefetchChallengeDetail(opportunity.skill.name)
+                    }
+                    onMouseLeave={() =>
+                      cancelPrefetchChallengeDetail(opportunity.skill.name)
+                    }
+                    className={cn(
+                      "flex-1 min-w-0 min-h-[34px] flex flex-wrap items-center gap-x-2 gap-y-1 text-left rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer group/opp",
+                      isDark ? "text-zinc-100" : "text-zinc-900",
+                    )}
+                  >
+                    <span className="font-display font-black uppercase text-xs sm:text-[13px] truncate group-hover/opp:text-blue-500 transition-colors">
+                      {opportunity.skill.name}
+                    </span>
+                    {opportunityTier && (
+                      <span
+                        className={cn(
+                          "px-1.5 py-0.5 rounded border font-mono tabular-nums font-black text-[10px] leading-none shrink-0",
+                          isDark
+                            ? opportunityTier.badgeDarkCls
+                            : opportunityTier.badgeLightCls,
+                        )}
+                      >
+                        LVL {opportunity.lvl}
+                      </span>
+                    )}
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-1 font-mono tabular-nums text-[10px] shrink-0",
+                        isDark ? "text-zinc-400" : "text-zinc-600",
+                      )}
+                    >
+                      <MapPin size={10} className="text-blue-500 shrink-0" />
+                      <span>{opportunity.locationBadge}</span>
+                    </span>
+                    <span className="font-mono tabular-nums font-black text-[11px] text-blue-500 shrink-0">
+                      {opportunity.ratingDelta > 0.004
+                        ? `+${opportunity.ratingDelta.toFixed(2)} RTG`
+                        : `+${opportunity.ptsGain} PTS`}
+                    </span>
+                  </button>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {opportunity.videoUrl && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openVideo(
+                            opportunity.videoUrl!,
+                            opportunity.skill.name,
+                          )
+                        }
+                        aria-label={`Watch ${opportunity.skill.name} video`}
+                        title="Watch challenge beta"
+                        className={cn(
+                          "min-w-[34px] min-h-[34px] px-2 rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                          isDark
+                            ? "border-white/12 bg-white/[0.04] text-zinc-200 hover:bg-white/10 hover:text-white"
+                            : "border-black/10 bg-white text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950",
+                        )}
+                      >
+                        <Play size={12} className="fill-current" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openSubmitModal({
+                          mode: "send",
+                          challengeName: opportunity.skill.name,
+                          challengeLvl: opportunity.lvl,
+                        })
+                      }
+                      aria-label={`Log send on ${opportunity.skill.name}`}
+                      className="min-h-[34px] px-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    >
+                      <Plus size={12} strokeWidth={2.75} />
+                      <span>Log</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           )}
 
           {nearestActionChallenge && (
@@ -496,7 +776,10 @@ export const HomePinnedCard = React.memo(
               onClick={() =>
                 navigateToEntity(
                   "challenge",
-                  nearestActionChallenge.skill as unknown as Record<string, unknown>,
+                  nearestActionChallenge.skill as unknown as Record<
+                    string,
+                    unknown
+                  >,
                 )
               }
               onMouseEnter={() =>
@@ -506,7 +789,7 @@ export const HomePinnedCard = React.memo(
                 cancelPrefetchChallengeDetail(nearestActionChallenge.skill.name)
               }
               className={cn(
-                "relative z-10 mt-3 w-full min-h-[40px] px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-left text-[11px] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                "relative z-10 mt-2.5 w-full min-h-[40px] px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-left text-[11px] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                 isDark
                   ? "bg-white/[0.03] border-white/[0.08] hover:border-blue-400/45 text-zinc-200"
                   : "bg-zinc-50 border-black/[0.08] hover:border-blue-500/45 text-zinc-800",

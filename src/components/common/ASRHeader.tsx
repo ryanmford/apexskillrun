@@ -11,10 +11,12 @@ import {
 import {
   cn,
   CONFIG,
+  appendEcosystemUtm,
   buildApwEntityPath,
   buildSpeedRunEntityPath,
   buildSisterAppUrl,
   getSearchShortcutLabel,
+  trackEvent,
 } from "../../lib/core-utils";
 import { preloadRouteChunk } from "../../lib/route-preload";
 import { PWAInstallButton } from "./PWAInstallButton";
@@ -184,10 +186,16 @@ export const ASRHeader = React.memo(
       country: activeEntityCountry,
       city: activeEntityCity,
     });
-    const apwHref = buildSisterAppUrl(CONFIG.LINKS.APW, {
-      path: apwPath,
-      theme,
-    });
+    const apwHref = appendEcosystemUtm(
+      buildSisterAppUrl(CONFIG.LINKS.APW, {
+        path: apwPath,
+        theme,
+        forwardUtms: false,
+      }),
+      "app_switcher",
+      "apw",
+      activeEntityType || currentView,
+    );
     const speedRunPath = buildSpeedRunEntityPath(
       activeEntityType,
       activeEntitySlug,
@@ -196,11 +204,22 @@ export const ASRHeader = React.memo(
         city: activeEntityCity,
       },
     );
-    const speedRunHref = buildSisterAppUrl(CONFIG.LINKS.SPEED_RUN, {
-      path: speedRunPath,
-      theme,
-    });
-    const hqHref = buildSisterAppUrl(CONFIG.LINKS.HQ, { theme });
+    const speedRunHref = appendEcosystemUtm(
+      buildSisterAppUrl(CONFIG.LINKS.SPEED_RUN, {
+        path: speedRunPath,
+        theme,
+        forwardUtms: false,
+      }),
+      "app_switcher",
+      "speed-run",
+      activeEntityType || currentView,
+    );
+    const hqHref = appendEcosystemUtm(
+      buildSisterAppUrl(CONFIG.LINKS.HQ, { theme, forwardUtms: false }),
+      "app_switcher",
+      "apex-co",
+      currentView,
+    );
 
     const speedRunHint = speedRunPath
       ? speedRunPath.startsWith("courses")
@@ -372,7 +391,13 @@ export const ASRHeader = React.memo(
                   href={speedRunHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  onClick={() => setIsNetworkOpen(false)}
+                  onClick={() => {
+                    trackEvent("outbound_click", {
+                      link_url: speedRunHref,
+                      link_type: "switcher_speed_run",
+                    });
+                    setIsNetworkOpen(false);
+                  }}
                   className={cn(
                     "mt-0.5 w-full min-h-[44px] px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                     theme === "dark" ? "hover:bg-white/[0.06]" : "hover:bg-zinc-100/80",
@@ -408,7 +433,13 @@ export const ASRHeader = React.memo(
                   href={apwHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  onClick={() => setIsNetworkOpen(false)}
+                  onClick={() => {
+                    trackEvent("outbound_click", {
+                      link_url: apwHref,
+                      link_type: "switcher_apw",
+                    });
+                    setIsNetworkOpen(false);
+                  }}
                   className={cn(
                     "mt-0.5 w-full min-h-[44px] px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                     theme === "dark" ? "hover:bg-white/[0.06]" : "hover:bg-zinc-100/80",
@@ -447,7 +478,13 @@ export const ASRHeader = React.memo(
                   href={hqHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  onClick={() => setIsNetworkOpen(false)}
+                  onClick={() => {
+                    trackEvent("outbound_click", {
+                      link_url: hqHref,
+                      link_type: "switcher_apex_co",
+                    });
+                    setIsNetworkOpen(false);
+                  }}
                   className={cn(
                     "mt-0.5 w-full min-h-[44px] px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                     theme === "dark" ? "hover:bg-white/[0.06]" : "hover:bg-zinc-100/80",

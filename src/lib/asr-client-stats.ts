@@ -7,14 +7,18 @@ import {
   QUALIFICATION_CHALLENGES_REQUIRED,
   RATING_SCORECARD_SLOTS,
   computePlayerRatingFromScores,
+  computeRatingUpgradeMetrics,
   getNormalizedNameList,
+  getSkillRating,
   isPlaceholderPlayer,
   normalizeCountryKey,
+  normalizeForSearch,
   normalizeName,
   parseCalendarDate,
   parseCanonicalDayMs,
   sanitizeFeltLvl,
 } from "./asr-utils.ts";
+import { computeDistanceKm, isValidCoordPair } from "./geo-utils.ts";
 
 export const parseSafeDate = (dStr: string | null | undefined): Date | null =>
   parseCalendarDate(dStr);
@@ -756,4 +760,445 @@ export function computeNextRankUpPlan(params: {
     remainingGapAfterTarget,
   };
 }
+
+export interface InferredHomeTurf {
+  cityKey: string | null;
+  cityLabel: string | null;
+  countryKey: string | null;
+}
+
+const normalizeCityToken = (raw: unknown): string => {
+  const clean = normalizeForSearch(String(raw || ""))
+    .replace(/[^a-z0-9\s-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toUpperCase();
+  if (
+    !clean ||
+    clean === "UNKNOWN" ||
+    clean === "NONE" ||
+    clean === "NA" ||
+    clean === "N A" ||
+    clean === "UNAFFILIATED"
+  ) {
+    return "";
+  }
+  return clean;
+};
+
+/**
+ * Infers a player's primary home city and country from their verified send history
+ * (`atPerfs` joined against `cMet`), falling back to profile country/location metadata
+ * when GPS or a coarse home anchor is unavailable.
+ */
+export function inferPlayerHomeTurf(params: {
+  player?: Pick<PlayerProfile, "countryName" | "location"> | null;
+  playerPerfs?: ReadonlyArray<Record<string, unknown>> | null;
+  cMet?: Record<string, SkillData> | null;
+}): InferredHomeTurf {
+  const { player, playerPerfs, cMet } = params;
+  const cityCounts = new Map<string, { count: number; label: string }>();
+  const countryCounts = new Map<string, number>();
+
+  const perfs = Array.isArray(playerPerfs) ? playerPerfs : [];
+  for (const run of perfs) {
+    if (!run) continue;
+    const skillKey = String(
+      run.label || run.name || run.challenge || run.pKey || "",
+    )
+      .trim()
+      .toUpperCase();
+    const meta = (skillKey && cMet?.[skillKey]) || undefined;
+    const rawCity = String(run.city || meta?.city || "").trim();
+    const cityKey = normalizeCityToken(rawCity);
+    if (cityKey) {
+      const prev = cityCounts.get(cityKey);
+      cityCounts.set(cityKey, {
+        count: (prev?.count || 0) + 1,
+        label: prev?.label || rawCity.toUpperCase(),
+      });
+    }
+    const countryKey = normalizeCountryKey(
+      String(run.country || meta?.country || ""),
+    );
+    if (countryKey) {
+      countryCounts.set(countryKey, (countryCounts.get(countryKey) || 0) + 1);
+    }
+  }
+
+  let bestCity: { key: string; label: string; count: number } | null = null;
+  for (const [key, entry] of cityCounts.entries()) {
+    if (
+      !bestCity ||
+      entry.count > bestCity.count ||
+      (entry.count === bestCity.count && key.localeCompare(bestCity.key) < 0)
+    ) {
+      bestCity = { key, label: entry.label, count: entry.count };
+    }
+  }
+
+  // Require >= 2 sends in a city when the player has multiple sends so a 1-off travel clip doesn't hijack home city
+  const minCitySends = perfs.length >= 2 ? 2 : 1;
+  let cityKey =
+    bestCity && bestCity.count >= minCitySends ? bestCity.key : null;
+  let cityLabel =
+    bestCity && bestCity.count >= minCitySends ? bestCity.label : null;
+
+  if (!cityKey && player?.location) {
+    const locParts = String(player.location)
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (locParts.length >= 2) {
+      const candidateCity = normalizeCityToken(locParts[0]);
+      if (candidateCity) {
+        cityKey = candidateCity;
+        cityLabel = locParts[0].toUpperCase();
+      }
+    }
+  }
+
+  let bestCountry: { key: string; count: number } | null = null;
+  for (const [key, count] of countryCounts.entries()) {
+    if (
+      !bestCountry ||
+      count > bestCountry.count ||
+      (count === bestCountry.count && key.localeCompare(bestCountry.key) < 0)
+    ) {
+      bestCountry = { key, count };
+    }
+  }
+
+  const fallbackCountry = normalizeCountryKey(
+    String(player?.countryName || player?.location || ""),
+  );
+  const countryKey = bestCountry?.key || fallbackCountry || null;
+
+  return { cityKey, cityLabel, countryKey };
+}
+
+export type OpportunityGeoSource =
+  | "nearby"
+  | "home_city"
+  | "home_country"
+  | "global";
+
+export type OpportunityGoalKind =
+  | "overtake"
+  | "step"
+  | "upgrade"
+  | "qualify";
+
+export interface OpportunityChallengePlan {
+  skill: SkillData;
+  lvl: number;
+  ratingDelta: number;
+  ptsGain: number;
+  goalKind: OpportunityGoalKind;
+  geoSource: OpportunityGeoSource;
+  distanceKm: number | null;
+  approximateDistance: boolean;
+  locationBadge: string;
+  videoUrl: string | null;
+}
+
+/**
+ * Selects the single highest-leverage unsent Challenge for a pinned player using
+ * Skill Run's discrete Pass/Fail Top-10 Rating & 10-Challenge Qualification math:
+ * 1. Cascades across `nearby (<= 150 km GPS/anchor)` -> `inferred home city` ->
+ *    `inferred home country` -> `global catalog`.
+ * 2. Ranked `#2+` players prioritize unsent Challenges that clear `nextRankUp.targetLvl`
+ *    with minimum overshoot (preferring proven, nearby lines), falling back to any
+ *    Top-10 upgrade (`lvl > lowestTop10Score`) when no local target reaches `targetLvl`.
+ * 3. Unranked (`< 10` unique Challenges) players prioritize sweet-spot achievable levels
+ *    near their current median LVL to advance toward official rank qualification.
+ */
+export function selectBestOpportunityChallenge(params: {
+  player: PlayerProfile | null | undefined;
+  masterSkillList: ReadonlyArray<SkillData> | null | undefined;
+  cleared: ReadonlySet<string>;
+  uniqueScores: ReadonlyArray<number>;
+  nextRankUp?: NextRankUpPlan | null;
+  effectiveCoords?: [number, number] | null;
+  isApproximateAnchor?: boolean;
+  playerPerfs?: ReadonlyArray<Record<string, unknown>> | null;
+  cMet?: Record<string, SkillData> | null;
+  nearbyRadiusKm?: number;
+}): OpportunityChallengePlan | null {
+  const {
+    player,
+    masterSkillList,
+    cleared,
+    uniqueScores,
+    nextRankUp,
+    effectiveCoords,
+    isApproximateAnchor = false,
+    playerPerfs,
+    cMet,
+    nearbyRadiusKm = 150,
+  } = params;
+
+  if (!player || !Array.isArray(masterSkillList) || masterSkillList.length === 0) {
+    return null;
+  }
+
+  const cleanScores = [...(uniqueScores || [])]
+    .map((n) => Number(n))
+    .filter((n) => Number.isFinite(n) && n > 0)
+    .sort((a, b) => b - a);
+
+  const uniqueCount = Math.max(
+    Number(player.challenges || 0),
+    cleared.size,
+    cleanScores.length,
+  );
+  const remainingToQualify = Math.max(
+    0,
+    QUALIFICATION_CHALLENGES_REQUIRED - uniqueCount,
+  );
+  const upgradeMetrics = computeRatingUpgradeMetrics(cleanScores);
+  const currentMean =
+    cleanScores.length > 0 ? computePlayerRatingFromScores(cleanScores) : 0;
+
+  const hasValidOrigin = isValidCoordPair(effectiveCoords);
+  const turf = inferPlayerHomeTurf({ player, playerPerfs, cMet });
+
+  interface EvaluatedCandidate {
+    skill: SkillData;
+    lvl: number;
+    ratingDelta: number;
+    distanceKm: number | null;
+    communitySends: number;
+    cityKey: string;
+    cityDisplay: string;
+    countryKey: string;
+    countryDisplay: string;
+    videoUrl: string | null;
+  }
+
+  const candidates: EvaluatedCandidate[] = [];
+  for (const s of masterSkillList) {
+    if (!s || s.isDivider || !s.name) continue;
+    const upper = String(s.name).trim().toUpperCase();
+    if (!upper || cleared.has(upper)) continue;
+    const lvl = Math.round(getSkillRating(s));
+    if (lvl < 1 || lvl > 100) continue;
+
+    const distanceKm =
+      hasValidOrigin && isValidCoordPair(s.parsedCoords)
+        ? computeDistanceKm(effectiveCoords!, s.parsedCoords!)
+        : null;
+
+    const ratingDelta =
+      cleanScores.length >= RATING_SCORECARD_SLOTS
+        ? upgradeMetrics.simulateNewSendDelta(lvl)
+        : Math.max(
+            0,
+            computePlayerRatingFromScores([...cleanScores, lvl]) - currentMean,
+          );
+
+    const rawCity = String(s.city || "").trim();
+    const rawCountry = String(s.country || "").trim();
+    candidates.push({
+      skill: s,
+      lvl,
+      ratingDelta,
+      distanceKm:
+        distanceKm !== null && Number.isFinite(distanceKm) ? distanceKm : null,
+      communitySends: Math.max(
+        0,
+        Math.round(Number(s.totalAllTimeRuns ?? s.totalRuns ?? 0)),
+      ),
+      cityKey: normalizeCityToken(rawCity),
+      cityDisplay: rawCity.toUpperCase(),
+      countryKey: normalizeCountryKey(rawCountry),
+      countryDisplay: rawCountry.toUpperCase(),
+      videoUrl: String(s.firstRunVideoUrl || s.demoVideo || "").trim() || null,
+    });
+  }
+
+  if (candidates.length === 0) return null;
+
+  const bucketize = (
+    pool: EvaluatedCandidate[],
+  ): Array<{ source: OpportunityGeoSource; items: EvaluatedCandidate[] }> => {
+    const nearby: EvaluatedCandidate[] = [];
+    const homeCity: EvaluatedCandidate[] = [];
+    const homeCountry: EvaluatedCandidate[] = [];
+
+    for (const c of pool) {
+      if (c.distanceKm !== null && c.distanceKm <= nearbyRadiusKm) {
+        nearby.push(c);
+      }
+      if (turf.cityKey && c.cityKey === turf.cityKey) {
+        homeCity.push(c);
+      }
+      if (turf.countryKey && c.countryKey === turf.countryKey) {
+        homeCountry.push(c);
+      }
+    }
+
+    const tiers: Array<{
+      source: OpportunityGeoSource;
+      items: EvaluatedCandidate[];
+    }> = [];
+    if (nearby.length > 0) tiers.push({ source: "nearby", items: nearby });
+    if (homeCity.length > 0) tiers.push({ source: "home_city", items: homeCity });
+    if (homeCountry.length > 0) {
+      tiers.push({ source: "home_country", items: homeCountry });
+    }
+    tiers.push({ source: "global", items: pool });
+    return tiers;
+  };
+
+  const formatBadge = (
+    c: EvaluatedCandidate,
+    source: OpportunityGeoSource,
+  ): string => {
+    if (c.distanceKm !== null && (source === "nearby" || c.distanceKm <= 500)) {
+      return `${isApproximateAnchor ? "~" : ""}${c.distanceKm.toFixed(2)} KM`;
+    }
+    if (c.cityDisplay && c.cityDisplay !== "UNKNOWN") {
+      return c.cityDisplay;
+    }
+    if (c.countryDisplay && c.countryDisplay !== "UNKNOWN") {
+      return c.countryDisplay;
+    }
+    return "GLOBAL";
+  };
+
+  const toPlan = (
+    chosen: EvaluatedCandidate,
+    goalKind: OpportunityGoalKind,
+    geoSource: OpportunityGeoSource,
+  ): OpportunityChallengePlan => ({
+    skill: chosen.skill,
+    lvl: chosen.lvl,
+    ratingDelta: chosen.ratingDelta,
+    ptsGain: chosen.lvl,
+    goalKind,
+    geoSource,
+    distanceKm: chosen.distanceKm,
+    approximateDistance: isApproximateAnchor,
+    locationBadge: formatBadge(chosen, geoSource),
+    videoUrl: chosen.videoUrl,
+  });
+
+  // Case 1: Unranked player (< 10 unique Challenges) — guide toward qualification sweet spot
+  if (remainingToQualify > 0) {
+    const medianScore =
+      cleanScores.length > 0
+        ? cleanScores[Math.floor(cleanScores.length / 2)]
+        : 25;
+    const idealLvl = Math.max(15, Math.min(72, Math.round(medianScore)));
+
+    for (const tier of bucketize(candidates)) {
+      const withinBand = tier.items.filter(
+        (c) => Math.abs(c.lvl - idealLvl) <= 22,
+      );
+      const activeItems = withinBand.length > 0 ? withinBand : tier.items;
+      const sorted = [...activeItems].sort((a, b) => {
+        const scoreA =
+          Math.abs(a.lvl - idealLvl) * 1.4 +
+          (a.distanceKm !== null ? Math.min(a.distanceKm, 200) * 0.2 : 0) -
+          Math.min(a.communitySends, 25) * 0.35;
+        const scoreB =
+          Math.abs(b.lvl - idealLvl) * 1.4 +
+          (b.distanceKm !== null ? Math.min(b.distanceKm, 200) * 0.2 : 0) -
+          Math.min(b.communitySends, 25) * 0.35;
+        if (Math.abs(scoreA - scoreB) > 1e-6) return scoreA - scoreB;
+        return String(a.skill.name).localeCompare(String(b.skill.name));
+      });
+      if (sorted[0]) {
+        return toPlan(sorted[0], "qualify", tier.source);
+      }
+    }
+    return null;
+  }
+
+  // Case 2: Ranked #2+ player chasing a rival
+  if (nextRankUp) {
+    const targetPool = candidates.filter((c) => c.lvl >= nextRankUp.targetLvl);
+    if (targetPool.length > 0) {
+      for (const tier of bucketize(targetPool)) {
+        const overtakeItems = nextRankUp.clearsRivalInOneSend
+          ? tier.items.filter((c) => c.lvl >= nextRankUp.minLvlToOvertake)
+          : [];
+        const activeItems =
+          overtakeItems.length > 0 ? overtakeItems : tier.items;
+        const floorTarget =
+          overtakeItems.length > 0
+            ? nextRankUp.minLvlToOvertake
+            : nextRankUp.targetLvl;
+
+        const sorted = [...activeItems].sort((a, b) => {
+          const overshootA = Math.max(0, a.lvl - floorTarget);
+          const overshootB = Math.max(0, b.lvl - floorTarget);
+          const scoreA =
+            overshootA * 2.2 +
+            (a.distanceKm !== null ? Math.min(a.distanceKm, 200) * 0.18 : 0) -
+            Math.min(a.communitySends, 25) * 0.3;
+          const scoreB =
+            overshootB * 2.2 +
+            (b.distanceKm !== null ? Math.min(b.distanceKm, 200) * 0.18 : 0) -
+            Math.min(b.communitySends, 25) * 0.3;
+          if (Math.abs(scoreA - scoreB) > 1e-6) return scoreA - scoreB;
+          return String(a.skill.name).localeCompare(String(b.skill.name));
+        });
+
+        if (sorted[0]) {
+          const chosen = sorted[0];
+          const kind: OpportunityGoalKind =
+            nextRankUp.clearsRivalInOneSend &&
+            chosen.lvl >= nextRankUp.minLvlToOvertake
+              ? "overtake"
+              : "step";
+          return toPlan(chosen, kind, tier.source);
+        }
+      }
+    }
+  }
+
+  // Case 3: Ranked #1 leader (or fallback when all >= targetLvl challenges are already sent)
+  const upgradePool = candidates.filter(
+    (c) =>
+      c.lvl >= upgradeMetrics.minLvlToRaiseRating && c.ratingDelta > 1e-6,
+  );
+  if (upgradePool.length > 0) {
+    for (const tier of bucketize(upgradePool)) {
+      const sorted = [...tier.items].sort((a, b) => {
+        if (nextRankUp) {
+          // Closing a multi-step rival gap: prefer highest available LVL first
+          if (b.lvl !== a.lvl) return b.lvl - a.lvl;
+        } else {
+          // Extending #1 lead: balance solid +RTG gain with proximity & proven popularity
+          const scoreA =
+            (a.distanceKm !== null ? Math.min(a.distanceKm, 200) * 0.2 : 0) -
+            Math.min(a.ratingDelta * 10, 15) -
+            Math.min(a.communitySends, 25) * 0.25;
+          const scoreB =
+            (b.distanceKm !== null ? Math.min(b.distanceKm, 200) * 0.2 : 0) -
+            Math.min(b.ratingDelta * 10, 15) -
+            Math.min(b.communitySends, 25) * 0.25;
+          if (Math.abs(scoreA - scoreB) > 1e-6) return scoreA - scoreB;
+        }
+        if (a.distanceKm !== null && b.distanceKm !== null) {
+          if (Math.abs(a.distanceKm - b.distanceKm) > 0.05) {
+            return a.distanceKm - b.distanceKm;
+          }
+        }
+        if (b.communitySends !== a.communitySends) {
+          return b.communitySends - a.communitySends;
+        }
+        return String(a.skill.name).localeCompare(String(b.skill.name));
+      });
+      if (sorted[0]) {
+        return toPlan(sorted[0], "upgrade", tier.source);
+      }
+    }
+  }
+
+  return null;
+}
+
 

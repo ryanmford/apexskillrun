@@ -829,6 +829,9 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     expect(headerPolicy).not.toContain("fonts.googleapis.com");
     expect(headerPolicy).not.toContain("fonts.gstatic.com");
     expect(headerPolicy).not.toContain("https://www.instagram.com");
+    expect(headerPolicy).toContain("https://drive.google.com");
+    expect(headerPolicy).toContain("https://docs.google.com");
+    expect(headerPolicy).toContain("https://accounts.google.com");
     expect(headerPolicy).toContain("https://www.tiktok.com");
     expect(headerPolicy).toContain("https://www.loom.com");
     expect(headerPolicy).toContain("https://streamable.com");

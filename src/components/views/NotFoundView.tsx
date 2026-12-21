@@ -1,6 +1,7 @@
 import React, { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { AlertCircle } from "lucide-react";
+import { syncClientJsonLdTag } from "../../lib/asr-seo";
 
 interface NotFoundViewProps {
   requestedPath: string;
@@ -12,6 +13,11 @@ export const NotFoundView: React.FC<NotFoundViewProps> = ({ requestedPath }) => 
   useEffect(() => {
     const prevTitle = document.title;
     document.title = "Page Not Found — APEX SKILL RUN";
+
+    const prevJsonLdRaw =
+      document.querySelector('script[data-asr-jsonld="true"]')?.textContent ??
+      null;
+    syncClientJsonLdTag(document, null);
 
     let robotsMeta = document.querySelector<HTMLMetaElement>(
       'meta[name="robots"]',
@@ -28,6 +34,17 @@ export const NotFoundView: React.FC<NotFoundViewProps> = ({ requestedPath }) => 
 
     return () => {
       document.title = prevTitle;
+      if (
+        prevJsonLdRaw &&
+        !document.querySelector('script[data-asr-jsonld="true"]')
+      ) {
+        try {
+          const parsed = JSON.parse(prevJsonLdRaw) as Record<string, unknown>;
+          syncClientJsonLdTag(document, parsed);
+        } catch {
+          // ignore malformed historical JSON-LD
+        }
+      }
       if (!robotsMeta) return;
       if (hadRobots && prevContent !== null) {
         robotsMeta.setAttribute("content", prevContent);

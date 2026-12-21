@@ -230,6 +230,17 @@ export const RegionDetails = React.memo(
       playerList_F_2026,
     ]);
 
+    const allTimeRegionalChallengeCount = useMemo(() => {
+      const allSkills = dataContext.masterSkillList || [];
+      let count = 0;
+      for (const c of allSkills) {
+        if (!c.isDivider && matchRegion(c as unknown as Record<string, unknown>)) {
+          count += 1;
+        }
+      }
+      return count;
+    }, [dataContext.masterSkillList, matchRegion]);
+
     const regionalSkills = useMemo<RankedRegionalSkill[]>(() => {
       const allSkills = dataContext.masterSkillList || [];
       const recordsMMap =
@@ -955,6 +966,7 @@ export const RegionDetails = React.memo(
               entitySlug={slugify(regionNameStr)}
               entityCountry={region.country || computedFlagInfo.name}
               entityLocation={regionNameStr}
+              challengeCount={allTimeRegionalChallengeCount}
               theme={theme}
             />
           </div>

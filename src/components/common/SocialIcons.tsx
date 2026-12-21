@@ -47,3 +47,25 @@ export const YoutubeIcon: React.FC<SocialIconProps> = ({
     <path d="m10 15 5-3-5-3z" />
   </svg>
 );
+
+export const SubstackIcon: React.FC<SocialIconProps> = ({
+  size = 18,
+  className,
+}) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={2}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+    aria-hidden="true"
+  >
+    <path d="M4 4h16" />
+    <path d="M4 8h16" />
+    <path d="M4 12h16v8l-8-4.5L4 20z" />
+  </svg>
+);

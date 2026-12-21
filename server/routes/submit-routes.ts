@@ -29,6 +29,7 @@ import {
   isValidSubmissionDate,
   normalizeLocationFields,
   parseAndFormatCoordinates,
+  resolveSubmissionEventYear,
   sanitizeSheetCell,
   validateAndNormalizeVideoUrl,
 } from "../../src/lib/submission-utils.ts";
@@ -64,7 +65,7 @@ export function registerSubmitRoutes(
   { isProd }: RegisterSubmitRoutesOptions,
 ): void {
   const submitJsonParser = express.json({ limit: "32kb" });
-  const uploadChunkRawParser = express.raw({ type: () => true, limit: "12mb" });
+  const uploadChunkRawParser = express.raw({ type: () => true, limit: "4mb" });
 
   // Strict origin allowlist so static apexskillrun.com can call our API relay cleanly
   const allowedCorsOrigins = new Set<string>([
@@ -339,54 +340,69 @@ export function registerSubmitRoutes(
     }
   });
 
+  // Pre-parser guard: verify HMAC upload session token, rate limit, and Content-Range
+  // BEFORE express.raw buffers any chunk bytes into server memory.
+  const verifyUploadChunkPreParser: express.RequestHandler = (
+    req,
+    res,
+    next,
+  ) => {
+    const relayToken =
+      typeof req.headers["x-upload-relay-token"] === "string"
+        ? req.headers["x-upload-relay-token"].trim()
+        : "";
+    const targetDriveUrl = relayToken
+      ? verifyChunkRelayToken(relayToken)
+      : null;
+    if (!targetDriveUrl) {
+      const badRl = uploadInvalidRelayIpLimiter.allow(getClientIp(req));
+      if (!badRl.allowed) {
+        res.setHeader("Retry-After", String(badRl.retryAfterSec));
+        return res
+          .status(429)
+          .json({ ok: false, error: "Too many invalid upload attempts." });
+      }
+      return res
+        .status(403)
+        .json({ ok: false, error: "Invalid or expired upload session." });
+    }
+
+    const sessionKey = crypto
+      .createHash("sha256")
+      .update(targetDriveUrl)
+      .digest("hex")
+      .slice(0, 24);
+    const rl = uploadChunkRateLimiter.allow(sessionKey);
+    if (!rl.allowed) {
+      res.setHeader("Retry-After", String(rl.retryAfterSec));
+      return res
+        .status(429)
+        .json({ ok: false, error: "Too many upload chunks. Wait a moment." });
+    }
+
+    const contentRange =
+      typeof req.headers["content-range"] === "string"
+        ? req.headers["content-range"].trim()
+        : "";
+    if (!/^bytes (?:\d+-\d+|\*)\/\d+$/i.test(contentRange)) {
+      return res
+        .status(400)
+        .json({ ok: false, error: "Invalid Content-Range header." });
+    }
+
+    res.locals.targetDriveUrl = targetDriveUrl;
+    res.locals.contentRange = contentRange;
+    next();
+  };
+
   // HMAC-verified Google Drive resumable chunk relay (bypasses browser Origin/CORS blocks)
   app.put(
     "/api/submit/upload-chunk",
+    verifyUploadChunkPreParser,
     uploadChunkRawParser,
     async (req, res) => {
-      const relayToken =
-        typeof req.headers["x-upload-relay-token"] === "string"
-          ? req.headers["x-upload-relay-token"].trim()
-          : "";
-      const targetDriveUrl = relayToken
-        ? verifyChunkRelayToken(relayToken)
-        : null;
-      if (!targetDriveUrl) {
-        const badRl = uploadInvalidRelayIpLimiter.allow(getClientIp(req));
-        if (!badRl.allowed) {
-          res.setHeader("Retry-After", String(badRl.retryAfterSec));
-          return res
-            .status(429)
-            .json({ ok: false, error: "Too many invalid upload attempts." });
-        }
-        return res
-          .status(403)
-          .json({ ok: false, error: "Invalid or expired upload session." });
-      }
-
-      const sessionKey = crypto
-        .createHash("sha256")
-        .update(targetDriveUrl)
-        .digest("hex")
-        .slice(0, 24);
-      const rl = uploadChunkRateLimiter.allow(sessionKey);
-      if (!rl.allowed) {
-        res.setHeader("Retry-After", String(rl.retryAfterSec));
-        return res
-          .status(429)
-          .json({ ok: false, error: "Too many upload chunks. Wait a moment." });
-      }
-
-      const contentRange =
-        typeof req.headers["content-range"] === "string"
-          ? req.headers["content-range"].trim()
-          : "";
-      if (!/^bytes (?:\d+-\d+|\*)\/\d+$/i.test(contentRange)) {
-        return res
-          .status(400)
-          .json({ ok: false, error: "Invalid Content-Range header." });
-      }
-
+      const targetDriveUrl = String(res.locals.targetDriveUrl || "");
+      const contentRange = String(res.locals.contentRange || "");
       const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
       const contentType =
         typeof req.headers["content-type"] === "string"
@@ -639,8 +655,7 @@ export function registerSubmitRoutes(
       });
     }
 
-    const division =
-      String(body.division || "").trim().toUpperCase() === "F" ? "F" : "M";
+    const rawDivision = String(body.division || "").trim().toUpperCase();
     const date = typeof body.date === "string" ? body.date.trim() : "";
     const rawVideoUrl =
       typeof body.videoUrl === "string" ? body.videoUrl.trim() : "";
@@ -657,6 +672,12 @@ export function registerSubmitRoutes(
         .status(400)
         .json({ ok: false, error: "Enter the Player name." });
     }
+    if (rawDivision !== "M" && rawDivision !== "F") {
+      return res
+        .status(400)
+        .json({ ok: false, error: "Select M or F division." });
+    }
+    const division: "M" | "F" = rawDivision;
     if (!isValidSubmissionDate(date)) {
       return res
         .status(400)
@@ -716,6 +737,8 @@ export function registerSubmitRoutes(
     const resolvedFlag = geo && geo.flag !== "🏳️" ? geo.flag : "";
 
     const validFeltLvl = sanitizeFeltLvl(body.feltLvl);
+    const resolvedEvent =
+      sanitizeSheetCell(body.event, 40) || resolveSubmissionEventYear(date);
 
     if (!String(process.env.APPS_SCRIPT_WEBHOOK_URL || "").trim()) {
       const upstreamOrigin = resolveUpstreamSubmitOrigin(req);
@@ -735,7 +758,7 @@ export function registerSubmitRoutes(
                 player: rawPlayer,
                 division,
                 date,
-                event: sanitizeSheetCell(body.event, 40),
+                event: resolvedEvent,
                 videoUrl: finalVideoUrl,
                 filmer: sanitizeSheetCell(body.filmer, 80),
                 camera: sanitizeSheetCell(body.camera, 60),
@@ -771,7 +794,7 @@ export function registerSubmitRoutes(
       challenge: rawChallenge,
       player: rawPlayer,
       division,
-      event: sanitizeSheetCell(body.event, 40),
+      event: resolvedEvent,
       videoUrl: finalVideoUrl,
       filmer: sanitizeSheetCell(body.filmer, 80),
       camera: sanitizeSheetCell(body.camera, 60),
@@ -869,8 +892,7 @@ export function registerSubmitRoutes(
       });
     }
 
-    const division =
-      String(body.division || "").trim().toUpperCase() === "F" ? "F" : "M";
+    const rawDivision = String(body.division || "").trim().toUpperCase();
     const date = typeof body.date === "string" ? body.date.trim() : "";
     const rawVideoUrl =
       typeof body.videoUrl === "string" ? body.videoUrl.trim() : "";
@@ -911,6 +933,12 @@ export function registerSubmitRoutes(
         .status(400)
         .json({ ok: false, error: "Enter at least one Lead Setter." });
     }
+    if (rawDivision !== "M" && rawDivision !== "F") {
+      return res
+        .status(400)
+        .json({ ok: false, error: "Select M or F division." });
+    }
+    const division: "M" | "F" = rawDivision;
     if (!isValidSubmissionDate(date)) {
       return res
         .status(400)
@@ -952,6 +980,9 @@ export function registerSubmitRoutes(
         ? body.sendId.trim().toUpperCase()
         : createSubmissionId("challenge");
 
+    const resolvedEvent =
+      sanitizeSheetCell(body.event, 40) || resolveSubmissionEventYear(date);
+
     if (!String(process.env.APPS_SCRIPT_WEBHOOK_URL || "").trim()) {
       const upstreamOrigin = resolveUpstreamSubmitOrigin(req);
       if (upstreamOrigin) {
@@ -979,6 +1010,7 @@ export function registerSubmitRoutes(
                 firstSender,
                 division,
                 date,
+                event: resolvedEvent,
                 videoUrl: finalVideoUrl,
                 filmer: sanitizeSheetCell(body.filmer, 80),
                 camera: sanitizeSheetCell(body.camera, 60),
@@ -1024,6 +1056,7 @@ export function registerSubmitRoutes(
       player: firstSender,
       division,
       date,
+      event: resolvedEvent,
       videoUrl: finalVideoUrl,
       filmer: sanitizeSheetCell(body.filmer, 80),
       camera: sanitizeSheetCell(body.camera, 60),

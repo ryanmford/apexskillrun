@@ -169,6 +169,54 @@ function stripEntityScopedParams(rawSearch: string): string {
   return serialized ? `?${serialized}` : "";
 }
 
+export function resolveEntityFallbackCloseUrl(
+  pathname: string,
+  search: string,
+  activeSeasonYear: number | string = ACTIVE_SEASON_YEAR,
+): string | null {
+  const segments = pathname.split("/").filter(Boolean);
+  if (
+    segments.length <= 1 ||
+    !["players", "challenges", "setters", "teams", "gyms", "regions"].includes(
+      segments[0],
+    )
+  ) {
+    return null;
+  }
+
+  const entityPrefix = segments[0];
+  const incomingParams = new URLSearchParams(search);
+  const cleanParams = new URLSearchParams();
+  const normalizedYear = Number(activeSeasonYear) || ACTIVE_SEASON_YEAR;
+  const incomingEventType = normalizeDivisionParam(
+    incomingParams.get("eventType") || incomingParams.get("mode"),
+    normalizedYear,
+  );
+  if (incomingEventType === "2026") {
+    cleanParams.set("eventType", "2026");
+  }
+
+  let rootPath = `/${entityPrefix}`;
+  if (entityPrefix === "teams") {
+    rootPath = "/rankings";
+    cleanParams.set("mode", "teams");
+    cleanParams.set("teamType", "teams");
+  } else if (entityPrefix === "gyms") {
+    rootPath = "/rankings";
+    cleanParams.set("mode", "teams");
+    cleanParams.set("teamType", "gyms");
+  } else if (entityPrefix === "setters") {
+    rootPath = "/rankings";
+    cleanParams.set("mode", "setters");
+  } else if (entityPrefix === "players" || entityPrefix === "regions") {
+    rootPath = "/rankings";
+  }
+
+  const qs = cleanParams.toString();
+  return `${rootPath}${qs ? `?${qs}` : ""}`;
+}
+
+
 export const useAppNavigation = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -334,8 +382,8 @@ export const useAppNavigation = () => {
         current = current.state.backgroundLocation;
       }
 
-      let rootPath = current.pathname;
-      let rootSearch = current.search;
+      const rootPath = current.pathname;
+      const rootSearch = current.search;
       const segments = rootPath.split("/").filter(Boolean);
       const isDirectChallengeRoute =
         segments.length > 1 && segments[0] === "challenges";
@@ -344,44 +392,16 @@ export const useAppNavigation = () => {
         useAppStore.getState().setActiveSkillId(null);
       }
 
-      if (
-        segments.length > 1 &&
-        ["players", "challenges", "setters", "teams", "gyms", "regions"].includes(segments[0])
-      ) {
-        const entityPrefix = segments[0];
-        const incomingParams = new URLSearchParams(current.search);
-        const cleanParams = new URLSearchParams();
-        const activeYear =
-          useDataStore.getState().activeSeasonYear || ACTIVE_SEASON_YEAR;
-        const incomingEventType = normalizeDivisionParam(
-          incomingParams.get("eventType") || incomingParams.get("mode"),
-          activeYear,
-        );
-        if (incomingEventType === "2026") {
-          cleanParams.set("eventType", "2026");
-        }
-
-        if (entityPrefix === "teams") {
-          rootPath = "/rankings";
-          cleanParams.set("mode", "teams");
-          cleanParams.set("teamType", "teams");
-        } else if (entityPrefix === "gyms") {
-          rootPath = "/rankings";
-          cleanParams.set("mode", "teams");
-          cleanParams.set("teamType", "gyms");
-        } else if (entityPrefix === "setters") {
-          rootPath = "/rankings";
-          cleanParams.set("mode", "setters");
-        } else if (entityPrefix === "players") {
-          rootPath = "/rankings";
-        } else if (entityPrefix === "regions") {
-          rootPath = "/rankings";
-        } else {
-          rootPath = `/${entityPrefix}`;
-        }
-
-        const qs = cleanParams.toString();
-        rootSearch = qs ? `?${qs}` : "";
+      const activeYear =
+        useDataStore.getState().activeSeasonYear || ACTIVE_SEASON_YEAR;
+      const fallbackUrl = resolveEntityFallbackCloseUrl(
+        rootPath,
+        rootSearch,
+        activeYear,
+      );
+      if (fallbackUrl) {
+        navigate(fallbackUrl, { replace: true, state: {} });
+        return;
       }
 
       navigate(`${rootPath}${rootSearch}`, { replace: true, state: {} });

@@ -1277,6 +1277,28 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       return () => window.cancelAnimationFrame(raf);
     }, [isActive]);
 
+    // Observe actual container box changes (foldable unfold/fold, Android split-screen divider drag, dvh toolbar settle)
+    useEffect(() => {
+      if (!isActive || typeof ResizeObserver === "undefined") return;
+      const el = containerRef.current;
+      if (!el) return;
+      let rafId: number | null = null;
+      const ro = new ResizeObserver((entries) => {
+        const rect = entries[0]?.contentRect;
+        if (!rect || rect.width <= 0 || rect.height <= 0) return;
+        if (rafId !== null) window.cancelAnimationFrame(rafId);
+        rafId = window.requestAnimationFrame(() => {
+          rafId = null;
+          mapRef.current?.resize();
+        });
+      });
+      ro.observe(el);
+      return () => {
+        ro.disconnect();
+        if (rafId !== null) window.cancelAnimationFrame(rafId);
+      };
+    }, [isActive]);
+
     // Switch style when theme or satellite toggle changes
     useEffect(() => {
       const map = mapRef.current;

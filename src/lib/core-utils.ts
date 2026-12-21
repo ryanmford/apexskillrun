@@ -27,12 +27,11 @@ export const CONFIG = {
     SPEED_RUN: "https://apexspeedrun.com",
     SKILL_RUN: "https://apexskillrun.com",
     COACH_MENTORSHIP: "https://apexmovement.co/coach",
-    SCALING_SKOOL: "https://apexmovement.co/coach",
+    SUBSTACK: "https://apexmovement.substack.com/",
     DENVER: "https://apexdenver.com",
     SHOP: "https://shop.apexmovement.com/",
     INSTAGRAM: "https://www.instagram.com/apexskillrun/",
     YOUTUBE: "https://www.youtube.com/apexmovement",
-    BEACONS: "https://beacons.ai/apexskillrun",
     DRIVE_UPLOAD:
       "https://drive.google.com/drive/folders/1yD5y2olgKOFz0p7bsM3jZCrHHnqx8gGy?usp=sharing",
     SKOOL_AUDIT:
@@ -319,6 +318,31 @@ export const appendStoredUtms = (
     }
     const nextQuery = params.toString();
     return `${basePart}${nextQuery ? `?${nextQuery}` : ""}${hashPart}`;
+  } catch {
+    return rawUrl;
+  }
+};
+
+export const appendEcosystemUtm = (
+  rawUrl: string,
+  medium: string,
+  campaign: string,
+  content?: string,
+): string => {
+  if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) return rawUrl;
+  try {
+    const parsed = new URL(rawUrl);
+    const stored = getStoredSessionUtms();
+    parsed.searchParams.set("utm_source", "apexskillrun");
+    parsed.searchParams.set("utm_medium", medium);
+    parsed.searchParams.set("utm_campaign", campaign);
+    if (content) {
+      parsed.searchParams.set("utm_content", content);
+    }
+    if (stored.utm_term && !parsed.searchParams.has("utm_term")) {
+      parsed.searchParams.set("utm_term", stored.utm_term);
+    }
+    return parsed.toString();
   } catch {
     return rawUrl;
   }

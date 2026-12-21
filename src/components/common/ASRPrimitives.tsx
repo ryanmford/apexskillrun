@@ -20,8 +20,9 @@ import {
   Globe,
   TrendingUp,
   ShoppingBag,
-  Compass,
+  BookOpen,
 } from "lucide-react";
+import { YoutubeIcon } from "./SocialIcons";
 import { ACTIVE_SEASON_LABEL, cn, trackEvent } from "../../lib/asr-utils";
 import {
   getAdoptChallengeHref,
@@ -520,7 +521,10 @@ export interface CompactPromoFooterProps {
   entityLocation?: string;
   hasPaidSponsor?: boolean;
   isCertifiedSetter?: boolean;
+  sendCount?: number;
+  challengeCount?: number;
   onSubmitSend?: () => void;
+  onSetChallenge?: () => void;
   theme: "light" | "dark";
   className?: string;
 }
@@ -534,7 +538,8 @@ const PROMO_ICON_MAP: Record<PromoIconName, React.ReactNode> = {
   "trending-up": <TrendingUp size={15} />,
   building: <Building2 size={15} />,
   "shopping-bag": <ShoppingBag size={15} />,
-  compass: <Compass size={15} />,
+  "book-open": <BookOpen size={15} />,
+  youtube: <YoutubeIcon size={15} />,
 };
 
 const PROMO_ACCENT_STYLES: Record<
@@ -582,15 +587,17 @@ const PROMO_ACCENT_STYLES: Record<
 export const AdoptChallengeStrip = React.memo(
   ({
     challengeName,
+    locationLabel,
     theme,
     className,
   }: {
     challengeName?: string;
+    locationLabel?: string;
     theme: "light" | "dark";
     className?: string;
   }) => {
     const isDark = theme === "dark";
-    const href = getAdoptChallengeHref(challengeName);
+    const href = getAdoptChallengeHref(challengeName, locationLabel);
 
     return (
       <a
@@ -647,7 +654,10 @@ const CompactPromoFooterInner = React.memo(
     entityLocation,
     hasPaidSponsor,
     isCertifiedSetter,
+    sendCount,
+    challengeCount,
     onSubmitSend,
+    onSetChallenge,
     theme,
     className,
   }: Omit<CompactPromoFooterProps, "entityKey">) => {
@@ -669,6 +679,8 @@ const CompactPromoFooterInner = React.memo(
           userLocation,
           hasPaidSponsor,
           isCertifiedSetter,
+          sendCount,
+          challengeCount,
         }).id,
     );
 
@@ -685,6 +697,8 @@ const CompactPromoFooterInner = React.memo(
         userLocation,
         hasPaidSponsor,
         isCertifiedSetter,
+        sendCount,
+        challengeCount,
       });
       return eligible.find((p) => p.id === chosenId) || eligible[0];
     }, [
@@ -700,6 +714,8 @@ const CompactPromoFooterInner = React.memo(
       userLocation,
       hasPaidSponsor,
       isCertifiedSetter,
+      sendCount,
+      challengeCount,
     ]);
 
     if (!promo) return null;
@@ -757,7 +773,7 @@ const CompactPromoFooterInner = React.memo(
       </>
     );
 
-    if (promo.action === "submit") {
+    if (promo.action === "submit" || promo.action === "submit-challenge") {
       return (
         <button
           type="button"
@@ -766,7 +782,18 @@ const CompactPromoFooterInner = React.memo(
               promo_id: promo.id,
               promo_scope: scope,
             });
-            if (onSubmitSend) {
+            if (promo.action === "submit-challenge") {
+              if (onSetChallenge) {
+                onSetChallenge();
+              } else {
+                openSubmitModal({
+                  mode: "challenge",
+                  ...(entityKind === "region" && entityCountry
+                    ? { country: entityCountry }
+                    : {}),
+                });
+              }
+            } else if (onSubmitSend) {
               onSubmitSend();
             } else {
               openSubmitModal();
@@ -804,7 +831,11 @@ const CompactPromoFooterInner = React.memo(
 
 export const CompactPromoFooter = React.memo(
   ({ entityKey, ...rest }: CompactPromoFooterProps) => {
-    const rotationKey = `${rest.scope}|${entityKey || ""}|${rest.hasPaidSponsor ? "1" : "0"}`;
+    const lowSendFlag =
+      typeof rest.sendCount === "number" && rest.sendCount <= 2 ? "1" : "0";
+    const emptyRegionFlag =
+      rest.entityKind === "region" && rest.challengeCount === 0 ? "1" : "0";
+    const rotationKey = `${rest.scope}|${entityKey || ""}|${rest.hasPaidSponsor ? "1" : "0"}|${lowSendFlag}|${emptyRegionFlag}`;
     return <CompactPromoFooterInner key={rotationKey} {...rest} />;
   },
 );

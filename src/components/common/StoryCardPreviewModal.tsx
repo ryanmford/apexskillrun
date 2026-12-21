@@ -3,10 +3,12 @@ import { Check, Copy, Download, Share } from "lucide-react";
 import { ASRModalShell } from "./ASRModalShell";
 import { useAppStore } from "../../store/useAppStore";
 import {
+  blobToDataUrl,
   canCopyStoryCardToClipboard,
   canNativeShareStoryCard,
   copyStoryCardBlobToClipboard,
   downloadStoryCardBlob,
+  isEmbeddedInAppWebView,
   nativeShareStoryCardBlob,
 } from "../../lib/asr-story-card";
 import { cn } from "../../lib/asr-utils";
@@ -21,25 +23,38 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
   const preview = useAppStore((s) => s.storyCardPreview);
   const closePreview = useAppStore((s) => s.closeStoryCardPreview);
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
+  const [dataUrl, setDataUrl] = useState<string | null>(null);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const [downloadDone, setDownloadDone] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
   const feedbackTimerRef = useRef<number | null>(null);
+  const inEmbeddedWebView = useMemo(() => isEmbeddedInAppWebView(), []);
 
   useEffect(() => {
     if (!preview?.blob) {
       setObjectUrl(null);
+      setDataUrl(null);
       return;
     }
+    let cancelled = false;
     const url = URL.createObjectURL(preview.blob);
     setObjectUrl(url);
+    setDataUrl(null);
     setCopyState("idle");
     setDownloadDone(false);
     setIsSharing(false);
+    if (inEmbeddedWebView) {
+      void blobToDataUrl(preview.blob).then((encoded) => {
+        if (!cancelled && encoded) {
+          setDataUrl(encoded);
+        }
+      });
+    }
     return () => {
+      cancelled = true;
       URL.revokeObjectURL(url);
     };
-  }, [preview]);
+  }, [preview, inEmbeddedWebView]);
 
   useEffect(() => {
     return () => {
@@ -75,6 +90,7 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
         preview.blob,
         preview.filename,
         preview.shareTitle,
+        dataUrl,
       );
       if (outcome === "shared") {
         closePreview();
@@ -88,7 +104,11 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
   };
 
   const handleDownload = () => {
-    const outcome = downloadStoryCardBlob(preview.blob, preview.filename);
+    const outcome = downloadStoryCardBlob(
+      preview.blob,
+      preview.filename,
+      dataUrl,
+    );
     if (outcome === "downloaded") {
       setDownloadDone(true);
       scheduleFeedbackReset();
@@ -212,9 +232,9 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
           theme === "dark" ? "bg-black/30" : "bg-zinc-100/70",
         )}
       >
-        {objectUrl && (
+        {(dataUrl || objectUrl) && (
           <img
-            src={objectUrl}
+            src={dataUrl || objectUrl || undefined}
             alt={preview.shareTitle}
             referrerPolicy="no-referrer"
             className={cn(
@@ -229,7 +249,9 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
             theme === "dark" ? "text-zinc-500" : "text-zinc-500",
           )}
         >
-          1080 × 1920 PNG · Ready for Stories
+          {inEmbeddedWebView
+            ? "1080 × 1920 PNG · Long-press image or tap Save"
+            : "1080 × 1920 PNG · Ready for Stories"}
         </p>
       </div>
     </ASRModalShell>

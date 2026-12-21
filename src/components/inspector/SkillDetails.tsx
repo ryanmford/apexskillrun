@@ -42,6 +42,8 @@ import {
   slugify,
   buildApwEntityPath,
   buildSisterAppUrl,
+  appendEcosystemUtm,
+  trackEvent,
   normalizeName,
   matchesPlayerIdentity,
 } from "../../lib/asr-utils";
@@ -1985,13 +1987,24 @@ export const SkillDetails = React.memo(
               )}
 
               <a
-                href={buildSisterAppUrl(CONFIG.LINKS.APW, {
-                  path: buildApwEntityPath("challenge", cSlug, { name: cName }),
-                  theme,
-                  forwardUtms: false,
-                })}
+                href={appendEcosystemUtm(
+                  buildSisterAppUrl(CONFIG.LINKS.APW, {
+                    path: buildApwEntityPath("challenge", cSlug, { name: cName }),
+                    theme,
+                    forwardUtms: false,
+                  }),
+                  "challenge_details",
+                  "apw",
+                  "spot_link",
+                )}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() =>
+                  trackEvent("outbound_click", {
+                    link_url: CONFIG.LINKS.APW,
+                    link_type: "challenge_apw_spot",
+                  })
+                }
                 className={cn(
                   "min-h-[44px] px-3.5 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-display font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                   isDark
@@ -2019,7 +2032,11 @@ export const SkillDetails = React.memo(
           {/* Footer: slim Adopt strip (when unsponsored) + single contextual Promo */}
           <div className="px-4 pt-2 pb-4 flex flex-col gap-2.5">
             {!hasPaidSponsor && (
-              <AdoptChallengeStrip challengeName={cName} theme={theme} />
+              <AdoptChallengeStrip
+                challengeName={cName}
+                locationLabel={formatLocation(meta)}
+                theme={theme}
+              />
             )}
             <CompactPromoFooter
               scope="challenge"
@@ -2031,6 +2048,10 @@ export const SkillDetails = React.memo(
               entityState={meta.stateProv}
               entityLocation={formatLocation(meta)}
               hasPaidSponsor={hasPaidSponsor}
+              sendCount={Math.max(
+                allSkillRuns.length,
+                Math.round(Number(meta.totalAllTimeRuns || 0)),
+              )}
               onSubmitSend={handleOpenSubmit}
               theme={theme}
             />

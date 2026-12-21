@@ -80,21 +80,6 @@ export const usePlayerDetailsData = (
     return sourceData["all-time"]?.[pKey] || [];
   }, [pRaw, pKey]);
 
-  const allTimeAvgTime = useMemo(() => {
-    if (!allRuns.length) return "--:--";
-    const total = allRuns.reduce(
-      (sum: number, r: { num?: number }) => sum + (r.num || 0),
-      0,
-    );
-    return (total / allRuns.length).toFixed(2);
-  }, [allRuns]);
-
-  const avgTime = useMemo(() => {
-    if (!sends.length) return "--:--";
-    const total = sends.reduce((sum: number, r: { num?: number }) => sum + (r.num || 0), 0);
-    return (total / sends.length).toFixed(2);
-  }, [sends]);
-
   const setterInfo = setterMet?.[pKey];
 
   const skillsSet = useMemo(() => {
@@ -275,9 +260,9 @@ export const usePlayerDetailsData = (
     const cards = [
       {
         id: "c1",
-        title: "Speed Demon",
+        title: "Apex Specialist",
         metric: rating.toFixed(2),
-        metricLabel: "PEAK PERFORMANCE RATE",
+        metricLabel: "TOP-10 MEAN RATING",
         tier: rating >= 90 ? 3 : rating >= 80 ? 2 : 1,
         maxTier: 3,
         progress: Math.min(100, rating),
@@ -322,8 +307,6 @@ export const usePlayerDetailsData = (
     stats,
     sends,
     allRuns,
-    avgTime,
-    allTimeAvgTime,
     setterInfo,
     skillsSet,
     rankListSets,
@@ -434,7 +417,7 @@ export const useTeamDetailsData = (
     return settersWithImpact
       .filter((s: SetterProfile) => {
         const normalizedTarget = (team?.name || "").toUpperCase();
-        if (!normalizedTarget) return [];
+        if (!normalizedTarget) return false;
         const gymMatch =
           s.homeGym && s.homeGym.toUpperCase() === normalizedTarget;
         const teamsMatch =

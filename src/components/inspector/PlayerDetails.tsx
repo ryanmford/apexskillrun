@@ -22,8 +22,10 @@ import {
   RATING_SCORECARD_SLOTS,
   cn,
   CONFIG,
+  appendEcosystemUtm,
   buildApwEntityPath,
   buildSisterAppUrl,
+  trackEvent,
   formatLocation,
   getCombinedFlags,
   getSetterLevel,
@@ -858,22 +860,32 @@ export const PlayerDetails = React.memo(
     }, [sortedRankListSets, isDark]);
 
     const apwUrl = pSlug
-      ? buildSisterAppUrl(CONFIG.LINKS.APW, {
-          path: buildApwEntityPath(
-            uiTab === "sets" ? "setter" : "player",
-            pSlug,
-          ),
-          theme,
-          forwardUtms: false,
-        })
+      ? appendEcosystemUtm(
+          buildSisterAppUrl(CONFIG.LINKS.APW, {
+            path: buildApwEntityPath(
+              uiTab === "sets" ? "setter" : "player",
+              pSlug,
+            ),
+            theme,
+            forwardUtms: false,
+          }),
+          "player_bio",
+          "apw",
+          uiTab === "sets" ? "setter" : "player",
+        )
       : null;
 
     const speedUrl = pSlug
-      ? buildSisterAppUrl(CONFIG.LINKS.SPEED_RUN, {
-          path: `players/${pSlug}`,
-          theme,
-          forwardUtms: false,
-        })
+      ? appendEcosystemUtm(
+          buildSisterAppUrl(CONFIG.LINKS.SPEED_RUN, {
+            path: `players/${pSlug}`,
+            theme,
+            forwardUtms: false,
+          }),
+          "player_bio",
+          "speed-run",
+          "player",
+        )
       : null;
 
     const igUrl = meta.igHandle
@@ -1248,7 +1260,7 @@ export const PlayerDetails = React.memo(
           avatar={<FallbackAvatar name={displayName} sizeCls="text-xl" />}
           title={
             <span className="flex items-center gap-2">
-              <span className="shrink-0 leading-none">
+              <span className="shrink-0 leading-none tracking-normal">
                 {getCombinedFlags(meta || player)}
               </span>
               <span className="truncate">{displayName}</span>
@@ -1816,6 +1828,12 @@ export const PlayerDetails = React.memo(
                             href={speedUrl}
                             target="_blank"
                             rel="noopener noreferrer"
+                            onClick={() =>
+                              trackEvent("outbound_click", {
+                                link_url: speedUrl,
+                                link_type: "bio_speed_run",
+                              })
+                            }
                             className={cn(
                               "min-h-[44px] px-3.5 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-display font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                               isDark
@@ -1835,6 +1853,12 @@ export const PlayerDetails = React.memo(
                             href={apwUrl}
                             target="_blank"
                             rel="noopener noreferrer"
+                            onClick={() =>
+                              trackEvent("outbound_click", {
+                                link_url: apwUrl,
+                                link_type: "bio_apw",
+                              })
+                            }
                             className={cn(
                               "min-h-[44px] px-3.5 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-display font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                               isDark

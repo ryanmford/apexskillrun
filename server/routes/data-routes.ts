@@ -40,7 +40,6 @@ export function registerDataRoutes(
   app: express.Express,
   deps: RegisterDataRoutesDeps,
 ): void {
-  const refreshRateLimiter = new SlidingWindowRateLimiter(3, 60_000);
   const adminRefreshRateLimiter = new SlidingWindowRateLimiter(25, 60_000);
   const proxyRateLimiter = new SlidingWindowRateLimiter(60, 60_000);
   const entityDetailCache = new CompressedEntityCache(200);
@@ -74,24 +73,22 @@ export function registerDataRoutes(
         req.query.refresh === "1" || req.query.refresh === "true";
 
       if (wantRefresh) {
-        const expectedToken = process.env.ADMIN_REFRESH_TOKEN;
-        let isAdminAuthed = false;
-        if (expectedToken) {
-          const authHeader = String(req.headers.authorization || "");
-          const bearer = authHeader.toLowerCase().startsWith("bearer ")
-            ? authHeader.slice(7).trim()
-            : "";
-          const providedToken =
-            String(req.headers["x-admin-token"] || "").trim() || bearer;
-          if (!constantTimeTokenMatch(providedToken, expectedToken)) {
-            return res.status(403).json({ error: "Forbidden" });
-          }
-          isAdminAuthed = true;
+        const expectedToken = String(
+          process.env.ADMIN_REFRESH_TOKEN || "",
+        ).trim();
+        if (!expectedToken) {
+          return res.status(403).json({ error: "Forbidden" });
         }
-        const limiter = isAdminAuthed
-          ? adminRefreshRateLimiter
-          : refreshRateLimiter;
-        const rl = limiter.allow(getClientIp(req));
+        const authHeader = String(req.headers.authorization || "");
+        const bearer = authHeader.toLowerCase().startsWith("bearer ")
+          ? authHeader.slice(7).trim()
+          : "";
+        const providedToken =
+          String(req.headers["x-admin-token"] || "").trim() || bearer;
+        if (!constantTimeTokenMatch(providedToken, expectedToken)) {
+          return res.status(403).json({ error: "Forbidden" });
+        }
+        const rl = adminRefreshRateLimiter.allow(getClientIp(req));
         if (!rl.allowed) {
           res.setHeader("Retry-After", String(rl.retryAfterSec));
           return res.status(429).json({ error: "Rate limit exceeded" });
