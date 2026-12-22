@@ -15,7 +15,6 @@ import {
 import { useAppStore } from "../../store/useAppStore";
 import {
   cn,
-  copyTextWithFallback,
   formatMediaTimestamp,
   isSafeHttpUrl,
   resolveVideoEmbed,
@@ -25,6 +24,7 @@ import {
 } from "../../lib/asr-utils";
 import { Z_LAYER } from "../../lib/z-layers";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
+import { useShareAction } from "../../hooks/useShareAction";
 import { useSwipeSheet } from "../../hooks/useSwipeSheet";
 
 const IFRAME_LOAD_TIMEOUT_MS = 7000;
@@ -90,7 +90,9 @@ export const ASRVideoModal = () => {
   const [hasMediaError, setHasMediaError] = useState(false);
   const [timedOut, setTimedOut] = useState(false);
   const [replayNonce, setReplayNonce] = useState(0);
-  const [copiedSourceLink, setCopiedSourceLink] = useState(false);
+  const sourceLinkShare = useShareAction(2000);
+  const { reset: resetSourceLinkShare, triggerCopy: triggerCopySourceLink } =
+    sourceLinkShare;
   const [failedPosterUrl, setFailedPosterUrl] = useState<string | null>(null);
   const [slowMo, setSlowMo] = useState(false);
   const [probedDriveLayout, setProbedDriveLayout] = useState<{
@@ -103,7 +105,6 @@ export const ASRVideoModal = () => {
   const backdropRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
-  const copySourceTimerRef = useRef<number | null>(null);
   const ytReadyRef = useRef(false);
   const ytHandshakeTimersRef = useRef<number[]>([]);
   const queueTouchStartXRef = useRef<number | null>(null);
@@ -191,9 +192,6 @@ export const ASRVideoModal = () => {
 
   useEffect(() => {
     return () => {
-      if (copySourceTimerRef.current !== null) {
-        window.clearTimeout(copySourceTimerRef.current);
-      }
       clearYtHandshakeTimers();
     };
   }, [clearYtHandshakeTimers]);
@@ -204,13 +202,13 @@ export const ASRVideoModal = () => {
       setHasMediaError(false);
       setTimedOut(false);
       setReplayNonce(0);
-      setCopiedSourceLink(false);
+      resetSourceLinkShare();
       setFailedPosterUrl(null);
       setSlowMo(false);
       ytReadyRef.current = false;
       clearYtHandshakeTimers();
     }
-  }, [playingVideoUrl, clearYtHandshakeTimers]);
+  }, [playingVideoUrl, clearYtHandshakeTimers, resetSourceLinkShare]);
 
   // Background-probe adjacent Google Drive queue clips so stepping has 0ms orientation shift
   useEffect(() => {
@@ -371,18 +369,8 @@ export const ASRVideoModal = () => {
 
   const handleCopySourceLink = useCallback(async () => {
     if (!safeExternalUrl) return;
-    const ok = await copyTextWithFallback(safeExternalUrl);
-    if (ok) {
-      setCopiedSourceLink(true);
-      if (copySourceTimerRef.current !== null) {
-        window.clearTimeout(copySourceTimerRef.current);
-      }
-      copySourceTimerRef.current = window.setTimeout(() => {
-        setCopiedSourceLink(false);
-        copySourceTimerRef.current = null;
-      }, 2000);
-    }
-  }, [safeExternalUrl]);
+    await triggerCopySourceLink(safeExternalUrl);
+  }, [safeExternalUrl, triggerCopySourceLink]);
 
   // 7-second iframe timeout recovery (prevents stuck black spinner if host blocks framing)
   useEffect(() => {
@@ -770,13 +758,25 @@ export const ASRVideoModal = () => {
                   onClick={() => void handleCopySourceLink()}
                   className={cn(
                     "min-h-[44px] px-4 py-3 rounded-xl border font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                    copiedSourceLink
+                    sourceLinkShare.status === "copied"
                       ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300"
-                      : "bg-white/[0.06] hover:bg-white/[0.12] border-white/15 text-zinc-200",
+                      : sourceLinkShare.status === "failed"
+                        ? "bg-rose-500/20 border-rose-500/40 text-rose-300"
+                        : "bg-white/[0.06] hover:bg-white/[0.12] border-white/15 text-zinc-200",
                   )}
                 >
-                  {copiedSourceLink ? <Check size={14} /> : <Copy size={14} />}
-                  <span>{copiedSourceLink ? "Copied" : "Copy Link"}</span>
+                  {sourceLinkShare.status === "copied" ? (
+                    <Check size={14} />
+                  ) : (
+                    <Copy size={14} />
+                  )}
+                  <span>
+                    {sourceLinkShare.status === "copied"
+                      ? "Copied"
+                      : sourceLinkShare.status === "failed"
+                        ? "Copy Failed"
+                        : "Copy Link"}
+                  </span>
                 </button>
               </div>
             )}

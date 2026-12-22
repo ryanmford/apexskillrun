@@ -1,4 +1,4 @@
-/* Mapbox GL subtle, ToS-compliant wordmark & compact attribution (lazy-loaded with map chunks) */
+/* Mapbox GL subtle, ToS-compliant wordmark, compact attribution & street-zoom caliper scale (lazy-loaded with map chunks) */
 .asr-mapbox-map .mapboxgl-canvas {
   outline: none;
 }
@@ -8,9 +8,21 @@
   left: 8px;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   z-index: 15;
-  transition: left 200ms ease, bottom 200ms ease;
+  transition:
+    left 180ms ease,
+    bottom 180ms ease;
+}
+
+.asr-mapbox-map .mapboxgl-ctrl-bottom-right {
+  bottom: 6px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  z-index: 15;
+  transition: bottom 180ms ease;
 }
 
 .asr-mapbox-map.asr-mapbox-fullscreen .mapboxgl-ctrl-bottom-left {
@@ -18,16 +30,24 @@
   left: 10px;
 }
 
+.asr-mapbox-map.asr-mapbox-fullscreen .mapboxgl-ctrl-bottom-right {
+  bottom: var(--asr-dock-clearance);
+  right: 10px;
+}
+
 @media (max-width: 767px) {
-  .asr-mapbox-map.asr-mapbox-fullscreen.asr-map-attrib-pin .mapboxgl-ctrl-bottom-left {
+  .asr-mapbox-map.asr-mapbox-fullscreen.asr-map-attrib-pin .mapboxgl-ctrl-bottom-left,
+  .asr-mapbox-map.asr-mapbox-fullscreen.asr-map-attrib-pin .mapboxgl-ctrl-bottom-right {
     bottom: calc(13.25rem + var(--safe-bottom));
   }
 
-  .asr-mapbox-map.asr-mapbox-fullscreen.asr-map-attrib-peek .mapboxgl-ctrl-bottom-left {
+  .asr-mapbox-map.asr-mapbox-fullscreen.asr-map-attrib-peek .mapboxgl-ctrl-bottom-left,
+  .asr-mapbox-map.asr-mapbox-fullscreen.asr-map-attrib-peek .mapboxgl-ctrl-bottom-right {
     bottom: calc(32dvh + 10px);
   }
 
-  .asr-mapbox-map.asr-mapbox-fullscreen.asr-map-attrib-peek-pin .mapboxgl-ctrl-bottom-left {
+  .asr-mapbox-map.asr-mapbox-fullscreen.asr-map-attrib-peek-pin .mapboxgl-ctrl-bottom-left,
+  .asr-mapbox-map.asr-mapbox-fullscreen.asr-map-attrib-peek-pin .mapboxgl-ctrl-bottom-right {
     bottom: calc(32dvh + 8.75rem);
   }
 }
@@ -36,6 +56,11 @@
   .asr-mapbox-map.asr-mapbox-fullscreen .mapboxgl-ctrl-bottom-left {
     bottom: 10px;
     left: 12px;
+  }
+
+  .asr-mapbox-map.asr-mapbox-fullscreen .mapboxgl-ctrl-bottom-right {
+    bottom: 10px;
+    right: 12px;
   }
 
   .asr-mapbox-map.asr-mapbox-fullscreen.asr-map-sidebar-open .mapboxgl-ctrl-bottom-left {
@@ -49,41 +74,64 @@
   }
 }
 
-.asr-mapbox-map .mapboxgl-ctrl-bottom-left .mapboxgl-ctrl {
+.asr-mapbox-map .mapboxgl-ctrl-bottom-left .mapboxgl-ctrl,
+.asr-mapbox-map .mapboxgl-ctrl-bottom-right .mapboxgl-ctrl {
   margin: 0;
+  float: none;
 }
 
-/* Metric physical obstacle scale ruler (dual-theme + satellite contrast) */
+/* Keep Mapbox wordmark first (far left) and compact (i) toggle to its right so expanded attribution opens cleanly rightward */
+.asr-mapbox-map .mapboxgl-ctrl-bottom-left .mapboxgl-ctrl-attrib {
+  order: 2;
+}
+
+/* Subtle street-zoom metric obstacle caliper (hidden at world/city overview zooms < 14) */
 .asr-mapbox-map .mapboxgl-ctrl-scale {
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-variant-numeric: tabular-nums;
-  font-size: 9.5px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
-  line-height: 1.25;
-  padding: 1px 5px;
-  border-width: 0 1.5px 1.5px 1.5px;
+  line-height: 1.15;
+  padding: 1px 4px 2px;
+  border-width: 0 1px 1px 1px;
   border-style: solid;
-  border-radius: 0 0 4px 4px;
-  background-color: rgba(255, 255, 255, 0.88);
-  color: #18181b;
-  border-color: #18181b;
+  border-radius: 0 0 2px 2px;
+  background-color: rgba(255, 255, 255, 0.52);
+  color: rgba(24, 24, 27, 0.86);
+  border-color: rgba(24, 24, 27, 0.55);
   box-shadow: none;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 160ms ease,
+    visibility 160ms ease;
 }
 
+.asr-mapbox-map.asr-map-street-scale:not(.asr-map-br-occluded) .mapboxgl-ctrl-scale {
+  opacity: 0.62;
+  visibility: visible;
+}
+
+html.dark .asr-mapbox-map .mapboxgl-ctrl-scale,
 .dark .asr-mapbox-map .mapboxgl-ctrl-scale,
 .asr-mapbox-map.asr-map-satellite .mapboxgl-ctrl-scale {
-  background-color: rgba(9, 9, 11, 0.82);
-  color: #f4f4f5;
-  border-color: rgba(244, 244, 245, 0.85);
+  background-color: rgba(9, 9, 11, 0.44);
+  color: rgba(244, 244, 245, 0.88);
+  border-color: rgba(244, 244, 245, 0.55);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
 }
 
-/* Subtle Mapbox wordmark across light, dark, and satellite styles */
+/* Subtle, ToS-compliant Mapbox wordmark sized natively without transform: scale() phantom flex dead-space */
 .asr-mapbox-map a.mapboxgl-ctrl-logo {
+  width: 70px;
+  height: 18px;
+  margin: 0;
+  background-size: contain;
+  background-position: left center;
   opacity: 0.34;
-  transform: scale(0.8);
-  transform-origin: left center;
   transition: opacity 180ms ease;
 }
 
@@ -102,21 +150,51 @@ html:not(.dark) .asr-mapbox-map:not(.asr-map-satellite) a.mapboxgl-ctrl-logo:foc
   opacity: 0.78;
 }
 
-/* Subtle compact (i) attribution toggle that reveals cleanly on hover/focus/expand */
+/* Subtle compact (i) attribution toggle sized to a tight 20px circle when collapsed (no phantom scale box) */
 .asr-mapbox-map .mapboxgl-ctrl-attrib.mapboxgl-compact {
   margin: 0;
+  font-size: 10px;
   background-color: rgba(255, 255, 255, 0.45);
   color: #27272a;
   border: 1px solid rgba(24, 24, 27, 0.08);
   border-radius: 9999px;
   opacity: 0.42;
-  transform: scale(0.82);
-  transform-origin: left center;
   transition:
     opacity 180ms ease,
     background-color 180ms ease,
-    border-color 180ms ease,
-    transform 180ms ease;
+    border-color 180ms ease;
+}
+
+.asr-mapbox-map .mapboxgl-ctrl-attrib.mapboxgl-compact:not(.mapboxgl-compact-show) {
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+.asr-mapbox-map .mapboxgl-ctrl-attrib.mapboxgl-compact:not(.mapboxgl-compact-show) .mapboxgl-ctrl-attrib-button {
+  width: 100%;
+  height: 100%;
+  top: 0;
+  left: 0;
+  background-size: 18px 18px;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+/* Invisible touch-target cushion around collapsed 20px (i) toggle without encroaching on the left wordmark */
+.asr-mapbox-map .mapboxgl-ctrl-attrib.mapboxgl-compact:not(.mapboxgl-compact-show) .mapboxgl-ctrl-attrib-button::before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  bottom: -8px;
+  right: -10px;
+  left: -2px;
+}
+
+.asr-mapbox-map .mapboxgl-ctrl-attrib.mapboxgl-compact.mapboxgl-compact-show {
+  max-width: calc(100vw - 104px);
 }
 
 .asr-mapbox-map .mapboxgl-ctrl-attrib.mapboxgl-compact:hover,
@@ -125,9 +203,9 @@ html:not(.dark) .asr-mapbox-map:not(.asr-map-satellite) a.mapboxgl-ctrl-logo:foc
   background-color: rgba(255, 255, 255, 0.92);
   border-color: rgba(24, 24, 27, 0.14);
   opacity: 0.96;
-  transform: scale(1);
 }
 
+.asr-mapbox-map .mapboxgl-ctrl-attrib-button,
 .asr-mapbox-map .mapboxgl-ctrl-attrib.mapboxgl-compact .mapboxgl-ctrl-attrib-button {
   background-color: transparent;
   opacity: 0.72;
@@ -161,9 +239,21 @@ html.dark .asr-mapbox-map .mapboxgl-ctrl-attrib a,
   color: #d4d4d8;
 }
 
+html.dark .asr-mapbox-map .mapboxgl-ctrl-attrib-button,
 html.dark .asr-mapbox-map .mapboxgl-ctrl-attrib.mapboxgl-compact .mapboxgl-ctrl-attrib-button,
+.asr-mapbox-map.asr-map-satellite .mapboxgl-ctrl-attrib-button,
 .asr-mapbox-map.asr-map-satellite .mapboxgl-ctrl-attrib.mapboxgl-compact .mapboxgl-ctrl-attrib-button {
   background-color: transparent;
   filter: invert(0.84);
   opacity: 0.78;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .asr-mapbox-map .mapboxgl-ctrl-bottom-left,
+  .asr-mapbox-map .mapboxgl-ctrl-bottom-right,
+  .asr-mapbox-map a.mapboxgl-ctrl-logo,
+  .asr-mapbox-map .mapboxgl-ctrl-attrib.mapboxgl-compact,
+  .asr-mapbox-map .mapboxgl-ctrl-scale {
+    transition-duration: 0.01ms !important;
+  }
 }

@@ -527,6 +527,7 @@ function MainAppContent({
   const view = backgroundLocation.pathname.split("/")[1] || "home";
   const kpiStats = useDataStore((s) => s.kpiStats);
   const initialHydrationPathRef = useRef(activeLocation.pathname);
+  const initialJsonLdPathRef = useRef<string | null>(activeLocation.pathname);
 
   // Sync client-side SPA document.title & Schema.org JSON-LD across route and entity transitions
   // while preserving server-injected metadata on initial hydration until store finishes loading.
@@ -535,6 +536,14 @@ function MainAppContent({
     if (isLoading && activeLocation.pathname === initialHydrationPathRef.current) {
       return;
     }
+
+    const isInitialMountPath =
+      initialJsonLdPathRef.current !== null &&
+      activeLocation.pathname === initialJsonLdPathRef.current;
+    if (!isInitialMountPath) {
+      initialJsonLdPathRef.current = null;
+    }
+    const jsonLdSyncOptions = { preservePrerendered: isInitialMountPath };
 
     const origin = window.location.origin || CONFIG.LINKS.SKILL_RUN;
     const bgSegments = backgroundLocation.pathname.split("/").filter(Boolean);
@@ -603,6 +612,7 @@ function MainAppContent({
                     ? entity.ig
                     : undefined,
             }),
+            jsonLdSyncOptions,
           );
         }
         return;
@@ -645,6 +655,7 @@ function MainAppContent({
                 : null,
               notes: typeof entity.notes === "string" ? entity.notes : undefined,
             }),
+            jsonLdSyncOptions,
           );
         }
         return;
@@ -662,6 +673,7 @@ function MainAppContent({
       syncClientJsonLdTag(
         document,
         buildWebAppJsonLd(origin, kpiStats || undefined),
+        jsonLdSyncOptions,
       );
       return;
     }
@@ -689,6 +701,7 @@ function MainAppContent({
     syncClientJsonLdTag(
       document,
       buildWebAppJsonLd(origin, kpiStats || undefined),
+      jsonLdSyncOptions,
     );
   }, [
     isLoading,

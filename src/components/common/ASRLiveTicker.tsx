@@ -1,5 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Play } from "lucide-react";
 import {
   cn,
@@ -19,7 +24,7 @@ import {
   cancelPrefetchPlayerDetail,
 } from "../../hooks/useASRData";
 import { useHasOpenModal } from "../../hooks/useModalBehavior";
-import { useAppStore } from "../../store/useAppStore";
+import { useAppStore, type VideoQueueItem } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
 import type {
   FeedItem,
@@ -42,7 +47,281 @@ const MAX_SENDS_PER_CHALLENGE_DAY = 3;
 // Match directory-snapshot feed cap (60) so Phase-1 directory hydration and Phase-2 full hydration produce identical ticker items
 const DIRECTORY_FEED_HORIZON = 60;
 const JAM_CAP_FEED_THRESHOLD = 12;
-const SCROLL_SPEED_PX_PER_SEC = 54;
+
+export const SCROLL_SPEED_PX_PER_SEC = 54;
+export const DRAG_THRESHOLD_PX = 7;
+
+const FLICK_SAMPLE_WINDOW_MS = 180;
+const FLICK_STALE_GAP_MS = 220;
+const FLICK_PEAK_RECENCY_MS = 90;
+const FLICK_RECOIL_HYSTERESIS_PX = 8;
+const FLICK_MIN_VELOCITY_PX_PER_MS = 0.08;
+const FLICK_MAX_VELOCITY_PX_PER_MS = 4.5;
+const FLICK_RELEASE_BOOST = 1.25;
+const FLICK_STOP_VELOCITY_PX_PER_MS = 0.016;
+export const FLICK_DECAY_TAU_MS = 520;
+
+const TOUCH_FLICK_SAMPLE_WINDOW_MS = 105;
+const TOUCH_FLICK_STALE_GAP_MS = 90;
+export const TOUCH_FLICK_MAX_VELOCITY_PX_PER_MS = 1.65;
+export const TOUCH_FLICK_DECAY_TAU_MS = 400;
+
+const POST_FLICK_SETTLE_MS = 240;
+const TOUCH_POST_DRAG_HOLD_MS = 380;
+const WHEEL_POST_SCRUB_HOLD_MS = 320;
+const CRUISE_RAMP_DURATION_MS = 360;
+
+export interface PointerVelocitySample {
+  x: number;
+  t: number;
+}
+
+export function wrapMarqueeOffsetPx(
+  offsetPx: number,
+  singleSetWidthPx: number,
+): number {
+  if (!Number.isFinite(singleSetWidthPx) || singleSetWidthPx <= 0) return 0;
+  if (!Number.isFinite(offsetPx)) return 0;
+  return ((offsetPx % singleSetWidthPx) + singleSetWidthPx) % singleSetWidthPx;
+}
+
+export function scrubMarqueeOffsetPx(
+  currentOffsetPx: number,
+  pixelDeltaX: number,
+  singleSetWidthPx: number,
+): number {
+  if (!Number.isFinite(singleSetWidthPx) || singleSetWidthPx <= 0) return 0;
+  const base = wrapMarqueeOffsetPx(currentOffsetPx, singleSetWidthPx);
+  if (!Number.isFinite(pixelDeltaX) || pixelDeltaX === 0) return base;
+  return wrapMarqueeOffsetPx(base - pixelDeltaX, singleSetWidthPx);
+}
+
+export function wrapMarqueeTime(timeMs: number, durationMs: number): number {
+  if (!Number.isFinite(durationMs) || durationMs <= 0) return 0;
+  if (!Number.isFinite(timeMs)) return 0;
+  return ((timeMs % durationMs) + durationMs) % durationMs;
+}
+
+export function computeMarqueeDurationMs(singleSetWidthPx: number): number {
+  if (!Number.isFinite(singleSetWidthPx) || singleSetWidthPx <= 0) {
+    return 45_000;
+  }
+  return Math.max(
+    12_000,
+    Math.round((singleSetWidthPx / SCROLL_SPEED_PX_PER_SEC) * 1000),
+  );
+}
+
+/**
+ * Converts a horizontal pointer delta (`pixelDeltaX > 0` = dragged right / rewind,
+ * `pixelDeltaX < 0` = dragged left / fast-forward) into a seamlessly modulo-wrapped
+ * time in `[0, durationMs)`.
+ */
+export function scrubMarqueeTimeByPixels(
+  currentTimeMs: number,
+  pixelDeltaX: number,
+  singleSetWidthPx: number,
+  durationMs: number,
+): number {
+  if (
+    !Number.isFinite(singleSetWidthPx) ||
+    singleSetWidthPx <= 0 ||
+    !Number.isFinite(durationMs) ||
+    durationMs <= 0
+  ) {
+    return 0;
+  }
+  const base = wrapMarqueeTime(currentTimeMs, durationMs);
+  if (!Number.isFinite(pixelDeltaX) || pixelDeltaX === 0) return base;
+  const deltaTimeMs = -(pixelDeltaX / singleSetWidthPx) * durationMs;
+  return wrapMarqueeTime(base + deltaTimeMs, durationMs);
+}
+
+export function classifyTickerDragStep(
+  totalDx: number,
+  totalDy: number,
+  thresholdPx: number = DRAG_THRESHOLD_PX,
+): "pending" | "horizontal" | "vertical" {
+  const absX = Math.abs(totalDx);
+  const absY = Math.abs(totalDy);
+  if (absY >= thresholdPx && absY > absX) return "vertical";
+  if (absX >= thresholdPx && absX >= absY) return "horizontal";
+  return "pending";
+}
+
+function recordVelocitySample(
+  samples: PointerVelocitySample[],
+  x: number,
+  t: number,
+  windowMs: number,
+): void {
+  const prev = samples[samples.length - 1];
+  const safeT = prev ? Math.max(prev.t, t) : t;
+  // Coalesce sub-frame batched events (< 6ms apart on 120Hz iOS touch flush) so dx/dt never explodes
+  if (prev && safeT - prev.t < 6) {
+    prev.x = x;
+    prev.t = safeT;
+  } else {
+    samples.push({ x, t: safeT });
+  }
+  while (samples.length > 16 && safeT - samples[0].t > windowMs) {
+    samples.shift();
+  }
+}
+
+export function computePointerFlickVelocity(
+  samples: ReadonlyArray<PointerVelocitySample>,
+  releaseTimeMs: number,
+  pointerType: string = "mouse",
+): number {
+  if (samples.length < 2 || !Number.isFinite(releaseTimeMs)) return 0;
+
+  const isTouch = pointerType === "touch";
+  const staleGapMs = isTouch ? TOUCH_FLICK_STALE_GAP_MS : FLICK_STALE_GAP_MS;
+  const windowMs = isTouch
+    ? TOUCH_FLICK_SAMPLE_WINDOW_MS
+    : FLICK_SAMPLE_WINDOW_MS;
+
+  const valid = samples.filter((s) => releaseTimeMs >= s.t);
+  if (valid.length < 2) return 0;
+  const last = valid[valid.length - 1];
+  if (releaseTimeMs - last.t > staleGapMs) return 0;
+
+  const recent = valid.filter((s) => last.t - s.t <= windowMs);
+  if (recent.length < 2) return 0;
+
+  // Hysteresis turning-point filter:
+  // - Strips 1-7px physical mouse-switch / Force-Touch unclick micro-recoil or lift tremor
+  // - Still respects genuine >= 8px direction reversals before release
+  let segmentStartIdx = 0;
+  let extremumIdx = 0;
+  let dir: -1 | 0 | 1 = 0;
+
+  for (let i = 1; i < recent.length; i++) {
+    const x = recent[i].x;
+    if (dir === 0) {
+      const dx0 = x - recent[segmentStartIdx].x;
+      if (Math.abs(dx0) >= 2) {
+        dir = dx0 > 0 ? 1 : -1;
+        extremumIdx = i;
+      }
+    } else if (dir === 1) {
+      if (x >= recent[extremumIdx].x) {
+        extremumIdx = i;
+      } else if (recent[extremumIdx].x - x >= FLICK_RECOIL_HYSTERESIS_PX) {
+        segmentStartIdx = extremumIdx;
+        extremumIdx = i;
+        dir = -1;
+      }
+    } else {
+      if (x <= recent[extremumIdx].x) {
+        extremumIdx = i;
+      } else if (x - recent[extremumIdx].x >= FLICK_RECOIL_HYSTERESIS_PX) {
+        segmentStartIdx = extremumIdx;
+        extremumIdx = i;
+        dir = 1;
+      }
+    }
+  }
+
+  if (dir === 0 || extremumIdx <= segmentStartIdx) return 0;
+
+  const active = recent.slice(segmentStartIdx, extremumIdx + 1);
+  const firstActive = active[0];
+  const lastActive = active[active.length - 1];
+  if (releaseTimeMs - lastActive.t > staleGapMs) return 0;
+
+  const activeDt = lastActive.t - firstActive.t;
+
+  if (isTouch) {
+    // Capacitive touch has zero mechanical switch unclick delay: use strict tail finger velocity
+    // over the last ~30-80ms (never O(N^2) peak-hunting or 1.25x boost, which turn coalesced iOS
+    // touch frames into uncontrollable 4,500 px/s launches on a 390px phone screen).
+    if (activeDt < 12) return 0;
+    let tailAnchor = firstActive;
+    for (let i = active.length - 2; i >= 0; i--) {
+      const dt = lastActive.t - active[i].t;
+      if (dt >= 28) {
+        tailAnchor = active[i];
+        if (dt >= 55) break;
+      }
+    }
+    const tailDt = Math.max(16, lastActive.t - tailAnchor.t);
+    const tailVx = (lastActive.x - tailAnchor.x) / tailDt;
+    if (Math.sign(tailVx) !== dir) return 0;
+    if (activeDt > 50 && Math.abs(tailVx) < 0.08) return 0;
+    const clampedTouch = Math.max(
+      -TOUCH_FLICK_MAX_VELOCITY_PX_PER_MS,
+      Math.min(TOUCH_FLICK_MAX_VELOCITY_PX_PER_MS, tailVx),
+    );
+    return Math.abs(clampedTouch) >= FLICK_MIN_VELOCITY_PX_PER_MS
+      ? clampedTouch
+      : 0;
+  }
+
+  if (activeDt < 4) return 0;
+
+  const overallVx = (lastActive.x - firstActive.x) / activeDt;
+  let bestAbsVx = Math.abs(overallVx);
+
+  // Desktop mouse / trackpad click-drag: preserve peak sweep speed across physical microswitch
+  // unclick deceleration for recent (>= 12ms) sub-windows ending within FLICK_PEAK_RECENCY_MS.
+  for (let i = 0; i < active.length - 1; i++) {
+    for (let j = i + 1; j < active.length; j++) {
+      if (lastActive.t - active[j].t > FLICK_PEAK_RECENCY_MS) continue;
+      const subDt = active[j].t - active[i].t;
+      if (subDt < 12) continue;
+      const subVx = (active[j].x - active[i].x) / subDt;
+      if (Math.sign(subVx) === dir) {
+        bestAbsVx = Math.max(bestAbsVx, Math.abs(subVx) * 0.88);
+      }
+    }
+  }
+
+  // If the user dragged fast and then parked their hand (>= 85ms at < 0.04 px/ms, even with a 1-3px lift tremor),
+  // drop cleanly in place instead of launching an accidental throw from the earlier sweep.
+  const candidateTail = active.find(
+    (s, idx) =>
+      idx < active.length - 1 &&
+      lastActive.t - s.t <= 100 &&
+      lastActive.t - s.t >= 85,
+  );
+  const tailWindowStart =
+    candidateTail ??
+    active.find(
+      (s, idx) => idx < active.length - 1 && lastActive.t - s.t <= 85,
+    ) ??
+    active[active.length - 2];
+  const tailDt = lastActive.t - tailWindowStart.t;
+  if (
+    activeDt > 95 &&
+    tailDt >= 85 &&
+    Math.abs((lastActive.x - tailWindowStart.x) / tailDt) < 0.04
+  ) {
+    return 0;
+  }
+
+  const boosted = dir * bestAbsVx * FLICK_RELEASE_BOOST;
+  const clamped = Math.max(
+    -FLICK_MAX_VELOCITY_PX_PER_MS,
+    Math.min(FLICK_MAX_VELOCITY_PX_PER_MS, boosted),
+  );
+  return Math.abs(clamped) >= FLICK_MIN_VELOCITY_PX_PER_MS ? clamped : 0;
+}
+
+function supportsFineHover(): boolean {
+  if (typeof window === "undefined" || !window.matchMedia) return true;
+  return window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+}
+
+function regionHasKeyboardFocusVisible(el: HTMLElement | null): boolean {
+  if (!el) return false;
+  try {
+    return el.querySelector(":focus-visible") !== null;
+  } catch {
+    return false;
+  }
+}
 
 const NEW_CHALLENGE_BADGE = {
   darkCls: "bg-emerald-500/15 text-emerald-300 border-emerald-500/40",
@@ -88,9 +367,7 @@ function resolveChallengeScore(
   challenge: SkillData | undefined,
   cMet?: Record<string, SkillData>,
 ): number | null {
-  const normKey = String(
-    item?.skillName || challenge?.name || "",
-  )
+  const normKey = String(item?.skillName || challenge?.name || "")
     .trim()
     .toUpperCase();
   const rawPoints = Number(
@@ -137,9 +414,7 @@ function curateFeedSendsForTicker(
     const rawName = String(item.athlete?.name || item.name || "").trim();
     if (!rawName || isPlaceholderPlayer(rawName)) return;
     const dayKey = item.timeString || "LATEST";
-    const playerKey = normalizeName(
-      item.athlete?.pKey || rawName,
-    );
+    const playerKey = normalizeName(item.athlete?.pKey || rawName);
     const challengeKey = String(item.skillName || item.challenge?.name || "")
       .trim()
       .toUpperCase();
@@ -230,7 +505,8 @@ function mapSendToTickerEntry(
     item.athlete?.name || item.name || "UNKNOWN PLAYER",
   ).trim();
   const normPKey = normalizeName(item.athlete?.pKey || rawPlayerName);
-  const resolvedAthlete = item.athlete || (normPKey ? atMet?.[normPKey] : undefined);
+  const resolvedAthlete =
+    item.athlete || (normPKey ? atMet?.[normPKey] : undefined);
   // getCombinedFlags extracts valid regional-indicator emoji flags and strips fallback "🏳️"
   const athleteFlag = getCombinedFlags(resolvedAthlete).trim();
   const playerName = rawPlayerName.toUpperCase();
@@ -254,7 +530,9 @@ function mapSendToTickerEntry(
   const badgeText =
     challengeScore !== null ? `LVL ${challengeScore}` : "SEND";
 
-  const videoUrl = isSafeHttpUrl(item.videoUrl) ? String(item.videoUrl).trim() : "";
+  const videoUrl = isSafeHttpUrl(item.videoUrl)
+    ? String(item.videoUrl).trim()
+    : "";
   const badgeTitle = `${playerName} sent ${challengeName}${challengeScore !== null ? ` (${badgeText} · ${tier.tierName})` : ""}${videoUrl ? " · Click to watch video proof" : ""}`;
 
   const parsedDate =
@@ -313,7 +591,9 @@ function mapChallengeSetToTickerEntry(
         challenge.leadSettersNormalized.length > 0
       ? challenge.leadSettersNormalized
       : String(
-          (!Array.isArray(challenge.leadSetters) ? challenge.leadSetters : "") ||
+          (!Array.isArray(challenge.leadSetters)
+            ? challenge.leadSetters
+            : "") ||
             challenge.setter ||
             "",
         ).split(",");
@@ -346,7 +626,9 @@ function mapChallengeSetToTickerEntry(
   // Prioritize earliest dated verified send video (firstRunVideoUrl), falling back to demoVideo (AGENTS.md §5)
   const rawVideoUrl =
     challenge.firstRunVideoUrl || challenge.demoVideo || challenge.videoUrl || "";
-  const videoUrl = isSafeHttpUrl(rawVideoUrl) ? String(rawVideoUrl).trim() : "";
+  const videoUrl = isSafeHttpUrl(rawVideoUrl)
+    ? String(rawVideoUrl).trim()
+    : "";
 
   const fullSetterCredits =
     setterNames.length > 0 ? setterNames.join(", ") : "Local Community";
@@ -511,14 +793,20 @@ export function buildLiveTickerEntries({
   };
 }
 
+interface DragSession {
+  pointerId: number;
+  pointerType: string;
+  startX: number;
+  startY: number;
+  lastX: number;
+  mode: "pending" | "horizontal" | "vertical";
+  samples: PointerVelocitySample[];
+}
+
 export const ASRLiveTicker = React.memo(
   ({ onEntityClick, onPlayVideo, theme, className }: ASRLiveTickerProps) => {
     const isDark = theme === "dark";
-    const location = useLocation();
-    const hasInspectorOverlay = Boolean(
-      (location.state as { backgroundLocation?: unknown } | null)
-        ?.backgroundLocation,
-    );
+    const hasAnyOpenModal = useHasOpenModal();
 
     const rawFeed = useDataStore((s) => s.recentFeed) as FeedItem[] | undefined;
     const masterSkillList = useDataStore((s) => s.masterSkillList) as
@@ -544,12 +832,25 @@ export const ASRLiveTicker = React.memo(
     const isBlockingSubmitOpen = useAppStore(
       (s) => s.isSubmitModalOpen && !s.isSubmitMinimized,
     );
-    const handlePlayVideo = onPlayVideo || storeOpenVideo;
 
     const regionRef = useRef<HTMLDivElement>(null);
+    const viewportRef = useRef<HTMLDivElement>(null);
+    const reducedScrollRef = useRef<HTMLDivElement>(null);
     const trackRef = useRef<HTMLDivElement>(null);
     const firstSetRef = useRef<HTMLDivElement>(null);
-    const lastMeasuredWidthRef = useRef<number>(0);
+    const singleSetWidthRef = useRef<number>(0);
+    const offsetPxRef = useRef<number>(0);
+    const dragSessionRef = useRef<DragSession | null>(null);
+    const cruiseRafRef = useRef<number | null>(null);
+    const inertiaRafRef = useRef<number | null>(null);
+    const rampStartTsRef = useRef<number | null>(null);
+    const postHoldTimerRef = useRef<number | null>(null);
+    const suppressClickRef = useRef<boolean>(false);
+    const suppressClickTimerRef = useRef<number | null>(null);
+    const lastPointerDownTypeRef = useRef<string | null>(null);
+    const suppressHoverUntilMoveRef = useRef<boolean>(false);
+    const hoverResumeAnchorRef = useRef<{ x: number; y: number } | null>(null);
+    const resumeFromStopRef = useRef<boolean>(false);
 
     const [isPageHidden, setIsPageHidden] = useState<boolean>(
       () =>
@@ -557,28 +858,153 @@ export const ASRLiveTicker = React.memo(
         document.visibilityState !== "visible",
     );
     const [isOffscreen, setIsOffscreen] = useState<boolean>(false);
-    const [isTouchPaused, setIsTouchPaused] = useState<boolean>(false);
-    const touchResumeTimerRef = useRef<number | null>(null);
-    const [isReducedMotion, setIsReducedMotion] = useState<boolean>(() =>
+    const [isPointerHovering, setIsPointerHovering] = useState<boolean>(false);
+    const [hasKeyboardFocusVisible, setHasKeyboardFocusVisible] =
+      useState<boolean>(false);
+    const [isDragging, setIsDragging] = useState<boolean>(false);
+    const [isInertiaActive, setIsInertiaActive] = useState<boolean>(false);
+    const [isPostInteractHold, setIsPostInteractHold] =
+      useState<boolean>(false);
+    const [reducedMotion, setReducedMotion] = useState<boolean>(() =>
       prefersReducedMotion(),
     );
-    const hasAnyOpenModal = useHasOpenModal();
 
-    const triggerTouchPause = React.useCallback(() => {
-      setIsTouchPaused(true);
-      if (touchResumeTimerRef.current !== null) {
-        window.clearTimeout(touchResumeTimerRef.current);
-      }
-      touchResumeTimerRef.current = window.setTimeout(() => {
-        touchResumeTimerRef.current = null;
-        setIsTouchPaused(false);
-      }, 4500);
+    const applyTrackTransform = useCallback((offsetPx: number) => {
+      const track = trackRef.current;
+      if (!track) return;
+      track.style.transform = `translate3d(${-offsetPx.toFixed(2)}px, 0, 0)`;
     }, []);
+
+    const cancelCruiseRamp = useCallback(() => {
+      rampStartTsRef.current = null;
+    }, []);
+
+    const cancelInertia = useCallback(() => {
+      if (inertiaRafRef.current !== null) {
+        window.cancelAnimationFrame(inertiaRafRef.current);
+        inertiaRafRef.current = null;
+      }
+      setIsInertiaActive(false);
+    }, []);
+
+    const clearPostHoldTimer = useCallback(() => {
+      if (postHoldTimerRef.current !== null) {
+        window.clearTimeout(postHoldTimerRef.current);
+        postHoldTimerRef.current = null;
+      }
+      setIsPostInteractHold(false);
+    }, []);
+
+    const schedulePostInteractHold = useCallback((holdMs: number) => {
+      if (postHoldTimerRef.current !== null) {
+        window.clearTimeout(postHoldTimerRef.current);
+      }
+      resumeFromStopRef.current = true;
+      setIsPostInteractHold(true);
+      postHoldTimerRef.current = window.setTimeout(() => {
+        postHoldTimerRef.current = null;
+        setIsPostInteractHold(false);
+      }, holdMs);
+    }, []);
+
+    const scrubTrackByPixels = useCallback(
+      (pixelDeltaX: number) => {
+        if (!Number.isFinite(pixelDeltaX) || pixelDeltaX === 0) return;
+        if (cruiseRafRef.current !== null) {
+          window.cancelAnimationFrame(cruiseRafRef.current);
+          cruiseRafRef.current = null;
+        }
+        if (reducedMotion) {
+          if (reducedScrollRef.current) {
+            reducedScrollRef.current.scrollLeft -= pixelDeltaX;
+          }
+          return;
+        }
+        const width =
+          singleSetWidthRef.current || firstSetRef.current?.offsetWidth || 0;
+        if (width <= 0) return;
+        if (singleSetWidthRef.current <= 0) {
+          singleSetWidthRef.current = width;
+        }
+        offsetPxRef.current = scrubMarqueeOffsetPx(
+          offsetPxRef.current,
+          pixelDeltaX,
+          width,
+        );
+        applyTrackTransform(offsetPxRef.current);
+      },
+      [reducedMotion, applyTrackTransform],
+    );
+
+    const startFlickInertia = useCallback(
+      (initialVelocityPxPerMs: number, pointerType: string) => {
+        cancelInertia();
+        cancelCruiseRamp();
+        const width =
+          singleSetWidthRef.current || firstSetRef.current?.offsetWidth || 0;
+        if (
+          Math.abs(initialVelocityPxPerMs) < FLICK_MIN_VELOCITY_PX_PER_MS ||
+          (!reducedMotion && width <= 0)
+        ) {
+          resumeFromStopRef.current = true;
+          if (pointerType === "touch") {
+            schedulePostInteractHold(TOUCH_POST_DRAG_HOLD_MS);
+          }
+          return;
+        }
+
+        const decayTauMs =
+          pointerType === "touch"
+            ? TOUCH_FLICK_DECAY_TAU_MS
+            : FLICK_DECAY_TAU_MS;
+        setIsInertiaActive(true);
+        resumeFromStopRef.current = true;
+        let vx = initialVelocityPxPerMs;
+        let lastFrameTs = performance.now();
+
+        const step = (now: number) => {
+          const dt = Math.min(34, Math.max(1, now - lastFrameTs));
+          lastFrameTs = now;
+          scrubTrackByPixels(vx * dt);
+          vx *= Math.exp(-dt / decayTauMs);
+
+          if (Math.abs(vx) < FLICK_STOP_VELOCITY_PX_PER_MS) {
+            inertiaRafRef.current = null;
+            setIsInertiaActive(false);
+            schedulePostInteractHold(
+              pointerType === "touch"
+                ? TOUCH_POST_DRAG_HOLD_MS
+                : POST_FLICK_SETTLE_MS,
+            );
+            return;
+          }
+          inertiaRafRef.current = window.requestAnimationFrame(step);
+        };
+
+        inertiaRafRef.current = window.requestAnimationFrame(step);
+      },
+      [
+        cancelInertia,
+        cancelCruiseRamp,
+        reducedMotion,
+        schedulePostInteractHold,
+        scrubTrackByPixels,
+      ],
+    );
 
     useEffect(() => {
       return () => {
-        if (touchResumeTimerRef.current !== null) {
-          window.clearTimeout(touchResumeTimerRef.current);
+        if (cruiseRafRef.current !== null) {
+          window.cancelAnimationFrame(cruiseRafRef.current);
+        }
+        if (inertiaRafRef.current !== null) {
+          window.cancelAnimationFrame(inertiaRafRef.current);
+        }
+        if (postHoldTimerRef.current !== null) {
+          window.clearTimeout(postHoldTimerRef.current);
+        }
+        if (suppressClickTimerRef.current !== null) {
+          window.clearTimeout(suppressClickTimerRef.current);
         }
       };
     }, []);
@@ -596,6 +1022,42 @@ export const ASRLiveTicker = React.memo(
       [rawFeed, masterSkillList, cMet, atMet, setterMet, settersWithImpact],
     );
 
+    // Deduplicated swipeable video queue across all unique live ticker clips
+    const tickerVideoQueue = useMemo<VideoQueueItem[]>(() => {
+      const seen = new Set<string>();
+      const queue: VideoQueueItem[] = [];
+      for (const e of singleEntries) {
+        if (!e.videoUrl || seen.has(e.videoUrl)) continue;
+        seen.add(e.videoUrl);
+        queue.push({
+          url: e.videoUrl,
+          title: e.videoModalTitle,
+          subtitle: e.timeString,
+        });
+      }
+      return queue;
+    }, [singleEntries]);
+
+    const handleTickerVideoPlay = useCallback(
+      (entry: TickerEntry) => {
+        if (!entry.videoUrl) return;
+        if (onPlayVideo) {
+          onPlayVideo(entry.videoUrl, entry.videoModalTitle);
+          return;
+        }
+        const startIdx = tickerVideoQueue.findIndex(
+          (q) => q.url === entry.videoUrl,
+        );
+        storeOpenVideo(
+          entry.videoUrl,
+          entry.videoModalTitle,
+          tickerVideoQueue,
+          startIdx >= 0 ? startIdx : undefined,
+        );
+      },
+      [onPlayVideo, storeOpenVideo, tickerVideoQueue],
+    );
+
     // Stable content signature so Phase-1 directory -> Phase-2 full snapshot background hydration
     // never tears down ResizeObserver or resets marquee animation phase when visible entries match.
     const entriesSignature = useMemo(
@@ -606,20 +1068,61 @@ export const ASRLiveTicker = React.memo(
       [singleEntries],
     );
 
+    const isOverlayOpen =
+      hasAnyOpenModal ||
+      isVideoModalOpen ||
+      isSearchOpen ||
+      isOnboardingOpen ||
+      isBlockingSubmitOpen;
+
+    // Clear transient pointer/focus/drag states whenever a modal overlay opens or tab hides
+    // so closing an inspector sheet or returning to the tab always resumes cleanly.
+    useEffect(() => {
+      if (!isOverlayOpen && !isPageHidden) return;
+      dragSessionRef.current = null;
+      setIsDragging(false);
+      setIsPointerHovering(false);
+      setHasKeyboardFocusVisible(false);
+      cancelInertia();
+      clearPostHoldTimer();
+    }, [isOverlayOpen, isPageHidden, cancelInertia, clearPostHoldTimer]);
+
     useEffect(() => {
       const reducedMotionQuery =
         typeof window !== "undefined" && window.matchMedia
           ? window.matchMedia("(prefers-reduced-motion: reduce)")
           : null;
       const handleMotionChange = (e: MediaQueryListEvent) => {
-        setIsReducedMotion(e.matches);
+        setReducedMotion(e.matches);
       };
       reducedMotionQuery?.addEventListener?.("change", handleMotionChange);
 
-      const handleVisibility = () => {
+      const syncVisibility = () => {
         setIsPageHidden(document.visibilityState !== "visible");
       };
-      document.addEventListener("visibilitychange", handleVisibility);
+
+      const handleWindowBlur = () => {
+        // If user dragged & released across the preview iframe edge, preserve throw inertia instead of dropping dead
+        const activeSession = dragSessionRef.current;
+        dragSessionRef.current = null;
+        setIsDragging(false);
+        setIsPointerHovering(false);
+        if (activeSession && activeSession.mode === "horizontal") {
+          const now = performance.now();
+          const vx = computePointerFlickVelocity(
+            activeSession.samples,
+            now,
+            activeSession.pointerType,
+          );
+          if (Math.abs(vx) >= FLICK_MIN_VELOCITY_PX_PER_MS) {
+            startFlickInertia(vx, activeSession.pointerType);
+          }
+        }
+      };
+
+      document.addEventListener("visibilitychange", syncVisibility);
+      window.addEventListener("pageshow", syncVisibility);
+      window.addEventListener("blur", handleWindowBlur);
 
       let intersectionObserver: IntersectionObserver | null = null;
       const regionEl = regionRef.current;
@@ -638,51 +1141,73 @@ export const ASRLiveTicker = React.memo(
 
       return () => {
         reducedMotionQuery?.removeEventListener?.("change", handleMotionChange);
-        document.removeEventListener("visibilitychange", handleVisibility);
+        document.removeEventListener("visibilitychange", syncVisibility);
+        window.removeEventListener("pageshow", syncVisibility);
+        window.removeEventListener("blur", handleWindowBlur);
         intersectionObserver?.disconnect();
       };
-    }, []);
+    }, [startFlickInertia]);
+
+    const isMarqueePaused =
+      isPageHidden ||
+      isOffscreen ||
+      isOverlayOpen ||
+      isPointerHovering ||
+      hasKeyboardFocusVisible ||
+      isDragging ||
+      isInertiaActive ||
+      isPostInteractHold;
+
+    const shouldAutoPlay =
+      !reducedMotion && entries.length > 0 && !isMarqueePaused;
 
     useEffect(() => {
-      lastMeasuredWidthRef.current = 0;
-    }, [entriesSignature]);
+      singleSetWidthRef.current = 0;
+      offsetPxRef.current = 0;
+      applyTrackTransform(0);
+    }, [entriesSignature, applyTrackTransform]);
 
+    // Measure single-set pixel width via ResizeObserver with proportional phase preservation (zero WAAPI desync)
     useEffect(() => {
-      if (isReducedMotion || !entriesSignature) return;
+      if (reducedMotion || !entriesSignature) return;
       const track = trackRef.current;
       const firstSet = firstSetRef.current;
       if (!track || !firstSet) return;
 
-      const syncDuration = () => {
+      const syncWidth = () => {
         const width = firstSet.offsetWidth;
         if (width <= 0) return;
-        // Ignore sub-4px font/emoji jitter so running CSS @keyframes never phase-jump mid-scroll
-        if (
-          lastMeasuredWidthRef.current > 0 &&
-          Math.abs(width - lastMeasuredWidthRef.current) < 4
-        ) {
+        const prevWidth = singleSetWidthRef.current;
+        // Ignore sub-4px font/emoji jitter so running marquee never phase-jumps mid-scroll
+        if (prevWidth > 0 && Math.abs(width - prevWidth) < 4) {
           return;
         }
-        lastMeasuredWidthRef.current = width;
-        const durationSec = Math.max(12, width / SCROLL_SPEED_PX_PER_SEC);
+        const progress =
+          prevWidth > 0
+            ? wrapMarqueeOffsetPx(offsetPxRef.current, prevWidth) / prevWidth
+            : 0;
+        singleSetWidthRef.current = width;
+        offsetPxRef.current = wrapMarqueeOffsetPx(progress * width, width);
+        const durationMs = computeMarqueeDurationMs(width);
         track.style.setProperty(
           "--asr-marquee-duration",
-          `${durationSec.toFixed(2)}s`,
+          `${(durationMs / 1000).toFixed(2)}s`,
         );
+        applyTrackTransform(offsetPxRef.current);
       };
 
-      syncDuration();
+      syncWidth();
 
       let resizeObserver: ResizeObserver | null = null;
       if (typeof ResizeObserver !== "undefined") {
-        resizeObserver = new ResizeObserver(syncDuration);
+        resizeObserver = new ResizeObserver(syncWidth);
         resizeObserver.observe(firstSet);
       }
 
       let cancelled = false;
       if (typeof document !== "undefined" && document.fonts?.ready) {
         void document.fonts.ready.then(() => {
-          if (!cancelled) syncDuration();
+          if (!cancelled) syncWidth();
         });
       }
 
@@ -690,7 +1215,492 @@ export const ASRLiveTicker = React.memo(
         cancelled = true;
         resizeObserver?.disconnect();
       };
-    }, [entriesSignature, isReducedMotion]);
+    }, [entriesSignature, reducedMotion, applyTrackTransform]);
+
+    // Authoritative 1:1 pixel-accurate GPU translate3d cruise loop (completely idle at 0% CPU when paused)
+    useEffect(() => {
+      if (!shouldAutoPlay || !entriesSignature) {
+        if (cruiseRafRef.current !== null) {
+          window.cancelAnimationFrame(cruiseRafRef.current);
+          cruiseRafRef.current = null;
+        }
+        rampStartTsRef.current = null;
+        return;
+      }
+
+      const startWithRamp = resumeFromStopRef.current;
+      resumeFromStopRef.current = false;
+      rampStartTsRef.current = startWithRamp ? performance.now() : null;
+      let lastTs = performance.now();
+
+      const tick = (now: number) => {
+        const dtSec = Math.min(0.05, Math.max(0, (now - lastTs) / 1000));
+        lastTs = now;
+        const width =
+          singleSetWidthRef.current || firstSetRef.current?.offsetWidth || 0;
+        if (width > 0) {
+          if (singleSetWidthRef.current <= 0) {
+            singleSetWidthRef.current = width;
+          }
+          let speedFactor = 1;
+          if (rampStartTsRef.current !== null) {
+            const p = Math.min(
+              1,
+              Math.max(
+                0,
+                (now - rampStartTsRef.current) / CRUISE_RAMP_DURATION_MS,
+              ),
+            );
+            speedFactor = 0.08 + 0.92 * (1 - (1 - p) * (1 - p));
+            if (p >= 1) {
+              rampStartTsRef.current = null;
+            }
+          }
+          offsetPxRef.current = wrapMarqueeOffsetPx(
+            offsetPxRef.current + SCROLL_SPEED_PX_PER_SEC * speedFactor * dtSec,
+            width,
+          );
+          applyTrackTransform(offsetPxRef.current);
+        }
+        cruiseRafRef.current = window.requestAnimationFrame(tick);
+      };
+
+      cruiseRafRef.current = window.requestAnimationFrame(tick);
+      return () => {
+        if (cruiseRafRef.current !== null) {
+          window.cancelAnimationFrame(cruiseRafRef.current);
+          cruiseRafRef.current = null;
+        }
+        rampStartTsRef.current = null;
+      };
+    }, [shouldAutoPlay, entriesSignature, applyTrackTransform]);
+
+    // Horizontal trackpad/Shift+Wheel scrubbing + iOS PWA horizontal touch-drag scroll lock
+    useEffect(() => {
+      if (reducedMotion || !entriesSignature) return;
+      const el = viewportRef.current;
+      if (!el) return;
+
+      const handleWheel = (e: WheelEvent) => {
+        const modeScale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 320 : 1;
+        const dx = e.deltaX * modeScale;
+        const dy = e.deltaY * modeScale;
+        const effectiveDx =
+          Math.abs(dx) >= 0.2 ? dx : e.shiftKey && Math.abs(dy) >= 0.2 ? dy : 0;
+        const compareDy = Math.abs(dx) >= 0.2 ? Math.abs(dy) : 0;
+
+        if (
+          Math.abs(effectiveDx) < 0.2 ||
+          Math.abs(effectiveDx) <= compareDy * 1.1
+        ) {
+          return;
+        }
+        const width =
+          singleSetWidthRef.current || firstSetRef.current?.offsetWidth || 0;
+        if (width <= 0) return;
+
+        e.preventDefault();
+        cancelInertia();
+        cancelCruiseRamp();
+        // Allow post-wheel auto-resume even if stationary cursor sits inside the ticker
+        suppressHoverUntilMoveRef.current = true;
+        hoverResumeAnchorRef.current = { x: e.clientX, y: e.clientY };
+        setIsPointerHovering(false);
+        scrubTrackByPixels(-effectiveDx);
+        schedulePostInteractHold(WHEEL_POST_SCRUB_HOLD_MS);
+      };
+
+      // Once a horizontal touch drag engages on iOS Safari / Standalone PWA, lock out UIScrollView
+      // vertical takeover for the remainder of that gesture while leaving vertical swipes 100% native.
+      const handleTouchMove = (e: TouchEvent) => {
+        if (dragSessionRef.current?.mode === "horizontal" && e.cancelable) {
+          e.preventDefault();
+        }      };
+
+      el.addEventListener("wheel", handleWheel, { passive: false });
+      el.addEventListener("touchmove", handleTouchMove, { passive: false });
+      return () => {
+        el.removeEventListener("wheel", handleWheel);
+        el.removeEventListener("touchmove", handleTouchMove);
+      };
+    }, [
+      reducedMotion,
+      entriesSignature,
+      cancelInertia,
+      cancelCruiseRamp,
+      scrubTrackByPixels,
+      schedulePostInteractHold,
+    ]);
+
+    const processDragMove = useCallback(
+      (
+        pointerId: number,
+        pointerType: string,
+        buttons: number,
+        clientX: number,
+        clientY: number,
+        captureTarget: HTMLElement | null,
+      ) => {
+        const session = dragSessionRef.current;
+        if (!session || session.pointerId !== pointerId) return;
+
+        if (pointerType === "mouse" && (buttons & 1) === 0) {
+          // Mouse button was released outside without firing element pointerup: finalize throw cleanly
+          dragSessionRef.current = null;
+          if (session.mode === "horizontal") {
+            setIsDragging(false);
+            const now = performance.now();
+            const vx = computePointerFlickVelocity(
+              session.samples,
+              now,
+              session.pointerType,
+            );
+            startFlickInertia(vx, session.pointerType);
+          }
+          return;
+        }
+
+        const totalDx = clientX - session.startX;
+        const totalDy = clientY - session.startY;
+
+        if (session.mode === "pending") {
+          // Touch pointers must yield to vertical page scrolling when |dy| > |dx|;
+          // desktop mouse/pen click-drags never scroll the page vertically, so any >= 7px
+          // horizontal drag engages even if the user's wrist arcs vertically out of the 44px strip.
+          const decision =
+            pointerType === "touch"
+              ? classifyTickerDragStep(totalDx, totalDy)
+              : Math.abs(totalDx) >= DRAG_THRESHOLD_PX
+                ? "horizontal"
+                : "pending";
+          if (decision === "vertical") {
+            dragSessionRef.current = null;
+            return;
+          }
+          if (decision === "pending") {
+            return;
+          }
+          session.mode = "horizontal";
+          session.lastX = clientX;
+          suppressClickRef.current = true;
+          if (suppressClickTimerRef.current !== null) {
+            window.clearTimeout(suppressClickTimerRef.current);
+            suppressClickTimerRef.current = null;
+          }
+          clearPostHoldTimer();
+          setIsDragging(true);
+          // Touch already has native W3C/WebKit implicit target capture; calling setPointerCapture
+          // on iOS Safari touch triggers spurious lostpointercapture events.
+          if (pointerType !== "touch") {
+            try {
+              captureTarget?.setPointerCapture?.(pointerId);
+            } catch {
+              // Ignore synthetic events without active pointerId
+            }
+          }
+          scrubTrackByPixels(totalDx);
+          const now = performance.now();
+          const anchorStart = session.samples[0];
+          const clampedStartT = anchorStart
+            ? Math.max(anchorStart.t, now - 40)
+            : now - 16;
+          session.samples = [{ x: session.startX, t: clampedStartT }];
+          recordVelocitySample(
+            session.samples,
+            clientX,
+            now,
+            pointerType === "touch"
+              ? TOUCH_FLICK_SAMPLE_WINDOW_MS
+              : FLICK_SAMPLE_WINDOW_MS,
+          );
+          return;
+        }
+
+        if (session.mode === "horizontal") {
+          const stepDx = clientX - session.lastX;
+          session.lastX = clientX;
+          if (stepDx !== 0) {
+            scrubTrackByPixels(stepDx);
+            const now = performance.now();
+            recordVelocitySample(
+              session.samples,
+              clientX,
+              now,
+              pointerType === "touch"
+                ? TOUCH_FLICK_SAMPLE_WINDOW_MS
+                : FLICK_SAMPLE_WINDOW_MS,
+            );
+          }
+        }
+      },
+      [clearPostHoldTimer, scrubTrackByPixels, startFlickInertia],
+    );
+
+    const finalizeDragSession = useCallback(
+      (
+        pointerId: number,
+        pointerType: string,
+        clientX: number,
+        clientY: number,
+        allowFlick: boolean,
+        captureTarget: HTMLElement | null,
+      ) => {
+        const session = dragSessionRef.current;
+        if (!session || session.pointerId !== pointerId) return;
+        dragSessionRef.current = null;
+
+        if (session.mode === "horizontal") {
+          if (pointerType !== "touch") {
+            try {
+              if (captureTarget?.hasPointerCapture?.(pointerId)) {
+                captureTarget.releasePointerCapture(pointerId);
+              }
+            } catch {
+              // Ignore if pointer capture already released
+            }
+          }
+          setIsDragging(false);
+
+          const now = performance.now();
+          const vx = allowFlick
+            ? computePointerFlickVelocity(
+                session.samples,
+                now,
+                session.pointerType,
+              )
+            : 0;
+          const isThrow = Math.abs(vx) >= FLICK_MIN_VELOCITY_PX_PER_MS;
+
+          if (pointerType === "mouse" && regionRef.current) {
+            const rect = regionRef.current.getBoundingClientRect();
+            const inside =
+              clientX >= rect.left &&
+              clientX <= rect.right &&
+              clientY >= rect.top &&
+              clientY <= rect.bottom;
+            if (isThrow) {
+              // Keep hover suppressed across post-throw cursor follow-through so the ticker
+              // glides to a stop and smoothly resumes normal cruise on desktop just like mobile.
+              suppressHoverUntilMoveRef.current = true;
+              hoverResumeAnchorRef.current = { x: clientX, y: clientY };
+              setIsPointerHovering(false);
+            } else {
+              suppressHoverUntilMoveRef.current = false;
+              hoverResumeAnchorRef.current = null;
+              setIsPointerHovering(inside && supportsFineHover());
+            }
+          }
+
+          suppressClickRef.current = true;
+          if (suppressClickTimerRef.current !== null) {
+            window.clearTimeout(suppressClickTimerRef.current);
+          }
+          suppressClickTimerRef.current = window.setTimeout(() => {
+            suppressClickRef.current = false;
+            suppressClickTimerRef.current = null;
+          }, 80);
+
+          if (allowFlick) {
+            startFlickInertia(vx, session.pointerType);
+          } else if (session.pointerType === "touch") {
+            schedulePostInteractHold(TOUCH_POST_DRAG_HOLD_MS);
+          }
+        }
+      },
+      [startFlickInertia, schedulePostInteractHold],
+    );
+
+    const windowDragCleanupRef = useRef<(() => void) | null>(null);
+
+    useEffect(() => {
+      return () => {
+        windowDragCleanupRef.current?.();
+      };
+    }, []);
+
+    const handlePointerDown = useCallback(
+      (e: React.PointerEvent<HTMLDivElement>) => {
+        if (!e.isPrimary) return;
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        // Let native iOS/Android overflow-x scroll handle touch when prefers-reduced-motion is active
+        if (reducedMotion && e.pointerType === "touch") return;
+        // Ignore secondary touch contacts if a primary touch drag session is already active
+        if (
+          e.pointerType === "touch" &&
+          dragSessionRef.current &&
+          dragSessionRef.current.pointerType === "touch"
+        ) {
+          return;
+        }
+        lastPointerDownTypeRef.current = e.pointerType;
+        suppressHoverUntilMoveRef.current = false;
+        hoverResumeAnchorRef.current = null;
+        // If user catches an active flick glide mid-flight, stop inertia immediately
+        if (inertiaRafRef.current !== null) {
+          cancelInertia();
+        }
+        cancelCruiseRamp();
+
+        windowDragCleanupRef.current?.();
+        const captureEl = e.currentTarget;
+        const trackedPointerId = e.pointerId;
+        const now = performance.now();
+        dragSessionRef.current = {
+          pointerId: trackedPointerId,
+          pointerType: e.pointerType,
+          startX: e.clientX,
+          startY: e.clientY,
+          lastX: e.clientX,
+          mode: "pending",
+          samples: [{ x: e.clientX, t: now }],
+        };
+
+        // Full-viewport window listeners are strictly for desktop mouse/pen pointers (which lack
+        // mobile touch's native implicit target capture when whipped outside the narrow 44px bar).
+        if (typeof window !== "undefined" && e.pointerType !== "touch") {
+          const cleanup = () => {
+            window.removeEventListener("pointermove", onWinMove);
+            window.removeEventListener("pointerup", onWinUp);
+            window.removeEventListener("pointercancel", onWinCancel);
+            if (windowDragCleanupRef.current === cleanup) {
+              windowDragCleanupRef.current = null;
+            }
+          };
+          const onWinMove = (ev: PointerEvent) => {
+            if (ev.pointerId !== trackedPointerId) return;
+            if (!dragSessionRef.current) {
+              cleanup();
+              return;
+            }
+            processDragMove(
+              ev.pointerId,
+              ev.pointerType,
+              ev.buttons,
+              ev.clientX,
+              ev.clientY,
+              captureEl,
+            );
+          };
+          const onWinUp = (ev: PointerEvent) => {
+            if (ev.pointerId !== trackedPointerId) return;
+            cleanup();
+            finalizeDragSession(
+              ev.pointerId,
+              ev.pointerType,
+              ev.clientX,
+              ev.clientY,
+              true,
+              captureEl,
+            );
+          };
+          const onWinCancel = (ev: PointerEvent) => {
+            if (ev.pointerId !== trackedPointerId) return;
+            cleanup();
+            finalizeDragSession(
+              ev.pointerId,
+              ev.pointerType,
+              ev.clientX,
+              ev.clientY,
+              false,
+              captureEl,
+            );
+          };
+          windowDragCleanupRef.current = cleanup;
+          window.addEventListener("pointermove", onWinMove);
+          window.addEventListener("pointerup", onWinUp);
+          window.addEventListener("pointercancel", onWinCancel);
+        }
+      },
+      [
+        reducedMotion,
+        cancelInertia,
+        cancelCruiseRamp,
+        processDragMove,
+        finalizeDragSession,
+      ],
+    );
+
+    const handlePointerMove = useCallback(
+      (e: React.PointerEvent<HTMLDivElement>) => {
+        if (e.pointerType === "mouse" && !dragSessionRef.current) {
+          if (suppressHoverUntilMoveRef.current) {
+            // While throw inertia, post-stop settle, or cruise ramp-up is running, absorb
+            // natural hand follow-through so desktop throws glide to a stop and resume cruising.
+            if (
+              inertiaRafRef.current !== null ||
+              postHoldTimerRef.current !== null ||
+              rampStartTsRef.current !== null ||
+              resumeFromStopRef.current
+            ) {
+              hoverResumeAnchorRef.current = { x: e.clientX, y: e.clientY };
+              return;
+            }
+            const anchor = hoverResumeAnchorRef.current;
+            if (
+              !anchor ||
+              Math.hypot(e.clientX - anchor.x, e.clientY - anchor.y) >= 4
+            ) {
+              suppressHoverUntilMoveRef.current = false;
+              hoverResumeAnchorRef.current = null;
+              if (!isPointerHovering && supportsFineHover()) {
+                setIsPointerHovering(true);
+              }
+            }
+          } else if (!isPointerHovering && supportsFineHover()) {
+            setIsPointerHovering(true);
+          }
+          return;
+        }
+        processDragMove(
+          e.pointerId,
+          e.pointerType,
+          e.buttons,
+          e.clientX,
+          e.clientY,
+          e.currentTarget,
+        );
+      },
+      [isPointerHovering, processDragMove],
+    );
+
+    const finishPointerGesture = useCallback(
+      (e: React.PointerEvent<HTMLDivElement>, allowFlick: boolean) => {
+        windowDragCleanupRef.current?.();
+        finalizeDragSession(
+          e.pointerId,
+          e.pointerType,
+          e.clientX,
+          e.clientY,
+          allowFlick,
+          e.currentTarget,
+        );
+      },
+      [finalizeDragSession],
+    );
+
+    const handleRegionClickCapture = useCallback(
+      (e: React.MouseEvent<HTMLDivElement>) => {
+        if (!suppressClickRef.current) return;
+        suppressClickRef.current = false;
+        if (suppressClickTimerRef.current !== null) {
+          window.clearTimeout(suppressClickTimerRef.current);
+          suppressClickTimerRef.current = null;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+      },
+      [],
+    );
+
+    const blurOnPointerActivation = useCallback(
+      (e: React.MouseEvent<HTMLButtonElement>) => {
+        if (e.detail > 0 || lastPointerDownTypeRef.current !== null) {
+          e.currentTarget.blur();
+        }
+        lastPointerDownTypeRef.current = null;
+      },
+      [],
+    );
 
     const shellClass = cn(
       "asr-marquee-region relative z-20 w-full h-11 flex items-center select-none border-y transition-colors duration-300",
@@ -703,22 +1713,12 @@ export const ASRLiveTicker = React.memo(
     if (entries.length === 0) {
       return (
         <div ref={regionRef} className={cn(shellClass, "justify-center")}>
-          <div className="opacity-40 text-[10px] font-display font-black uppercase tracking-[0.2em] animate-pulse px-6">
+          <div className="relative z-10 opacity-40 text-[10px] font-display font-black uppercase tracking-[0.2em] animate-pulse px-6">
             SCANNING LIVE SENDS...
           </div>
         </div>
       );
     }
-
-    const isOverlayOpen =
-      hasAnyOpenModal ||
-      isVideoModalOpen ||
-      isSearchOpen ||
-      isOnboardingOpen ||
-      isBlockingSubmitOpen ||
-      hasInspectorOverlay;
-    const isMarqueePaused =
-      isPageHidden || isOffscreen || isOverlayOpen || isTouchPaused;
 
     const renderEntry = (
       entry: TickerEntry,
@@ -770,6 +1770,7 @@ export const ASRLiveTicker = React.memo(
               }}
               onClick={(e) => {
                 e.stopPropagation();
+                blurOnPointerActivation(e);
                 if (entry.personEntityType && entry.personPayload) {
                   onEntityClick(entry.personEntityType, entry.personPayload);
                 }
@@ -851,6 +1852,7 @@ export const ASRLiveTicker = React.memo(
               }}
               onClick={(e) => {
                 e.stopPropagation();
+                blurOnPointerActivation(e);
                 onEntityClick("challenge", entry.challengePayload);
               }}
               className={cn(
@@ -899,7 +1901,8 @@ export const ASRLiveTicker = React.memo(
                 }
                 onClick={(e) => {
                   e.stopPropagation();
-                  handlePlayVideo(entry.videoUrl, entry.videoModalTitle);
+                  blurOnPointerActivation(e);
+                  handleTickerVideoPlay(entry);
                 }}
                 className="group/pill h-11 pl-0.5 pr-1 inline-flex items-center shrink-0 cursor-pointer outline-none"
               >
@@ -931,21 +1934,84 @@ export const ASRLiveTicker = React.memo(
         role="region"
         aria-label="Recent verified sends & new challenges"
         data-paused={isMarqueePaused ? "true" : "false"}
-        onTouchStart={triggerTouchPause}
-        onPointerDown={(e) => {
-          if (e.pointerType === "touch") triggerTouchPause();
+        data-dragging={isDragging ? "true" : "false"}
+        onClickCapture={handleRegionClickCapture}
+        onKeyDownCapture={() => {
+          lastPointerDownTypeRef.current = null;
+        }}
+        onDragStart={(e) => {
+          e.preventDefault();
+        }}
+        onPointerEnter={(e) => {
+          if (
+            e.pointerType === "mouse" &&
+            !suppressHoverUntilMoveRef.current &&
+            inertiaRafRef.current === null &&
+            postHoldTimerRef.current === null &&
+            rampStartTsRef.current === null &&
+            supportsFineHover()
+          ) {
+            setIsPointerHovering(true);
+          }
+        }}
+        onPointerLeave={(e) => {
+          if (e.pointerType === "mouse") {
+            if (
+              inertiaRafRef.current === null &&
+              postHoldTimerRef.current === null &&
+              rampStartTsRef.current === null
+            ) {
+              suppressHoverUntilMoveRef.current = false;
+              hoverResumeAnchorRef.current = null;
+            }
+            setIsPointerHovering(false);
+          }
+        }}
+        onFocus={() => {
+          setHasKeyboardFocusVisible(
+            regionHasKeyboardFocusVisible(regionRef.current),
+          );
+        }}
+        onBlur={() => {
+          queueMicrotask(() => {
+            setHasKeyboardFocusVisible(
+              regionHasKeyboardFocusVisible(regionRef.current),
+            );
+          });
         }}
         className={shellClass}
       >
         <div className="relative z-10 w-full h-full flex items-center overflow-clip ticker-edge-mask">
-          {isReducedMotion ? (
-            <div className="w-full h-full flex items-center overflow-x-auto overflow-y-hidden overscroll-x-contain no-scrollbar touch-pan-x px-6">
+          {reducedMotion ? (
+            <div
+              ref={reducedScrollRef}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={(e) => finishPointerGesture(e, true)}
+              onPointerCancel={(e) => finishPointerGesture(e, false)}
+              onLostPointerCapture={(e) => {
+                if (e.pointerType === "mouse" && (e.buttons & 1) === 1) return;
+                finishPointerGesture(e, e.pointerType !== "touch");
+              }}
+              className="asr-marquee-viewport w-full h-full flex items-center overflow-x-auto overflow-y-hidden overscroll-x-contain no-scrollbar touch-pan-x px-6"
+            >
               <div className="flex items-center w-max whitespace-nowrap gap-10 sm:gap-14">
                 {singleEntries.map((entry) => renderEntry(entry, "rm", false))}
               </div>
             </div>
           ) : (
-            <div className="w-full h-full flex items-center overflow-clip touch-pan-y">
+            <div
+              ref={viewportRef}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={(e) => finishPointerGesture(e, true)}
+              onPointerCancel={(e) => finishPointerGesture(e, false)}
+              onLostPointerCapture={(e) => {
+                if (e.pointerType === "mouse" && (e.buttons & 1) === 1) return;
+                finishPointerGesture(e, e.pointerType !== "touch");
+              }}
+              className="asr-marquee-viewport w-full h-full flex items-center overflow-clip touch-pan-y"
+            >
               <div ref={trackRef} className="asr-marquee-track">
                 <div
                   ref={firstSetRef}

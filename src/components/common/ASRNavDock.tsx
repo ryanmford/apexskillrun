@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { MapPin, Trophy, Plus, Home, Search } from "lucide-react";
 import { cn, scrollToTopSmooth } from "../../lib/core-utils";
 import { preloadRouteChunk } from "../../lib/route-preload";
+import { useLocalReceiptsSummary } from "../../hooks/useLocalReceiptsSummary";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
 
@@ -51,6 +52,7 @@ export const ASRNavDock = React.memo(
     const triggerRefresh = useDataStore((s) => s.triggerRefresh);
     const triggerMapReset = useAppStore((s) => s.triggerMapReset);
     const openSubmitModal = useAppStore((s) => s.openSubmitModal);
+    const { indicatorTone, summary: receiptSummary } = useLocalReceiptsSummary();
 
     const [optimisticView, setOptimisticView] = useState(currentView);
 
@@ -248,7 +250,9 @@ export const ASRNavDock = React.memo(
 
               const itemAriaLabel =
                 item.id === "submit"
-                  ? "Submit a send or challenge"
+                  ? receiptSummary.total > 0
+                    ? `Submit a send or challenge (${receiptSummary.total} local ${receiptSummary.total === 1 ? "receipt" : "receipts"})`
+                    : "Submit a send or challenge"
                   : item.id === "search"
                     ? "Open global search"
                     : `View ${item.label}`;
@@ -332,6 +336,20 @@ export const ASRNavDock = React.memo(
                         item.id === "submit" || isActive ? 2.5 : 2
                       }
                     />
+                    {item.id === "submit" && indicatorTone && (
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ring-2",
+                          theme === "dark" ? "ring-[#0a0a0d]" : "ring-white",
+                          indicatorTone === "rose"
+                            ? "bg-rose-500"
+                            : indicatorTone === "emerald"
+                              ? "bg-emerald-400"
+                              : "bg-amber-400",
+                        )}
+                      />
+                    )}
                   </div>
                 </button>
               );

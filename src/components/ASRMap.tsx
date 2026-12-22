@@ -83,6 +83,7 @@ interface ASRMapProps {
   upgradeDeltaMap?: Map<string, number>;
   isSidebarOpen?: boolean;
   mobileAttributionLift?: "none" | "peek" | "pin" | "peek-pin";
+  hasBottomRightOverlay?: boolean;
   isActive?: boolean;
   className?: string;
 }
@@ -94,6 +95,8 @@ export interface ASRMapHandle {
   locateUser: () => void;
   flyToCoords: (coords: [number, number], zoom?: number) => void;
 }
+
+export const STREET_SCALE_MIN_ZOOM = 14;
 
 const SOURCE_CHALLENGES = "asr-challenges";
 const SOURCE_SELECTED = "asr-selected";
@@ -166,6 +169,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       upgradeDeltaMap,
       isSidebarOpen,
       mobileAttributionLift = "none",
+      hasBottomRightOverlay = false,
       isActive = true,
       className,
     },
@@ -181,6 +185,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
 
     const [cameraBearing, setCameraBearing] = useState(0);
     const [cameraPitch, setCameraPitch] = useState(0);
+    const [showStreetScale, setShowStreetScale] = useState(false);
     const [failedHoverThumbUrl, setFailedHoverThumbUrl] = useState<string | null>(null);
     const [hoverTooltip, setHoverTooltip] = useState<{
       x: number;
@@ -898,16 +903,17 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       });
 
       map.addControl(
-        new mapboxgl.ScaleControl({ maxWidth: 88, unit: "metric" }),
+        new mapboxgl.AttributionControl({ compact: true }),
         "bottom-left",
       );
       map.addControl(
-        new mapboxgl.AttributionControl({ compact: true }),
-        "bottom-left",
+        new mapboxgl.ScaleControl({ maxWidth: 76, unit: "metric" }),
+        "bottom-right",
       );
 
       mapRef.current = map;
       setCameraPitch(0);
+      setShowStreetScale(initialZoom >= STREET_SCALE_MIN_ZOOM);
       setWebglLost(false);
 
       // Guard against iOS Safari / in-app WebView GPU context eviction while backgrounded or playing 4K video
@@ -975,6 +981,12 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         setCameraPitch(map.getPitch());
       });
 
+      const syncStreetScaleVisibility = () => {
+        const shouldShow = map.getZoom() >= STREET_SCALE_MIN_ZOOM;
+        setShowStreetScale((prev) => (prev === shouldShow ? prev : shouldShow));
+      };
+      map.on("zoom", syncStreetScaleVisibility);
+
       let moveBoundsTimer: number | null = null;
       let lastMoveBoundsEmitAt = 0;
       const LIVE_MOVE_BOUNDS_THROTTLE_MS = 120;
@@ -1012,6 +1024,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         emitBoundsRef.current(map);
         setCameraBearing(map.getBearing());
         setCameraPitch(map.getPitch());
+        syncStreetScaleVisibility();
         const c = map.getCenter();
         setMapViewportRef.current({
           center: [c.lat, c.lng],
@@ -1735,6 +1748,8 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             "asr-mapbox-map asr-mapbox-fullscreen w-full h-full",
             isSidebarOpen && "asr-map-sidebar-open",
             mapLayerMode === "satellite" && "asr-map-satellite",
+            showStreetScale && "asr-map-street-scale",
+            hasBottomRightOverlay && "asr-map-br-occluded",
             mobileAttributionLift === "pin" && "asr-map-attrib-pin",
             mobileAttributionLift === "peek" && "asr-map-attrib-peek",
             mobileAttributionLift === "peek-pin" && "asr-map-attrib-peek-pin",

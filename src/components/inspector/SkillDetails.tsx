@@ -32,8 +32,8 @@ import {
   getSkillTierConfig,
   isPlaceholderPlayer,
   isQualifiedAthlete,
+  isSafeHttpUrl,
   QUALIFICATION_CHALLENGES_REQUIRED,
-  copyTextWithFallback,
   formatIsoCalendarDate,
   normalizeDivisionParam,
   parseCalendarDate,
@@ -63,15 +63,15 @@ import {
 import { extractPlayerClearedSkills } from "../../lib/asr-snapshot";
 import { buildStreetViewPanoUrl } from "../../lib/geo-utils";
 import {
-  loadLocalReceipts,
   matchesChallengeReceipt,
   removeLocalReceipt,
   resolveReceiptStatus,
-  type LocalSubmissionReceipt,
 } from "../../lib/submission-utils";
 import { fetchChallengeDetail } from "../../hooks/useASRData";
+import { useLocalReceiptsSummary } from "../../hooks/useLocalReceiptsSummary";
 import { useOnlineStatus } from "../../hooks/useOnlineStatus";
-import { useAppStore } from "../../store/useAppStore";
+import { useShareAction } from "../../hooks/useShareAction";
+import { useAppStore, type VideoQueueItem } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
 import {
   MAX_SESSION_QUEUE_ITEMS,
@@ -194,19 +194,15 @@ export const SkillDetails = React.memo(
     const toggleSessionChallenge = useSessionQueueStore((s) => s.toggleChallenge);
     const isQueueCapToastVisible = useQueueCapToast();
 
-    const [coordsCopied, setCoordsCopied] = useState(false);
-    const [calloutCopied, setCalloutCopied] = useState(false);
+    const coordsShare = useShareAction(1800);
+    const calloutShare = useShareAction(2000);
     const [notesExpanded, setNotesExpanded] = useState(false);
     const [sessionToast, setSessionToast] = useState<
       "queued" | "removed" | null
     >(null);
     const [selectedVideoId, setSelectedVideoId] =
       useState<ShowcaseVideoId | null>(null);
-    const [localReceipts, setLocalReceipts] = useState<LocalSubmissionReceipt[]>(() =>
-      loadLocalReceipts(),
-    );
-    const copyTimerRef = useRef<number | null>(null);
-    const calloutTimerRef = useRef<number | null>(null);
+    const { receipts: localReceipts } = useLocalReceiptsSummary();
     const sessionTimerRef = useRef<number | null>(null);
 
     useEffect(() => {
@@ -215,16 +211,6 @@ export const SkillDetails = React.memo(
         setLastViewedChallengeName(String(meta?.name || challenge?.name).trim());
       }
     }, [cName, meta?.name, challenge?.name, setLastViewedChallengeName]);
-
-    useEffect(() => {
-      const syncReceipts = () => setLocalReceipts(loadLocalReceipts());
-      window.addEventListener("asr:receipts-updated", syncReceipts);
-      window.addEventListener("storage", syncReceipts);
-      return () => {
-        window.removeEventListener("asr:receipts-updated", syncReceipts);
-        window.removeEventListener("storage", syncReceipts);
-      };
-    }, []);
 
     const pendingChallengeReceipts = useMemo(() => {
       const history = skillRunsHistory[cName] || [];
@@ -246,12 +232,6 @@ export const SkillDetails = React.memo(
 
     useEffect(() => {
       return () => {
-        if (copyTimerRef.current !== null) {
-          window.clearTimeout(copyTimerRef.current);
-        }
-        if (calloutTimerRef.current !== null) {
-          window.clearTimeout(calloutTimerRef.current);
-        }
         if (sessionTimerRef.current !== null) {
           window.clearTimeout(sessionTimerRef.current);
         }
@@ -796,6 +776,55 @@ export const SkillDetails = React.memo(
       );
     }, [showcaseVideos, selectedVideoId]);
 
+    // Deduplicated swipeable video queue across showcase clips + active division verified sends
+    const challengeVideoQueue = useMemo<VideoQueueItem[]>(() => {
+      const seen = new Set<string>();
+      const queue: VideoQueueItem[] = [];
+      for (const s of showcaseVideos) {
+        if (!s.url || !isSafeHttpUrl(s.url) || seen.has(s.url)) continue;
+        seen.add(s.url);
+        queue.push({
+          url: s.url,
+          title: `${cName} · ${s.label}`,
+          subtitle: s.caption,
+        });
+      }
+      const orderedRecords =
+        contentGender === "M"
+          ? [...sortedRecordsM, ...sortedRecordsF]
+          : [...sortedRecordsF, ...sortedRecordsM];
+      for (const r of orderedRecords) {
+        const rawUrl = String(r?.videoUrl || "").trim();
+        if (!rawUrl || !isSafeHttpUrl(rawUrl) || seen.has(rawUrl)) continue;
+        seen.add(rawUrl);
+        const athleteName = String(r.name || r.pKey || "PLAYER")
+          .trim()
+          .toUpperCase();
+        const dateStr = r.date ? formatIsoCalendarDate(String(r.date)) : "";
+        queue.push({
+          url: rawUrl,
+          title: `${athleteName} · ${cName}`,
+          subtitle: [athleteName, dateStr || "LEGACY SEND"]
+            .filter(Boolean)
+            .join(" · "),
+        });
+      }
+      return queue;
+    }, [cName, showcaseVideos, contentGender, sortedRecordsM, sortedRecordsF]);
+
+    const openChallengeClip = React.useCallback(
+      (url: string, fallbackTitle: string) => {
+        const startIdx = challengeVideoQueue.findIndex((q) => q.url === url);
+        openVideo(
+          url,
+          fallbackTitle,
+          challengeVideoQueue,
+          startIdx >= 0 ? startIdx : undefined,
+        );
+      },
+      [challengeVideoQueue, openVideo],
+    );
+
     // Empirical Difficulty Calibration & Send Telemetry
     const telemetry = useMemo(() => {
       const totalSenders = atRecordsM.length + atRecordsF.length;
@@ -962,20 +991,11 @@ export const SkillDetails = React.memo(
       }, 1800);
     };
 
+    const { triggerCopy: triggerCopyCoords } = coordsShare;
     const handleCopyCoords = React.useCallback(async () => {
       if (!destinationParam) return;
-      const ok = await copyTextWithFallback(destinationParam);
-      if (ok) {
-        setCoordsCopied(true);
-        if (copyTimerRef.current !== null) {
-          window.clearTimeout(copyTimerRef.current);
-        }
-        copyTimerRef.current = window.setTimeout(
-          () => setCoordsCopied(false),
-          1800,
-        );
-      }
-    }, [destinationParam]);
+      await triggerCopyCoords(destinationParam);
+    }, [destinationParam, triggerCopyCoords]);
 
     const handleViewOnMap = () => {
       navigate(`/challenges?q=${encodeURIComponent(cName)}`, {
@@ -1214,15 +1234,27 @@ export const SkillDetails = React.memo(
                   aria-label="Copy GPS coordinates"
                   className={cn(
                     "relative py-1.5 px-2.5 rounded-lg border inline-flex items-center gap-1.5 text-[10px] font-mono font-black uppercase tracking-wider transition-colors cursor-pointer shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 after:content-[''] after:absolute after:-inset-y-2 after:-inset-x-1",
-                    coordsCopied
+                    coordsShare.status === "copied"
                       ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-500"
-                      : isDark
-                        ? "bg-zinc-900 border-white/10 text-zinc-300 hover:text-white"
-                        : "bg-white border-black/10 text-zinc-700 hover:text-black",
+                      : coordsShare.status === "failed"
+                        ? "bg-rose-500/15 border-rose-500/35 text-rose-500"
+                        : isDark
+                          ? "bg-zinc-900 border-white/10 text-zinc-300 hover:text-white"
+                          : "bg-white border-black/10 text-zinc-700 hover:text-black",
                   )}
                 >
-                  {coordsCopied ? <Check size={12} /> : <Copy size={12} />}
-                  <span>{coordsCopied ? "COPIED" : "COPY GPS"}</span>
+                  {coordsShare.status === "copied" ? (
+                    <Check size={12} />
+                  ) : (
+                    <Copy size={12} />
+                  )}
+                  <span>
+                    {coordsShare.status === "copied"
+                      ? "COPIED"
+                      : coordsShare.status === "failed"
+                        ? "FAILED"
+                        : "COPY GPS"}
+                  </span>
                 </button>
               </div>
             </div>
@@ -1248,7 +1280,7 @@ export const SkillDetails = React.memo(
       destinationParam,
       streetViewUrl,
       cName,
-      coordsCopied,
+      coordsShare.status,
       isDark,
       handleCopyCoords,
     ]);
@@ -1295,58 +1327,42 @@ export const SkillDetails = React.memo(
         lvl: ratingInt > 0 ? ratingInt : undefined,
       });
 
-      if (
-        typeof navigator !== "undefined" &&
-        typeof navigator.share === "function"
-      ) {
-        try {
-          await navigator.share({
-            title: `${cName} · APEX SKILL RUN`,
-            text: calloutText,
-            url: calloutUrl,
-          });
-          return;
-        } catch (err) {
-          if (err instanceof Error && err.name === "AbortError") {
-            return;
-          }
-        }
-      }
-
-      const copied = await copyTextWithFallback(`${calloutText}\n${calloutUrl}`);
-      if (copied) {
-        setCalloutCopied(true);
-        if (calloutTimerRef.current !== null) {
-          window.clearTimeout(calloutTimerRef.current);
-        }
-        calloutTimerRef.current = window.setTimeout(() => {
-          setCalloutCopied(false);
-          calloutTimerRef.current = null;
-        }, 2000);
-      }
+      await calloutShare.triggerShare({
+        title: `${cName} · APEX SKILL RUN`,
+        text: calloutText,
+        url: calloutUrl,
+      });
     };
 
     const headerUtilityActions = (
       <div className="inline-flex items-center gap-0.5 relative shrink-0">
         {(isQueueCapToastVisible ||
           sessionToast ||
-          calloutCopied ||
+          calloutShare.status !== "idle" ||
           storyStatus === "done") && (
           <div
             className={cn(
               "absolute -bottom-9 right-0 px-2.5 py-1 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-xl pointer-events-none whitespace-nowrap z-50",
-              isQueueCapToastVisible ? "bg-amber-600" : "bg-blue-600",
+              isQueueCapToastVisible
+                ? "bg-amber-600"
+                : calloutShare.status === "failed"
+                  ? "bg-rose-600"
+                  : "bg-blue-600",
             )}
           >
             {isQueueCapToastVisible
               ? `Queue Full (${MAX_SESSION_QUEUE_ITEMS}/${MAX_SESSION_QUEUE_ITEMS} Max)`
-              : calloutCopied
+              : calloutShare.status === "copied"
                 ? "Callout Copied"
-                : storyStatus === "done"
-                  ? "Story Saved"
-                  : sessionToast === "queued"
-                    ? "Queued in Session"
-                    : "Removed from Session"}
+                : calloutShare.status === "shared"
+                  ? "Callout Shared"
+                  : calloutShare.status === "failed"
+                    ? "Copy Blocked"
+                    : storyStatus === "done"
+                      ? "Story Saved"
+                      : sessionToast === "queued"
+                        ? "Queued in Session"
+                        : "Removed from Session"}
           </div>
         )}
         <button
@@ -1356,14 +1372,17 @@ export const SkillDetails = React.memo(
           title="Callout a friend to send this challenge"
           className={cn(
             "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-            calloutCopied
+            calloutShare.status === "copied" || calloutShare.status === "shared"
               ? "text-emerald-500"
-              : isDark
-                ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
-                : "text-zinc-500 hover:text-zinc-950 hover:bg-black/[0.05]",
+              : calloutShare.status === "failed"
+                ? "text-rose-500"
+                : isDark
+                  ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                  : "text-zinc-500 hover:text-zinc-950 hover:bg-black/[0.05]",
           )}
         >
-          {calloutCopied ? (
+          {calloutShare.status === "copied" ||
+          calloutShare.status === "shared" ? (
             <Check size={17} strokeWidth={2.5} />
           ) : (
             <Send size={17} strokeWidth={2.5} />
@@ -1495,7 +1514,7 @@ export const SkillDetails = React.memo(
                     ariaLabel={`Play ${cName} ${activeShowcaseVideo.label} video`}
                     theme={theme}
                     onPlay={() =>
-                      openVideo(
+                      openChallengeClip(
                         activeShowcaseVideo.url,
                         `${cName} · ${activeShowcaseVideo.label}`,
                       )
@@ -1541,7 +1560,7 @@ export const SkillDetails = React.memo(
                     rel="noopener noreferrer"
                     onClick={(e) => {
                       e.preventDefault();
-                      openVideo(rulesUrl, `${cName} · DEMO`);
+                      openChallengeClip(rulesUrl, `${cName} · DEMO`);
                     }}
                     className={cn(
                       "min-h-[44px] px-2 sm:px-3 rounded-xl border flex items-center justify-center gap-1 sm:gap-1.5 text-[10.5px] sm:text-[11px] font-display font-black uppercase tracking-wide sm:tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
@@ -1749,7 +1768,7 @@ export const SkillDetails = React.memo(
                 <button
                   type="button"
                   onClick={() =>
-                    openVideo(
+                    openChallengeClip(
                       callerSendVideoUrl,
                       `${cName} · ${calloutPayload.callerName}`,
                     )
@@ -1935,13 +1954,13 @@ export const SkillDetails = React.memo(
                         <div className="text-xs font-semibold truncate mt-0.5">
                           {receipt.playerName} · {receipt.date}
                         </div>
-                        {status.state === "rejected" && status.note && (
+                        {status.note && (
                           <div className="text-[11px] opacity-85 mt-0.5">{status.note}</div>
                         )}
                       </div>
                       <button
                         type="button"
-                        onClick={() => setLocalReceipts(removeLocalReceipt(receipt.sendId))}
+                        onClick={() => removeLocalReceipt(receipt.sendId)}
                         aria-label={`Dismiss ${receipt.sendId}`}
                         className="min-w-[44px] min-h-[44px] -mr-1.5 rounded-lg flex items-center justify-center opacity-70 hover:opacity-100 cursor-pointer shrink-0"
                       >

@@ -19,6 +19,7 @@ import {
   trackEvent,
 } from "../../lib/core-utils";
 import { preloadRouteChunk } from "../../lib/route-preload";
+import { useLocalReceiptsSummary } from "../../hooks/useLocalReceiptsSummary";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { useAppStore } from "../../store/useAppStore";
 
@@ -60,6 +61,7 @@ export const ASRHeader = React.memo(
   }: ASRHeaderProps) => {
     const setIsSearchOpen = useAppStore((s) => s.setIsSearchOpen);
     const openSubmitModal = useAppStore((s) => s.openSubmitModal);
+    const { indicatorTone, summary: receiptSummary } = useLocalReceiptsSummary();
     const [isNetworkOpen, setIsNetworkOpen] = useState(false);
     const [isScrolled, setIsScrolled] = useState(false);
     const headerRef = useRef<HTMLElement>(null);
@@ -590,10 +592,28 @@ export const ASRHeader = React.memo(
               onPointerEnter={() => preloadRouteChunk("submit")}
               onFocus={() => preloadRouteChunk("submit")}
               onClick={() => openSubmitModal(null)}
-              className="hidden md:inline-flex min-h-[44px] px-4 rounded-xl items-center gap-1.5 text-[11px] font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 bg-blue-600 hover:bg-blue-500 text-white cursor-pointer whitespace-nowrap"
+              aria-label={
+                receiptSummary.total > 0
+                  ? `Submit (${receiptSummary.total} local ${receiptSummary.total === 1 ? "receipt" : "receipts"})`
+                  : "Submit"
+              }
+              className="relative hidden md:inline-flex min-h-[44px] px-4 rounded-xl items-center gap-1.5 text-[11px] font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 bg-blue-600 hover:bg-blue-500 text-white cursor-pointer whitespace-nowrap"
             >
               <Plus size={14} strokeWidth={2.5} />
               <span>Submit</span>
+              {indicatorTone && (
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "w-2 h-2 rounded-full ring-2 ring-blue-600 shrink-0",
+                    indicatorTone === "rose"
+                      ? "bg-rose-400"
+                      : indicatorTone === "emerald"
+                        ? "bg-emerald-300"
+                        : "bg-amber-300",
+                  )}
+                />
+              )}
             </button>
 
             <PWAInstallButton

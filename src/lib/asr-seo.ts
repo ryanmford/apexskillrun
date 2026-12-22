@@ -990,9 +990,22 @@ export function buildChallengeJsonLd(
   };
 }
 
+function extractJsonLdPathname(rawUrl: unknown): string | null {
+  if (typeof rawUrl !== "string" || !rawUrl.trim()) return null;
+  try {
+    return (
+      new URL(rawUrl, "https://apexskillrun.com").pathname.replace(/\/+$/, "") ||
+      "/"
+    );
+  } catch {
+    return null;
+  }
+}
+
 export function syncClientJsonLdTag(
   doc: Pick<Document, "head" | "querySelector" | "querySelectorAll" | "createElement"> | null | undefined,
   jsonLd: Record<string, unknown> | null,
+  options?: { preservePrerendered?: boolean },
 ): void {
   if (!doc || !doc.head) return;
   const existingNodes = Array.from(
@@ -1004,13 +1017,41 @@ export function syncClientJsonLdTag(
     }
     return;
   }
-  const serialized = JSON.stringify(jsonLd);
   let target = existingNodes[0] as HTMLScriptElement | undefined;
   if (existingNodes.length > 1) {
     for (let i = 1; i < existingNodes.length; i++) {
       existingNodes[i].remove();
     }
   }
+  const isClientAuthored =
+    Boolean(target) &&
+    typeof target?.getAttribute === "function" &&
+    target.getAttribute("data-asr-jsonld-client") === "true";
+
+  if (options?.preservePrerendered && target?.textContent && !isClientAuthored) {
+    try {
+      const parsed = JSON.parse(target.textContent) as Record<string, unknown> | null;
+      if (
+        parsed &&
+        typeof parsed === "object" &&
+        parsed["@type"] === jsonLd["@type"]
+      ) {
+        const expectedPath = extractJsonLdPathname(jsonLd.url);
+        const existingPath = extractJsonLdPathname(parsed.url);
+        if (
+          jsonLd["@type"] === "WebApplication" ||
+          !expectedPath ||
+          expectedPath === existingPath
+        ) {
+          return;
+        }
+      }
+    } catch {
+      // Malformed pre-existing JSON-LD; fall through and overwrite cleanly
+    }
+  }
+
+  const serialized = JSON.stringify(jsonLd);
   if (!target) {
     target = doc.createElement("script");
     target.setAttribute("type", "application/ld+json");
@@ -1018,7 +1059,9 @@ export function syncClientJsonLdTag(
     target.setAttribute("data-asr-jsonld", "true");
     doc.head.appendChild(target);
   }
+  target.setAttribute("data-asr-jsonld-client", "true");
   if (target.textContent !== serialized) {
     target.textContent = serialized;
   }
 }
+

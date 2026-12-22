@@ -447,28 +447,48 @@ video::-webkit-media-controls-start-playback-button,
   will-change: transform;
 }
 
-/* GPU-Composited Live Ticker Marquee */
+/* GPU-Composited Live Ticker Marquee (1:1 translate3d pixel-modulo scrubbing) */
 @keyframes asr-marquee {
-  0% {
+  from {
     transform: translate3d(0, 0, 0);
   }
-  100% {
+  to {
     transform: translate3d(-50%, 0, 0);
   }
 }
 
+.asr-marquee-viewport {
+  cursor: grab;
+}
+
+.asr-marquee-region[data-dragging="true"],
+.asr-marquee-region[data-dragging="true"] * {
+  cursor: grabbing !important;
+}
+
 .asr-marquee-track {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   width: max-content;
   white-space: nowrap;
   will-change: transform;
+  backface-visibility: hidden;
+  transform: translate3d(0, 0, 0);
+}
+
+.asr-marquee-track--css-fallback {
   animation: asr-marquee var(--asr-marquee-duration, 45s) linear infinite;
 }
 
-.asr-marquee-region:hover .asr-marquee-track,
-.asr-marquee-region:focus-within .asr-marquee-track,
-.asr-marquee-region[data-paused="true"] .asr-marquee-track {
+@media (hover: hover) and (pointer: fine) {
+  .asr-marquee-region:hover .asr-marquee-track--css-fallback {
+    animation-play-state: paused;
+  }
+}
+
+.asr-marquee-region:has(:focus-visible) .asr-marquee-track--css-fallback,
+.asr-marquee-region[data-paused="true"] .asr-marquee-track--css-fallback {
   animation-play-state: paused;
 }
 
@@ -482,7 +502,8 @@ video::-webkit-media-controls-start-playback-button,
   .asr-nav-pill {
     transition-duration: 1ms !important;
   }
-  .asr-marquee-track {
+  .asr-marquee-track,
+  .asr-marquee-track--css-fallback {
     animation: none !important;
     transform: none !important;
   }

@@ -446,6 +446,38 @@ export const copyTextWithFallback = async (
   return copyTextViaExecCommandSync(text);
 };
 
+export type ShareOrCopyOutcome = "shared" | "copied" | "aborted" | "failed";
+
+export const shareOrCopyUrl = async (
+  payload: {
+    title: string;
+    text?: string;
+    url: string;
+  },
+  options?: { syncFirst?: boolean },
+): Promise<ShareOrCopyOutcome> => {
+  const { title, text, url } = payload;
+  if (!url) return "failed";
+  if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+    try {
+      await navigator.share({
+        title,
+        ...(text ? { text } : {}),
+        url,
+      });
+      return "shared";
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        return "aborted";
+      }
+      // fall through to clipboard fallback when Web Share fails for non-abort reasons
+    }
+  }
+  const fallbackText = text ? `${text}\n${url}` : url;
+  const ok = await copyTextWithFallback(fallbackText, options);
+  return ok ? "copied" : "failed";
+};
+
 export const prefersReducedMotion = (): boolean => {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
     return false;

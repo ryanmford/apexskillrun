@@ -1297,6 +1297,18 @@ export function saveLastSubmitter(prefs: LastSubmitterPrefs): void {
 }
 
 /**
+ * Strips any trailing `(PENDING)` marker from unverified challenge names so receipts
+ * seamlessly link and match once the challenge goes live on its canonical slug.
+ */
+export function stripPendingChallengeSuffix(
+  name: string | undefined | null,
+): string {
+  return String(name || "")
+    .replace(/\s*\(PENDING\)\s*$/i, "")
+    .trim();
+}
+
+/**
  * Checks if a local receipt has already been verified in live snapshot data
  * (either via matching `sendId` status map or matching `(playerName, challengeName)` in history).
  */
@@ -1306,24 +1318,34 @@ export function resolveReceiptStatus(
   isVerifiedInSkillRecords?: boolean,
 ): { state: "pending" | "approved" | "rejected"; note?: string; challengeName?: string } {
   const entry = submissionStatuses?.[receipt.sendId];
+  const rawEntryChallenge = String(entry?.challenge || "").trim();
+  const isStillProvisionalPending = /\(PENDING\)\s*$/i.test(rawEntryChallenge);
+  const cleanedChallenge = isStillProvisionalPending
+    ? ""
+    : stripPendingChallengeSuffix(rawEntryChallenge);
   const resolvedChallenge =
-    entry?.challenge && !/\(PENDING\)$/i.test(entry.challenge) ? entry.challenge : undefined;
+    cleanedChallenge &&
+    normalizeName(cleanedChallenge) !== normalizeName(receipt.challengeName)
+      ? cleanedChallenge
+      : undefined;
   if (entry?.status === "rejected") {
     return {
       state: "rejected",
-      note: entry.note,
+      ...(entry.note !== undefined ? { note: entry.note } : {}),
       ...(resolvedChallenge ? { challengeName: resolvedChallenge } : {}),
     };
   }
   if (entry?.status === "approved") {
     return {
       state: "approved",
+      ...(entry.note !== undefined ? { note: entry.note } : {}),
       ...(resolvedChallenge ? { challengeName: resolvedChallenge } : {}),
     };
   }
   if (entry?.status === "pending") {
     return {
       state: "pending",
+      ...(entry.note !== undefined ? { note: entry.note } : {}),
       ...(resolvedChallenge ? { challengeName: resolvedChallenge } : {}),
     };
   }
@@ -1340,7 +1362,10 @@ export function matchesChallengeReceipt(
   receipt: LocalSubmissionReceipt,
   challengeName: string,
 ): boolean {
-  return normalizeName(receipt.challengeName) === normalizeName(challengeName);
+  return (
+    normalizeName(stripPendingChallengeSuffix(receipt.challengeName)) ===
+    normalizeName(stripPendingChallengeSuffix(challengeName))
+  );
 }
 
 export interface ReceiptSummaryCounts {
@@ -1368,7 +1393,9 @@ export function summarizeReceipts(
 
   for (const r of receipts) {
     const preStatus = resolveReceiptStatus(r, submissionStatuses, false);
-    const effectiveName = preStatus.challengeName || r.challengeName;
+    const effectiveName =
+      stripPendingChallengeSuffix(preStatus.challengeName || r.challengeName) ||
+      r.challengeName;
     const upperC = effectiveName.toUpperCase();
     const pKey = normalizeName(r.playerName);
     const history = skillRunsHistory?.[upperC] || [];
@@ -1379,7 +1406,9 @@ export function summarizeReceipts(
       Boolean(lbM && lbM[pKey] !== undefined) ||
       Boolean(lbF && lbF[pKey] !== undefined);
     const status = resolveReceiptStatus(r, submissionStatuses, verifiedByHistory);
-    const displayName = status.challengeName || effectiveName;
+    const displayName =
+      stripPendingChallengeSuffix(status.challengeName || effectiveName) ||
+      effectiveName;
     if (!latestDisplayName) latestDisplayName = displayName;
     if (status.state === "approved") {
       approved++;

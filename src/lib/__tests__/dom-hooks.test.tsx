@@ -1,0 +1,377 @@
+// @vitest-environment happy-dom
+import React, { useRef, useState } from "react";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  useHasOpenModal,
+  useModalBehavior,
+} from "../../hooks/useModalBehavior";
+import { useSwipeSheet } from "../../hooks/useSwipeSheet";
+
+(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+describe("DOM behavioral hook suite (happy-dom)", () => {
+  let mountEl: HTMLDivElement;
+  let appRootEl: HTMLDivElement;
+  let reactRoot: Root | null = null;
+
+  beforeEach(() => {
+    document.body.innerHTML = "";
+    document.documentElement.removeAttribute("data-modal-lock");
+    document.body.style.cssText = "";
+
+    appRootEl = document.createElement("div");
+    appRootEl.id = "root";
+    document.body.appendChild(appRootEl);
+
+    mountEl = document.createElement("div");
+    mountEl.id = "portal-mount";
+    document.body.appendChild(mountEl);
+    reactRoot = createRoot(mountEl);
+  });
+
+  afterEach(() => {
+    if (reactRoot) {
+      act(() => {
+        reactRoot?.unmount();
+      });
+      reactRoot = null;
+    }
+    vi.useRealTimers();
+    document.body.innerHTML = "";
+    document.documentElement.removeAttribute("data-modal-lock");
+    document.body.style.cssText = "";
+  });
+
+  describe("useModalBehavior & useHasOpenModal", () => {
+    it("locks body scroll, marks #root inert, routes Escape LIFO across stacked modals, and restores focus on close", () => {
+      const triggerBtn = document.createElement("button");
+      triggerBtn.textContent = "Open Trigger";
+      appRootEl.appendChild(triggerBtn);
+      triggerBtn.focus();
+      expect(document.activeElement).toBe(triggerBtn);
+
+      const onLowerClose = vi.fn();
+      const onUpperClose = vi.fn();
+      let observedHasOpen = false;
+
+      function ModalStackHarness({
+        lowerOpen,
+        upperOpen,
+      }: {
+        lowerOpen: boolean;
+        upperOpen: boolean;
+      }) {
+        const lowerRef = useRef<HTMLDivElement>(null);
+        const upperRef = useRef<HTMLDivElement>(null);
+        observedHasOpen = useHasOpenModal();
+        useModalBehavior(lowerOpen, onLowerClose, lowerRef);
+        useModalBehavior(upperOpen, onUpperClose, upperRef);
+        return (
+          <>
+            {lowerOpen && (
+              <div ref={lowerRef} role="dialog" aria-label="Lower Modal">
+                <button type="button">Lower Action</button>
+              </div>
+            )}
+            {upperOpen && (
+              <div ref={upperRef} role="dialog" aria-label="Upper Modal">
+                <button type="button">Upper Action</button>
+              </div>
+            )}
+          </>
+        );
+      }
+
+      act(() => {
+        reactRoot!.render(<ModalStackHarness lowerOpen={false} upperOpen={false} />);
+      });
+      expect(observedHasOpen).toBe(false);
+      expect(document.documentElement.hasAttribute("data-modal-lock")).toBe(false);
+
+      // Open lower + upper stacked modals
+      act(() => {
+        reactRoot!.render(<ModalStackHarness lowerOpen={true} upperOpen={true} />);
+      });
+      expect(observedHasOpen).toBe(true);
+      expect(document.documentElement.getAttribute("data-modal-lock")).toBe("true");
+      expect(document.body.style.overflow).toBe("hidden");
+      expect(appRootEl.getAttribute("aria-hidden")).toBe("true");
+
+      // First Escape dismisses ONLY the top-most (upper) modal
+      act(() => {
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+        );
+      });
+      expect(onUpperClose).toHaveBeenCalledTimes(1);
+      expect(onLowerClose).toHaveBeenCalledTimes(0);
+
+      // Re-render with upper closed and lower still open: lock & useHasOpenModal stay active
+      act(() => {
+        reactRoot!.render(<ModalStackHarness lowerOpen={true} upperOpen={false} />);
+      });
+      expect(observedHasOpen).toBe(true);
+      expect(document.documentElement.getAttribute("data-modal-lock")).toBe("true");
+      expect(document.body.style.overflow).toBe("hidden");
+
+      // Second Escape dismisses the lower modal
+      act(() => {
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+        );
+      });
+      expect(onLowerClose).toHaveBeenCalledTimes(1);
+
+      // Re-render with all modals closed: body lock, #root aria-hidden, and trigger focus restore cleanly
+      act(() => {
+        reactRoot!.render(<ModalStackHarness lowerOpen={false} upperOpen={false} />);
+      });
+      expect(observedHasOpen).toBe(false);
+      expect(document.documentElement.hasAttribute("data-modal-lock")).toBe(false);
+      expect(document.body.style.overflow).toBe("");
+      expect(appRootEl.hasAttribute("aria-hidden")).toBe(false);
+      expect(document.activeElement).toBe(triggerBtn);
+    });
+  });
+
+  describe("useSwipeSheet", () => {
+    function SwipeSheetHarness({
+      onClose,
+      mobileOnly = true,
+    }: {
+      onClose: () => void;
+      mobileOnly?: boolean;
+    }) {
+      const sheetRef = useRef<HTMLDivElement>(null);
+      const backdropRef = useRef<HTMLDivElement>(null);
+      const scrollRef = useRef<HTMLDivElement>(null);
+      const [open] = useState(true);
+      const { handleProps } = useSwipeSheet({
+        sheetRef,
+        backdropRef,
+        scrollRef,
+        onClose,
+        enabled: open,
+        mobileOnly,
+      });
+
+      return (
+        <div>
+          <div ref={backdropRef} data-testid="backdrop" />
+          <div ref={sheetRef} data-testid="sheet">
+            <div data-testid="handle" {...handleProps}>
+              <span>Drag Bar</span>
+              <button type="button" data-testid="handle-btn">
+                Close
+              </button>
+            </div>
+            <div ref={scrollRef} data-testid="scroll-body">
+              <div data-testid="body-content">Content</div>
+              <div data-testid="guarded-zone" data-no-swipe="true">
+                Map Canvas
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function setViewportWidth(width: number) {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        writable: true,
+        value: width,
+      });
+    }
+
+    function dispatchHandlePointer(
+      target: Element,
+      type: "pointerdown" | "pointermove" | "pointerup",
+      init: {
+        pointerId?: number;
+        pointerType?: string;
+        clientX: number;
+        clientY: number;
+        isPrimary?: boolean;
+        button?: number;
+      },
+    ) {
+      const ev = new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        pointerId: init.pointerId ?? 1,
+        pointerType: init.pointerType ?? "touch",
+        clientX: init.clientX,
+        clientY: init.clientY,
+        isPrimary: init.isPrimary ?? true,
+        button: init.button ?? 0,
+      });
+      target.dispatchEvent(ev);
+    }
+
+    it("ignores handle swipe on desktop viewports (>= 640px), mouse pointers, and interactive buttons inside the handle", () => {
+      vi.useFakeTimers();
+      const onClose = vi.fn();
+      setViewportWidth(1024);
+
+      act(() => {
+        reactRoot!.render(<SwipeSheetHarness onClose={onClose} />);
+      });
+
+      const sheet = mountEl.querySelector('[data-testid="sheet"]') as HTMLDivElement;
+      const handle = mountEl.querySelector('[data-testid="handle"]') as HTMLDivElement;
+      const handleBtn = mountEl.querySelector(
+        '[data-testid="handle-btn"]',
+      ) as HTMLButtonElement;
+
+      // Desktop (>= 640px): touch drag is ignored
+      act(() => {
+        dispatchHandlePointer(handle, "pointerdown", { clientX: 180, clientY: 100 });
+        dispatchHandlePointer(handle, "pointermove", { clientX: 180, clientY: 260 });
+        dispatchHandlePointer(handle, "pointerup", { clientX: 180, clientY: 260 });
+      });
+      expect(sheet.style.transform).toBe("");
+
+      // Switch to mobile (< 640px): mouse pointer is ignored
+      setViewportWidth(390);
+      act(() => {
+        dispatchHandlePointer(handle, "pointerdown", {
+          pointerType: "mouse",
+          clientX: 180,
+          clientY: 100,
+        });
+        dispatchHandlePointer(handle, "pointermove", {
+          pointerType: "mouse",
+          clientX: 180,
+          clientY: 260,
+        });
+        dispatchHandlePointer(handle, "pointerup", {
+          pointerType: "mouse",
+          clientX: 180,
+          clientY: 260,
+        });
+      });
+      expect(sheet.style.transform).toBe("");
+
+      // Touching an interactive <button> inside the handle is ignored
+      act(() => {
+        dispatchHandlePointer(handleBtn, "pointerdown", { clientX: 180, clientY: 100 });
+        dispatchHandlePointer(handleBtn, "pointermove", { clientX: 180, clientY: 260 });
+        dispatchHandlePointer(handleBtn, "pointerup", { clientX: 180, clientY: 260 });
+      });
+      expect(sheet.style.transform).toBe("");
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("translates sheet & fades backdrop during mobile handle touch drag, snaps back below threshold, and dismisses above threshold", () => {
+      vi.useFakeTimers();
+      const onClose = vi.fn();
+      setViewportWidth(390);
+
+      act(() => {
+        reactRoot!.render(<SwipeSheetHarness onClose={onClose} />);
+      });
+
+      const sheet = mountEl.querySelector('[data-testid="sheet"]') as HTMLDivElement;
+      const backdrop = mountEl.querySelector(
+        '[data-testid="backdrop"]',
+      ) as HTMLDivElement;
+      const handle = mountEl.querySelector('[data-testid="handle"]') as HTMLDivElement;
+
+      // 1) Short pull below 110px threshold (slow so velocity < 0.55 px/ms) -> snaps back cleanly
+      act(() => {
+        dispatchHandlePointer(handle, "pointerdown", { clientX: 160, clientY: 100 });
+        vi.advanceTimersByTime(40);
+        dispatchHandlePointer(handle, "pointermove", { clientX: 160, clientY: 112 }); // crosses 6px slop and locks at y=112
+        vi.advanceTimersByTime(240);
+        dispatchHandlePointer(handle, "pointermove", { clientX: 160, clientY: 172 }); // offsetY = 60px (< 110px)
+      });
+      expect(sheet.style.transform).toBe("translate3d(0, 60px, 0)");
+      expect(Number(backdrop.style.opacity)).toBeLessThan(1);
+
+      act(() => {
+        dispatchHandlePointer(handle, "pointerup", { clientX: 160, clientY: 172 });
+      });
+      expect(sheet.style.transform).toBe("translate3d(0, 0, 0)");
+      act(() => {
+        vi.advanceTimersByTime(260);
+      });
+      expect(sheet.style.transform).toBe("");
+      expect(onClose).not.toHaveBeenCalled();
+
+      // 2) Full pull >= 110px -> animates exit and invokes onClose
+      act(() => {
+        dispatchHandlePointer(handle, "pointerdown", { clientX: 160, clientY: 80 });
+        vi.advanceTimersByTime(16);
+        dispatchHandlePointer(handle, "pointermove", { clientX: 160, clientY: 92 }); // locks at y=92
+        vi.advanceTimersByTime(120);
+        dispatchHandlePointer(handle, "pointermove", { clientX: 160, clientY: 230 }); // offsetY = 138px (>= 110px)
+        dispatchHandlePointer(handle, "pointerup", { clientX: 160, clientY: 230 });
+      });
+      expect(backdrop.style.opacity).toBe("0");
+      act(() => {
+        vi.advanceTimersByTime(180);
+      });
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("guards body touch pull-to-dismiss when scrollTop > 0 or inside [data-no-swipe]", () => {
+      vi.useFakeTimers();
+      const onClose = vi.fn();
+      setViewportWidth(390);
+
+      act(() => {
+        reactRoot!.render(<SwipeSheetHarness onClose={onClose} />);
+      });
+
+      const sheet = mountEl.querySelector('[data-testid="sheet"]') as HTMLDivElement;
+      const scrollBody = mountEl.querySelector(
+        '[data-testid="scroll-body"]',
+      ) as HTMLDivElement;
+      const bodyContent = mountEl.querySelector(
+        '[data-testid="body-content"]',
+      ) as HTMLDivElement;
+      const guardedZone = mountEl.querySelector(
+        '[data-testid="guarded-zone"]',
+      ) as HTMLDivElement;
+
+      const dispatchTouch = (
+        target: Element,
+        type: "touchstart" | "touchmove" | "touchend",
+        clientY: number,
+      ) => {
+        const touchObj = { clientX: 150, clientY } as Touch;
+        const ev = new Event(type, { bubbles: true, cancelable: true }) as TouchEvent;
+        Object.defineProperty(ev, "touches", {
+          value: type === "touchend" ? [] : [touchObj],
+        });
+        target.dispatchEvent(ev);
+      };
+
+      // Guard 1: scrollTop > 0 blocks pull-to-dismiss
+      scrollBody.scrollTop = 48;
+      act(() => {
+        dispatchTouch(bodyContent, "touchstart", 100);
+        dispatchTouch(bodyContent, "touchmove", 115);
+        dispatchTouch(bodyContent, "touchmove", 260);
+        dispatchTouch(bodyContent, "touchend", 260);
+      });
+      expect(sheet.style.transform).toBe("");
+
+      // Guard 2: scrollTop === 0 inside [data-no-swipe] blocks pull-to-dismiss
+      scrollBody.scrollTop = 0;
+      act(() => {
+        dispatchTouch(guardedZone, "touchstart", 100);
+        dispatchTouch(guardedZone, "touchmove", 115);
+        dispatchTouch(guardedZone, "touchmove", 260);
+        dispatchTouch(guardedZone, "touchend", 260);
+      });
+      expect(sheet.style.transform).toBe("");
+      expect(onClose).not.toHaveBeenCalled();
+    });
+  });
+});
