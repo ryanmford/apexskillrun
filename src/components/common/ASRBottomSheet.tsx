@@ -220,7 +220,7 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
       if (e.pointerType === "mouse" && e.button !== 0) return;
 
       const target = e.target as HTMLElement | null;
-      if (target?.closest("input, textarea, select, button, a")) {
+      if (target?.closest("input, textarea, select, button, a, canvas, .mapboxgl-map, [data-no-swipe]")) {
         // Still allow dragging from the dedicated sheet handle button
         if (!target?.closest("[data-sheet-handle='true']")) {
           return;

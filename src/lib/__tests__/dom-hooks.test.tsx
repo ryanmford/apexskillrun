@@ -142,9 +142,11 @@ describe("DOM behavioral hook suite (happy-dom)", () => {
     function SwipeSheetHarness({
       onClose,
       mobileOnly = true,
+      preventDismiss = false,
     }: {
       onClose: () => void;
       mobileOnly?: boolean;
+      preventDismiss?: boolean;
     }) {
       const sheetRef = useRef<HTMLDivElement>(null);
       const backdropRef = useRef<HTMLDivElement>(null);
@@ -157,6 +159,7 @@ describe("DOM behavioral hook suite (happy-dom)", () => {
         onClose,
         enabled: open,
         mobileOnly,
+        preventDismiss,
       });
 
       return (
@@ -173,6 +176,9 @@ describe("DOM behavioral hook suite (happy-dom)", () => {
               <div data-testid="body-content">Content</div>
               <div data-testid="guarded-zone" data-no-swipe="true">
                 Map Canvas
+              </div>
+              <div className="asr-mapbox-map" data-testid="mapbox-wrapper">
+                <canvas data-testid="map-canvas" />
               </div>
             </div>
           </div>
@@ -317,9 +323,52 @@ describe("DOM behavioral hook suite (happy-dom)", () => {
         vi.advanceTimersByTime(180);
       });
       expect(onClose).toHaveBeenCalledTimes(1);
+
+      // Defensive recovery: if caller's onClose vetoed unmounting/disabling, sheet snaps back on next macrotask
+      act(() => {
+        vi.advanceTimersByTime(40);
+      });
+      expect(sheet.style.transform).toBe("translate3d(0, 0, 0)");
     });
 
-    it("guards body touch pull-to-dismiss when scrollTop > 0 or inside [data-no-swipe]", () => {
+    it("snaps sheet back visibly instead of stranding off-screen when preventDismiss is true", () => {
+      vi.useFakeTimers();
+      const onBlockedClose = vi.fn();
+      setViewportWidth(390);
+
+      act(() => {
+        reactRoot!.render(
+          <SwipeSheetHarness onClose={onBlockedClose} preventDismiss={true} />,
+        );
+      });
+
+      const sheet = mountEl.querySelector('[data-testid="sheet"]') as HTMLDivElement;
+      const backdrop = mountEl.querySelector(
+        '[data-testid="backdrop"]',
+      ) as HTMLDivElement;
+      const handle = mountEl.querySelector('[data-testid="handle"]') as HTMLDivElement;
+
+      act(() => {
+        dispatchHandlePointer(handle, "pointerdown", { clientX: 160, clientY: 80 });
+        vi.advanceTimersByTime(16);
+        dispatchHandlePointer(handle, "pointermove", { clientX: 160, clientY: 92 });
+        vi.advanceTimersByTime(100);
+        dispatchHandlePointer(handle, "pointermove", { clientX: 160, clientY: 245 }); // >= 110px
+        dispatchHandlePointer(handle, "pointerup", { clientX: 160, clientY: 245 });
+      });
+
+      // Immediately fires onBlockedClose AND snaps back to 0px (never off-screen exitY, never opacity 0)
+      expect(onBlockedClose).toHaveBeenCalledTimes(1);
+      expect(sheet.style.transform).toBe("translate3d(0, 0, 0)");
+      expect(backdrop.style.opacity).toBe("");
+
+      act(() => {
+        vi.advanceTimersByTime(260);
+      });
+      expect(sheet.style.transform).toBe("");
+    });
+
+    it("guards body touch pull-to-dismiss when scrollTop > 0, inside [data-no-swipe], or on <canvas> / .asr-mapbox-map", () => {
       vi.useFakeTimers();
       const onClose = vi.fn();
       setViewportWidth(390);
@@ -338,6 +387,9 @@ describe("DOM behavioral hook suite (happy-dom)", () => {
       const guardedZone = mountEl.querySelector(
         '[data-testid="guarded-zone"]',
       ) as HTMLDivElement;
+      const mapCanvas = mountEl.querySelector(
+        '[data-testid="map-canvas"]',
+      ) as HTMLCanvasElement;
 
       const dispatchTouch = (
         target: Element,
@@ -371,7 +423,17 @@ describe("DOM behavioral hook suite (happy-dom)", () => {
         dispatchTouch(guardedZone, "touchend", 260);
       });
       expect(sheet.style.transform).toBe("");
+
+      // Guard 3: scrollTop === 0 on <canvas> inside .asr-mapbox-map blocks pull-to-dismiss even without data-no-swipe
+      act(() => {
+        dispatchTouch(mapCanvas, "touchstart", 100);
+        dispatchTouch(mapCanvas, "touchmove", 115);
+        dispatchTouch(mapCanvas, "touchmove", 260);
+        dispatchTouch(mapCanvas, "touchend", 260);
+      });
+      expect(sheet.style.transform).toBe("");
       expect(onClose).not.toHaveBeenCalled();
     });
   });
 });
+

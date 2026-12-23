@@ -201,12 +201,14 @@ export default defineConfig(({ mode }) => {
               },
             },
             {
-              urlPattern: /^https:\/\/api\.mapbox\.com\/.*/i,
+              urlPattern: ({ url }) =>
+                (url.hostname === 'api.mapbox.com' || url.hostname.endsWith('.tiles.mapbox.com')) &&
+                !url.pathname.startsWith('/geocoding/'),
               handler: 'CacheFirst',
               options: {
                 cacheName: 'asr-map-tiles-cache',
                 expiration: { maxEntries: 300, maxAgeSeconds: 60 * 60 * 24 * 7 },
-                cacheableResponse: { statuses: [0, 200] },
+                cacheableResponse: { statuses: [200] },
               },
             },
             {

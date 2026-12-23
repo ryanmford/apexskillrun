@@ -158,11 +158,34 @@ export function formatVideoDuration(seconds: number): string {
 }
 
 /**
+ * Detects exact integer South Atlantic Ocean coordinate pairs (`lat in -12..-1`, `lng in -31..-1`)
+ * produced when an ISO-8601 date string (`YYYY-MM-DD`, e.g. `2026-12-22` -> `-12, -22`) was
+ * mis-parsed as an ISO 6709 coordinate. Every integer degree pair in this box lies in open ocean
+ * (east of Brazil `-34.8°W`, west of Africa `+8.7°E`, away from Ascension `-7.94, -14.36`).
+ */
+export function isIsoDateArtifactOceanCoords(lat: number, lng: number): boolean {
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    Math.abs(lat - Math.round(lat)) < 1e-6 &&
+    Math.abs(lng - Math.round(lng)) < 1e-6 &&
+    Math.round(lat) >= -12 &&
+    Math.round(lat) <= -1 &&
+    Math.round(lng) >= -31 &&
+    Math.round(lng) <= -1
+  );
+}
+
+/**
  * Parses an ISO 6709 coordinate string embedded by iOS/Android cameras in QuickTime/MP4
  * atoms, e.g. `+39.7392-104.9903+1609.000/` or `+40.0072-105.2694/`.
+ * Requires fractional decimal degrees on both latitude and longitude and a non-alphanumeric
+ * leading boundary so ISO-8601 timestamps (e.g. `2026-12-22T11:01:05-0700`) never false-match.
  */
 export function parseIso6709Coords(raw: string): { lat: number; lng: number } | null {
-  const match = raw.match(/([+-]\d{1,2}(?:\.\d+)?)([+-]\d{1,3}(?:\.\d+)?)(?:[+-]\d+(?:\.\d+)?)?\/?/);
+  const match = raw.match(
+    /([+-]\d{1,2}\.\d{2,10})([+-]\d{1,3}\.\d{2,10})(?:[+-]\d+(?:\.\d+)?)?(?:\/|(?=$|[^0-9.]))/,
+  );
   if (!match) return null;
   const lat = Number(match[1]);
   const lng = Number(match[2]);
@@ -173,7 +196,8 @@ export function parseIso6709Coords(raw: string): { lat: number; lng: number } | 
     lat > 90 ||
     lng < -180 ||
     lng > 180 ||
-    (Math.abs(lat) < 0.0001 && Math.abs(lng) < 0.0001)
+    (Math.abs(lat) < 0.0001 && Math.abs(lng) < 0.0001) ||
+    isIsoDateArtifactOceanCoords(lat, lng)
   ) {
     return null;
   }
@@ -194,15 +218,62 @@ function decodeAsciiSlice(bytes: Uint8Array, start: number, end: number): string
   const clampedStart = Math.max(0, start);
   const clampedEnd = Math.min(bytes.byteLength, end);
   let out = "";
+  let prevSpace = false;
   for (let i = clampedStart; i < clampedEnd; i++) {
     const c = bytes[i];
     if (c >= 0x20 && c <= 0x7e) {
       out += String.fromCharCode(c);
-    } else if (c === 0) {
+      prevSpace = c === 0x20;
+    } else if (!prevSpace) {
       out += " ";
+      prevSpace = true;
     }
   }
   return out;
+}
+
+function isQuickTimeLocationKeyName(keyName: string): boolean {
+  const lower = keyName.toLowerCase();
+  return (
+    lower.includes("location") ||
+    lower.includes("iso6709") ||
+    lower.includes("gps") ||
+    lower.includes("xyz")
+  );
+}
+
+/**
+ * Parses a QuickTime `meta -> keys` FullBox (`1B version + 3B flags + 4B entry_count`,
+ * followed by 1-based `{ uint32 key_size, char[4] key_namespace, char[key_size-8] key_value }`)
+ * into a 1-based index -> key name lookup map. Returns an empty map if the box is non-standard.
+ */
+function parseQuickTimeKeysBox(
+  view: DataView,
+  bytes: Uint8Array,
+  bodyStart: number,
+  bodyEnd: number,
+): Map<number, string> {
+  const map = new Map<number, string>();
+  if (bodyStart + 8 > bodyEnd) return map;
+  const entryCount = view.getUint32(bodyStart + 4, false);
+  if (entryCount < 1 || entryCount > 512) return map;
+
+  let cursor = bodyStart + 8;
+  for (let idx = 1; idx <= entryCount; idx++) {
+    if (cursor + 8 > bodyEnd) {
+      map.clear();
+      return map;
+    }
+    const keySize = view.getUint32(cursor, false);
+    if (keySize < 8 || cursor + keySize > bodyEnd) {
+      map.clear();
+      return map;
+    }
+    const keyName = decodeAsciiSlice(bytes, cursor + 8, cursor + keySize).trim();
+    map.set(idx, keyName);
+    cursor += keySize;
+  }
+  return map;
 }
 
 const CONTAINER_ATOMS = new Set([
@@ -226,7 +297,7 @@ interface TrackScanContext {
 /**
  * Safely scans a bounded MP4/MOV buffer for:
  * - `mvhd` creation_time -> local YYYY-MM-DD recordedDate
- * - QuickTime `©xyz` / ISO 6709 location string -> GPS coords
+ * - QuickTime `©xyz` / `meta -> keys -> ilst` ISO 6709 location string -> GPS coords
  * - Video `trak` (`mdhd` timescale + `hdlr("vide")` + `stts` sample deltas) -> native FPS
  *
  * Strictly bounded by atom count & recursion depth so corrupt/huge files never hang.
@@ -244,9 +315,11 @@ export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMet
     depth: number,
     trackCtx?: TrackScanContext,
     parentType?: string,
+    metaKeys?: Map<number, string>,
   ) => {
     if (depth > 9 || scannedAtoms > 1400) return;
     let pos = start;
+    let activeMetaKeys = metaKeys;
 
     while (pos + 8 <= end && scannedAtoms < 1400) {
       scannedAtoms++;
@@ -268,7 +341,7 @@ export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMet
       if (size < headerLen || pos + size > end) {
         // If this is a truncated top-level `moov` inside a head/tail slice, still descend into what we have
         if (type === "moov" && pos + headerLen < end) {
-          walk(pos + headerLen, end, depth + 1, trackCtx, type);
+          walk(pos + headerLen, end, depth + 1, trackCtx, type, activeMetaKeys);
         }
         break;
       }
@@ -292,8 +365,15 @@ export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMet
             result.recordedDate = formatLocalIsoDate(new Date(unixMs));
           }
         }
+      } else if (type === "keys" && parentType === "meta") {
+        const parsedKeys = parseQuickTimeKeysBox(view, bytes, bodyStart, bodyEnd);
+        if (parsedKeys.size > 0) {
+          activeMetaKeys = parsedKeys;
+        }
       } else if (
-        (type === "\u00a9xyz" || type === "loci" || type === "data") &&
+        (type === "\u00a9xyz" ||
+          type === "loci" ||
+          (type === "data" && parentType === "ilst-location-item")) &&
         !result.coords
       ) {
         const text = decodeAsciiSlice(bytes, bodyStart, Math.min(bodyEnd, bodyStart + 160));
@@ -335,10 +415,16 @@ export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMet
         CONTAINER_ATOMS.has(type) ||
         (parentType === "ilst" && rawTypeUint >= 1 && rawTypeUint <= 512)
       ) {
-        const nextParent =
-          parentType === "ilst" && rawTypeUint >= 1 && rawTypeUint <= 512
-            ? "ilst-item"
-            : type;
+        const isIndexedIlstItem =
+          parentType === "ilst" && rawTypeUint >= 1 && rawTypeUint <= 512;
+        if (isIndexedIlstItem && activeMetaKeys && activeMetaKeys.size > 0) {
+          const keyName = activeMetaKeys.get(rawTypeUint) || "";
+          if (!isQuickTimeLocationKeyName(keyName)) {
+            pos = bodyEnd;
+            continue;
+          }
+        }
+        const nextParent = isIndexedIlstItem ? "ilst-location-item" : type;
         if (type === "trak") {
           const nextTrack: TrackScanContext = {
             timescale: 0,
@@ -346,7 +432,7 @@ export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMet
             totalSamples: 0,
             totalDelta: 0,
           };
-          walk(bodyStart, bodyEnd, depth + 1, nextTrack, nextParent);
+          walk(bodyStart, bodyEnd, depth + 1, nextTrack, nextParent, activeMetaKeys);
           if (
             !result.fps &&
             nextTrack.isVideo &&
@@ -364,14 +450,15 @@ export function parseMp4MoovMetadata(buffer: ArrayBufferLike): ExtractedVideoMet
         } else if (type === "meta" && bodyStart + 12 <= bodyEnd) {
           // QuickTime `meta` boxes sometimes have a 4-byte full-box version/flags prefix
           // before child boxes (`hdlr`, `keys`, `ilst`); probe both offsets safely.
+          const scopedMetaKeys = new Map<number, string>();
           const maybeChild = readFourCC(view, bodyStart + 8);
           if (maybeChild === "hdlr" || maybeChild === "keys" || maybeChild === "ilst") {
-            walk(bodyStart + 4, bodyEnd, depth + 1, trackCtx, nextParent);
+            walk(bodyStart + 4, bodyEnd, depth + 1, trackCtx, nextParent, scopedMetaKeys);
           } else {
-            walk(bodyStart, bodyEnd, depth + 1, trackCtx, nextParent);
+            walk(bodyStart, bodyEnd, depth + 1, trackCtx, nextParent, scopedMetaKeys);
           }
         } else {
-          walk(bodyStart, bodyEnd, depth + 1, trackCtx, nextParent);
+          walk(bodyStart, bodyEnd, depth + 1, trackCtx, nextParent, activeMetaKeys);
         }
       }
 

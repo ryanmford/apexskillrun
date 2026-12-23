@@ -40,11 +40,18 @@ import {
 } from "../direct-upload";
 import {
   hasValidVideoMagicBytes,
+  isIsoDateArtifactOceanCoords,
   isLikelyVideoFile,
   parseIso6709Coords,
   parseMp4MoovMetadata,
   snapDetectedVideoFps,
 } from "../video-metadata";
+import {
+  COARSE_HOME_ANCHOR_STORAGE_KEY,
+  getSoftProximityAnchor,
+  loadCoarseHomeAnchor,
+  saveCoarseHomeAnchor,
+} from "../../components/views/map/map-utils";
 import { processLiveFeedData, processSetListData } from "../asr-data";
 import { hydrateSnapshot, serializeDirectorySnapshot } from "../asr-snapshot";
 import { parseMapboxReverseFeatures, type PersonSuggestion } from "../../components/common/submit/types";
@@ -633,6 +640,138 @@ describe("submission-utils validation & security helpers", () => {
     const parsed = parseMp4MoovMetadata(moovAtom.buffer);
     expect(parsed.recordedDate).toBe("2026-06-15");
     expect(parsed.coords).toEqual({ lat: 40.0073, lng: -105.2694 });
+
+    // Regression (iPhone 18 Pro .MOV Bug): ISO-8601 `com.apple.quicktime.creationdate`
+    // ("2026-12-22T11:01:05-0700") inside `meta -> keys -> ilst` item #1 -> `data` MUST NEVER
+    // be mis-parsed as South Atlantic Ocean coordinates (-12, -22)!
+    expect(parseIso6709Coords("2026-12-22T11:01:05-0700")).toBeNull();
+    expect(parseIso6709Coords("2026-12-23T01:04:13.450-08:00")).toBeNull();
+    expect(parseIso6709Coords("-12-22")).toBeNull();
+
+    const makeKeyEntry = (name: string): Uint8Array => {
+      const nameBytes = encoder.encode(name);
+      const entry = new Uint8Array(8 + nameBytes.byteLength);
+      new DataView(entry.buffer).setUint32(0, entry.byteLength, false);
+      entry.set(encoder.encode("mdta"), 4);
+      entry.set(nameBytes, 8);
+      return entry;
+    };
+    const concatBytes = (...parts: Uint8Array[]): Uint8Array => {
+      const out = new Uint8Array(parts.reduce((sum, p) => sum + p.byteLength, 0));
+      let offset = 0;
+      for (const p of parts) {
+        out.set(p, offset);
+        offset += p.byteLength;
+      }
+      return out;
+    };
+    const makeDataItem = (index1Based: number, utf8Value: string): Uint8Array => {
+      const valBytes = encoder.encode(utf8Value);
+      // QuickTime `data` atom body: 4B type(1=UTF-8) + 4B locale(0) + value
+      const dataBody = concatBytes(
+        new Uint8Array([0, 0, 0, 1, 0, 0, 0, 0]),
+        valBytes,
+      );
+      const dataAtom = makeAtom([0x64, 0x61, 0x74, 0x61], dataBody);
+      return makeAtom([0, 0, 0, index1Based], dataAtom);
+    };
+
+    const key1 = makeKeyEntry("com.apple.quicktime.make");
+    const key2 = makeKeyEntry("com.apple.quicktime.model");
+    const key3 = makeKeyEntry("com.apple.quicktime.creationdate");
+    const key4 = makeKeyEntry("com.apple.quicktime.location.ISO6709");
+
+    // Case A: iPhone .MOV with Location Services OFF (has creationdate, no location key)
+    const keysHeaderNoGps = new Uint8Array(8);
+    new DataView(keysHeaderNoGps.buffer).setUint32(4, 3, false);
+    const keysAtomNoGps = makeAtom(
+      [0x6b, 0x65, 0x79, 0x73],
+      concatBytes(keysHeaderNoGps, key1, key2, key3),
+    );
+    const ilstNoGps = makeAtom(
+      [0x69, 0x6c, 0x73, 0x74],
+      concatBytes(
+        makeDataItem(1, "Apple"),
+        makeDataItem(2, "iPhone 18,1"),
+        makeDataItem(3, "2026-12-22T11:01:05-0700"),
+      ),
+    );
+    const hdlrMdta = makeAtom(
+      [0x68, 0x64, 0x6c, 0x72],
+      concatBytes(new Uint8Array(4), encoder.encode("mdta"), new Uint8Array(12)),
+    );
+    const metaNoGps = makeAtom(
+      [0x6d, 0x65, 0x74, 0x61],
+      concatBytes(hdlrMdta, keysAtomNoGps, ilstNoGps),
+    );
+    const moovNoGps = makeAtom([0x6d, 0x6f, 0x6f, 0x76], metaNoGps);
+    expect(parseMp4MoovMetadata(moovNoGps.buffer).coords).toBeUndefined();
+
+    // Case B: iPhone .MOV with creationdate BEFORE location.ISO6709 -> skips key #3 and extracts key #4!
+    const keysHeaderWithGps = new Uint8Array(8);
+    new DataView(keysHeaderWithGps.buffer).setUint32(4, 4, false);
+    const keysAtomWithGps = makeAtom(
+      [0x6b, 0x65, 0x79, 0x73],
+      concatBytes(keysHeaderWithGps, key1, key2, key3, key4),
+    );
+    const ilstWithGps = makeAtom(
+      [0x69, 0x6c, 0x73, 0x74],
+      concatBytes(
+        makeDataItem(1, "Apple"),
+        makeDataItem(2, "iPhone 18,1"),
+        makeDataItem(3, "2026-12-22T11:01:05-0700"),
+        makeDataItem(4, "+39.7392-104.9903+1609.000/"),
+      ),
+    );
+    const metaWithGps = makeAtom(
+      [0x6d, 0x65, 0x74, 0x61],
+      concatBytes(hdlrMdta, keysAtomWithGps, ilstWithGps),
+    );
+    const moovWithGps = makeAtom([0x6d, 0x6f, 0x6f, 0x76], metaWithGps);
+    expect(parseMp4MoovMetadata(moovWithGps.buffer).coords).toEqual({
+      lat: 39.7392,
+      lng: -104.9903,
+    });
+
+    // Self-heal guard for poisoned (-12, -22) South Atlantic Ocean coarse home anchors
+    expect(isIsoDateArtifactOceanCoords(-12, -22)).toBe(true);
+    expect(isIsoDateArtifactOceanCoords(-12, -23)).toBe(true);
+    expect(isIsoDateArtifactOceanCoords(-22.9068, -43.1729)).toBe(false); // Rio de Janeiro
+    expect(isIsoDateArtifactOceanCoords(-12.0464, -77.0428)).toBe(false); // Lima
+    expect(isIsoDateArtifactOceanCoords(-7.9467, -14.3559)).toBe(false); // Ascension Island
+
+    const mem = new Map<string, string>();
+    const mockLS = {
+      getItem: (k: string) => mem.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        mem.set(k, v);
+      },
+      removeItem: (k: string) => {
+        mem.delete(k);
+      },
+    };
+    const prevWin = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = { localStorage: mockLS };
+    try {
+      mem.set(
+        COARSE_HOME_ANCHOR_STORAGE_KEY,
+        JSON.stringify({ lat: -12, lng: -22, savedAt: Date.now() }),
+      );
+      expect(loadCoarseHomeAnchor()).toBeNull();
+      expect(mem.has(COARSE_HOME_ANCHOR_STORAGE_KEY)).toBe(false);
+
+      saveCoarseHomeAnchor([-12, -22]);
+      expect(mem.has(COARSE_HOME_ANCHOR_STORAGE_KEY)).toBe(false);
+
+      const fallbackAnchor = getSoftProximityAnchor([-12, -22]);
+      expect(fallbackAnchor.source).toBe("region");
+    } finally {
+      if (prevWin === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = prevWin;
+      }
+    }
   });
 
   it("strictly allowlists HTTPS Google Apps Script webhook hosts", () => {

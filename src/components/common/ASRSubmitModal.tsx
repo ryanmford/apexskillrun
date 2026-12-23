@@ -21,7 +21,8 @@ import { InspectorSegmentedControl } from "./ASRPrimitives";
 import { hasActiveModalHistorySlot } from "../../hooks/useModalBehavior";
 import { useOnlineStatus } from "../../hooks/useOnlineStatus";
 import { fetchPlayerDetail } from "../../hooks/useASRData";
-import { saveCoarseHomeAnchor } from "../views/map/map-utils";
+import { loadCoarseHomeAnchor, saveCoarseHomeAnchor } from "../views/map/map-utils";
+import { isIsoDateArtifactOceanCoords } from "../../lib/video-metadata";
 import {
   computeProjectedSendImpact,
   extractChallengeSetterKeys,
@@ -248,7 +249,10 @@ export function ASRSubmitModal() {
   const [isReverseGeocoding, setIsReverseGeocoding] = useState(false);
   const [geoAutoFillVersion, setGeoAutoFillVersion] = useState(0);
   const [geoMessage, setGeoMessage] = useState<string | null>(null);
+  const [isStep2MapOpen, setIsStep2MapOpen] = useState(false);
+  const [closeInteractiveMapSignal, setCloseInteractiveMapSignal] = useState(0);
   const reverseGeoSeqRef = useRef(0);
+  const pendingStep2AdvanceRef = useRef(false);
   const [city, setCity] = useState("");
   const [stateProv, setStateProv] = useState("");
   const [country, setCountry] = useState("");
@@ -400,6 +404,10 @@ export function ASRSubmitModal() {
           ? Math.round(opts.accuracyMeters)
           : null;
 
+      if (isIsoDateArtifactOceanCoords(lat, lng)) {
+        return;
+      }
+
       const reqSeq = ++reverseGeoSeqRef.current;
       const formatted = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
       setCoordsInput(formatted);
@@ -427,8 +435,24 @@ export function ASRSubmitModal() {
         } else {
           setGeoMessage(`Locked ${locLabel}.`);
         }
+        if (pendingStep2AdvanceRef.current) {
+          pendingStep2AdvanceRef.current = false;
+          if (geo.city.trim().length >= 2 && geo.country.trim().length >= 2) {
+            setCloseInteractiveMapSignal((s) => s + 1);
+            setChallengeStepHint(null);
+            setChallengeStep(3);
+          } else {
+            setCloseInteractiveMapSignal((s) => s + 1);
+            setChallengeStepHint("Pin saved — type City & Country above to continue.");
+          }
+        }
       } else {
         setGeoMessage("Pin locked. Enter city & country below.");
+        if (pendingStep2AdvanceRef.current) {
+          pendingStep2AdvanceRef.current = false;
+          setCloseInteractiveMapSignal((s) => s + 1);
+          setChallengeStepHint("Pin saved — type City & Country above to continue.");
+        }
       }
     },
     [],
@@ -576,7 +600,19 @@ export function ASRSubmitModal() {
     setSendChallengeAutoFromClip(false);
     setSendDateAutoFromClip(false);
     setChallengeDateAutoFromClip(false);
+    setIsStep2MapOpen(false);
+    pendingStep2AdvanceRef.current = false;
     pendingSendIdRef.current = null;
+
+    // Self-heal any poisoned date-artifact South Atlantic Ocean anchor/store location on open
+    loadCoarseHomeAnchor();
+    const currentLiveLoc = useAppStore.getState().userLocation;
+    if (
+      currentLiveLoc &&
+      isIsoDateArtifactOceanCoords(currentLiveLoc[0], currentLiveLoc[1])
+    ) {
+      setUserLocation(null);
+    }
 
     const id = resolveDefaultIdentityRef.current();
 
@@ -645,7 +681,15 @@ export function ASRSubmitModal() {
       setShoes(savedDraft.shoes ?? id.shoe);
       setCamera(savedDraft.camera || id.camera);
       setFeltLvl(sanitizeFeltLvl(savedDraft.feltLvl));
-      setCoordsInput(savedDraft.coordsInput || "");
+      const draftCoordsParsed = savedDraft.coordsInput
+        ? parseAndFormatCoordinates(savedDraft.coordsInput)
+        : null;
+      const hasPoisonedDraftCoords = Boolean(
+        draftCoordsParsed &&
+          isIsoDateArtifactOceanCoords(draftCoordsParsed.lat, draftCoordsParsed.lng) &&
+          !(savedDraft.city || "").trim(),
+      );
+      setCoordsInput(hasPoisonedDraftCoords ? "" : savedDraft.coordsInput || "");
       setCoordsFromVideoMeta(false);
       setGeoMessage(null);
       setCity(savedDraft.city || "");
@@ -781,6 +825,7 @@ export function ASRSubmitModal() {
     context?.videoUrl,
     context?.showReceipts,
     applyCoordsAndGeocode,
+    setUserLocation,
   ]);
 
   // Reactive cold-boot hydration for /submit?challenge=<slug> once catalog finishes loading
@@ -1247,7 +1292,10 @@ export function ASRSubmitModal() {
         setSendDate(meta.recordedDate);
         setSendDateAutoFromClip(true);
       }
-      if (meta.coords) {
+      if (
+        meta.coords &&
+        !isIsoDateArtifactOceanCoords(meta.coords.lat, meta.coords.lng)
+      ) {
         saveCoarseHomeAnchor([meta.coords.lat, meta.coords.lng]);
         if (!userLocation) {
           setUserLocation([meta.coords.lat, meta.coords.lng]);
@@ -1286,14 +1334,18 @@ export function ASRSubmitModal() {
         setDateSet(meta.recordedDate);
         setChallengeDateAutoFromClip(true);
       }
-      if (meta.coords) {
-        saveCoarseHomeAnchor([meta.coords.lat, meta.coords.lng]);
+      const validMetaCoords =
+        meta.coords && !isIsoDateArtifactOceanCoords(meta.coords.lat, meta.coords.lng)
+          ? meta.coords
+          : null;
+      if (validMetaCoords) {
+        saveCoarseHomeAnchor([validMetaCoords.lat, validMetaCoords.lng]);
       }
-      if (meta.coords && !coordsInput.trim()) {
+      if (validMetaCoords && !coordsInput.trim()) {
         if (!userLocation) {
-          setUserLocation([meta.coords.lat, meta.coords.lng]);
+          setUserLocation([validMetaCoords.lat, validMetaCoords.lng]);
         }
-        void applyCoordsAndGeocode(meta.coords.lat, meta.coords.lng, true);
+        void applyCoordsAndGeocode(validMetaCoords.lat, validMetaCoords.lng, true);
       }
     },
     [dateSet, coordsInput, userLocation, setUserLocation, applyCoordsAndGeocode],
@@ -2218,18 +2270,34 @@ export function ASRSubmitModal() {
 
   const handleAdvanceChallengeStep2 = () => {
     setSubmitError(null);
-    if (!hasValidSpot) {
-      setChallengeStepHint(
-        "Drop a pin, tap GPS, or search the spot — and make sure City & Country are filled.",
-      );
+    if (hasValidSpot) {
+      pendingStep2AdvanceRef.current = false;
+      const normLoc = normalizeLocationFields({ city, state: stateProv, country });
+      setCity(normLoc.city);
+      setStateProv(normLoc.state);
+      setCountry(normLoc.country);
+      if (isStep2MapOpen) {
+        setCloseInteractiveMapSignal((s) => s + 1);
+      }
+      setChallengeStepHint(null);
+      setChallengeStep(3);
       return;
     }
-    const normLoc = normalizeLocationFields({ city, state: stateProv, country });
-    setCity(normLoc.city);
-    setStateProv(normLoc.state);
-    setCountry(normLoc.country);
-    setChallengeStepHint(null);
-    setChallengeStep(3);
+
+    if (parsedCoords && isReverseGeocoding) {
+      pendingStep2AdvanceRef.current = true;
+      setChallengeStepHint("Looking up city for your pin...");
+      return;
+    }
+
+    if (isStep2MapOpen) {
+      setCloseInteractiveMapSignal((s) => s + 1);
+    }
+    setChallengeStepHint(
+      parsedCoords
+        ? "Pin saved — type City & Country above to continue."
+        : "Drop a pin, tap GPS, or search the spot — and make sure City & Country are filled.",
+    );
   };
 
   const handleSubmitAnother = () => {
@@ -2479,6 +2547,11 @@ export function ASRSubmitModal() {
             type="button"
             onClick={() => {
               setChallengeStepHint(null);
+              pendingStep2AdvanceRef.current = false;
+              if (isStep2MapOpen) {
+                setCloseInteractiveMapSignal((s) => s + 1);
+                return;
+              }
               setChallengeStep(1);
             }}
             className={cn(
@@ -2986,7 +3059,10 @@ export function ASRSubmitModal() {
                 honeypot={honeypot}
                 onHoneypotChange={setHoneypot}
                 challengeStep={challengeStep}
-                onStepChange={setChallengeStep}
+                onStepChange={(nextStep) => {
+                  pendingStep2AdvanceRef.current = false;
+                  setChallengeStep(nextStep);
+                }}
                 stepHint={challengeStepHint}
                 onStepHintChange={setChallengeStepHint}
                 coordsInput={coordsInput}
@@ -3011,6 +3087,8 @@ export function ASRSubmitModal() {
                 onGeoMessage={setGeoMessage}
                 nearbyChallenges={nearbyPinMarkers}
                 coordsFromVideoMeta={coordsFromVideoMeta}
+                closeInteractiveMapSignal={closeInteractiveMapSignal}
+                onInteractiveMapOpenChange={setIsStep2MapOpen}
                 provisionalChallengeName={provisionalChallengeName}
                 challengeType={challengeType}
                 onChallengeTypeChange={setChallengeType}

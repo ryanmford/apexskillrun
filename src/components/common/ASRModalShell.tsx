@@ -88,6 +88,7 @@ export const ASRModalShell = ({
     scrollRef: scrollBodyRef,
     onClose: handleRequestClose,
     enabled: isOpen && !isMinimized && mobileSheet,
+    preventDismiss,
   });
 
   useVisualViewportHeight(isOpen && !isMinimized, containerRef, "--asr-modal-max-h", {

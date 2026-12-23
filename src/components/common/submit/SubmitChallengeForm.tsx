@@ -62,6 +62,8 @@ interface SubmitChallengeFormProps {
   onGeoMessage: (msg: string | null) => void;
   nearbyChallenges: NearbyPinMarker[];
   coordsFromVideoMeta?: boolean;
+  closeInteractiveMapSignal?: number;
+  onInteractiveMapOpenChange?: (open: boolean) => void;
   provisionalChallengeName: string;
   challengeType: string;
   onChallengeTypeChange: (v: string) => void;
@@ -141,6 +143,8 @@ export function SubmitChallengeForm({
   onGeoMessage,
   nearbyChallenges,
   coordsFromVideoMeta = false,
+  closeInteractiveMapSignal = 0,
+  onInteractiveMapOpenChange,
   provisionalChallengeName,
   challengeType,
   onChallengeTypeChange,
@@ -205,8 +209,9 @@ export function SubmitChallengeForm({
     setShowSurfaceDetails(false);
     if (challengeStep !== 2) {
       setIsInteractiveMapOpen(false);
+      onInteractiveMapOpenChange?.(false);
     }
-  }, [challengeStep]);
+  }, [challengeStep, onInteractiveMapOpenChange]);
 
   useEffect(() => {
     if ((submitError || stepHint) && errorRef.current) {
@@ -566,7 +571,11 @@ export function SubmitChallengeForm({
             onGeoMessage={onGeoMessage}
             nearbyChallenges={nearbyChallenges}
             coordsFromVideoMeta={coordsFromVideoMeta}
-            onInteractiveMapOpenChange={setIsInteractiveMapOpen}
+            closeInteractiveMapSignal={closeInteractiveMapSignal}
+            onInteractiveMapOpenChange={(open) => {
+              setIsInteractiveMapOpen(open);
+              onInteractiveMapOpenChange?.(open);
+            }}
             isDark={isDark}
             inputCls={compactInputCls}
             labelCls={labelCls}

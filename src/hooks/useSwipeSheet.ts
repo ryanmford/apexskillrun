@@ -21,6 +21,8 @@ export interface UseSwipeSheetOptions {
   velocityThreshold?: number;
   /** Activation slop (px) before locking into a vertical dismiss drag. Default: 6 */
   slop?: number;
+  /** When true, crossing the dismiss threshold snaps the sheet back to rest and invokes `onClose` (so close-confirmation guards render visibly instead of stranding the sheet off-screen). Default: false */
+  preventDismiss?: boolean;
 }
 
 interface DragState {
@@ -49,7 +51,8 @@ const INITIAL_DRAG_STATE: DragState = {
   offsetY: 0,
 };
 
-const BODY_SWIPE_GUARD_SELECTOR = 'pre, code, video, iframe, [data-no-swipe]';
+const BODY_SWIPE_GUARD_SELECTOR =
+  'pre, code, canvas, video, iframe, .mapboxgl-map, .mapboxgl-canvas, .mapboxgl-marker, .asr-mapbox-map, [data-no-swipe]';
 const HANDLE_INTERACTIVE_SELECTOR = 'button, a, input, select, textarea, [data-no-swipe]';
 
 function isInsideNestedActiveScroller(
@@ -94,11 +97,16 @@ export function useSwipeSheet({
   distanceThreshold = 110,
   velocityThreshold = 0.55,
   slop = 6,
+  preventDismiss = false,
 }: UseSwipeSheetOptions) {
   const dragRef = useRef<DragState>({ ...INITIAL_DRAG_STATE });
   const snapBackTimerRef = useRef<number | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const preventDismissRef = useRef(preventDismiss);
+  preventDismissRef.current = preventDismiss;
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
 
   const clearSnapBackTimer = useCallback(() => {
     if (snapBackTimerRef.current !== null) {
@@ -149,6 +157,24 @@ export function useSwipeSheet({
     [sheetRef, backdropRef]
   );
 
+  const snapBackToRest = useCallback(() => {
+    const sheet = sheetRef.current;
+    const backdrop = backdropRef?.current;
+    clearSnapBackTimer();
+    if (sheet) {
+      sheet.style.transition = 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)';
+      sheet.style.transform = 'translate3d(0, 0, 0)';
+    }
+    if (backdrop) {
+      backdrop.style.transition = 'opacity 240ms ease-out';
+      backdrop.style.opacity = '';
+    }
+    snapBackTimerRef.current = window.setTimeout(() => {
+      snapBackTimerRef.current = null;
+      resetStylesImmediate();
+    }, 250);
+  }, [sheetRef, backdropRef, clearSnapBackTimer, resetStylesImmediate]);
+
   const finishDrag = useCallback(() => {
     const state = dragRef.current;
     const wasLocked = state.locked;
@@ -163,6 +189,14 @@ export function useSwipeSheet({
     const backdrop = backdropRef?.current;
 
     if (shouldDismiss) {
+      // Never slide the sheet off-screen when dismissal is guarded (e.g. unsaved draft / active video upload):
+      // snap back cleanly while firing onClose so the close-confirmation guard renders inside the visible modal.
+      if (preventDismissRef.current) {
+        snapBackToRest();
+        onCloseRef.current();
+        return;
+      }
+
       clearSnapBackTimer();
       if (sheet) {
         const exitY = Math.max(sheet.offsetHeight || 400, 360);
@@ -176,25 +210,20 @@ export function useSwipeSheet({
       snapBackTimerRef.current = window.setTimeout(() => {
         snapBackTimerRef.current = null;
         onCloseRef.current();
+        // Defensive recovery: if the caller vetoed `onClose()` without setting `preventDismiss`,
+        // restore the sheet on the next macrotask so an invisible overlay never traps the screen.
+        snapBackTimerRef.current = window.setTimeout(() => {
+          snapBackTimerRef.current = null;
+          if (enabledRef.current && sheetRef.current) {
+            snapBackToRest();
+          }
+        }, 32);
       }, 170);
       return;
     }
 
-    // Snap back cleanly and clear inline transition afterward
-    clearSnapBackTimer();
-    if (sheet) {
-      sheet.style.transition = 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)';
-      sheet.style.transform = 'translate3d(0, 0, 0)';
-    }
-    if (backdrop) {
-      backdrop.style.transition = 'opacity 240ms ease-out';
-      backdrop.style.opacity = '';
-    }
-    snapBackTimerRef.current = window.setTimeout(() => {
-      snapBackTimerRef.current = null;
-      resetStylesImmediate();
-    }, 250);
-  }, [distanceThreshold, velocityThreshold, sheetRef, backdropRef, clearSnapBackTimer, resetStylesImmediate]);
+    snapBackToRest();
+  }, [distanceThreshold, velocityThreshold, sheetRef, backdropRef, clearSnapBackTimer, snapBackToRest]);
 
   // Reset inline styles & cancel pending snap-back timers whenever enabled toggles, component unmounts,
   // or a foldable device (e.g. Pixel Fold 412px -> 884px) unfolds past the sheet breakpoint mid-gesture

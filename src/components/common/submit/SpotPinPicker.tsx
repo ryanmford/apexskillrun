@@ -1,17 +1,22 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
   ArrowUpRight,
   Check,
+  Crosshair,
   Layers,
   Loader2,
   LocateFixed,
   MapPin,
+  Minus,
   Pencil,
+  Plus,
+  RotateCcw,
   Search,
   X,
 } from "lucide-react";
+import type { Map as MapboxMap, Marker as MapboxMarker } from "mapbox-gl";
 import { cn } from "../../../lib/asr-utils";
 import {
   ensureMapboxPreconnect,
@@ -28,6 +33,7 @@ import {
   normalizeLocationFields,
   parseAndFormatCoordinates,
 } from "../../../lib/submission-utils";
+import { isIsoDateArtifactOceanCoords } from "../../../lib/video-metadata";
 import {
   computeDistanceKm,
   forwardGeocodeMapbox,
@@ -56,6 +62,7 @@ interface SpotPinPickerProps {
   onGeoMessage: (msg: string | null) => void;
   nearbyChallenges?: NearbyPinMarker[];
   coordsFromVideoMeta?: boolean;
+  closeInteractiveMapSignal?: number;
   onInteractiveMapOpenChange?: (open: boolean) => void;
   isDark: boolean;
   inputCls: string;
@@ -84,6 +91,7 @@ export function SpotPinPicker({
   onGeoMessage,
   nearbyChallenges = [],
   coordsFromVideoMeta = false,
+  closeInteractiveMapSignal = 0,
   onInteractiveMapOpenChange,
   isDark,
   inputCls,
@@ -100,16 +108,16 @@ export function SpotPinPicker({
   const [showManualCityFields, setShowManualCityFields] = useState(false);
   const [showManualCoords, setShowManualCoords] = useState(false);
   const [mapReady, setMapReady] = useState(false);
+  const [mapTilesLoaded, setMapTilesLoaded] = useState(false);
+  const [mapLoadError, setMapLoadError] = useState<string | null>(null);
+  const [mapSlowHint, setMapSlowHint] = useState(false);
+  const [mapRetryNonce, setMapRetryNonce] = useState(0);
+  const [centerMovedFromPin, setCenterMovedFromPin] = useState(false);
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
-  const mapInstanceRef = useRef<{
-    remove: () => void;
-    flyTo: (opts: { center: [number, number]; zoom?: number }) => void;
-    getZoom: () => number;
-    setStyle: (style: string) => void;
-  } | null>(null);
+  const mapInstanceRef = useRef<MapboxMap | null>(null);
   const mapboxglModuleRef = useRef<typeof import("mapbox-gl").default | null>(null);
-  const markerRef = useRef<{ setLngLat: (lngLat: [number, number]) => void } | null>(null);
+  const markerRef = useRef<MapboxMarker | null>(null);
   const nearbyMarkersRef = useRef<Array<{ remove: () => void }>>([]);
   const geocodeTimerRef = useRef<number | null>(null);
   const geocodeAbortRef = useRef<AbortController | null>(null);
@@ -119,15 +127,16 @@ export function SpotPinPicker({
   const coordsInputRef = useRef<HTMLInputElement | null>(null);
   const lastGeocodedCoordsRef = useRef<string>("");
   const lastSeenAutoFillRef = useRef<number>(geoAutoFillVersion);
+  const lastCloseSignalRef = useRef<number>(closeInteractiveMapSignal);
   const onApplyRef = useRef(onApplyCoordsAndGeocode);
   onApplyRef.current = onApplyCoordsAndGeocode;
   const onMapOpenChangeRef = useRef(onInteractiveMapOpenChange);
   onMapOpenChangeRef.current = onInteractiveMapOpenChange;
 
-  const setInteractiveMapOpen = (next: boolean) => {
+  const setInteractiveMapOpen = useCallback((next: boolean) => {
     setShowInteractiveMap(next);
     onMapOpenChangeRef.current?.(next);
-  };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -135,7 +144,21 @@ export function SpotPinPicker({
     };
   }, []);
 
-  const parsedCoords = useMemo(() => parseAndFormatCoordinates(coordsInput), [coordsInput]);
+  const parsedCoords = useMemo(() => {
+    const raw = parseAndFormatCoordinates(coordsInput);
+    if (raw && isIsoDateArtifactOceanCoords(raw.lat, raw.lng) && !city.trim()) {
+      return null;
+    }
+    return raw;
+  }, [coordsInput, city]);
+
+  // Self-heal if poisoned date-artifact ocean coords reached SpotPinPicker without a city
+  useEffect(() => {
+    const raw = parseAndFormatCoordinates(coordsInput);
+    if (raw && isIsoDateArtifactOceanCoords(raw.lat, raw.lng) && !city.trim()) {
+      onCoordsChange("");
+    }
+  }, [coordsInput, city, onCoordsChange]);
 
   useEffect(() => {
     ensureMapboxPreconnect();
@@ -227,7 +250,7 @@ export function SpotPinPicker({
       return {
         lat: anchor.coords[0],
         lng: anchor.coords[1],
-        zoom: anchor.source === "gps" ? 13 : anchor.source === "anchor" ? 10 : 3.5,
+        zoom: anchor.source === "gps" ? 16 : anchor.source === "anchor" ? 11 : 3.5,
       };
     })(),
   );
@@ -239,15 +262,61 @@ export function SpotPinPicker({
       zoom: parsedCoords
         ? 18
         : anchor.source === "gps"
-          ? 15
+          ? 17
           : anchor.source === "anchor"
-            ? 10
+            ? 11
             : 3.5,
     };
   }
 
   const latestCoordsRef = useRef(parsedCoords);
   latestCoordsRef.current = parsedCoords;
+
+  const commitMapCenterPin = useCallback(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return false;
+    const center = map.getCenter();
+    markerRef.current?.setLngLat([center.lng, center.lat]);
+    setCenterMovedFromPin(false);
+    skipNextFlyToRef.current = true;
+    void onApplyRef.current(center.lat, center.lng);
+    return true;
+  }, []);
+
+  const handleOpenInteractiveMap = () => {
+    // If no pin has been dropped yet and we already have a valid live GPS fix, seed the pin right away
+    if (
+      !parsedCoords &&
+      Array.isArray(userLocation) &&
+      userLocation.length === 2 &&
+      Number.isFinite(userLocation[0]) &&
+      Number.isFinite(userLocation[1]) &&
+      !isIsoDateArtifactOceanCoords(userLocation[0], userLocation[1])
+    ) {
+      void onApplyCoordsAndGeocode(userLocation[0], userLocation[1]);
+    }
+    setInteractiveMapOpen(true);
+  };
+
+  const handleFinishInteractiveMap = useCallback(() => {
+    // If the user opened the map without a pin, panned/zoomed into their spot, and tapped DONE/NEXT,
+    // lock the center pin automatically instead of discarding their framing.
+    const map = mapInstanceRef.current;
+    if (!latestCoordsRef.current && map && map.getZoom() >= 12) {
+      commitMapCenterPin();
+    }
+    setInteractiveMapOpen(false);
+  }, [commitMapCenterPin, setInteractiveMapOpen]);
+
+  // Allow parent sticky footer (e.g. BACK or NEXT: LINE & LVL needing City/Country) to exit the map sub-screen cleanly
+  useEffect(() => {
+    if (closeInteractiveMapSignal !== lastCloseSignalRef.current) {
+      lastCloseSignalRef.current = closeInteractiveMapSignal;
+      if (showInteractiveMap) {
+        handleFinishInteractiveMap();
+      }
+    }
+  }, [closeInteractiveMapSignal, showInteractiveMap, handleFinishInteractiveMap]);
 
   const desiredGlStyleUrl = getMapboxGlStyleUrl(
     mapStyleMode === "satellite" ? "satellite" : isDark ? "dark" : "light",
@@ -258,8 +327,20 @@ export function SpotPinPicker({
   useEffect(() => {
     if (!showInteractiveMap || !mapContainerRef.current) return;
     let cancelled = false;
+    let resizeObserver: ResizeObserver | null = null;
+    let loadWatchdogTimer: number | null = null;
+    let detachContextListeners: (() => void) | null = null;
+
+    setMapTilesLoaded(false);
+    setMapLoadError(null);
+    setMapSlowHint(false);
+    setCenterMovedFromPin(false);
+
     const token = getMapboxAccessToken();
-    if (!token) return;
+    if (!token) {
+      setMapLoadError("Map preview unavailable — tap GPS or search the spot below.");
+      return;
+    }
 
     const currentCoords = latestCoordsRef.current;
     const activeLat = currentCoords?.lat ?? initialMapCoordsRef.current.lat;
@@ -276,15 +357,23 @@ export function SpotPinPicker({
         ]);
         if (cancelled || !mapContainerRef.current) return;
         const mapboxgl = mapboxMod.default;
+        if (typeof mapboxgl.supported === "function" && !mapboxgl.supported()) {
+          setMapLoadError("3D map disabled on this browser — tap GPS or search the spot below.");
+          return;
+        }
         mapboxgl.accessToken = token;
         mapboxglModuleRef.current = mapboxgl;
 
+        const containerEl = mapContainerRef.current;
         const map = new mapboxgl.Map({
-          container: mapContainerRef.current,
+          container: containerEl,
           style: initialStyle,
           center: [activeLng, activeLat],
           zoom: activeZoom,
           maxZoom: 21,
+          pitchWithRotate: false,
+          dragRotate: false,
+          touchPitch: false,
           attributionControl: false,
         });
         currentGlStyleRef.current = initialStyle;
@@ -298,29 +387,104 @@ export function SpotPinPicker({
           .setLngLat([activeLng, activeLat])
           .addTo(map);
 
+        const markTilesReady = () => {
+          if (cancelled) return;
+          if (loadWatchdogTimer !== null) {
+            window.clearTimeout(loadWatchdogTimer);
+            loadWatchdogTimer = null;
+          }
+          setMapTilesLoaded(true);
+          setMapSlowHint(false);
+          setMapLoadError(null);
+          map.resize();
+        };
+
+        map.once("load", markTilesReady);
+        map.on("idle", markTilesReady);
+
+        loadWatchdogTimer = window.setTimeout(() => {
+          loadWatchdogTimer = null;
+          if (!cancelled) {
+            setMapSlowHint(true);
+          }
+        }, 7000);
+
+        const canvas = map.getCanvas();
+        const onContextLost = (ev: Event) => {
+          ev.preventDefault();
+          if (!cancelled) {
+            setMapLoadError("iOS paused the map canvas — tap Retry Map or GPS.");
+          }
+        };
+        const onContextRestored = () => {
+          if (!cancelled) {
+            setMapLoadError(null);
+            map.resize();
+          }
+        };
+        canvas.addEventListener("webglcontextlost", onContextLost);
+        canvas.addEventListener("webglcontextrestored", onContextRestored);
+        detachContextListeners = () => {
+          canvas.removeEventListener("webglcontextlost", onContextLost);
+          canvas.removeEventListener("webglcontextrestored", onContextRestored);
+        };
+
+        if (typeof ResizeObserver !== "undefined") {
+          resizeObserver = new ResizeObserver(() => {
+            if (!cancelled) {
+              map.resize();
+            }
+          });
+          resizeObserver.observe(containerEl);
+        }
+        window.requestAnimationFrame(() => {
+          if (!cancelled) {
+            map.resize();
+          }
+        });
+
         marker.on("dragend", () => {
           const pos = marker.getLngLat();
+          setCenterMovedFromPin(false);
           skipNextFlyToRef.current = true;
           void onApplyRef.current(pos.lat, pos.lng);
         });
 
         map.on("click", (evt) => {
           marker.setLngLat([evt.lngLat.lng, evt.lngLat.lat]);
+          setCenterMovedFromPin(false);
           skipNextFlyToRef.current = true;
           void onApplyRef.current(evt.lngLat.lat, evt.lngLat.lng);
+        });
+
+        map.on("moveend", () => {
+          if (cancelled) return;
+          const c = map.getCenter();
+          const mPos = marker.getLngLat();
+          const movedKm = computeDistanceKm([c.lat, c.lng], [mPos.lat, mPos.lng]);
+          setCenterMovedFromPin(!latestCoordsRef.current || movedKm > 0.012);
         });
 
         mapInstanceRef.current = map;
         markerRef.current = marker;
         setMapReady(true);
       } catch {
-        // Fallback if WebGL unavailable
+        if (!cancelled) {
+          setMapLoadError("Could not load interactive map — tap GPS or search the spot below.");
+        }
       }
     })();
 
     return () => {
       cancelled = true;
+      if (loadWatchdogTimer !== null) {
+        window.clearTimeout(loadWatchdogTimer);
+      }
+      resizeObserver?.disconnect();
+      detachContextListeners?.();
       setMapReady(false);
+      setMapTilesLoaded(false);
+      setMapSlowHint(false);
       for (const m of nearbyMarkersRef.current) m.remove();
       nearbyMarkersRef.current = [];
       mapInstanceRef.current?.remove();
@@ -328,13 +492,14 @@ export function SpotPinPicker({
       markerRef.current = null;
       currentGlStyleRef.current = "";
     };
-  }, [showInteractiveMap]);
+  }, [showInteractiveMap, mapRetryNonce]);
 
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || !mapReady) return;
     if (currentGlStyleRef.current === desiredGlStyleUrl) return;
     currentGlStyleRef.current = desiredGlStyleUrl;
+    setMapTilesLoaded(false);
     map.setStyle(desiredGlStyleUrl);
   }, [desiredGlStyleUrl, mapReady]);
 
@@ -358,7 +523,7 @@ export function SpotPinPicker({
       const m = new mapboxgl.Marker({ element: el })
         .setLngLat([item.lng, item.lat])
         .setPopup(popup)
-        .addTo(map as never);
+        .addTo(map);
       nextDots.push(m);
     }
     nearbyMarkersRef.current = nextDots;
@@ -370,15 +535,16 @@ export function SpotPinPicker({
   }, [showInteractiveMap, mapReady, nearbyChallenges]);
 
   useEffect(() => {
-    if (!parsedCoords || !markerRef.current || !mapInstanceRef.current) return;
+    if (!parsedCoords || !mapReady || !markerRef.current || !mapInstanceRef.current) return;
     markerRef.current.setLngLat([parsedCoords.lng, parsedCoords.lat]);
+    setCenterMovedFromPin(false);
     if (skipNextFlyToRef.current) {
       skipNextFlyToRef.current = false;
       return;
     }
-    const nextZoom = Math.max(mapInstanceRef.current.getZoom(), 18.5);
+    const nextZoom = Math.max(mapInstanceRef.current.getZoom(), 18);
     mapInstanceRef.current.flyTo({ center: [parsedCoords.lng, parsedCoords.lat], zoom: nextZoom });
-  }, [parsedCoords]);
+  }, [parsedCoords, mapReady]);
 
   const resolveLinkOrCoords = async (rawInput: string) => {
     const cleaned = extractFirstUrlFromText(rawInput) || rawInput.trim();
@@ -450,22 +616,45 @@ export function SpotPinPicker({
   const showCityInputs = showManualCityFields || (Boolean(parsedCoords) && !hasAutoLocation);
   const compactInputCls = cn(inputCls, "min-h-[42px]");
 
-  // Single-Screen Satellite Pin Swap (0px modal overflow!)
+  // Single-Screen Satellite Pin Swap (0px modal overflow, full touch isolation!)
   if (showInteractiveMap) {
     return (
-      <div className="space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <span className={cn(labelCls, "mb-0")}>
-            Pin Exact Takeoff
+      <div className="space-y-2" data-no-swipe="true">
+        <div className="flex items-center justify-between gap-1.5">
+          <span className={cn(labelCls, "mb-0 min-w-0 truncate")}>
+            Pin Takeoff
             {city.trim() ? (
               <span className="font-mono font-normal opacity-75">
                 {" "}
                 · {[city, country].filter(Boolean).join(", ")}
               </span>
+            ) : isReverseGeocoding ? (
+              <span className="font-mono font-normal opacity-75"> · locating...</span>
             ) : null}
           </span>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={onUseCurrentGps}
+              disabled={isLocatingGps}
+              aria-label="Center pin on current GPS location"
+              title="Snap pin to current GPS"
+              className={cn(
+                "min-h-[34px] px-2 rounded-lg border font-mono text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1 cursor-pointer",
+                isDark
+                  ? "border-blue-500/40 bg-blue-500/15 text-blue-200 hover:bg-blue-500/25"
+                  : "border-blue-500/40 bg-blue-50 text-blue-800 hover:bg-blue-100",
+              )}
+            >
+              {isLocatingGps ? (
+                <Loader2 size={12} className="animate-spin shrink-0" />
+              ) : (
+                <LocateFixed size={12} className="shrink-0" />
+              )}
+              <span>GPS</span>
+            </button>
+
             <button
               type="button"
               onClick={() =>
@@ -473,18 +662,19 @@ export function SpotPinPicker({
               }
               aria-label="Toggle satellite or street map"
               className={cn(
-                "min-h-[34px] px-2.5 rounded-lg border font-mono text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1 cursor-pointer",
+                "min-h-[34px] px-2 rounded-lg border font-mono text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1 cursor-pointer",
                 isDark
                   ? "border-white/[0.14] text-zinc-200 hover:bg-white/[0.08]"
                   : "border-black/[0.14] text-zinc-800 hover:bg-black/[0.05]",
               )}
             >
-              <Layers size={12} />
-              <span>{mapStyleMode === "satellite" ? "STREET" : "SATELLITE"}</span>
+              <Layers size={12} className="shrink-0" />
+              <span>{mapStyleMode === "satellite" ? "STREET" : "SAT"}</span>
             </button>
+
             <button
               type="button"
-              onClick={() => setInteractiveMapOpen(false)}
+              onClick={handleFinishInteractiveMap}
               className="min-h-[34px] px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-mono text-[11px] font-black uppercase tracking-wider cursor-pointer"
             >
               DONE
@@ -492,15 +682,136 @@ export function SpotPinPicker({
           </div>
         </div>
 
-        <div
-          ref={mapContainerRef}
-          className={cn(
-            "asr-mapbox-map w-full h-48 rounded-xl overflow-hidden border border-blue-500/40",
-            mapStyleMode === "satellite" && "asr-map-satellite",
-          )}
-        />
+        <div className="relative w-full h-52 rounded-xl overflow-hidden border border-blue-500/40" data-no-swipe="true">
+          <div
+            ref={mapContainerRef}
+            data-no-swipe="true"
+            className={cn(
+              "asr-mapbox-map w-full h-full touch-none select-none",
+              mapStyleMode === "satellite" && "asr-map-satellite",
+            )}
+          />
 
-        {closestExistingSpot ? (
+          {/* Center target reticle when panning away from pin or before dropping first pin */}
+          {mapReady && !mapLoadError && (centerMovedFromPin || !parsedCoords) && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 flex items-center justify-center z-10"
+            >
+              <div className="w-6 h-6 rounded-full border-2 border-white/85 bg-blue-500/25 shadow-[0_0_0_1px_rgba(0,0,0,0.45)]" />
+            </div>
+          )}
+
+          {/* Streaming tiles indicator */}
+          {!mapTilesLoaded && !mapLoadError && (
+            <div className="pointer-events-none absolute left-2.5 top-2.5 z-10 rounded-lg bg-black/70 text-white px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1.5">
+              <Loader2 size={11} className="animate-spin text-blue-400 shrink-0" />
+              <span>Loading map...</span>
+            </div>
+          )}
+
+          {/* One-thumb Zoom +/- controls */}
+          {mapReady && !mapLoadError && (
+            <div
+              className="absolute right-2 top-2 z-10 flex flex-col rounded-lg overflow-hidden border border-white/20 bg-black/75 text-white shadow-lg"
+              data-no-swipe="true"
+            >
+              <button
+                type="button"
+                aria-label="Zoom in"
+                onClick={() => mapInstanceRef.current?.zoomIn({ duration: 180 })}
+                className="w-9 h-9 flex items-center justify-center hover:bg-white/15 active:bg-white/25 cursor-pointer border-b border-white/15"
+              >
+                <Plus size={15} strokeWidth={2.5} />
+              </button>
+              <button
+                type="button"
+                aria-label="Zoom out"
+                onClick={() => mapInstanceRef.current?.zoomOut({ duration: 180 })}
+                className="w-9 h-9 flex items-center justify-center hover:bg-white/15 active:bg-white/25 cursor-pointer"
+              >
+                <Minus size={15} strokeWidth={2.5} />
+              </button>
+            </div>
+          )}
+
+          {/* 1-Tap Drop Pin at Map Center button after one-thumb panning */}
+          {mapReady && !mapLoadError && (centerMovedFromPin || !parsedCoords) && (
+            <button
+              type="button"
+              onClick={commitMapCenterPin}
+              className="absolute right-2 bottom-2 z-10 min-h-[34px] px-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white shadow-lg font-mono text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Crosshair size={13} className="shrink-0" />
+              <span>PIN CENTER</span>
+            </button>
+          )}
+
+          {/* WebGL / Offline Map Recovery Overlay */}
+          {mapLoadError && (
+            <div
+              className={cn(
+                "absolute inset-0 z-20 p-3 flex flex-col items-center justify-center text-center gap-2.5",
+                isDark ? "bg-[#07090f]/95 text-zinc-100" : "bg-white/95 text-zinc-900",
+              )}
+            >
+              <p className="text-xs font-medium max-w-[260px] leading-snug">{mapLoadError}</p>
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setMapRetryNonce((n) => n + 1)}
+                  className={cn(
+                    "min-h-[36px] px-2.5 rounded-lg border font-mono text-[11px] font-black uppercase inline-flex items-center gap-1 cursor-pointer",
+                    isDark
+                      ? "border-white/20 text-zinc-100 hover:bg-white/10"
+                      : "border-black/20 text-zinc-900 hover:bg-black/5",
+                  )}
+                >
+                  <RotateCcw size={12} />
+                  <span>RETRY MAP</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUseCurrentGps();
+                    setInteractiveMapOpen(false);
+                  }}
+                  className="min-h-[36px] px-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-mono text-[11px] font-black uppercase inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <LocateFixed size={12} />
+                  <span>USE GPS</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInteractiveMapOpen(false)}
+                  className={cn(
+                    "min-h-[36px] px-2.5 rounded-lg border font-mono text-[11px] font-black uppercase cursor-pointer",
+                    isDark
+                      ? "border-white/20 text-zinc-200 hover:bg-white/10"
+                      : "border-black/20 text-zinc-800 hover:bg-black/5",
+                  )}
+                >
+                  SEARCH SPOT
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {mapSlowHint && !mapTilesLoaded && !mapLoadError ? (
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className={cn("truncate", bodyTextCls)}>
+              Slow signal — switch to Street, tap GPS, or search by name.
+            </span>
+            <button
+              type="button"
+              onClick={() => setInteractiveMapOpen(false)}
+              className="shrink-0 font-mono text-[11px] font-black uppercase text-blue-500 hover:underline cursor-pointer"
+            >
+              SEARCH SPOT
+            </button>
+          </div>
+        ) : closestExistingSpot ? (
           <div
             role="status"
             className={cn(
@@ -519,8 +830,8 @@ export function SpotPinPicker({
           </div>
         ) : (
           <p className={cn("text-xs leading-snug truncate", bodyTextCls)}>
-            Tap or drag blue pin onto exact takeoff.
-            {nearbyChallenges.length > 0 ? " White dots = existing ASR spots." : ""}
+            Tap map, drag blue pin, or pan &amp; tap Pin Center.
+            {nearbyChallenges.length > 0 ? " White dots = ASR spots." : ""}
           </p>
         )}
       </div>
@@ -552,7 +863,7 @@ export function SpotPinPicker({
 
         <button
           type="button"
-          onClick={() => setInteractiveMapOpen(true)}
+          onClick={handleOpenInteractiveMap}
           className={cn(
             "min-w-0 min-h-[42px] px-2 sm:px-3 rounded-xl border font-display text-xs font-black uppercase tracking-wide inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap",
             isDark
@@ -671,7 +982,7 @@ export function SpotPinPicker({
         )}
       </div>
 
-      {/* 3. Compact Pinned Coordinates Status Bar (replaces 112px static image) */}
+      {/* 3. Compact Pinned Coordinates Status Bar */}
       {parsedCoords && !showManualCoords && (
         <div
           className={cn(

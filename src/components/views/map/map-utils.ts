@@ -1,6 +1,7 @@
 import type { Feature, FeatureCollection, LineString, Point, Polygon } from "geojson";
 import type { SkillData } from "../../../types";
 import { getSkillRating, getSkillTierConfig } from "../../../lib/asr-utils";
+import { isIsoDateArtifactOceanCoords } from "../../../lib/video-metadata";
 
 export const DEFAULT_WORLD_CENTER: [number, number] = [-104.9903, 39.7392]; // Denver, CO [lng, lat] — Apex Movement roots
 export const DEFAULT_WORLD_ZOOM = 2.2;
@@ -495,7 +496,8 @@ export function saveCoarseHomeAnchor(
     !Array.isArray(coords) ||
     coords.length !== 2 ||
     !Number.isFinite(coords[0]) ||
-    !Number.isFinite(coords[1])
+    !Number.isFinite(coords[1]) ||
+    isIsoDateArtifactOceanCoords(coords[0], coords[1])
   ) {
     return;
   }
@@ -539,6 +541,10 @@ export function loadCoarseHomeAnchor(
     ) {
       return null;
     }
+    if (isIsoDateArtifactOceanCoords(parsed.lat, parsed.lng)) {
+      window.localStorage.removeItem(COARSE_HOME_ANCHOR_STORAGE_KEY);
+      return null;
+    }
     if (
       typeof parsed.savedAt === "number" &&
       nowMs - parsed.savedAt > COARSE_HOME_ANCHOR_TTL_MS
@@ -563,7 +569,8 @@ export function getSoftProximityAnchor(
     Array.isArray(liveUserLocation) &&
     liveUserLocation.length === 2 &&
     Number.isFinite(liveUserLocation[0]) &&
-    Number.isFinite(liveUserLocation[1])
+    Number.isFinite(liveUserLocation[1]) &&
+    !isIsoDateArtifactOceanCoords(liveUserLocation[0], liveUserLocation[1])
   ) {
     return { coords: liveUserLocation, source: "gps" };
   }
