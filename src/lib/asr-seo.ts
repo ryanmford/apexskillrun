@@ -726,7 +726,7 @@ export function injectMetaTags(
 
 export function injectHomeHeroPreload(
   html: string,
-  posterHref = "/posters/hero-clip-0060.webp?v=3",
+  posterHref = "/posters/hero-clip-0060.webp?v=4",
 ): string {
   const safeHref = escapeHtml(posterHref);
   const preloadTag = `<link rel="preload" href="${safeHref}" as="image" type="image/webp" fetchpriority="high" data-asr-hero-preload="1">`;

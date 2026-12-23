@@ -34,7 +34,7 @@ jobs:
         run: npm run typecheck && npm run lint && npm test
       - name: Ensure self-hosted hero videos
         run: |
-          for file in hero-clip-0060.mp4 hero-clip-2066.mp4 hero-clip-7801.mp4 jason-bergeron-UMC-1.mp4 olof-wood-tac-stride-plyo-stick.mp4; do
+          for file in hero-clip-0060.mp4 hero-clip-1710.mp4 hero-clip-7801.mp4 jason-bergeron-UMC-1.mp4 olof-wood-tac-stride-plyo-stick.mp4; do
             if [ ! -s "public/$file" ]; then
               echo "Hydrating missing hero video: public/$file"
               curl -fsSL --retry 3 --retry-delay 2 "https://raw.githubusercontent.com/ryanmford/apexskillrun/main/public/$file" -o "public/$file" || {

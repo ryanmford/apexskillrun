@@ -225,6 +225,11 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
     const setMapViewport = useAppStore((s) => s.setMapViewport);
     const mapLayerMode = useAppStore((s) => s.mapLayerMode);
     const setMapLayerMode = useAppStore((s) => s.setMapLayerMode);
+    const isSubmitModalOpen = useAppStore((s) => s.isSubmitModalOpen);
+    const isSubmitMinimized = useAppStore((s) => s.isSubmitMinimized);
+    const playingVideoUrl = useAppStore((s) => s.playingVideoUrl);
+    const isOccludedByHeavyModal =
+      (isSubmitModalOpen && !isSubmitMinimized) || Boolean(playingVideoUrl);
 
     const getMapPadding = useCallback(() => {
       const isDesktop = typeof window !== "undefined" && window.innerWidth >= 768;
@@ -856,13 +861,38 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
     setIsMapReadyRef.current = setIsMapReady;
     const [mapRemountNonce, setMapRemountNonce] = useState(0);
     const [webglLost, setWebglLost] = useState(false);
+    const pendingDeferredWebglRemountRef = useRef(false);
+    const isMapForegroundedRef = useRef(isActive && !isOccludedByHeavyModal);
+    isMapForegroundedRef.current = isActive && !isOccludedByHeavyModal;
     const initialMapConfigRef = useRef({ theme, mapLayerMode, mapViewport });
     initialMapConfigRef.current = { theme, mapLayerMode, mapViewport };
 
     const handleRecoverWebgl = useCallback(() => {
+      pendingDeferredWebglRemountRef.current = false;
       setWebglLost(false);
       setMapRemountNonce((n) => n + 1);
     }, []);
+
+    // Complete any deferred WebGL context recovery once blocking modals close and the page is visible
+    useEffect(() => {
+      const tryFlushDeferredRemount = () => {
+        if (!pendingDeferredWebglRemountRef.current) return;
+        if (!isMapForegroundedRef.current) return;
+        if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+          return;
+        }
+        pendingDeferredWebglRemountRef.current = false;
+        setWebglLost(false);
+        setMapRemountNonce((n) => n + 1);
+      };
+
+      tryFlushDeferredRemount();
+      if (typeof document === "undefined") return;
+      document.addEventListener("visibilitychange", tryFlushDeferredRemount);
+      return () => {
+        document.removeEventListener("visibilitychange", tryFlushDeferredRemount);
+      };
+    }, [isActive, isOccludedByHeavyModal]);
 
     // Initialize Mapbox GL instance (re-runs only on WebGL context-loss recovery)
     useEffect(() => {
@@ -916,15 +946,31 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       setShowStreetScale(initialZoom >= STREET_SCALE_MIN_ZOOM);
       setWebglLost(false);
 
-      // Guard against iOS Safari / in-app WebView GPU context eviction while backgrounded or playing 4K video
+      // Guard against iOS Safari / in-app WebView GPU context eviction while backgrounded or playing 4K video.
+      // Never auto-remount while occluded by ASRSubmitModal (SpotPinPicker) or ASRVideoModal, which would
+      // cause a 3.5s WebGL eviction ping-pong loop under iOS Standalone PWA VRAM limits.
       const canvasEl = map.getCanvas();
       let contextRestoreTimer: number | null = null;
       const onContextLost = (e: Event) => {
         e.preventDefault();
         setWebglLost(true);
         if (contextRestoreTimer !== null) window.clearTimeout(contextRestoreTimer);
+        const isDocVisible =
+          typeof document === "undefined" || document.visibilityState !== "hidden";
+        if (!isMapForegroundedRef.current || !isDocVisible) {
+          pendingDeferredWebglRemountRef.current = true;
+          contextRestoreTimer = null;
+          return;
+        }
         contextRestoreTimer = window.setTimeout(() => {
           contextRestoreTimer = null;
+          const stillVisible =
+            typeof document === "undefined" || document.visibilityState !== "hidden";
+          if (!isMapForegroundedRef.current || !stillVisible) {
+            pendingDeferredWebglRemountRef.current = true;
+            return;
+          }
+          pendingDeferredWebglRemountRef.current = false;
           setMapRemountNonce((n) => n + 1);
         }, 3500);
       };
@@ -933,6 +979,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
           window.clearTimeout(contextRestoreTimer);
           contextRestoreTimer = null;
         }
+        pendingDeferredWebglRemountRef.current = false;
         setWebglLost(false);
         try {
           map.resize();

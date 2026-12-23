@@ -752,7 +752,7 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
 
     for (const base of [
       "hero-clip-0060",
-      "hero-clip-2066",
+      "hero-clip-1710",
       "hero-clip-7801",
       "jason-bergeron-UMC-1",
       "olof-wood-tac-stride-plyo-stick",
@@ -762,6 +762,11 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
       ).toBe(true);
       expect(heroSource).toContain(`"${base}"`);
     }
+    expect(heroSource).not.toContain("hero-clip-2066");
+    expect(fs.existsSync(path.join(repoRoot, "public", "hero-clip-2066.mp4"))).toBe(false);
+    expect(
+      fs.existsSync(path.join(repoRoot, "public", "posters", "hero-clip-2066.webp")),
+    ).toBe(false);
 
     for (const iconFile of [
       "favicon-32x32.png",
@@ -775,14 +780,16 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
 
     const indexHtml = fs.readFileSync(path.join(repoRoot, "index.html"), "utf-8");
     const viteConfig = fs.readFileSync(path.join(repoRoot, "vite.config.ts"), "utf-8");
-    expect(heroSource).toContain('HERO_ASSET_REV = "?v=3"');
-    expect(indexHtml).toContain('.webp?v=3"');
+    expect(heroSource).toContain('HERO_ASSET_REV = "?v=4"');
+    expect(indexHtml).toContain('.webp?v=4"');
+    expect(indexHtml).toContain('"hero-clip-1710"');
+    expect(indexHtml).not.toContain("hero-clip-2066");
     expect(indexHtml).toContain("fonts/space-grotesk-latin-wght-normal.woff2");
     expect(viteConfig).toContain("allowedHosts: true");
 
     for (const mp4Base of [
       "hero-clip-0060",
-      "hero-clip-2066",
+      "hero-clip-1710",
       "hero-clip-7801",
       "jason-bergeron-UMC-1",
       "olof-wood-tac-stride-plyo-stick",

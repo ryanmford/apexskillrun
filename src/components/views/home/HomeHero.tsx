@@ -12,13 +12,13 @@ interface HeroVideoAsset {
   poster: string;
 }
 
-const HERO_ASSET_REV = "?v=3";
+const HERO_ASSET_REV = "?v=4";
 const RAW_HERO_BASE =
   "https://raw.githubusercontent.com/ryanmford/apexskillrun/main/public";
 
 const ALL_HERO_VIDEOS: HeroVideoAsset[] = [
   "hero-clip-0060",
-  "hero-clip-2066",
+  "hero-clip-1710",
   "hero-clip-7801",
   "jason-bergeron-UMC-1",
   "olof-wood-tac-stride-plyo-stick",

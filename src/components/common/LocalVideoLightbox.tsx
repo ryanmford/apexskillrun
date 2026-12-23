@@ -24,7 +24,10 @@ export function LocalVideoLightbox({
   const containerRef = useRef<HTMLDivElement>(null);
   const active = Boolean(isOpen && src);
 
-  useModalBehavior(active, onClose, containerRef, { enableBackClose: true });
+  useModalBehavior(active, onClose, containerRef, {
+    enableBackClose: true,
+    kind: "lightbox",
+  });
 
   if (!active || !src || typeof document === "undefined") return null;
 

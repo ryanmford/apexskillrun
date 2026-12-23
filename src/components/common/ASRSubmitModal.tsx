@@ -22,6 +22,7 @@ import { hasActiveModalHistorySlot } from "../../hooks/useModalBehavior";
 import { useOnlineStatus } from "../../hooks/useOnlineStatus";
 import { fetchPlayerDetail } from "../../hooks/useASRData";
 import { loadCoarseHomeAnchor, saveCoarseHomeAnchor } from "../views/map/map-utils";
+import { setSubmitSessionReloadLock } from "../../lib/pwa-reload-guard";
 import { isIsoDateArtifactOceanCoords } from "../../lib/video-metadata";
 import {
   computeProjectedSendImpact,
@@ -251,6 +252,7 @@ export function ASRSubmitModal() {
   const [geoMessage, setGeoMessage] = useState<string | null>(null);
   const [isStep2MapOpen, setIsStep2MapOpen] = useState(false);
   const [closeInteractiveMapSignal, setCloseInteractiveMapSignal] = useState(0);
+  const [sessionAnchorCoords, setSessionAnchorCoords] = useState<[number, number] | null>(null);
   const reverseGeoSeqRef = useRef(0);
   const pendingStep2AdvanceRef = useRef(false);
   const [city, setCity] = useState("");
@@ -276,6 +278,14 @@ export function ASRSubmitModal() {
   const pendingSendIdRef = useRef<string | null>(null);
   const hydratedOpenRef = useRef(false);
   const openSessionKeyRef = useRef<string | null>(null);
+  const wasBusyOrSubmittingRef = useRef(false);
+  const activeSessionProtectionRef = useRef({
+    anySlotBusy: false,
+    isSubmitting: false,
+    hasLocalUploadFile: false,
+    isMinimized: false,
+    hasUnsavedDraftFields: false,
+  });
 
   const parsedCoords = useMemo(
     () => parseAndFormatCoordinates(coordsInput),
@@ -336,11 +346,53 @@ export function ASRSubmitModal() {
     void import("./submit/SubmitChallengeForm");
   }, [isOpen]);
 
-  // Auto-clear blocked-dismiss notice & upload close guard once uploads finish, and disarm auto-submit on upload error
+  // Keep synchronous ref of active upload / minimized draft state so external openSubmitModal(context)
+  // calls while minimized or uploading never abort an active XHR or wipe unsaved progress.
+  activeSessionProtectionRef.current = {
+    anySlotBusy,
+    isSubmitting,
+    hasLocalUploadFile: Boolean(
+      !confirmation &&
+        (sendController.state.file !== null || challengeController.state.file !== null),
+    ),
+    isMinimized,
+    hasUnsavedDraftFields: Boolean(
+      !confirmation &&
+        !receiptsStandaloneView &&
+        (videoUrl.trim() ||
+          challengeVideoUrl.trim() ||
+          coordsInput.trim() ||
+          description.trim() ||
+          textures.trim() ||
+          (proposedLvl !== null && proposedLvl >= 1)),
+    ),
+  };
+
+  const shouldLockSwReload = Boolean(
+    isOpen &&
+      (activeSessionProtectionRef.current.anySlotBusy ||
+        activeSessionProtectionRef.current.isSubmitting ||
+        activeSessionProtectionRef.current.hasLocalUploadFile ||
+        activeSessionProtectionRef.current.hasUnsavedDraftFields),
+  );
+
   useEffect(() => {
-    if (!anySlotBusy && !isSubmitting) {
+    setSubmitSessionReloadLock(shouldLockSwReload);
+  }, [shouldLockSwReload]);
+
+  useEffect(() => {
+    return () => {
+      setSubmitSessionReloadLock(false);
+    };
+  }, []);
+
+  // Auto-clear blocked-dismiss notice once an active upload/submit finishes, and disarm auto-submit on upload error
+  useEffect(() => {
+    const isNowBusy = anySlotBusy || isSubmitting;
+    if (wasBusyOrSubmittingRef.current && !isNowBusy) {
       setDismissNotice(null);
     }
+    wasBusyOrSubmittingRef.current = isNowBusy;
     if (!anySlotBusy && showUploadCloseGuard) {
       setShowUploadCloseGuard(false);
     }
@@ -571,6 +623,7 @@ export function ASRSubmitModal() {
       setShowUploadCloseGuard(false);
       setShowUnsavedCloseGuard(false);
       setUnmatchedSendClipCoords(null);
+      setSessionAnchorCoords(null);
       setAutoSubmitQueued(false);
       resetAllSlotsRef.current();
       hydratedOpenRef.current = false;
@@ -579,6 +632,36 @@ export function ASRSubmitModal() {
     }
 
     if (hydratedOpenRef.current && openSessionKeyRef.current === openContextKey) {
+      return;
+    }
+    const guard = activeSessionProtectionRef.current;
+    if (
+      hydratedOpenRef.current &&
+      (guard.anySlotBusy ||
+        guard.isSubmitting ||
+        guard.hasLocalUploadFile ||
+        (guard.isMinimized && guard.hasUnsavedDraftFields))
+    ) {
+      openSessionKeyRef.current = openContextKey;
+      setIsMinimized(false);
+      if (context?.showReceipts && !guard.isSubmitting) {
+        setReceipts(loadLocalReceipts());
+        setReceiptsStandaloneView(true);
+      } else {
+        setReceiptsStandaloneView(false);
+        const noticeText =
+          guard.anySlotBusy || guard.isSubmitting
+            ? "Active upload restored — finish or cancel it before starting a new submission."
+            : "Current draft restored — submit or tap Reset before starting a new submission.";
+        setDismissNotice(noticeText);
+        if (dismissNoticeTimerRef.current !== null) {
+          window.clearTimeout(dismissNoticeTimerRef.current);
+        }
+        dismissNoticeTimerRef.current = window.setTimeout(() => {
+          setDismissNotice(null);
+          dismissNoticeTimerRef.current = null;
+        }, 4500);
+      }
       return;
     }
     openSessionKeyRef.current = openContextKey;
@@ -2310,13 +2393,16 @@ export function ASRSubmitModal() {
     setShowUnsavedCloseGuard(false);
     setDraftRestored(false);
     if (confirmation?.kind === "challenge") {
+      // Preserve setter crew, city/state/country, spot type, and last-pinned plaza camera anchor
+      // so setting multiple lines at the same park/plaza shaves ~15–20s per Challenge.
+      if (parsedCoords && !isIsoDateArtifactOceanCoords(parsedCoords.lat, parsedCoords.lng)) {
+        setSessionAnchorCoords([parsedCoords.lat, parsedCoords.lng]);
+      }
       challengeController.cancelAndClear();
       setChallengeStep(1);
       setCoordsInput("");
       setCoordsFromVideoMeta(false);
       setGeoMessage(null);
-      setCity("");
-      setStateProv("");
       setTextures("");
       setDescription("");
       setProposedLvl(null);
@@ -3079,6 +3165,7 @@ export function ASRSubmitModal() {
                 onStateChange={setStateProv}
                 onCountryChange={setCountry}
                 userLocation={userLocation}
+                sessionAnchorCoords={sessionAnchorCoords}
                 onUseCurrentGps={handleUseCurrentGps}
                 isLocatingGps={isLocatingGps}
                 isReverseGeocoding={isReverseGeocoding}

@@ -1621,6 +1621,55 @@ export const SkillDetails = React.memo(
                 )}
               </div>
 
+              {pendingChallengeReceipts.length > 0 && (
+                <div className="space-y-1.5">
+                  {pendingChallengeReceipts.map(({ receipt, status }) => (
+                    <div
+                      key={receipt.sendId}
+                      className={cn(
+                        "rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs",
+                        status.state === "rejected"
+                          ? isDark
+                            ? "bg-rose-500/10 border-rose-500/30 text-rose-200"
+                            : "bg-rose-50 border-rose-500/30 text-rose-900"
+                          : isDark
+                            ? "bg-amber-500/10 border-amber-500/30 text-amber-200"
+                            : "bg-amber-50 border-amber-500/30 text-amber-900",
+                      )}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => openSubmitModal({ showReceipts: true })}
+                        className="min-w-0 flex-1 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg py-0.5"
+                      >
+                        <div className="flex items-center gap-1.5 font-mono text-[10px] font-black uppercase tracking-wider">
+                          <Clock size={11} className="shrink-0" />
+                          <span className="truncate">
+                            {status.state === "rejected"
+                              ? `NOT APPROVED · #${receipt.sendId} · TAP TO RESUBMIT`
+                              : `YOUR SEND · PENDING AUDIT · #${receipt.sendId}`}
+                          </span>
+                        </div>
+                        <div className="text-xs font-semibold truncate mt-0.5">
+                          {receipt.playerName} · {receipt.date}
+                        </div>
+                        {status.note && (
+                          <div className="text-[11px] opacity-85 mt-0.5">{status.note}</div>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeLocalReceipt(receipt.sendId)}
+                        aria-label={`Dismiss ${receipt.sendId}`}
+                        className="min-w-[44px] min-h-[44px] -mr-1.5 rounded-lg flex items-center justify-center opacity-70 hover:opacity-100 cursor-pointer shrink-0"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               <CompactKpiStrip
                 theme={theme}
                 statContext="challenge"
@@ -1923,51 +1972,6 @@ export const SkillDetails = React.memo(
                       )}
                     </div>
                   )}
-                </div>
-              )}
-
-              {pendingChallengeReceipts.length > 0 && (
-                <div className="space-y-1.5">
-                  {pendingChallengeReceipts.map(({ receipt, status }) => (
-                    <div
-                      key={receipt.sendId}
-                      className={cn(
-                        "rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs",
-                        status.state === "rejected"
-                          ? isDark
-                            ? "bg-rose-500/10 border-rose-500/30 text-rose-200"
-                            : "bg-rose-50 border-rose-500/30 text-rose-900"
-                          : isDark
-                            ? "bg-amber-500/10 border-amber-500/30 text-amber-200"
-                            : "bg-amber-50 border-amber-500/30 text-amber-900",
-                      )}
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 font-mono text-[10px] font-black uppercase tracking-wider">
-                          <Clock size={11} className="shrink-0" />
-                          <span>
-                            {status.state === "rejected"
-                              ? `NOT APPROVED · #${receipt.sendId}`
-                              : `PENDING AUDIT · #${receipt.sendId}`}
-                          </span>
-                        </div>
-                        <div className="text-xs font-semibold truncate mt-0.5">
-                          {receipt.playerName} · {receipt.date}
-                        </div>
-                        {status.note && (
-                          <div className="text-[11px] opacity-85 mt-0.5">{status.note}</div>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => removeLocalReceipt(receipt.sendId)}
-                        aria-label={`Dismiss ${receipt.sendId}`}
-                        className="min-w-[44px] min-h-[44px] -mr-1.5 rounded-lg flex items-center justify-center opacity-70 hover:opacity-100 cursor-pointer shrink-0"
-                      >
-                        <X size={14} />
-                      </button>
-                    </div>
-                  ))}
                 </div>
               )}
 

@@ -7,8 +7,14 @@ import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 function stripPlatformArtifactsPlugin(): Plugin {
-  const cleanScratch = () => {
-    for (const rel of ['public/assets/aistudio', 'dist/assets/aistudio', 'bun.lock', 'bun.lockb']) {
+  const cleanScratch = (includePublicScratch: boolean) => {
+    const targets = [
+      ...(includePublicScratch ? ['public/assets/aistudio'] : []),
+      'dist/assets/aistudio',
+      'bun.lock',
+      'bun.lockb',
+    ];
+    for (const rel of targets) {
       try {
         fs.rmSync(path.resolve(__dirname, rel), { recursive: true, force: true });
       } catch {
@@ -16,13 +22,17 @@ function stripPlatformArtifactsPlugin(): Plugin {
       }
     }
   };
+  let isBuild = false;
   return {
     name: 'asr-strip-platform-artifacts',
+    configResolved(config) {
+      isBuild = config.command === 'build';
+    },
     buildStart() {
-      cleanScratch();
+      cleanScratch(isBuild);
     },
     closeBundle() {
-      cleanScratch();
+      cleanScratch(true);
     },
   };
 }
@@ -195,7 +205,7 @@ export default defineConfig(({ mode }) => {
               urlPattern: ({ url }) => /\/posters\/[^/]+\.webp$/i.test(url.pathname),
               handler: 'CacheFirst',
               options: {
-                cacheName: 'asr-posters-v3-cache',
+                cacheName: 'asr-posters-v4-cache',
                 expiration: { maxEntries: 20, maxAgeSeconds: 60 * 60 * 24 * 30 },
                 cacheableResponse: { statuses: [0, 200] },
               },

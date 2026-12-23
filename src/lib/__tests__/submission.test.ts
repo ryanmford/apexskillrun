@@ -39,6 +39,7 @@ import {
   resolveVideoMimeAndExt,
 } from "../direct-upload";
 import {
+  extractVideoFileMetadata,
   hasValidVideoMagicBytes,
   isIsoDateArtifactOceanCoords,
   isLikelyVideoFile,
@@ -60,7 +61,10 @@ import {
   mergeCommittedPeople,
   parseCommittedPeople,
 } from "../../components/common/submit/PersonAutocompleteInput";
-import { parseDriveChunkResponse } from "../use-direct-video-upload";
+import {
+  parseDriveChunkResponse,
+  waitForForegroundAndOnline,
+} from "../use-direct-video-upload";
 import type { ASRDataContext, PlayerProfile, SkillData } from "../../types";
 
 describe("submission-utils validation & security helpers", () => {
@@ -1315,7 +1319,237 @@ describe("CSV parser pending approval gates & snapshot sync", () => {
       fileId: "",
     });
   });
+
+  it("extracts date, GPS, and FPS when tail moov exceeds 1 MB via top-level 16B box hopping", async () => {
+    const enc = new TextEncoder();
+    const makeBox = (type: string, body: Uint8Array): Uint8Array => {
+      const out = new Uint8Array(8 + body.byteLength);
+      const dv = new DataView(out.buffer);
+      dv.setUint32(0, out.byteLength, false);
+      for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i);
+      out.set(body, 8);
+      return out;
+    };
+    const concat = (...parts: Uint8Array[]): Uint8Array => {
+      const out = new Uint8Array(parts.reduce((s, p) => s + p.byteLength, 0));
+      let off = 0;
+      for (const p of parts) {
+        out.set(p, off);
+        off += p.byteLength;
+      }
+      return out;
+    };
+
+    const ftyp = makeBox("ftyp", enc.encode("qt  \x00\x00\x02\x00qt  "));
+    // 2 MB mdat payload ahead of a >1.4 MB tail moov (mvhd + udta sit >1.4 MB before EOF!)
+    const mdat = makeBox("mdat", new Uint8Array(2 * 1024 * 1024));
+
+    const mvhdBody = new Uint8Array(100);
+    const unixSec = Math.floor(Date.UTC(2026, 7, 19, 15, 0, 0) / 1000);
+    new DataView(mvhdBody.buffer).setUint32(4, unixSec + 2082844800, false);
+    const mvhd = makeBox("mvhd", mvhdBody);
+    const udta = makeBox("udta", makeBox("\u00a9xyz", enc.encode("+39.7392-104.9903+1609/")));
+
+    // Video trak + 1.45 MB trailing sample-table padding so moov header is >1.45 MB from EOF
+    const mdhdBody = new Uint8Array(20);
+    const mdhdDv = new DataView(mdhdBody.buffer);
+    mdhdDv.setUint32(12, 60000, false);
+    mdhdDv.setUint32(16, 120 * 1001, false); // 120 frames @ 59.94fps
+    const hdlrBody = new Uint8Array(24);
+    hdlrBody.set(enc.encode("vide"), 8);
+    const stszBody = new Uint8Array(12);
+    new DataView(stszBody.buffer).setUint32(8, 120, false);
+    const stbl = makeBox("stbl", makeBox("stsz", stszBody));
+    const trak = makeBox(
+      "trak",
+      makeBox(
+        "mdia",
+        concat(makeBox("mdhd", mdhdBody), makeBox("hdlr", hdlrBody), makeBox("minf", stbl)),
+      ),
+    );
+    const hugeFreeTail = makeBox("free", new Uint8Array(1500 * 1024));
+    const moov = makeBox("moov", concat(mvhd, udta, trak, hugeFreeTail));
+
+    const fullFile = new Blob([ftyp, mdat, moov], { type: "video/quicktime" });
+    const meta = await extractVideoFileMetadata(fullFile);
+    expect(meta.recordedDate).toBe("2026-08-19");
+    expect(meta.coords).toEqual({ lat: 39.7392, lng: -104.9903 });
+    expect(meta.fps).toBe(60);
+  });
+
+  it("parses ISO-BMFF FullBox meta with non-hdlr first child, UTF-16BE GPS, 3GPP binary loci, and VFR/Slo-Mo mdhd+stsz FPS", () => {
+    const enc = new TextEncoder();
+    const makeBox = (typeOrId: string | number[], body: Uint8Array): Uint8Array => {
+      const out = new Uint8Array(8 + body.byteLength);
+      new DataView(out.buffer).setUint32(0, out.byteLength, false);
+      if (typeof typeOrId === "string") {
+        for (let i = 0; i < 4; i++) out[4 + i] = typeOrId.charCodeAt(i);
+      } else {
+        out.set(typeOrId, 4);
+      }
+      out.set(body, 8);
+      return out;
+    };
+    const concat = (...parts: Uint8Array[]): Uint8Array => {
+      const out = new Uint8Array(parts.reduce((s, p) => s + p.byteLength, 0));
+      let off = 0;
+      for (const p of parts) {
+        out.set(p, off);
+        off += p.byteLength;
+      }
+      return out;
+    };
+    const encodeUtf16Be = (s: string): Uint8Array => {
+      const out = new Uint8Array(s.length * 2);
+      const dv = new DataView(out.buffer);
+      for (let i = 0; i < s.length; i++) dv.setUint16(i * 2, s.charCodeAt(i), false);
+      return out;
+    };
+    const makeKeyEntry = (name: string): Uint8Array => {
+      const nb = enc.encode(name);
+      const entry = new Uint8Array(8 + nb.byteLength);
+      new DataView(entry.buffer).setUint32(0, entry.byteLength, false);
+      entry.set(enc.encode("mdta"), 4);
+      entry.set(nb, 8);
+      return entry;
+    };
+
+    // 1) FullBox `meta` (4B 0x00000000) whose first child is `free` (not `hdlr`), where `ilst` precedes `keys`,
+    // item #1 contains >5KB of calibration text with a decoy float pair "+12.3456-78.9012" (no trailing '/'),
+    // and item #2 stores the real UTF-16BE (`typeIndicator === 2`) location string.
+    const keysHdr = new Uint8Array(8);
+    new DataView(keysHdr.buffer).setUint32(4, 2, false);
+    const keysBox = makeBox(
+      "keys",
+      concat(
+        keysHdr,
+        makeKeyEntry("com.apple.quicktime.camera.calibration"),
+        makeKeyEntry("com.apple.quicktime.location.ISO6709"),
+      ),
+    );
+    const decoyText = `+12.3456-78.9012 ${"x".repeat(5200)}`;
+    const item1 = makeBox(
+      [0, 0, 0, 1],
+      makeBox("data", concat(new Uint8Array([0, 0, 0, 1, 0, 0, 0, 0]), enc.encode(decoyText))),
+    );
+    const item2 = makeBox(
+      [0, 0, 0, 2],
+      makeBox(
+        "data",
+        concat(
+          new Uint8Array([0, 0, 0, 2, 0, 0, 0, 0]), // typeIndicator = 2 (UTF-16BE)
+          encodeUtf16Be("+35.6762+139.6503+040.0/"),
+        ),
+      ),
+    );
+    const ilstBox = makeBox("ilst", concat(item1, item2));
+    const fullBoxMeta = makeBox(
+      "meta",
+      concat(
+        new Uint8Array([0, 0, 0, 0]), // FullBox version=0, flags=0
+        makeBox("free", new Uint8Array(8)), // First child is `free`, NOT `hdlr`/`keys`/`ilst`!
+        ilstBox, // `ilst` placed BEFORE `keys`
+        keysBox,
+      ),
+    );
+    const moovFullBox = makeBox("moov", fullBoxMeta);
+    expect(parseMp4MoovMetadata(moovFullBox.buffer).coords).toEqual({
+      lat: 35.6762,
+      lng: 139.6503,
+    });
+
+    // 2) 3GPP TS 26.244 binary `loci` FullBox (longitude 16.16 first, latitude 16.16 second)
+    const lociBody = new Uint8Array(4 + 2 + 5 + 1 + 12 + 6);
+    const lociDv = new DataView(lociBody.buffer);
+    lociBody.set(enc.encode("spot\0"), 6); // 5B null-terminated name at offset 6..10
+    lociDv.setUint8(11, 0); // role = 0 (shooting location)
+    lociDv.setInt32(12, Math.round(-105.2705 * 65536), false); // longitude first
+    lociDv.setInt32(16, Math.round(40.015 * 65536), false); // latitude second
+    lociDv.setInt32(20, Math.round(1655 * 65536), false); // altitude
+    lociBody.set(enc.encode("earth\0"), 24);
+    const moovLoci = makeBox("moov", makeBox("udta", makeBox("loci", lociBody)));
+    const parsedLoci = parseMp4MoovMetadata(moovLoci.buffer);
+    expect(parsedLoci.coords?.lat).toBeCloseTo(40.015, 3);
+    expect(parsedLoci.coords?.lng).toBeCloseTo(-105.2705, 3);
+
+    // 3) VFR / Slo-Mo clip with 1-frame poster `vide` track + main `vide` track whose first 600 stts entries
+    // are a 30fps intro ramp while full-track mdhd + stsz average 240fps
+    const makePosterTrak = () => {
+      const mdhd = new Uint8Array(20);
+      const dv = new DataView(mdhd.buffer);
+      dv.setUint32(12, 600, false);
+      dv.setUint32(16, 600, false);
+      const hdlr = new Uint8Array(24);
+      hdlr.set(enc.encode("vide"), 8);
+      const stsz = new Uint8Array(12);
+      new DataView(stsz.buffer).setUint32(8, 1, false);
+      return makeBox(
+        "trak",
+        makeBox(
+          "mdia",
+          concat(makeBox("mdhd", mdhd), makeBox("hdlr", hdlr), makeBox("minf", makeBox("stbl", makeBox("stsz", stsz)))),
+        ),
+      );
+    };
+    const makeSloMoTrak = () => {
+      const mdhd = new Uint8Array(20);
+      const dv = new DataView(mdhd.buffer);
+      dv.setUint32(12, 24000, false); // timescale = 24000
+      dv.setUint32(16, 24000 * 10, false); // 10.0s total duration
+      const hdlr = new Uint8Array(24);
+      hdlr.set(enc.encode("vide"), 8);
+      const stsz = new Uint8Array(12);
+      new DataView(stsz.buffer).setUint32(8, 2400, false); // 2400 total frames => 240 fps
+
+      // 600 single-frame VFR stts entries at 30fps (delta=800) followed by 1800 frames at high rate
+      const entryCount = 601;
+      const stts = new Uint8Array(8 + entryCount * 8);
+      const sDv = new DataView(stts.buffer);
+      sDv.setUint32(4, entryCount, false);
+      for (let i = 0; i < 600; i++) {
+        sDv.setUint32(8 + i * 8, 1, false);
+        sDv.setUint32(12 + i * 8, 800, false); // 24000 / 800 = 30fps intro
+      }
+      sDv.setUint32(8 + 600 * 8, 1800, false);
+      sDv.setUint32(12 + 600 * 8, 60, false);
+
+      return makeBox(
+        "trak",
+        makeBox(
+          "mdia",
+          concat(
+            makeBox("mdhd", mdhd),
+            makeBox("hdlr", hdlr),
+            makeBox("minf", makeBox("stbl", concat(makeBox("stsz", stsz), makeBox("stts", stts)))),
+          ),
+        ),
+      );
+    };
+    const sloMoMoov = makeBox("moov", concat(makePosterTrak(), makeSloMoTrak()));
+    expect(parseMp4MoovMetadata(sloMoMoov.buffer).fps).toBe(240);
+  });
+
+  it("preserves submitModalContext when re-opening a minimized modal via generic openSubmitModal() and pauses upload retries while hidden", async () => {
+    const initialCtx = { mode: "send" as const, challengeName: "BOULDER 1", challengeLvl: 55 };
+    useAppStore.getState().openSubmitModal(initialCtx);
+    useAppStore.getState().setIsSubmitMinimized(true);
+
+    // Tapping generic "+ Submit" (null/undefined context) while minimized re-expands without clobbering context
+    useAppStore.getState().openSubmitModal();
+    expect(useAppStore.getState().isSubmitModalOpen).toBe(true);
+    expect(useAppStore.getState().isSubmitMinimized).toBe(false);
+    expect(useAppStore.getState().submitModalContext).toEqual(initialCtx);
+    useAppStore.getState().setIsSubmitModalOpen(false);
+
+    // waitForForegroundAndOnline returns immediately when visible + online
+    expect(await waitForForegroundAndOnline({ aborted: false }, 500, 0)).toBe(false);
+
+    // And exits cleanly without hanging if task is aborted while hidden
+    const task = { aborted: true };
+    expect(await waitForForegroundAndOnline(task, 500, 0)).toBe(false);
+  });
 });
+
 
 
 

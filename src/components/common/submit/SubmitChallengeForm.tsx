@@ -54,6 +54,7 @@ interface SubmitChallengeFormProps {
   onStateChange: (v: string) => void;
   onCountryChange: (v: string) => void;
   userLocation: [number, number] | null;
+  sessionAnchorCoords?: [number, number] | null;
   onUseCurrentGps: () => void;
   isLocatingGps: boolean;
   isReverseGeocoding?: boolean;
@@ -135,6 +136,7 @@ export function SubmitChallengeForm({
   onStateChange,
   onCountryChange,
   userLocation,
+  sessionAnchorCoords = null,
   onUseCurrentGps,
   isLocatingGps,
   isReverseGeocoding = false,
@@ -299,47 +301,65 @@ export function SubmitChallengeForm({
         ))}
       </div>
 
-      {/* Cross-Step Background Upload / Error Bar (hidden once clip is attached since Step 1 tab turns emerald) */}
-      {challengeStep !== 1 && (isVideoUploading || Boolean(uploadError)) && (
-        <div
-          className={cn(
-            "min-h-[36px] rounded-xl border px-3 py-1 flex items-center justify-between gap-2 text-xs",
-            uploadError && !isVideoUploading
-              ? isDark
-                ? "bg-rose-500/10 border-rose-500/30 text-rose-200"
-                : "bg-rose-50 border-rose-500/30 text-rose-800"
-              : surfaceCls,
-          )}
-        >
-          <span className="inline-flex items-center gap-1.5 min-w-0 truncate font-medium">
-            {uploadError && !isVideoUploading ? (
-              <>
-                <AlertCircle size={13} className="text-rose-500 shrink-0" />
-                <span className="truncate">Video upload failed — tap to retry</span>
-              </>
-            ) : (
-              <>
-                <Loader2 size={13} className="animate-spin text-blue-500 shrink-0" />
-                <span className="truncate font-mono text-[11px] tabular-nums">
-                  {isQueuedAutoSubmit
-                    ? `Auto-submits at 100% · ${uploadProgress ?? 1}%`
-                    : `Uploading video · ${uploadProgress ?? 1}%`}
-                </span>
-              </>
-            )}
-          </span>
-          <button
-            type="button"
-            onClick={() => onStepChange(1)}
+      {/* Cross-Step Background Upload / Error / Missing-Clip Bar (hidden once clip is attached since Step 1 tab turns emerald) */}
+      {challengeStep !== 1 &&
+        (isVideoUploading || Boolean(uploadError) || !challengeVideoCheck?.ok) && (
+          <div
             className={cn(
-              "shrink-0 min-h-[30px] px-2 font-mono text-[11px] font-black uppercase hover:underline cursor-pointer",
-              uploadError && !isVideoUploading ? "text-rose-500" : "text-blue-500",
+              "min-h-[36px] rounded-xl border px-3 py-1 flex items-center justify-between gap-2 text-xs",
+              uploadError && !isVideoUploading
+                ? isDark
+                  ? "bg-rose-500/10 border-rose-500/30 text-rose-200"
+                  : "bg-rose-50 border-rose-500/30 text-rose-800"
+                : !isVideoUploading && !challengeVideoCheck?.ok
+                  ? isDark
+                    ? "bg-amber-500/10 border-amber-500/30 text-amber-200"
+                    : "bg-amber-50 border-amber-500/35 text-amber-900"
+                  : surfaceCls,
             )}
           >
-            {uploadError && !isVideoUploading ? "RETRY" : "VIEW"}
-          </button>
-        </div>
-      )}
+            <span className="inline-flex items-center gap-1.5 min-w-0 truncate font-medium">
+              {uploadError && !isVideoUploading ? (
+                <>
+                  <AlertCircle size={13} className="text-rose-500 shrink-0" />
+                  <span className="truncate">Video upload failed — tap to retry</span>
+                </>
+              ) : !isVideoUploading && !challengeVideoCheck?.ok ? (
+                <>
+                  <AlertCircle size={13} className="text-amber-500 shrink-0" />
+                  <span className="truncate">Step 1 video needed — re-select clip to submit</span>
+                </>
+              ) : (
+                <>
+                  <Loader2 size={13} className="animate-spin text-blue-500 shrink-0" />
+                  <span className="truncate font-mono text-[11px] tabular-nums">
+                    {isQueuedAutoSubmit
+                      ? `Auto-submits at 100% · ${uploadProgress ?? 1}%`
+                      : `Uploading video · ${uploadProgress ?? 1}%`}
+                  </span>
+                </>
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={() => onStepChange(1)}
+              className={cn(
+                "shrink-0 min-h-[30px] px-2 font-mono text-[11px] font-black uppercase hover:underline cursor-pointer",
+                uploadError && !isVideoUploading
+                  ? "text-rose-500"
+                  : !isVideoUploading && !challengeVideoCheck?.ok
+                    ? "text-amber-500"
+                    : "text-blue-500",
+              )}
+            >
+              {uploadError && !isVideoUploading
+                ? "RETRY"
+                : !isVideoUploading && !challengeVideoCheck?.ok
+                  ? "ATTACH"
+                  : "VIEW"}
+            </button>
+          </div>
+        )}
 
       {/* STEP 1: VIDEO + 1ST SENDER + DATE (kept mounted via `hidden` so camera-roll upload runs across steps) */}
       <div className={cn("space-y-2.5", challengeStep !== 1 && "hidden")}>
@@ -563,6 +583,7 @@ export function SubmitChallengeForm({
               onStepHintChange(null);
             }}
             userLocation={userLocation}
+            sessionAnchorCoords={sessionAnchorCoords}
             onUseCurrentGps={onUseCurrentGps}
             isLocatingGps={isLocatingGps}
             isReverseGeocoding={isReverseGeocoding}

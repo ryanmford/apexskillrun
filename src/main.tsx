@@ -11,6 +11,11 @@ import {
   resolveInitialEntityTarget,
   resolveInitialRouteKeys,
 } from "./lib/route-preload.ts";
+import {
+  canAttemptChunkErrorReload,
+  flushPendingSwUpdateReload,
+  requestSafeSwUpdateReload,
+} from "./lib/pwa-reload-guard.ts";
 import "./index.css";
 import { registerSW } from 'virtual:pwa-register';
 
@@ -31,11 +36,16 @@ if (typeof window !== "undefined") {
   }
 }
 
-// Register Service Worker for PWA
+// Register Service Worker for PWA (deferring auto-reload while uploads, forms, or modals are active)
 if ("serviceWorker" in navigator) {
   try {
     if (import.meta.env.PROD) {
-      registerSW({ immediate: true });
+      registerSW({
+        immediate: true,
+        onNeedReload() {
+          requestSafeSwUpdateReload();
+        },
+      });
     } else {
       navigator.serviceWorker
         .getRegistrations()
@@ -51,16 +61,20 @@ if ("serviceWorker" in navigator) {
   }
 }
 
-// Recover automatically from Vite preload errors (stale chunks or transient network blips)
+// Recover automatically from Vite preload errors (stale chunks after deploy) without reloading offline or mid-upload
 if (typeof window !== "undefined") {
+  window.addEventListener("online", () => {
+    flushPendingSwUpdateReload();
+  });
+
   window.addEventListener("vite:preloadError", (event) => {
     try {
-      const key = "asr_chunk_reload_ts";
-      const last = Number(sessionStorage.getItem(key) || "0");
-      const now = Date.now();
-      if (!last || now - last > 15000) {
+      if (!navigator.onLine) {
         event.preventDefault();
-        sessionStorage.setItem(key, String(now));
+        return;
+      }
+      if (canAttemptChunkErrorReload()) {
+        event.preventDefault();
         window.location.reload();
       }
     } catch {

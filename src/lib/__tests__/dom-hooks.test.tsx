@@ -8,6 +8,18 @@ import {
   useModalBehavior,
 } from "../../hooks/useModalBehavior";
 import { useSwipeSheet } from "../../hooks/useSwipeSheet";
+import { lazyWithRetry } from "../../App";
+import { ModalChunkErrorBoundary } from "../../components/common/ModalChunkBoundary";
+import {
+  CHUNK_RELOAD_STORAGE_KEY,
+  __resetPwaReloadGuardForTests,
+  canAttemptChunkErrorReload,
+  flushPendingSwUpdateReload,
+  hasPendingSwUpdateReload,
+  registerAutoReloadBusyCheck,
+  requestSafeSwUpdateReload,
+  setSubmitSessionReloadLock,
+} from "../pwa-reload-guard";
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -135,6 +147,78 @@ describe("DOM behavioral hook suite (happy-dom)", () => {
       expect(document.body.style.overflow).toBe("");
       expect(appRootEl.hasAttribute("aria-hidden")).toBe(false);
       expect(document.activeElement).toBe(triggerBtn);
+    });
+
+    it("isolates stacked lightbox history token (__asrLightboxModal) from underlying modal shell (__asrModalShell) and cleans up cold-reload popstate listeners", () => {
+      const onShellClose = vi.fn();
+      const onLightboxClose = vi.fn();
+
+      function StackedHistoryHarness({
+        shellOpen,
+        lightboxOpen,
+      }: {
+        shellOpen: boolean;
+        lightboxOpen: boolean;
+      }) {
+        const shellRef = useRef<HTMLDivElement>(null);
+        const lbRef = useRef<HTMLDivElement>(null);
+        useModalBehavior(shellOpen, onShellClose, shellRef, {
+          enableBackClose: true,
+          kind: "shell",
+        });
+        useModalBehavior(lightboxOpen, onLightboxClose, lbRef, {
+          enableBackClose: true,
+          kind: "lightbox",
+        });
+        return (
+          <>
+            {shellOpen && <div ref={shellRef} role="dialog" />}
+            {lightboxOpen && <div ref={lbRef} role="dialog" />}
+          </>
+        );
+      }
+
+      act(() => {
+        reactRoot!.render(<StackedHistoryHarness shellOpen={true} lightboxOpen={false} />);
+      });
+      const shellToken = (window.history.state as Record<string, unknown>)?.__asrModalShell;
+      expect(typeof shellToken).toBe("string");
+
+      // Opening a stacked lightbox preserves the underlying __asrModalShell token in history.state
+      act(() => {
+        reactRoot!.render(<StackedHistoryHarness shellOpen={true} lightboxOpen={true} />);
+      });
+      const stackedState = window.history.state as Record<string, unknown>;
+      expect(stackedState.__asrModalShell).toBe(shellToken);
+      expect(typeof stackedState.__asrLightboxModal).toBe("string");
+
+      // Verify cold-reload inspector (`__asrColdChild: true`) removes its popstate listener on unmount
+      act(() => {
+        reactRoot!.render(<StackedHistoryHarness shellOpen={false} lightboxOpen={false} />);
+      });
+      const removeSpy = vi.spyOn(window, "removeEventListener");
+      window.history.replaceState({ __asrColdChild: true, idx: 1 }, "", "/challenges/denver-1");
+
+      function ColdInspectorHarness({ open }: { open: boolean }) {
+        const ref = useRef<HTMLDivElement>(null);
+        useModalBehavior(open, vi.fn(), ref, {
+          enableBackClose: true,
+          kind: "inspector",
+          coldEntryBaseUrl: "/challenges",
+        });
+        return open ? <div ref={ref} role="dialog" /> : null;
+      }
+
+      act(() => {
+        reactRoot!.render(<ColdInspectorHarness open={true} />);
+      });
+      act(() => {
+        reactRoot!.render(<ColdInspectorHarness open={false} />);
+      });
+      expect(
+        removeSpy.mock.calls.some(([eventName]) => eventName === "popstate"),
+      ).toBe(true);
+      removeSpy.mockRestore();
     });
   });
 
@@ -433,6 +517,128 @@ describe("DOM behavioral hook suite (happy-dom)", () => {
       });
       expect(sheet.style.transform).toBe("");
       expect(onClose).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("pwa-reload-guard & resettable lazy modal recovery", () => {
+    afterEach(() => {
+      __resetPwaReloadGuardForTests();
+      sessionStorage.removeItem(CHUNK_RELOAD_STORAGE_KEY);
+      Object.defineProperty(window.navigator, "onLine", {
+        configurable: true,
+        value: true,
+      });
+    });
+
+    it("defers Service Worker autoUpdate reloads while uploads, drafts, or modals are active and flushes once idle", () => {
+      __resetPwaReloadGuardForTests();
+      const reloadSpy = vi.fn();
+
+      // 1. Lock via active video upload / unsaved draft
+      setSubmitSessionReloadLock(true);
+      let modalOpen = true;
+      const unregister = registerAutoReloadBusyCheck(() => modalOpen);
+
+      expect(requestSafeSwUpdateReload(reloadSpy)).toBe(false);
+      expect(hasPendingSwUpdateReload()).toBe(true);
+      expect(reloadSpy).not.toHaveBeenCalled();
+
+      // Upload finishes, but modal is still open -> stays deferred
+      setSubmitSessionReloadLock(false);
+      expect(reloadSpy).not.toHaveBeenCalled();
+      expect(hasPendingSwUpdateReload()).toBe(true);
+
+      // Modal closes -> flushes deferred SW reload immediately
+      modalOpen = false;
+      expect(flushPendingSwUpdateReload()).toBe(true);
+      expect(reloadSpy).toHaveBeenCalledTimes(1);
+      expect(hasPendingSwUpdateReload()).toBe(false);
+      unregister();
+    });
+
+    it("blocks chunk-error window reloads while offline or mid-upload", () => {
+      __resetPwaReloadGuardForTests();
+      sessionStorage.removeItem(CHUNK_RELOAD_STORAGE_KEY);
+
+      Object.defineProperty(window.navigator, "onLine", {
+        configurable: true,
+        value: false,
+      });
+      expect(canAttemptChunkErrorReload(100_000)).toBe(false);
+
+      Object.defineProperty(window.navigator, "onLine", {
+        configurable: true,
+        value: true,
+      });
+      setSubmitSessionReloadLock(true);
+      expect(canAttemptChunkErrorReload(100_000)).toBe(false);
+
+      setSubmitSessionReloadLock(false);
+      expect(canAttemptChunkErrorReload(100_000)).toBe(true);
+      // Cooldown blocks immediate second reload within 15s
+      expect(canAttemptChunkErrorReload(105_000)).toBe(false);
+      expect(canAttemptChunkErrorReload(120_000)).toBe(true);
+    });
+
+    it("isolates offline lazy modal chunk failures inside ModalChunkErrorBoundary and recovers cleanly on Retry", async () => {
+      __resetPwaReloadGuardForTests();
+      const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      Object.defineProperty(window.navigator, "onLine", {
+        configurable: true,
+        value: false,
+      });
+
+      let shouldFail = true;
+      let importCalls = 0;
+      const FlakyLazyModal = lazyWithRetry(async () => {
+        importCalls += 1;
+        if (shouldFail) {
+          throw new Error("Failed to fetch dynamically imported module: /assets/ASRSubmitModal.js");
+        }
+        return {
+          default: () => <div data-testid="recovered-modal">SUBMIT READY</div>,
+        };
+      }, 1);
+
+      const onDismiss = vi.fn();
+      await act(async () => {
+        reactRoot!.render(
+          <div>
+            <div data-testid="app-shell">APP ALIVE</div>
+            <ModalChunkErrorBoundary theme="dark" title="Submit" onDismiss={onDismiss}>
+              <React.Suspense fallback={<div>LOADING</div>}>
+                <FlakyLazyModal />
+              </React.Suspense>
+            </ModalChunkErrorBoundary>
+          </div>,
+        );
+      });
+
+      // Surrounding app shell remains mounted (never crashes GlobalErrorBoundary)
+      expect(mountEl.querySelector('[data-testid="app-shell"]')?.textContent).toBe("APP ALIVE");
+      expect(mountEl.textContent).toContain("Offline — Not Cached Yet");
+      expect(importCalls).toBe(1);
+
+      // Network returns -> tapping Retry re-invokes importer() instead of re-throwing cached React.lazy error
+      shouldFail = false;
+      Object.defineProperty(window.navigator, "onLine", {
+        configurable: true,
+        value: true,
+      });
+      const retryBtn = Array.from(mountEl.querySelectorAll("button")).find((b) =>
+        b.textContent?.includes("Retry"),
+      );
+      expect(retryBtn).toBeTruthy();
+
+      await act(async () => {
+        retryBtn!.click();
+      });
+
+      expect(importCalls).toBe(2);
+      expect(mountEl.querySelector('[data-testid="recovered-modal"]')?.textContent).toBe(
+        "SUBMIT READY",
+      );
+      consoleErrorSpy.mockRestore();
     });
   });
 });

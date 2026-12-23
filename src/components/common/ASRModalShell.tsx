@@ -3,7 +3,10 @@ import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { cn } from "../../lib/core-utils";
 import { Z_LAYER } from "../../lib/z-layers";
-import { useModalBehavior } from "../../hooks/useModalBehavior";
+import {
+  useModalBehavior,
+  type ModalHistoryKind,
+} from "../../hooks/useModalBehavior";
 import { useSwipeSheet } from "../../hooks/useSwipeSheet";
 import { useVisualViewportHeight } from "../../hooks/useViewport";
 
@@ -28,6 +31,7 @@ interface ASRModalShellProps {
   preventDismiss?: boolean;
   onBlockedDismiss?: () => void;
   scrollResetKey?: string | number;
+  historyKind?: ModalHistoryKind;
   children: React.ReactNode;
 }
 
@@ -52,6 +56,7 @@ export const ASRModalShell = ({
   preventDismiss = false,
   onBlockedDismiss,
   scrollResetKey,
+  historyKind = "shell",
   children,
 }: ASRModalShellProps) => {
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -80,6 +85,7 @@ export const ASRModalShell = ({
     enableBackClose: true,
     preventDismiss,
     onPreventedDismiss: onBlockedDismiss,
+    kind: historyKind,
   });
 
   const { handleProps } = useSwipeSheet({

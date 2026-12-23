@@ -17,7 +17,16 @@ import { ASRFooter } from "./components/common/ASRFooter";
 import { OfflineIndicator } from "./components/common/OfflineIndicator";
 import { NotFoundView } from "./components/views/NotFoundView";
 
-const CHUNK_RELOAD_KEY = "asr_chunk_reload_ts";
+import {
+  ModalChunkErrorBoundary,
+  ModalChunkLoadingFallback,
+} from "./components/common/ModalChunkBoundary";
+import {
+  canAttemptChunkErrorReload,
+  flushPendingSwUpdateReload,
+  getLazyRetryEpoch,
+  registerAutoReloadBusyCheck,
+} from "./lib/pwa-reload-guard";
 
 function isChunkLoadError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err || "");
@@ -29,40 +38,51 @@ function isChunkLoadError(err: unknown): boolean {
   );
 }
 
-function lazyWithRetry<P extends object = Record<string, never>>(
+export function lazyWithRetry<P extends object = Record<string, never>>(
   importer: () => Promise<{ default: React.ComponentType<P> }>,
   retries = 2,
-) {
-  return React.lazy(async () => {
-    let lastError: unknown;
-    for (let attempt = 0; attempt <= retries; attempt++) {
-      try {
-        return await importer();
-      } catch (err) {
-        lastError = err;
-        if (!isChunkLoadError(err)) throw err;
-        if (attempt < retries) {
-          await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+): React.ComponentType<P> {
+  const createLazy = () =>
+    React.lazy(async () => {
+      let lastError: unknown;
+      const isOfflineNow =
+        typeof navigator !== "undefined" && navigator.onLine === false;
+      const maxAttempts = isOfflineNow ? 0 : retries;
+
+      for (let attempt = 0; attempt <= maxAttempts; attempt++) {
+        try {
+          return await importer();
+        } catch (err) {
+          lastError = err;
+          if (!isChunkLoadError(err)) {
+            throw err;
+          }
+          if (attempt < maxAttempts) {
+            await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+          }
         }
       }
-    }
 
-    if (typeof window !== "undefined") {
-      try {
-        const lastReload = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) || "0");
-        const now = Date.now();
-        if (!lastReload || now - lastReload > 15000) {
-          sessionStorage.setItem(CHUNK_RELOAD_KEY, String(now));
-          window.location.reload();
-          return await new Promise<never>(() => {});
-        }
-      } catch {
-        // Ignore sessionStorage errors in restricted frames
+      if (canAttemptChunkErrorReload()) {
+        window.location.reload();
+        return await new Promise<never>(() => {});
       }
-    }
 
-    throw lastError;
-  });
+      throw lastError;
+    });
+
+  let activeEpoch = getLazyRetryEpoch();
+  let LazyComp = createLazy();
+  const ResettableLazyWrapper: React.FC<P> = (props) => {
+    const currentEpoch = getLazyRetryEpoch();
+    if (activeEpoch !== currentEpoch) {
+      activeEpoch = currentEpoch;
+      LazyComp = createLazy();
+    }
+    const CurrentLazy = LazyComp;
+    return <CurrentLazy {...props} />;
+  };
+  return ResettableLazyWrapper;
 }
 
 const ASROnboarding = lazyWithRetry(() => import("./components/common/ASROnboarding").then(m => ({ default: m.ASROnboarding })));
@@ -107,7 +127,7 @@ import {
   isStaticDeployWithoutApi,
   prefetchSubmitCapabilities,
 } from "./lib/submission-utils";
-import { preloadRouteChunk } from "./lib/route-preload";
+import { scheduleIdleCoreChunkWarmup } from "./lib/route-preload";
 import {
   buildChallengeJsonLd,
   buildPersonJsonLd,
@@ -291,15 +311,25 @@ function MainAppContent({
   const showOnboarding = useAppStore((s) => s.showOnboarding);
   const setShowOnboarding = useAppStore((s) => s.setShowOnboarding);
   const playingVideoUrl = useAppStore((s) => s.playingVideoUrl);
+  const closeVideo = useAppStore((s) => s.closeVideo);
   const isSubmitModalOpen = useAppStore((s) => s.isSubmitModalOpen);
+  const setIsSubmitModalOpen = useAppStore((s) => s.setIsSubmitModalOpen);
+  const isSubmitMinimized = useAppStore((s) => s.isSubmitMinimized);
   const isSearchOpen = useAppStore((s) => s.isSearchOpen);
+  const setIsSearchOpen = useAppStore((s) => s.setIsSearchOpen);
   const storyCardPreview = useAppStore((s) => s.storyCardPreview);
+  const closeStoryCardPreview = useAppStore((s) => s.closeStoryCardPreview);
   const openSubmitModal = useAppStore((s) => s.openSubmitModal);
   const [hasOpenedSearch, setHasOpenedSearch] = useState(isSearchOpen);
 
   useEffect(() => {
     if (isSearchOpen) setHasOpenedSearch(true);
   }, [isSearchOpen]);
+
+  // Quietly warm core lazy modal chunks into Workbox cache ~2.5s after mount on fast online links
+  useEffect(() => {
+    return scheduleIdleCoreChunkWarmup();
+  }, []);
 
   // Single authoritative global search keyboard shortcuts (Cmd/Ctrl+K and '/')
   // Keeps shortcuts active immediately on boot and across lazy ASRGlobalSearch mount.
@@ -365,29 +395,6 @@ function MainAppContent({
   useEffect(() => {
     if (isStaticDeployWithoutApi()) return;
     void prefetchSubmitCapabilities();
-  }, []);
-
-  // Preload ASRVideoModal chunk during idle on fast connections so the first Play tap
-  // on mobile Safari doesn't stall behind a dynamic import and lose user-gesture timing.
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const win = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-    if (typeof win.requestIdleCallback === "function") {
-      const idleId = win.requestIdleCallback(
-        () => preloadRouteChunk("video"),
-        { timeout: 2000 },
-      );
-      return () => {
-        if (typeof win.cancelIdleCallback === "function") {
-          win.cancelIdleCallback(idleId);
-        }
-      };
-    }
-    const timer = window.setTimeout(() => preloadRouteChunk("video"), 1500);
-    return () => window.clearTimeout(timer);
   }, []);
 
   // Ensure pinned player's full sends are hydrated in lean directory-snapshot mode
@@ -523,6 +530,27 @@ function MainAppContent({
       setActiveSkillId(challengeInspectorName);
     }
   }, [challengeInspectorName, setActiveSkillId]);
+
+  const hasActiveUiOverlay = Boolean(
+    isSubmitModalOpen ||
+      playingVideoUrl ||
+      inspectorData ||
+      isSearchOpen ||
+      storyCardPreview ||
+      showOnboarding,
+  );
+  const activeUiOverlayRef = useRef(hasActiveUiOverlay);
+  activeUiOverlayRef.current = hasActiveUiOverlay;
+
+  useEffect(() => {
+    return registerAutoReloadBusyCheck(() => activeUiOverlayRef.current);
+  }, []);
+
+  useEffect(() => {
+    if (!hasActiveUiOverlay) {
+      flushPendingSwUpdateReload();
+    }
+  }, [hasActiveUiOverlay]);
 
   const view = backgroundLocation.pathname.split("/")[1] || "home";
   const kpiStats = useDataStore((s) => s.kpiStats);
@@ -740,12 +768,27 @@ function MainAppContent({
     const isCoarsePointer =
       typeof window !== "undefined" &&
       (window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 768);
+    // If a heavy GPU/media modal (Submit modal with SpotPinPicker/4K video or Video player) opens
+    // while off the Challenges tab on mobile, reclaim the ~100MB background Mapbox WebGL context immediately.
+    if (
+      isCoarsePointer &&
+      ((isSubmitModalOpen && !isSubmitMinimized) || Boolean(playingVideoUrl))
+    ) {
+      setHasVisitedChallenges(false);
+      return;
+    }
     const keepAliveMs = isCoarsePointer ? 45_000 : 180_000;
     const idleTimer = window.setTimeout(() => {
       setHasVisitedChallenges(false);
     }, keepAliveMs);
     return () => window.clearTimeout(idleTimer);
-  }, [view, hasVisitedChallenges]);
+  }, [
+    view,
+    hasVisitedChallenges,
+    isSubmitModalOpen,
+    isSubmitMinimized,
+    playingVideoUrl,
+  ]);
 
   const [isHeroScrolled, setIsHeroScrolled] = useState(false);
   React.useLayoutEffect(() => {
@@ -851,12 +894,26 @@ function MainAppContent({
       <RouteScrollRestoration />
 
       {showOnboarding && (
-        <React.Suspense fallback={null}>
-          <ASROnboarding
-            isOpen={showOnboarding}
-            onClose={() => setShowOnboarding(false)}
-          />
-        </React.Suspense>
+        <ModalChunkErrorBoundary
+          theme={theme}
+          title="Onboarding"
+          onDismiss={() => setShowOnboarding(false)}
+        >
+          <React.Suspense
+            fallback={
+              <ModalChunkLoadingFallback
+                theme={theme}
+                label="Loading Guide"
+                onCancel={() => setShowOnboarding(false)}
+              />
+            }
+          >
+            <ASROnboarding
+              isOpen={showOnboarding}
+              onClose={() => setShowOnboarding(false)}
+            />
+          </React.Suspense>
+        </ModalChunkErrorBoundary>
       )}
 
       <div
@@ -1030,9 +1087,28 @@ function MainAppContent({
       <ASRNavDock currentView={view} setView={handleViewChange} theme={theme} />
       <OfflineIndicator theme={theme} />
       {(isSearchOpen || hasOpenedSearch) && (
-        <React.Suspense fallback={null}>
-          <ASRGlobalSearch theme={theme} />
-        </React.Suspense>
+        <ModalChunkErrorBoundary
+          theme={theme}
+          title="Search"
+          onDismiss={() => {
+            setIsSearchOpen(false);
+            setHasOpenedSearch(false);
+          }}
+        >
+          <React.Suspense
+            fallback={
+              isSearchOpen ? (
+                <ModalChunkLoadingFallback
+                  theme={theme}
+                  label="Loading Search"
+                  onCancel={() => setIsSearchOpen(false)}
+                />
+              ) : null
+            }
+          >
+            <ASRGlobalSearch theme={theme} />
+          </React.Suspense>
+        </ModalChunkErrorBoundary>
       )}
 
       {/* Details Modal */}
@@ -1090,19 +1166,61 @@ function MainAppContent({
       </ASRBaseModal>
 
       {playingVideoUrl && (
-        <React.Suspense fallback={null}>
-          <ASRVideoModal />
-        </React.Suspense>
+        <ModalChunkErrorBoundary
+          theme={theme}
+          title="Video Player"
+          onDismiss={closeVideo}
+        >
+          <React.Suspense
+            fallback={
+              <ModalChunkLoadingFallback
+                theme={theme}
+                label="Loading Video"
+                onCancel={closeVideo}
+              />
+            }
+          >
+            <ASRVideoModal />
+          </React.Suspense>
+        </ModalChunkErrorBoundary>
       )}
       {isSubmitModalOpen && (
-        <React.Suspense fallback={null}>
-          <ASRSubmitModal />
-        </React.Suspense>
+        <ModalChunkErrorBoundary
+          theme={theme}
+          title="Submit"
+          onDismiss={() => setIsSubmitModalOpen(false)}
+        >
+          <React.Suspense
+            fallback={
+              <ModalChunkLoadingFallback
+                theme={theme}
+                label="Opening Submit"
+                onCancel={() => setIsSubmitModalOpen(false)}
+              />
+            }
+          >
+            <ASRSubmitModal />
+          </React.Suspense>
+        </ModalChunkErrorBoundary>
       )}
       {storyCardPreview && (
-        <React.Suspense fallback={null}>
-          <StoryCardPreviewModal theme={theme} />
-        </React.Suspense>
+        <ModalChunkErrorBoundary
+          theme={theme}
+          title="Story Card"
+          onDismiss={closeStoryCardPreview}
+        >
+          <React.Suspense
+            fallback={
+              <ModalChunkLoadingFallback
+                theme={theme}
+                label="Preparing Story Card"
+                onCancel={closeStoryCardPreview}
+              />
+            }
+          >
+            <StoryCardPreviewModal theme={theme} />
+          </React.Suspense>
+        </ModalChunkErrorBoundary>
       )}
     </div>
   );

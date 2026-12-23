@@ -54,6 +54,7 @@ interface SpotPinPickerProps {
   onStateChange: (v: string) => void;
   onCountryChange: (v: string) => void;
   userLocation: [number, number] | null;
+  sessionAnchorCoords?: [number, number] | null;
   onUseCurrentGps: () => void;
   isLocatingGps: boolean;
   isReverseGeocoding?: boolean;
@@ -83,6 +84,7 @@ export function SpotPinPicker({
   onStateChange,
   onCountryChange,
   userLocation,
+  sessionAnchorCoords = null,
   onUseCurrentGps,
   isLocatingGps,
   isReverseGeocoding = false,
@@ -244,8 +246,24 @@ export function SpotPinPicker({
     };
   }, [searchOrLink, userLocation, parsedCoords]);
 
+  const validSessionAnchor =
+    Array.isArray(sessionAnchorCoords) &&
+    sessionAnchorCoords.length === 2 &&
+    Number.isFinite(sessionAnchorCoords[0]) &&
+    Number.isFinite(sessionAnchorCoords[1]) &&
+    !isIsoDateArtifactOceanCoords(sessionAnchorCoords[0], sessionAnchorCoords[1])
+      ? sessionAnchorCoords
+      : null;
+
   const initialMapCoordsRef = useRef<{ lat: number; lng: number; zoom: number }>(
     (() => {
+      if (validSessionAnchor) {
+        return {
+          lat: validSessionAnchor[0],
+          lng: validSessionAnchor[1],
+          zoom: 17.5,
+        };
+      }
       const anchor = getSoftProximityAnchor(userLocation);
       return {
         lat: anchor.coords[0],
@@ -257,15 +275,17 @@ export function SpotPinPicker({
   if (!showInteractiveMap) {
     const anchor = getSoftProximityAnchor(userLocation);
     initialMapCoordsRef.current = {
-      lat: parsedCoords?.lat ?? anchor.coords[0],
-      lng: parsedCoords?.lng ?? anchor.coords[1],
+      lat: parsedCoords?.lat ?? validSessionAnchor?.[0] ?? anchor.coords[0],
+      lng: parsedCoords?.lng ?? validSessionAnchor?.[1] ?? anchor.coords[1],
       zoom: parsedCoords
         ? 18
-        : anchor.source === "gps"
-          ? 17
-          : anchor.source === "anchor"
-            ? 11
-            : 3.5,
+        : validSessionAnchor
+          ? 17.5
+          : anchor.source === "gps"
+            ? 17
+            : anchor.source === "anchor"
+              ? 11
+              : 3.5,
     };
   }
 

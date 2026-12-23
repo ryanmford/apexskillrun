@@ -140,6 +140,7 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
       theme={theme}
       maxWidthClass="max-w-sm"
       zLayer="z-[240]"
+      historyKind="lightbox"
       mobileSheet
       footer={
         <div className="flex items-center gap-2">

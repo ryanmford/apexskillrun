@@ -73,6 +73,105 @@ const DIRECT_GDRIVE_CHUNK_BYTES = 8 * 1024 * 1024; // 8 MB direct PUT chunks (mu
 const RELAY_GDRIVE_CHUNK_BYTES = 2 * 1024 * 1024; // 2 MB relay chunks (multiple of 256 KB, safely under 4 MB gateway limits)
 const XHR_CHUNK_TIMEOUT_MS = 120_000;
 const RESUMABLE_SESSION_MAX_AGE_MS = 45 * 60_000;
+const FOREGROUND_RESUME_MAX_WAIT_MS = 5 * 60_000;
+const FOREGROUND_RADIO_WAKE_GRACE_MS = 1_100;
+
+function isDocumentHiddenOrOffline(): boolean {
+  const hidden =
+    typeof document !== "undefined" && document.visibilityState === "hidden";
+  const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+  return hidden || offline;
+}
+
+/**
+ * Waits for an iOS/Android backgrounded tab or locked screen (or dropped cellular link)
+ * to return to foreground + online before consuming upload retry attempts.
+ * Resolves immediately (`false`) when already visible and online, or on task abort.
+ */
+export function waitForForegroundAndOnline(
+  task?: { aborted: boolean },
+  maxWaitMs = FOREGROUND_RESUME_MAX_WAIT_MS,
+  wakeGraceMs = FOREGROUND_RADIO_WAKE_GRACE_MS,
+): Promise<boolean> {
+  if (task?.aborted || !isDocumentHiddenOrOffline()) {
+    return Promise.resolve(false);
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    let wakeTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const cleanup = () => {
+      if (wakeTimer !== null) {
+        clearTimeout(wakeTimer);
+        wakeTimer = null;
+      }
+      clearInterval(abortPoll);
+      clearTimeout(capTimer);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", checkReady);
+      }
+      if (typeof window !== "undefined") {
+        window.removeEventListener("online", checkReady);
+        window.removeEventListener("pageshow", checkReady);
+        window.removeEventListener("focus", checkReady);
+      }
+    };
+
+    const finish = (didWait: boolean) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(didWait);
+    };
+
+    const checkReady = () => {
+      if (settled) return;
+      if (task?.aborted) {
+        finish(false);
+        return;
+      }
+      if (!isDocumentHiddenOrOffline()) {
+        if (wakeGraceMs <= 0) {
+          finish(true);
+          return;
+        }
+        if (wakeTimer === null) {
+          wakeTimer = setTimeout(() => {
+            wakeTimer = null;
+            if (task?.aborted) {
+              finish(false);
+              return;
+            }
+            if (!isDocumentHiddenOrOffline()) {
+              finish(true);
+            }
+          }, wakeGraceMs);
+        }
+      } else if (wakeTimer !== null) {
+        clearTimeout(wakeTimer);
+        wakeTimer = null;
+      }
+    };
+
+    const abortPoll = setInterval(() => {
+      if (task?.aborted) {
+        finish(false);
+      } else if (!isDocumentHiddenOrOffline()) {
+        checkReady();
+      }
+    }, 500);
+    const capTimer = setTimeout(() => finish(true), maxWaitMs);
+
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", checkReady);
+    }
+    if (typeof window !== "undefined") {
+      window.addEventListener("online", checkReady);
+      window.addEventListener("pageshow", checkReady);
+      window.addEventListener("focus", checkReady);
+    }
+  });
+}
 
 export const INITIAL_SLOT_UPLOAD_STATE: SlotUploadState = {
   phase: "idle",
@@ -376,12 +475,17 @@ async function requestUploadSession(params: {
 async function completeDriveUploadWithRetries(params: {
   fileId: string;
   uploadToken: string;
+  task?: { aborted: boolean };
 }): Promise<string> {
-  const { fileId, uploadToken } = params;
+  const { fileId, uploadToken, task } = params;
   const maxAttempts = 3;
+  let backgroundSuspensions = 0;
   let lastError = "Connection hiccup while finishing upload. Tap Retry below.";
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    if (task?.aborted) throw new ChunkPutError("ABORTED", "Upload cancelled.");
+    await waitForForegroundAndOnline(task);
+    if (task?.aborted) throw new ChunkPutError("ABORTED", "Upload cancelled.");
     try {
       const resp = await fetch(getSubmitApiUrl("/api/submit/upload-complete"), {
         method: "POST",
@@ -400,6 +504,12 @@ async function completeDriveUploadWithRetries(params: {
         break;
       }
     } catch {
+      if (isDocumentHiddenOrOffline() && backgroundSuspensions < 6) {
+        backgroundSuspensions++;
+        await waitForForegroundAndOnline(task);
+        attempt--;
+        continue;
+      }
       // transient network hiccup; retry below
     }
     if (attempt < maxAttempts) {
@@ -834,22 +944,44 @@ export function useModalVideoUploads() {
         }
 
         if (session.provider === "r2") {
-          const putRes = await putBlobWithProgress({
-            url: session.uploadUrl,
-            blob: file,
-            headers: { "Content-Type": session.contentType },
-            timeoutMs: 5 * 60_000,
-            task,
-            onProgress: (loaded) => {
-              const pct = Math.min(99, Math.max(2, Math.round((loaded / file.size) * 100)));
-              updateTaskSlotState(task, (prev) =>
-                prev.progress === pct ? prev : { ...prev, progress: pct },
-              );
-            },
-          });
+          // Scale single-PUT timeout for large 150–250 MB clips on ~1.5–2 Mbps outdoor cellular uplinks (5 min floor, 20 min cap)
+          const r2TimeoutMs = Math.min(
+            20 * 60_000,
+            Math.max(5 * 60_000, Math.ceil((file.size / (192 * 1024)) * 1000)),
+          );
+          let putRes: { status: number; responseText: string; rangeHeader: string | null } | null =
+            null;
+          for (let r2Attempt = 1; r2Attempt <= 2; r2Attempt++) {
+            await waitForForegroundAndOnline(task);
+            if (task.aborted) return;
+            try {
+              putRes = await putBlobWithProgress({
+                url: session.uploadUrl,
+                blob: file,
+                headers: { "Content-Type": session.contentType },
+                timeoutMs: r2TimeoutMs,
+                task,
+                onProgress: (loaded) => {
+                  const pct = Math.min(99, Math.max(2, Math.round((loaded / file.size) * 100)));
+                  updateTaskSlotState(task, (prev) =>
+                    prev.progress === pct ? prev : { ...prev, progress: pct },
+                  );
+                },
+              });
+              break;
+            } catch (r2Err) {
+              if (r2Err instanceof ChunkPutError && r2Err.code === "ABORTED") return;
+              if (r2Attempt < 2) {
+                await waitForForegroundAndOnline(task);
+                await new Promise((r) => setTimeout(r, 1200));
+                continue;
+              }
+              throw r2Err;
+            }
+          }
 
-          if (putRes.status < 200 || putRes.status >= 300) {
-            throw new Error(`Upload failed (${putRes.status}). Tap Retry to try again.`);
+          if (!putRes || putRes.status < 200 || putRes.status >= 300) {
+            throw new Error(`Upload failed (${putRes?.status ?? 0}). Tap Retry to try again.`);
           }
           if (!session.publicUrl) {
             throw new Error("Upload completed without a public video URL.");
@@ -903,7 +1035,11 @@ export function useModalVideoUploads() {
         };
         saveResumableSession();
 
+        let backgroundSuspensions = 0;
+
         while (offset < file.size) {
+          if (task.aborted) return;
+          await waitForForegroundAndOnline(task);
           if (task.aborted) return;
 
           const chunkSize = useRelay ? RELAY_GDRIVE_CHUNK_BYTES : DIRECT_GDRIVE_CHUNK_BYTES;
@@ -947,6 +1083,41 @@ export function useModalVideoUploads() {
                 return;
               }
 
+              // iOS screen-lock / app-switch / transient offline suspension:
+              // Do NOT downgrade direct 8MB chunks to 2MB relay or burn retry attempts while hidden/offline!
+              if (isDocumentHiddenOrOffline() && backgroundSuspensions < 12) {
+                backgroundSuspensions++;
+                await waitForForegroundAndOnline(task);
+                if (task.aborted) return;
+                const wakeProbe = await probeDriveSession(session, useRelay);
+                if (task.aborted) return;
+                if (wakeProbe.kind === "expired") {
+                  clearResumableSession();
+                  throw new ChunkPutError(
+                    "HTTP_ERROR",
+                    "Upload session expired. Tap Retry to start fresh.",
+                    410,
+                  );
+                }
+                if (wakeProbe.kind === "done") {
+                  parsedChunkResp = {
+                    driveStatus: 200,
+                    rangeHeader: null,
+                    fileId: wakeProbe.fileId,
+                  };
+                  break;
+                }
+                if (
+                  wakeProbe.kind === "resume" &&
+                  wakeProbe.committedBytes > offset &&
+                  wakeProbe.committedBytes < file.size
+                ) {
+                  offset = wakeProbe.committedBytes;
+                }
+                restartLoopWithUpdatedState = true;
+                break;
+              }
+
               // Immediate failover from direct Google Drive PUT -> server chunk relay at ANY offset (including the final chunk!)
               if (
                 !useRelay &&
@@ -985,6 +1156,8 @@ export function useModalVideoUploads() {
 
               // Always probe Drive before retrying or failing so an already-committed final chunk never throws a false error at 96%
               await new Promise((r) => setTimeout(r, 900 * attempt));
+              if (task.aborted) return;
+              await waitForForegroundAndOnline(task);
               if (task.aborted) return;
               const probe = await probeDriveSession(session, useRelay);
               if (task.aborted) return;
@@ -1149,6 +1322,7 @@ export function useModalVideoUploads() {
           const publicUrl = await completeDriveUploadWithRetries({
             fileId: driveFileId,
             uploadToken: session.uploadToken,
+            task,
           });
           if (task.aborted) return;
 
@@ -1239,6 +1413,7 @@ export function useModalVideoUploads() {
         const publicUrl = await completeDriveUploadWithRetries({
           fileId: snapshot.pendingDriveFileId,
           uploadToken: snapshot.uploadToken,
+          task,
         });
         if (task.aborted) return;
 

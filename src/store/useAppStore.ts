@@ -261,11 +261,14 @@ export const useAppStore = create<AppState>((set) => ({
     })),
   setIsSubmitMinimized: (isSubmitMinimized) => set({ isSubmitMinimized }),
   openSubmitModal: (context = null) =>
-    set({
+    set((prev) => ({
       isSubmitModalOpen: true,
       isSubmitMinimized: false,
-      submitModalContext: context,
-    }),
+      submitModalContext:
+        prev.isSubmitModalOpen && prev.isSubmitMinimized && !context
+          ? prev.submitModalContext
+          : context,
+    })),
   storyCardPreview: null,
   openStoryCardPreview: (storyCardPreview) => set({ storyCardPreview }),
   closeStoryCardPreview: () => set({ storyCardPreview: null }),

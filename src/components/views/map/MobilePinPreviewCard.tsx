@@ -1,13 +1,21 @@
-import React from "react";
-import { ArrowRight, Bookmark, Eye, Play, X } from "lucide-react";
+import React, { useMemo } from "react";
+import { ArrowRight, Bookmark, Clock, Eye, Play, X } from "lucide-react";
 import {
   cn,
   getCombinedFlags,
   getSkillRating,
   getSkillTierConfig,
+  normalizeName,
   resolveVideoThumbnailUrl,
 } from "../../../lib/asr-utils";
 import { buildStreetViewPanoUrl, computeDistanceKm } from "../../../lib/geo-utils";
+import {
+  matchesChallengeReceipt,
+  resolveReceiptStatus,
+} from "../../../lib/submission-utils";
+import { useLocalReceiptsSummary } from "../../../hooks/useLocalReceiptsSummary";
+import { useAppStore } from "../../../store/useAppStore";
+import { useDataStore } from "../../../store/useDataStore";
 import {
   formatObstacleMicroSpecs,
   parseObstacleElevationMeters,
@@ -67,6 +75,31 @@ export const MobilePinPreviewCard = React.memo(
     const isQueued = Boolean(upperName && queuedSet.has(upperName));
     const isCleared = Boolean(upperName && clearedSet?.has(upperName));
     const delta = upperName ? upgradeDeltaMap?.get(upperName) || 0 : 0;
+    const openSubmitModal = useAppStore((s) => s.openSubmitModal);
+    const submissionStatuses = useDataStore((s) => s.submissionStatuses);
+    const skillRunsHistory = useDataStore((s) => s.skillRunsHistory);
+    const lbATStore = useDataStore((s) => s.lbAT);
+    const { receipts: localReceipts } = useLocalReceiptsSummary();
+
+    const activeLocalReceipt = useMemo(() => {
+      if (!upperName || localReceipts.length === 0) return null;
+      const history = skillRunsHistory?.[upperName] || [];
+      const lbM = lbATStore?.M?.[upperName];
+      const lbF = lbATStore?.F?.[upperName];
+      for (const r of localReceipts) {
+        if (!matchesChallengeReceipt(r, upperName)) continue;
+        const pKey = normalizeName(r.playerName);
+        const verifiedByHistory =
+          history.some((h) => h.pKey === pKey) ||
+          Boolean(lbM && lbM[pKey] !== undefined) ||
+          Boolean(lbF && lbF[pKey] !== undefined);
+        const status = resolveReceiptStatus(r, submissionStatuses, verifiedByHistory);
+        if (status.state !== "approved") {
+          return { receipt: r, status };
+        }
+      }
+      return null;
+    }, [upperName, localReceipts, skillRunsHistory, lbATStore, submissionStatuses]);
 
     const videoUrl =
       String(
@@ -185,6 +218,35 @@ export const MobilePinPreviewCard = React.memo(
           <div className="mt-1.5 text-[10px] font-mono font-black uppercase tracking-wider text-amber-500">
             Circuit Full ({MAX_SESSION_QUEUE_ITEMS}/{MAX_SESSION_QUEUE_ITEMS} Max)
           </div>
+        )}
+
+        {activeLocalReceipt && (
+          <button
+            type="button"
+            onClick={() => openSubmitModal({ showReceipts: true })}
+            className={cn(
+              "mt-2 w-full min-h-[36px] rounded-xl border px-2.5 py-1.5 flex items-center justify-between gap-2 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+              activeLocalReceipt.status.state === "rejected"
+                ? isDark
+                  ? "bg-rose-500/12 border-rose-500/35 text-rose-200"
+                  : "bg-rose-50 border-rose-500/30 text-rose-900"
+                : isDark
+                  ? "bg-amber-500/12 border-amber-500/35 text-amber-200"
+                  : "bg-amber-50 border-amber-500/30 text-amber-900",
+            )}
+          >
+            <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-black uppercase tracking-wider truncate">
+              <Clock size={11} className="shrink-0" />
+              <span className="truncate">
+                {activeLocalReceipt.status.state === "rejected"
+                  ? `NOT APPROVED · #${activeLocalReceipt.receipt.sendId}`
+                  : `YOUR SEND · PENDING AUDIT · #${activeLocalReceipt.receipt.sendId}`}
+              </span>
+            </span>
+            <span className="font-display text-[10px] font-black uppercase tracking-wider shrink-0 opacity-90">
+              Receipt
+            </span>
+          </button>
         )}
 
         <div className="mt-2.5 flex items-center gap-1.5">

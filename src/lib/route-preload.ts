@@ -164,3 +164,56 @@ export function preloadRouteChunk(
   });
 }
 
+const IDLE_WARMUP_KEYS = ["submit", "inspector", "video", "search"] as const;
+
+/**
+ * Quietly warms core modal/drawer chunks ~2.5s after mount on online, non-Save-Data connections
+ * so Workbox's `asr-lazy-chunks-cache` has `ASRSubmitModal` (and its offline draft UI),
+ * `InspectorBody`, `ASRVideoModal`, and `ASRGlobalSearch` ready before an athlete walks into a dead signal zone.
+ */
+export function scheduleIdleCoreChunkWarmup(): () => void {
+  if (typeof window === "undefined") return () => {};
+  let cancelled = false;
+  const timers: number[] = [];
+  let idleHandle: number | null = null;
+
+  const startStaggeredWarmup = () => {
+    if (cancelled || isSlowConnection()) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    IDLE_WARMUP_KEYS.forEach((key, idx) => {
+      const id = window.setTimeout(() => {
+        if (cancelled || isSlowConnection()) return;
+        if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+        preloadRouteChunk(key);
+      }, idx * 350);
+      timers.push(id);
+    });
+  };
+
+  const bootTimer = window.setTimeout(() => {
+    if (cancelled) return;
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+    };
+    if (typeof win.requestIdleCallback === "function") {
+      idleHandle = win.requestIdleCallback(startStaggeredWarmup, { timeout: 2000 });
+    } else {
+      startStaggeredWarmup();
+    }
+  }, 2500);
+  timers.push(bootTimer);
+
+  return () => {
+    cancelled = true;
+    for (const id of timers) {
+      window.clearTimeout(id);
+    }
+    const win = window as Window & {
+      cancelIdleCallback?: (handle: number) => void;
+    };
+    if (idleHandle !== null && typeof win.cancelIdleCallback === "function") {
+      win.cancelIdleCallback(idleHandle);
+    }
+  };
+}
+

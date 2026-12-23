@@ -197,21 +197,24 @@ const FOCUSABLE_SELECTOR =
 
 let modalTokenSeq = 0;
 
-type ModalHistoryKind = "shell" | "video" | "inspector";
+export type ModalHistoryKind = "shell" | "video" | "inspector" | "lightbox";
 type ModalHistoryKey =
   | "__asrModalShell"
   | "__asrVideoModal"
-  | "__asrInspectorModal";
+  | "__asrInspectorModal"
+  | "__asrLightboxModal";
 
 const pendingReleasedTokenByKind: Record<ModalHistoryKind, string | null> = {
   shell: null,
   video: null,
   inspector: null,
+  lightbox: null,
 };
 
 function getHistoryStateKey(kind: ModalHistoryKind): ModalHistoryKey {
   if (kind === "video") return "__asrVideoModal";
   if (kind === "inspector") return "__asrInspectorModal";
+  if (kind === "lightbox") return "__asrLightboxModal";
   return "__asrModalShell";
 }
 
@@ -247,6 +250,7 @@ export function hasActiveModalHistorySlot(): boolean {
     rec.__asrModalShell ||
       rec.__asrVideoModal ||
       rec.__asrInspectorModal ||
+      rec.__asrLightboxModal ||
       rec.__asrModalToken,
   );
 }
@@ -279,7 +283,9 @@ export function useModalBehavior(
       ? "video"
       : options?.kind === "inspector"
         ? "inspector"
-        : "shell";
+        : options?.kind === "lightbox"
+          ? "lightbox"
+          : "shell";
   const coldEntryBaseUrl = options?.coldEntryBaseUrl ?? null;
 
   useEffect(() => {
@@ -495,7 +501,7 @@ export function useModalBehavior(
       window.clearTimeout(focusTimer);
       window.removeEventListener("keydown", handleKeyDown);
       document.removeEventListener("focusin", handleFocusIn);
-      if (stateToken) {
+      if (stateToken || listenColdReloadPopState) {
         window.removeEventListener("popstate", handlePopState);
       }
       popModal(id);
