@@ -12,7 +12,7 @@ export const PageHeader = ({ title, theme, children }: PageHeaderProps) => {
     <>
       {title && (
         <div className="px-4 mb-4 flex items-center gap-3">
-          <h1 className="text-3xl sm:text-5xl font-black uppercase tracking-tighter italic leading-none whitespace-nowrap text-zinc-900 dark:text-white pr-2">
+          <h1 className="text-3xl sm:text-5xl font-black uppercase tracking-tighter italic leading-none break-words text-zinc-900 dark:text-white pr-2">
             {title}
           </h1>
         </div>

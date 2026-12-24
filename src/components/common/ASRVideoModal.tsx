@@ -26,6 +26,7 @@ import { Z_LAYER } from "../../lib/z-layers";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
 import { useShareAction } from "../../hooks/useShareAction";
 import { useSwipeSheet } from "../../hooks/useSwipeSheet";
+import { VideoPinchZoomStage } from "./VideoPinchZoomStage";
 
 const IFRAME_LOAD_TIMEOUT_MS = 7000;
 const YT_HANDSHAKE_RETRY_MS = [150, 400, 900, 1800] as const;
@@ -456,6 +457,7 @@ export const ASRVideoModal = () => {
 
   const modalNode = (
     <div
+      data-asr-no-page-zoom="true"
       className={cn(
         "fixed inset-0 flex items-end sm:items-center justify-center pointer-events-auto p-0 sm:p-4 lg:p-5",
         Z_LAYER.LIGHTBOX,
@@ -484,7 +486,7 @@ export const ASRVideoModal = () => {
           {...handleProps}
           data-swipe-handle="true"
           className={cn(
-            "flex flex-col shrink-0 touch-none sm:touch-auto",
+            "flex flex-col shrink-0 touch-none",
             showEmbed
               ? "px-3 sm:px-4 pt-[var(--safe-top)] sm:pt-0 bg-black"
               : "px-4 pt-2.5 sm:pt-2 pb-1.5 border-b border-white/[0.08] bg-[#09090b]",
@@ -565,7 +567,7 @@ export const ASRVideoModal = () => {
 
         {/* Media Viewport */}
         {showEmbed && embedSpec ? (
-          <div className="relative flex-1 min-h-0 w-full bg-black flex items-center justify-center overflow-hidden">
+          <div className="relative flex-1 min-h-0 w-full bg-black flex items-center justify-center overflow-hidden touch-none">
             {isLoading && (
               <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 p-6 text-center bg-black/80">
                 {activeLoaderPosterUrl && failedPosterUrl !== activeLoaderPosterUrl && (
@@ -599,30 +601,32 @@ export const ASRVideoModal = () => {
             )}
 
             {embedSpec.kind === "video" ? (
-              <video
-                ref={videoRef}
-                key={`${embedSpec.src}#${replayNonce}`}
-                src={embedSpec.src}
-                controls
-                autoPlay
-                playsInline
-                preload="metadata"
-                onLoadedData={() => {
-                  setIsLoading(false);
-                  if (videoRef.current && slowMo) {
-                    videoRef.current.playbackRate = 0.5;
-                  }
-                }}
-                onCanPlay={() => setIsLoading(false)}
-                onError={() => {
-                  setIsLoading(false);
-                  setHasMediaError(true);
-                }}
-                className={cn(
-                  "w-full h-full object-contain bg-black transition-opacity duration-300",
-                  isLoading ? "opacity-0" : "opacity-100",
-                )}
-              />
+              <VideoPinchZoomStage resetKey={`${embedSpec.src}#${replayNonce}`}>
+                <video
+                  ref={videoRef}
+                  key={`${embedSpec.src}#${replayNonce}`}
+                  src={embedSpec.src}
+                  controls
+                  autoPlay
+                  playsInline
+                  preload="metadata"
+                  onLoadedData={() => {
+                    setIsLoading(false);
+                    if (videoRef.current && slowMo) {
+                      videoRef.current.playbackRate = 0.5;
+                    }
+                  }}
+                  onCanPlay={() => setIsLoading(false)}
+                  onError={() => {
+                    setIsLoading(false);
+                    setHasMediaError(true);
+                  }}
+                  className={cn(
+                    "w-full h-full object-contain bg-black transition-opacity duration-300",
+                    isLoading ? "opacity-0" : "opacity-100",
+                  )}
+                />
+              </VideoPinchZoomStage>
             ) : (
               <iframe
                 ref={iframeRef}
@@ -800,7 +804,7 @@ export const ASRVideoModal = () => {
                 stepVideoQueue(dx < 0 ? 1 : -1);
               }
             }}
-            className="shrink-0 flex items-center justify-between gap-2 px-2 sm:px-3 py-1 border-t border-white/[0.08] bg-[#060608] select-none"
+            className="shrink-0 flex items-center justify-between gap-2 px-2 sm:px-3 py-1 border-t border-white/[0.08] bg-[#060608] select-none touch-none"
           >
             <button
               type="button"

@@ -124,6 +124,7 @@ export const ASRModalShell = ({
     >
       <div
         ref={backdropRef}
+        data-asr-no-page-zoom="true"
         className="absolute inset-0 bg-black/70 sm:backdrop-blur-sm touch-none asr-backdrop-in"
         onClick={handleRequestClose}
         aria-hidden="true"
@@ -149,6 +150,7 @@ export const ASRModalShell = ({
         {mobileSheet && (
           <div
             {...handleProps}
+            data-asr-no-page-zoom="true"
             className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0 touch-none cursor-grab active:cursor-grabbing select-none"
             aria-hidden="true"
           >
@@ -162,8 +164,9 @@ export const ASRModalShell = ({
         )}
         {!hideHeader && (
           <div
+            data-asr-no-page-zoom="true"
             className={cn(
-              "flex items-center justify-between gap-2.5 px-4 sm:px-5 py-2.5 border-b shrink-0",
+              "flex items-center justify-between gap-2.5 px-4 sm:px-5 py-2.5 border-b shrink-0 touch-none",
               theme === "dark" ? "border-white/[0.08]" : "border-black/[0.08]",
             )}
           >
@@ -216,13 +219,14 @@ export const ASRModalShell = ({
             )}
           </div>
         )}
-        <div ref={scrollBodyRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+        <div ref={scrollBodyRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y">
           {children}
         </div>
         {footer && (
           <div
+            data-asr-no-page-zoom="true"
             className={cn(
-              "shrink-0 border-t px-4 sm:px-5 py-3",
+              "shrink-0 border-t px-4 sm:px-5 py-3 touch-none",
               mobileSheet &&
                 "pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] group-data-[kb-open=true]/modal:pb-3 sm:pb-3",
               theme === "dark"

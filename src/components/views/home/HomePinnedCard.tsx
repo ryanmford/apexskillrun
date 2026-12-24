@@ -221,6 +221,8 @@ export const HomePinnedCard = React.memo(
         approximate: boolean;
         kind: "upgrade" | "unsent";
         lvl: number;
+        ratingDelta: number;
+        videoUrl: string | null;
       } | null = null;
 
       if (
@@ -243,6 +245,10 @@ export const HomePinnedCard = React.memo(
           if (!Number.isFinite(dist) || dist > 150) continue;
           const lvl = Math.round(getSkillRating(s));
           const delta = lvl > 0 ? upgrade.simulateNewSendDelta(lvl) : 0;
+          const rawVideo = String(
+            s.firstRunVideoUrl || s.demoVideo || "",
+          ).trim();
+          const videoUrl = isSafeHttpUrl(rawVideo) ? rawVideo : null;
           const withinAchievable =
             lvl > 0 && lvl <= achievableBand.achievableMaxLvl;
           const isUpgradeTarget =
@@ -262,6 +268,8 @@ export const HomePinnedCard = React.memo(
                   approximate: isApproximateAnchor,
                   kind: "upgrade",
                   lvl,
+                  ratingDelta: delta,
+                  videoUrl,
                 };
               }
             } else if (
@@ -274,6 +282,8 @@ export const HomePinnedCard = React.memo(
                 approximate: isApproximateAnchor,
                 kind: "upgrade",
                 lvl,
+                ratingDelta: delta,
+                videoUrl,
               };
             }
           }
@@ -289,6 +299,8 @@ export const HomePinnedCard = React.memo(
               approximate: isApproximateAnchor,
               kind: "unsent",
               lvl,
+              ratingDelta: remainingToQualify === 0 ? delta : 0,
+              videoUrl,
             };
           }
 
@@ -299,6 +311,8 @@ export const HomePinnedCard = React.memo(
               approximate: isApproximateAnchor,
               kind: "unsent",
               lvl,
+              ratingDelta: remainingToQualify === 0 ? delta : 0,
+              videoUrl,
             };
           }
         }
@@ -353,7 +367,7 @@ export const HomePinnedCard = React.memo(
       if (isLoading && !hasLoadedPlayers) {
         return (
           <section
-            aria-label="Loading pinned player record"
+            aria-label="Loading pinned profile"
             className="w-full max-w-4xl mx-auto mt-3 mb-2 px-2"
           >
             <div
@@ -433,10 +447,122 @@ export const HomePinnedCard = React.memo(
     const opportunityTier = opportunity
       ? getSkillTierConfig(opportunity.lvl)
       : null;
+    const nearestTier =
+      nearestActionChallenge && nearestActionChallenge.lvl > 0
+        ? getSkillTierConfig(nearestActionChallenge.lvl)
+        : null;
+
+    const opportunityRoleLabel = opportunity
+      ? opportunity.goalKind === "overtake" && nextRankUp
+        ? `Passes #${nextRankUp.rivalRank}`
+        : opportunity.goalKind === "qualify"
+          ? "Recommended"
+          : opportunity.ratingDelta > 0.004
+            ? "Best Upgrade"
+            : "Recommended"
+      : "";
+
+    const renderTargetChallengeRow = (params: {
+      key: string;
+      skill: SkillData;
+      lvl: number;
+      tier: ReturnType<typeof getSkillTierConfig> | null;
+      roleLabel: string;
+      roleAccent: boolean;
+      locationText: string;
+      ratingDelta: number;
+      ptsGain: number;
+      videoUrl: string | null;
+    }) => (
+      <div
+        key={params.key}
+        className="px-3 py-2 flex items-center justify-between gap-2.5"
+      >
+        <button
+          type="button"
+          onClick={() =>
+            navigateToEntity(
+              "challenge",
+              params.skill as unknown as Record<string, unknown>,
+            )
+          }
+          onMouseEnter={() => prefetchChallengeDetail(params.skill.name)}
+          onMouseLeave={() => cancelPrefetchChallengeDetail(params.skill.name)}
+          className={cn(
+            "flex-1 min-w-0 min-h-[36px] flex flex-col justify-center text-left rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer group/target",
+            isDark ? "text-zinc-100" : "text-zinc-900",
+          )}
+        >
+          <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 min-w-0 max-w-full">
+            <span className="font-display font-black uppercase text-xs sm:text-[13px] leading-snug break-words group-hover/target:text-blue-500 transition-colors">
+              {params.skill.name}
+            </span>
+            {params.lvl > 0 && params.tier && (
+              <span
+                className={cn(
+                  "font-mono tabular-nums font-black text-[10px] uppercase shrink-0",
+                  isDark ? params.tier.textDarkCls : params.tier.textLightCls,
+                )}
+              >
+                LVL {params.lvl}
+              </span>
+            )}
+          </div>
+          <div
+            className={cn(
+              "mt-0.5 flex items-center gap-1.5 text-[10px] min-w-0",
+              isDark ? "text-zinc-400" : "text-zinc-500",
+            )}
+          >
+            <span
+              className={cn(
+                "font-display font-black uppercase tracking-wider shrink-0",
+                params.roleAccent && "text-blue-500",
+              )}
+            >
+              {params.roleLabel}
+            </span>
+            <span aria-hidden="true" className="opacity-50">
+              ·
+            </span>
+            <span className="inline-flex items-center gap-1 font-mono tabular-nums truncate">
+              <MapPin size={10} className="text-blue-500 shrink-0" />
+              <span className="truncate">{params.locationText}</span>
+            </span>
+          </div>
+        </button>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {(params.ratingDelta > 0.004 || params.ptsGain > 0) && (
+            <span className="font-mono tabular-nums font-black text-[11px] text-blue-500">
+              {params.ratingDelta > 0.004
+                ? `+${params.ratingDelta.toFixed(2)} RTG`
+                : `+${params.ptsGain} PTS`}
+            </span>
+          )}
+          {params.videoUrl && isSafeHttpUrl(params.videoUrl) && (
+            <button
+              type="button"
+              onClick={() => openVideo(params.videoUrl!, params.skill.name)}
+              aria-label={`Watch ${params.skill.name} video`}
+              title="Watch challenge beta"
+              className={cn(
+                "relative w-8 h-8 rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 after:content-[''] after:absolute after:-inset-1.5",
+                isDark
+                  ? "border-white/12 bg-white/[0.04] text-zinc-200 hover:bg-white/10 hover:text-white"
+                  : "border-black/10 bg-white text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950",
+              )}
+            >
+              <Play size={11} className="fill-current" />
+            </button>
+          )}
+        </div>
+      </div>
+    );
 
     return (
       <section
-        aria-label="Pinned player record"
+        aria-label="Pinned profile"
         className="w-full max-w-4xl mx-auto mt-3 mb-2 px-2"
       >
         <div
@@ -456,7 +582,7 @@ export const HomePinnedCard = React.memo(
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] font-black uppercase tracking-widest text-blue-500">
                 <span className="inline-flex items-center gap-1.5">
                   <Pin size={12} className="fill-blue-500 shrink-0" />
-                  <span>Pinned Record</span>
+                  <span>Pinned Profile</span>
                 </span>
                 {streaks.currentMonthStreak > 0 ? (
                   <span
@@ -479,11 +605,11 @@ export const HomePinnedCard = React.memo(
                 className="mt-1 flex items-center gap-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg cursor-pointer after:content-[''] after:absolute after:inset-0 after:rounded-2xl"
               >
                 {flag && (
-                  <span className="text-lg leading-none tracking-normal">
+                  <span className="text-lg leading-none tracking-normal shrink-0">
                     {flag}
                   </span>
                 )}
-                <h2 className="font-display text-xl sm:text-2xl font-black uppercase tracking-tight truncate group-hover:text-blue-500 transition-colors">
+                <h2 className="font-display text-xl sm:text-2xl font-black uppercase tracking-tight leading-tight break-words group-hover:text-blue-500 transition-colors">
                   {player.name}
                 </h2>
               </button>
@@ -492,7 +618,7 @@ export const HomePinnedCard = React.memo(
             <button
               type="button"
               onClick={() => setPinnedPlayerKey(null)}
-              aria-label="Unpin record"
+              aria-label="Unpin profile"
               title="Unpin"
               className={cn(
                 "relative z-10 min-w-[44px] min-h-[44px] -mt-1.5 -mr-1.5 rounded-xl flex items-center justify-center transition-colors shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
@@ -525,10 +651,10 @@ export const HomePinnedCard = React.memo(
             ]}
           />
 
-          <div className="mt-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="mt-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <p
               className={cn(
-                "text-xs font-medium leading-relaxed",
+                "text-[11px] sm:text-xs font-medium leading-snug whitespace-nowrap overflow-x-auto no-scrollbar",
                 isDark ? "text-zinc-300" : "text-zinc-600",
               )}
             >
@@ -537,37 +663,41 @@ export const HomePinnedCard = React.memo(
               ) : remainingToQualify > 0 ? (
                 <>
                   Send{" "}
-                  <strong className="font-mono text-blue-500">
+                  <strong className="font-mono tabular-nums tracking-tight text-blue-500">
                     {remainingToQualify}
                   </strong>{" "}
-                  more unique{" "}
-                  {remainingToQualify === 1 ? "challenge" : "challenges"} to
-                  qualify for an official global rank.
+                  more {remainingToQualify === 1 ? "challenge" : "challenges"}{" "}
+                  to get ranked
                 </>
               ) : upgrade.slotsRemainingInTop10 > 0 ? (
                 <>
-                  <strong className="font-mono">
-                    {upgrade.slotsRemainingInTop10}
-                  </strong>{" "}
-                  Top-10{" "}
-                  {upgrade.slotsRemainingInTop10 === 1 ? "slot" : "slots"} open
-                  · Send{" "}
-                  <strong className="font-mono text-blue-500">
+                  <strong className="font-mono tabular-nums tracking-tight text-blue-500">
                     LVL {upgrade.minLvlToRaiseRating}+
                   </strong>{" "}
-                  to raise Rating.
+                  raises Rating{" "}
+                  <span className="opacity-65">
+                    · {upgrade.slotsRemainingInTop10} Top-10 open
+                  </span>
+                </>
+              ) : upgrade.lowestTop10Score >= 100 ? (
+                <>
+                  Top-10 Rating maxed at{" "}
+                  <strong className="font-mono tabular-nums tracking-tight text-blue-500">
+                    LVL 100
+                  </strong>
                 </>
               ) : (
                 <>
-                  Lowest Top-10 score:{" "}
-                  <strong className="font-mono">
-                    LVL {Math.round(upgrade.lowestTop10Score)}
-                  </strong>{" "}
-                  · Send{" "}
-                  <strong className="font-mono text-blue-500">
+                  <strong className="font-mono tabular-nums tracking-tight text-blue-500">
                     LVL {upgrade.minLvlToRaiseRating}+
                   </strong>{" "}
-                  to raise Rating.
+                  raises Rating{" "}
+                  <span className="opacity-65">
+                    · replaces{" "}
+                    <span className="font-mono tabular-nums tracking-tight">
+                      LVL {Math.round(upgrade.lowestTop10Score)}
+                    </span>
+                  </span>
                 </>
               )}
             </p>
@@ -597,252 +727,169 @@ export const HomePinnedCard = React.memo(
             </div>
           </div>
 
-          {isHydrated && (nextRankUp || opportunity) && (
-            <div
-              className={cn(
-                "relative z-10 mt-3 rounded-xl border overflow-hidden",
-                isDark
-                  ? "bg-blue-500/[0.06] border-blue-500/25"
-                  : "bg-blue-50/60 border-blue-500/25",
-              )}
-            >
-              {/* Row 1: Rank-up rival target or qualification / #1 leader header */}
+          {isHydrated &&
+            (nextRankUp || opportunity || nearestActionChallenge) && (
               <div
                 className={cn(
-                  "px-3 py-1.5 flex items-center justify-between gap-2 text-[11px]",
-                  opportunity &&
-                    (isDark
-                      ? "border-b border-blue-500/15"
-                      : "border-b border-blue-500/15"),
+                  "relative z-10 mt-3 rounded-xl border overflow-hidden divide-y",
+                  isDark
+                    ? "bg-white/[0.025] border-white/[0.08] divide-white/[0.06]"
+                    : "bg-zinc-50/80 border-black/[0.08] divide-black/[0.06]",
                 )}
               >
-                {nextRankUp ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const slug = slugify(player.name);
-                      navigate(
-                        `/players/${slug}?compare=${encodeURIComponent(nextRankUp.rivalName)}`,
-                        { state: { backgroundLocation: location } },
-                      );
-                    }}
-                    onMouseEnter={() =>
-                      prefetchPlayerDetail(nextRankUp.rivalPKey)
-                    }
-                    onMouseLeave={() =>
-                      cancelPrefetchPlayerDetail(nextRankUp.rivalPKey)
-                    }
-                    className={cn(
-                      "min-h-[30px] flex items-center gap-1.5 min-w-0 text-left rounded-md outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer group/rival",
-                      isDark ? "text-zinc-100" : "text-zinc-900",
-                    )}
-                  >
-                    <TrendingUp size={13} className="text-blue-500 shrink-0" />
-                    <span className="font-display font-black uppercase tracking-wider text-[10px] text-blue-500 shrink-0">
-                      {nextRankUp.clearsRivalInOneSend
-                        ? `Pass for #${nextRankUp.rivalRank}`
-                        : `Chasing #${nextRankUp.rivalRank}`}
-                    </span>
-                    <span className="font-display font-black uppercase truncate group-hover/rival:text-blue-500 transition-colors">
-                      {nextRankUp.rivalName}
-                    </span>
-                    <span className="font-mono tabular-nums text-[10px] opacity-65 shrink-0">
-                      ({nextRankUp.rivalRating.toFixed(2)})
-                    </span>
-                  </button>
-                ) : remainingToQualify > 0 ? (
-                  <span
-                    className={cn(
-                      "min-h-[30px] inline-flex items-center gap-1.5 min-w-0",
-                      isDark ? "text-zinc-100" : "text-zinc-900",
-                    )}
-                  >
-                    <TrendingUp size={13} className="text-blue-500 shrink-0" />
-                    <span className="font-display font-black uppercase tracking-wider text-[10px] text-blue-500">
-                      Qualification Target
-                    </span>
-                  </span>
-                ) : (
-                  <span
-                    className={cn(
-                      "min-h-[30px] inline-flex items-center gap-1.5 min-w-0",
-                      isDark ? "text-zinc-100" : "text-zinc-900",
-                    )}
-                  >
-                    <Trophy size={13} className="text-blue-500 shrink-0" />
-                    <span className="font-display font-black uppercase tracking-wider text-[10px] text-blue-500">
-                      Extend #1 Lead
-                    </span>
-                  </span>
-                )}
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {nextRankUp ? (
-                    <span className="font-mono tabular-nums font-black text-[10px] text-blue-500">
-                      {nextRankUp.clearsRivalInOneSend
-                        ? `1× LVL ${nextRankUp.minLvlToOvertake}+`
-                        : `GAP ${nextRankUp.ratingGap.toFixed(2)}`}
-                    </span>
-                  ) : remainingToQualify > 0 ? (
-                    <span className="font-mono tabular-nums font-black text-[10px] text-blue-500">
-                      {uniqueCount}/10 SENT
-                    </span>
-                  ) : null}
-
-                  {!hasEffectiveCoords &&
-                    typeof navigator !== "undefined" &&
-                    Boolean(navigator.geolocation) && (
+                {/* Row 1: Rank-up rival target or qualification / #1 leader header */}
+                {(nextRankUp ||
+                  remainingToQualify > 0 ||
+                  !hasEffectiveCoords) && (
+                  <div className="px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+                    {nextRankUp ? (
                       <button
                         type="button"
-                        onClick={handleRequestGps}
-                        disabled={isLocatingHome}
-                        aria-label="Locate nearby challenges"
-                        title="Use GPS for nearby target"
+                        onClick={() => {
+                          const slug = slugify(player.name);
+                          navigate(
+                            `/players/${slug}?compare=${encodeURIComponent(nextRankUp.rivalName)}`,
+                            { state: { backgroundLocation: location } },
+                          );
+                        }}
+                        onMouseEnter={() =>
+                          prefetchPlayerDetail(nextRankUp.rivalPKey)
+                        }
+                        onMouseLeave={() =>
+                          cancelPrefetchPlayerDetail(nextRankUp.rivalPKey)
+                        }
                         className={cn(
-                          "min-w-[30px] min-h-[30px] px-1.5 rounded-lg border inline-flex items-center justify-center gap-1 text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                          isDark
-                            ? "border-white/12 bg-white/[0.04] text-zinc-300 hover:text-white hover:border-blue-400/50"
-                            : "border-black/10 bg-white/80 text-zinc-700 hover:text-zinc-950 hover:border-blue-500/50",
+                          "min-h-[28px] flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0 text-left rounded-md outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer group/rival",
+                          isDark ? "text-zinc-100" : "text-zinc-900",
                         )}
                       >
-                        {isLocatingHome ? (
-                          <Loader2 size={12} className="animate-spin" />
-                        ) : (
-                          <LocateFixed size={12} className="text-blue-500" />
-                        )}
+                        <TrendingUp
+                          size={13}
+                          className="text-blue-500 shrink-0"
+                        />
+                        <span className="font-display font-black uppercase tracking-wider text-[10px] text-blue-500 shrink-0">
+                          {nextRankUp.clearsRivalInOneSend
+                            ? `Pass #${nextRankUp.rivalRank}`
+                            : `Chase #${nextRankUp.rivalRank}`}
+                        </span>
+                        <span className="font-display font-black text-xs uppercase leading-snug break-words group-hover/rival:text-blue-500 transition-colors">
+                          {nextRankUp.rivalName}
+                        </span>
                       </button>
-                    )}
-                </div>
-              </div>
-
-              {/* Row 2: Concrete recommended unsent Challenge + 1-tap Beta & Log actions */}
-              {opportunity && (
-                <div className="px-3 py-2 flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      navigateToEntity(
-                        "challenge",
-                        opportunity.skill as unknown as Record<string, unknown>,
-                      )
-                    }
-                    onMouseEnter={() =>
-                      prefetchChallengeDetail(opportunity.skill.name)
-                    }
-                    onMouseLeave={() =>
-                      cancelPrefetchChallengeDetail(opportunity.skill.name)
-                    }
-                    className={cn(
-                      "flex-1 min-w-0 min-h-[34px] flex flex-wrap items-center gap-x-2 gap-y-1 text-left rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer group/opp",
-                      isDark ? "text-zinc-100" : "text-zinc-900",
-                    )}
-                  >
-                    <span className="font-display font-black uppercase text-xs sm:text-[13px] truncate group-hover/opp:text-blue-500 transition-colors">
-                      {opportunity.skill.name}
-                    </span>
-                    {opportunityTier && (
+                    ) : remainingToQualify > 0 ? (
                       <span
                         className={cn(
-                          "px-1.5 py-0.5 rounded border font-mono tabular-nums font-black text-[10px] leading-none shrink-0",
-                          isDark
-                            ? opportunityTier.badgeDarkCls
-                            : opportunityTier.badgeLightCls,
+                          "min-h-[28px] inline-flex items-center gap-1.5 min-w-0",
+                          isDark ? "text-zinc-100" : "text-zinc-900",
                         )}
                       >
-                        LVL {opportunity.lvl}
+                        <TrendingUp
+                          size={13}
+                          className="text-blue-500 shrink-0"
+                        />
+                        <span className="font-display font-black uppercase tracking-wider text-[10px] text-blue-500">
+                          Qualify For Rank
+                        </span>
+                      </span>
+                    ) : (
+                      <span
+                        className={cn(
+                          "min-h-[28px] inline-flex items-center gap-1.5 min-w-0",
+                          isDark ? "text-zinc-100" : "text-zinc-900",
+                        )}
+                      >
+                        <Trophy size={13} className="text-blue-500 shrink-0" />
+                        <span className="font-display font-black uppercase tracking-wider text-[10px] text-blue-500">
+                          #1 Leader · Extend Lead
+                        </span>
                       </span>
                     )}
-                    <span
-                      className={cn(
-                        "inline-flex items-center gap-1 font-mono tabular-nums text-[10px] shrink-0",
-                        isDark ? "text-zinc-400" : "text-zinc-600",
-                      )}
-                    >
-                      <MapPin size={10} className="text-blue-500 shrink-0" />
-                      <span>{opportunity.locationBadge}</span>
-                    </span>
-                    <span className="font-mono tabular-nums font-black text-[11px] text-blue-500 shrink-0">
-                      {opportunity.ratingDelta > 0.004
-                        ? `+${opportunity.ratingDelta.toFixed(2)} RTG`
-                        : `+${opportunity.ptsGain} PTS`}
-                    </span>
-                  </button>
 
-                  {opportunity.videoUrl && isSafeHttpUrl(opportunity.videoUrl) && (
-                    <div className="flex items-center shrink-0">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openVideo(
-                            opportunity.videoUrl!,
-                            opportunity.skill.name,
-                          )
-                        }
-                        aria-label={`Watch ${opportunity.skill.name} video`}
-                        title="Watch challenge beta"
-                        className={cn(
-                          "min-w-[34px] min-h-[34px] px-2 rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                          isDark
-                            ? "border-white/12 bg-white/[0.04] text-zinc-200 hover:bg-white/10 hover:text-white"
-                            : "border-black/10 bg-white text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950",
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {nextRankUp ? (
+                        <span className="inline-flex items-center gap-1.5 font-mono tabular-nums text-[10px]">
+                          <span className="opacity-60">
+                            {nextRankUp.rivalRating.toFixed(2)}
+                          </span>
+                          <span aria-hidden="true" className="opacity-40">
+                            ·
+                          </span>
+                          <span className="font-black text-blue-500">
+                            {nextRankUp.clearsRivalInOneSend
+                              ? `1× LVL ${nextRankUp.minLvlToOvertake}+`
+                              : `GAP ${nextRankUp.ratingGap.toFixed(2)}`}
+                          </span>
+                        </span>
+                      ) : remainingToQualify > 0 ? (
+                        <span className="font-mono tabular-nums font-black text-[10px] text-blue-500">
+                          {uniqueCount}/10 SENT
+                        </span>
+                      ) : null}
+
+                      {!hasEffectiveCoords &&
+                        typeof navigator !== "undefined" &&
+                        Boolean(navigator.geolocation) && (
+                          <button
+                            type="button"
+                            onClick={handleRequestGps}
+                            disabled={isLocatingHome}
+                            aria-label="Locate nearby challenges"
+                            title="Use GPS for nearby target"
+                            className={cn(
+                              "relative min-w-[28px] min-h-[28px] px-1.5 rounded-lg border inline-flex items-center justify-center gap-1 text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 after:content-[''] after:absolute after:-inset-2",
+                              isDark
+                                ? "border-white/12 bg-white/[0.04] text-zinc-300 hover:text-white hover:border-blue-400/50"
+                                : "border-black/10 bg-white/80 text-zinc-700 hover:text-zinc-950 hover:border-blue-500/50",
+                            )}
+                          >
+                            {isLocatingHome ? (
+                              <Loader2 size={12} className="animate-spin" />
+                            ) : (
+                              <LocateFixed
+                                size={12}
+                                className="text-blue-500"
+                              />
+                            )}
+                          </button>
                         )}
-                      >
-                        <Play size={12} className="fill-current" />
-                      </button>
                     </div>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
-          {nearestActionChallenge && (
-            <button
-              type="button"
-              onClick={() =>
-                navigateToEntity(
-                  "challenge",
-                  nearestActionChallenge.skill as unknown as Record<
-                    string,
-                    unknown
-                  >,
-                )
-              }
-              onMouseEnter={() =>
-                prefetchChallengeDetail(nearestActionChallenge.skill.name)
-              }
-              onMouseLeave={() =>
-                cancelPrefetchChallengeDetail(nearestActionChallenge.skill.name)
-              }
-              className={cn(
-                "relative z-10 mt-2.5 w-full min-h-[40px] px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-left text-[11px] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                isDark
-                  ? "bg-white/[0.03] border-white/[0.08] hover:border-blue-400/45 text-zinc-200"
-                  : "bg-zinc-50 border-black/[0.08] hover:border-blue-500/45 text-zinc-800",
-              )}
-            >
-              <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
-                <MapPin size={12} className="text-blue-500 shrink-0" />
-                <span className="font-display font-black uppercase tracking-wider text-[10px] opacity-65 shrink-0">
-                  {nearestActionChallenge.kind === "upgrade"
-                    ? "Nearest Upgrade"
-                    : "Nearest Unsent"}
-                </span>
-                <span className="font-display font-black uppercase truncate">
-                  {nearestActionChallenge.skill.name}
-                </span>
-                {nearestActionChallenge.lvl > 0 && (
-                  <span className="font-mono tabular-nums text-[10px] opacity-65 shrink-0">
-                    LVL {nearestActionChallenge.lvl}
-                  </span>
+                  </div>
                 )}
-              </span>
-              <span className="font-mono tabular-nums text-blue-500 font-black shrink-0">
-                {nearestActionChallenge.approximate ? "~" : ""}
-                {nearestActionChallenge.distanceKm.toFixed(2)} KM
-              </span>
-            </button>
-          )}
+
+                {/* Row 2: Best recommended unsent Challenge */}
+                {opportunity &&
+                  renderTargetChallengeRow({
+                    key: "opportunity",
+                    skill: opportunity.skill,
+                    lvl: opportunity.lvl,
+                    tier: opportunityTier,
+                    roleLabel: opportunityRoleLabel,
+                    roleAccent: true,
+                    locationText: opportunity.locationBadge,
+                    ratingDelta: opportunity.ratingDelta,
+                    ptsGain: opportunity.ptsGain,
+                    videoUrl: opportunity.videoUrl,
+                  })}
+
+                {/* Row 3: Nearest local Upgrade / Unsent (only when distinct from Row 2) */}
+                {nearestActionChallenge &&
+                  renderTargetChallengeRow({
+                    key: "nearest",
+                    skill: nearestActionChallenge.skill,
+                    lvl: nearestActionChallenge.lvl,
+                    tier: nearestTier,
+                    roleLabel:
+                      nearestActionChallenge.kind === "upgrade"
+                        ? "Nearest Upgrade"
+                        : "Nearest Unsent",
+                    roleAccent: false,
+                    locationText: `${nearestActionChallenge.approximate ? "~" : ""}${nearestActionChallenge.distanceKm.toFixed(2)} KM`,
+                    ratingDelta: nearestActionChallenge.ratingDelta,
+                    ptsGain: nearestActionChallenge.lvl,
+                    videoUrl: nearestActionChallenge.videoUrl,
+                  })}
+              </div>
+            )}
         </div>
       </section>
     );

@@ -332,6 +332,15 @@ describe("Accessibility, focus containment, offline recovery & map reset contrac
       'html[data-modal-lock="true"] [data-asr-fixed-chrome="true"]',
     );
     expect(cssSrc).toContain("padding-right: var(--asr-scrollbar-comp, 0px)");
+    // Zone 3 baseline must stay inside @layer base so @layer utilities (`touch-none`) override cleanly in Tailwind v4
+    expect(cssSrc).toMatch(/@layer\s+base\s*\{[\s\S]*?touch-action:\s*manipulation;/);
+
+    // WCAG 1.4.4 / Lighthouse 100 guard: never lock global <meta name="viewport"> with user-scalable=no or maximum-scale
+    const indexHtmlSrc = readSrc("index.html");
+    const viewportMetaMatch = indexHtmlSrc.match(/<meta\s+name=["']viewport["'][^>]*>/i);
+    expect(viewportMetaMatch).toBeTruthy();
+    expect(viewportMetaMatch![0]).not.toMatch(/user-scalable\s*=\s*no/i);
+    expect(viewportMetaMatch![0]).not.toMatch(/maximum-scale/i);
   });
 });
 

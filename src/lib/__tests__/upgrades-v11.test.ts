@@ -746,5 +746,56 @@ describe("Ecosystem Convergence v11 ([SKILL-102]) regression guards", () => {
         'inputCls.replace(/\\b(w-full|min-h-\\[[^\\]]+\\]|px-\\S+|py-\\S+)\\b/g, "")',
       );
     });
+
+    it("enforces SKILL-108 anti-crop KPI labels, 1-line Top-10 rating prompt, unified Pinned Profile target card, and Pinned Profile copy", () => {
+      const pinnedCardSrc = fs.readFileSync(
+        path.resolve(
+          process.cwd(),
+          "src/components/views/home/HomePinnedCard.tsx",
+        ),
+        "utf8",
+      );
+      expect(pinnedCardSrc).toContain("<span>Pinned Profile</span>");
+      expect(pinnedCardSrc).not.toContain("Pinned Record");
+      expect(pinnedCardSrc).not.toContain("Lowest Top-10 score");
+      expect(pinnedCardSrc).toContain("raises Rating");
+      expect(pinnedCardSrc).toContain(
+        "mt-3 rounded-xl border overflow-hidden divide-y",
+      );
+
+      const globalSearchSrc = fs.readFileSync(
+        path.resolve(
+          process.cwd(),
+          "src/components/common/ASRGlobalSearch.tsx",
+        ),
+        "utf8",
+      );
+      expect(globalSearchSrc).toContain('section: "Pinned Profile"');
+      expect(globalSearchSrc).not.toContain("Pinned Record");
+
+      const playerDetailsSrc = fs.readFileSync(
+        path.resolve(
+          process.cwd(),
+          "src/components/inspector/PlayerDetails.tsx",
+        ),
+        "utf8",
+      );
+      expect(playerDetailsSrc).toContain('"Pinned Profile"');
+      expect(playerDetailsSrc).not.toContain("Pinned Record");
+
+      const primitivesSrc = fs.readFileSync(
+        path.resolve(
+          process.cwd(),
+          "src/components/common/ASRPrimitives.tsx",
+        ),
+        "utf8",
+      );
+      // Ensure CompactKpiStrip never pairs inline-flex + truncate on KPI labels
+      expect(primitivesSrc).not.toContain(
+        "inline-flex items-center gap-1 max-w-full truncate",
+      );
+      expect(primitivesSrc).toContain("whitespace-normal break-keep");
+    });
   });
 });
+

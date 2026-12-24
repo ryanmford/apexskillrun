@@ -422,7 +422,7 @@ export const HomeSpotlights = React.memo(
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <span className="w-1.5 h-4 rounded-full bg-blue-500 shrink-0" aria-hidden="true" />
-              <span className="text-[11px] font-display font-black uppercase tracking-widest text-zinc-900 dark:text-white truncate">
+              <span className="text-[11px] font-display font-black uppercase tracking-widest leading-snug text-zinc-900 dark:text-white">
                 {kickerLabel}
               </span>
             </div>

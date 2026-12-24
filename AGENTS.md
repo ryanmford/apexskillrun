@@ -83,7 +83,12 @@ All ranking and stat math lives in `src/lib/asr-data.ts`, `src/lib/asr-data-comp
 
 ## 7. Design, Dual-Theme & Mobile Ergonomics
 * **Mobile-First Ergonomics:** Navigation is anchored to thumb-reachable bottom controls (`ASRNavDock`, `ASRBottomSheet`, `ASRBaseModal`). Desktop is a widescreen expansion of mobile.
-* **iOS Safari Zoom Prevention:** Never use font sizes smaller than `16px` (`text-base` / `text-[16px]`) on `<input>`, `<textarea>`, or `<select>` elements.
+* **iOS Safari Zoom Prevention & 4-Zone Touch Policy (`useTouchZoomPolicy`, `VideoPinchZoomStage`):**
+  * Never add `user-scalable=no` or `maximum-scale=1` to `<meta name="viewport">` (ignored by iOS WebKit since iOS 10, fails WCAG 1.4.4 / Lighthouse Accessibility, and hurts outdoor stat-table legibility) and never use font sizes smaller than `16px` (`text-base` / `text-[16px]`) on `<input>`, `<textarea>`, or `<select>` elements.
+  * **Zone 1 (Locked Chrome):** Fixed bars, modal headers/footers/backdrops/handles, and floating map overlays (`ASRHeader`, `ASRNavDock`, `MobilePinPreviewCard`) use `touch-none` + `data-asr-no-page-zoom="true"`.
+  * **Zone 2 (Spatial Map Canvas):** `#asr-map-container`, `SpotPinPicker`, and `/challenges` (`html[data-map-route="true"]` without `data-modal-lock`) block WebKit `visualViewport` page-zoom so pinches strictly zoom Mapbox GL.
+  * **Zone 3 (Lists, Rankings & Inspector Bodies):** Interactive controls default to `touch-action: manipulation` inside `@layer base` (so `@layer utilities` `touch-none` overrides cleanly in Tailwind v4) while preserving accessibility pinch-zoom on stat views.
+  * **Zone 4 (Video Proof Inspection):** Direct `<video>` players (`ASRVideoModal` & `LocalVideoLightbox`) wrap inside `<VideoPinchZoomStage>` for sticky `1x–4x` focal-point pinch-zoom & pan alongside `0.5x` slow-mo, while cross-origin `<iframe>` embeds lock surrounding chrome with `touch-none`.
 * **Dual-Theme Discipline (`"light" | "dark"`):**
   * The app supports both Dark (`#030303` / `#050505`, white text, `border-white/5`) and Light (`#FFFFFF` / `#FAFAFA`, `text-zinc-900`, `border-black/5`) themes via `ThemeContext` and `THEME` in `src/lib/asr-utils.ts`.
   * Always support both themes when styling components; never hardcode dark-only backgrounds or text colors outside of full-bleed video overlays.

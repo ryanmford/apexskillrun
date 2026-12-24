@@ -16,6 +16,7 @@ import { ASRBaseModal } from "./components/common/ASRBaseModal";
 import { ASRFooter } from "./components/common/ASRFooter";
 import { OfflineIndicator } from "./components/common/OfflineIndicator";
 import { NotFoundView } from "./components/views/NotFoundView";
+import { useTouchZoomPolicy } from "./hooks/useTouchZoomPolicy";
 
 import {
   ModalChunkErrorBoundary,
@@ -739,6 +740,8 @@ function MainAppContent({
     view,
     kpiStats,
   ]);
+
+  useTouchZoomPolicy();
 
   // Scope overscroll-behavior-y: none to the interactive map route so Home & Rankings retain native pull-to-refresh
   useEffect(() => {

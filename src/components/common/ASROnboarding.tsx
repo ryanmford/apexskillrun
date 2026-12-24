@@ -154,7 +154,7 @@ export const ASROnboarding = ({ isOpen, onClose }: ASROnboardingProps) => {
                 tabIndex={active ? 0 : -1}
                 onClick={() => goToStep(i)}
                 className={cn(
-                  "min-h-[44px] rounded-lg px-1.5 text-[10px] font-black uppercase tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                  "min-h-[44px] rounded-lg px-1 text-[9.5px] sm:text-[10px] font-black uppercase tracking-wide sm:tracking-wider whitespace-nowrap transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                   active
                     ? isDark
                       ? "bg-white text-black"

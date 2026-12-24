@@ -143,7 +143,7 @@ export class ModalChunkErrorBoundary extends React.Component<
                   isOffline ? "text-amber-500" : "text-blue-500",
                 )}
               />
-              <h3 className="font-display text-sm font-black uppercase tracking-wide truncate">
+              <h3 className="font-display text-sm font-black uppercase tracking-wide leading-tight">
                 {isOffline ? "Offline — Not Cached Yet" : "Connection Interrupted"}
               </h3>
             </div>

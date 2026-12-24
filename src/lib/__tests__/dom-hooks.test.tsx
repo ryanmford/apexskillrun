@@ -20,6 +20,15 @@ import {
   requestSafeSwUpdateReload,
   setSubmitSessionReloadLock,
 } from "../pwa-reload-guard";
+import {
+  shouldPreventNativePageZoom,
+  useTouchZoomPolicy,
+} from "../../hooks/useTouchZoomPolicy";
+import {
+  VideoPinchZoomStage,
+  clampVideoZoomPan,
+  computeFocalPinchTransform,
+} from "../../components/common/VideoPinchZoomStage";
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -55,6 +64,7 @@ describe("DOM behavioral hook suite (happy-dom)", () => {
     vi.useRealTimers();
     document.body.innerHTML = "";
     document.documentElement.removeAttribute("data-modal-lock");
+    document.documentElement.removeAttribute("data-map-route");
     document.body.style.cssText = "";
   });
 
@@ -639,6 +649,219 @@ describe("DOM behavioral hook suite (happy-dom)", () => {
         "SUBMIT READY",
       );
       consoleErrorSpy.mockRestore();
+    });
+  });
+
+  describe("4-Zone Touch & Zoom Policy (useTouchZoomPolicy & VideoPinchZoomStage)", () => {
+    it("blocks WebKit page-zoom gestures on locked chrome, lightboxes, and the active /challenges map route while keeping reading/stat views zoomable", () => {
+      function ZoomPolicyHarness() {
+        useTouchZoomPolicy();
+        return (
+          <div>
+            <header data-testid="header" data-asr-no-page-zoom="true">
+              <button data-testid="header-btn" type="button">
+                APEX SKILL RUN
+              </button>
+            </header>
+            <main data-testid="rankings-table">
+              <span>RANK 1 · 88.50 RTG</span>
+            </main>
+            <div data-testid="sheet-list">
+              <span>CHALLENGE ROW</span>
+            </div>
+          </div>
+        );
+      }
+
+      act(() => {
+        reactRoot!.render(<ZoomPolicyHarness />);
+      });
+
+      const headerBtn = mountEl.querySelector('[data-testid="header-btn"]')!;
+      const rankingsTable = mountEl.querySelector('[data-testid="rankings-table"]')!;
+      const sheetList = mountEl.querySelector('[data-testid="sheet-list"]')!;
+
+      // Zone 1: Locked chrome prevents native page-zoom on any route
+      const chromeGesture = new Event("gesturestart", { bubbles: true, cancelable: true });
+      headerBtn.dispatchEvent(chromeGesture);
+      expect(chromeGesture.defaultPrevented).toBe(true);
+      expect(shouldPreventNativePageZoom(headerBtn, document)).toBe(true);
+
+      // Zone 3: Reading / Rankings stat table allows native accessibility pinch-zoom
+      const tableGesture = new Event("gesturestart", { bubbles: true, cancelable: true });
+      rankingsTable.dispatchEvent(tableGesture);
+      expect(tableGesture.defaultPrevented).toBe(false);
+      expect(shouldPreventNativePageZoom(rankingsTable, document)).toBe(false);
+
+      // Zone 2: Active `/challenges` map route blocks page-level visualViewport zoom even on sheet/overlay elements
+      document.documentElement.setAttribute("data-map-route", "true");
+      const mapRouteGesture = new Event("gesturechange", { bubbles: true, cancelable: true });
+      sheetList.dispatchEvent(mapRouteGesture);
+      expect(mapRouteGesture.defaultPrevented).toBe(true);
+
+      // Opening an inspector reading modal (`data-modal-lock="true"`) over `/challenges` restores Zone 3 reading zoom inside modal bodies
+      document.documentElement.setAttribute("data-modal-lock", "true");
+      const inspectorBodyGesture = new Event("gesturestart", {
+        bubbles: true,
+        cancelable: true,
+      });
+      rankingsTable.dispatchEvent(inspectorBodyGesture);
+      expect(inspectorBodyGesture.defaultPrevented).toBe(false);
+    });
+
+    it("preserves exact focal-point coordinates and clamps pan bounds in computeFocalPinchTransform & clampVideoZoomPan", () => {
+      // Pinching 2.5x at (+80, -50) relative to a 400x300 stage keeps (+80, -50) stationary under fingers
+      const zoomed = computeFocalPinchTransform({
+        startTransform: { scale: 1, tx: 0, ty: 0 },
+        startDistance: 100,
+        currentDistance: 250,
+        startMidOffsetX: 80,
+        startMidOffsetY: -50,
+        currentMidOffsetX: 80,
+        currentMidOffsetY: -50,
+        stageWidth: 400,
+        stageHeight: 300,
+      });
+      expect(zoomed.scale).toBeCloseTo(2.5, 5);
+      // Local point (80, -50) * 2.5 + tx === 80 => tx = 80 - 200 = -120 (within maxTx = (1.5 * 400)/2 = 300)
+      expect(zoomed.tx).toBeCloseTo(-120, 5);
+      // Local point (-50) * 2.5 + ty === -50 => ty = -50 - (-125) = +75 (within maxTy = (1.5 * 300)/2 = 225)
+      expect(zoomed.ty).toBeCloseTo(75, 5);
+
+      // Clamps scale to [1, 4] and pan to ±((scale - 1) * dim) / 2
+      const clamped = clampVideoZoomPan(6, 999, -999, 400, 200);
+      expect(clamped.scale).toBe(4);
+      expect(clamped.tx).toBe(600);
+      expect(clamped.ty).toBe(-300);
+
+      expect(clampVideoZoomPan(1, 50, -30, 400, 200)).toEqual({
+        scale: 1,
+        tx: 0,
+        ty: 0,
+      });
+    });
+
+    it("supports sticky 2-finger touch pinch + 1-finger pan, trackpad pinch, 1-tap Nx reset pill, keyboard 0 reset, and clip-step resetKey in VideoPinchZoomStage", () => {
+      function dispatchTouch(
+        target: Element,
+        type: "touchstart" | "touchmove" | "touchend",
+        points: Array<{ clientX: number; clientY: number }>,
+      ): Event {
+        const ev = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(ev, "touches", {
+          value: points.map((p, idx) => ({
+            identifier: idx,
+            clientX: p.clientX,
+            clientY: p.clientY,
+            target,
+          })),
+        });
+        target.dispatchEvent(ev);
+        return ev;
+      }
+
+      function VideoStageHarness({ clipKey }: { clipKey: string }) {
+        return (
+          <VideoPinchZoomStage resetKey={clipKey}>
+            <video data-testid="proof-video" src={`https://cdn.example.com/${clipKey}.mp4`} />
+          </VideoPinchZoomStage>
+        );
+      }
+
+      act(() => {
+        reactRoot!.render(<VideoStageHarness clipKey="send-1" />);
+      });
+
+      const stage = mountEl.querySelector('[data-video-zoom-stage="true"]') as HTMLDivElement;
+      const content = mountEl.querySelector('[data-video-zoom-content="true"]') as HTMLDivElement;
+      expect(stage).toBeTruthy();
+      expect(content).toBeTruthy();
+
+      vi.spyOn(stage, "getBoundingClientRect").mockReturnValue({
+        x: 0,
+        y: 0,
+        left: 0,
+        top: 0,
+        right: 400,
+        bottom: 300,
+        width: 400,
+        height: 300,
+        toJSON: () => ({}),
+      });
+
+      // Unzoomed at 1x: transform is empty and 1-finger touches pass straight through to native <video controls>
+      expect(content.style.transform).toBe("");
+      expect(mountEl.querySelector('[data-no-video-zoom="true"]')).toBeNull();
+      const singleTapAt1x = dispatchTouch(stage, "touchstart", [{ clientX: 200, clientY: 150 }]);
+      expect(singleTapAt1x.defaultPrevented).toBe(false);
+      dispatchTouch(stage, "touchend", []);
+
+      // 2-finger pinch from 100px spread -> 240px spread zooms to 2.4x and stays sticky after lifting fingers
+      act(() => {
+        const startEv = dispatchTouch(stage, "touchstart", [
+          { clientX: 150, clientY: 150 },
+          { clientX: 250, clientY: 150 },
+        ]);
+        expect(startEv.defaultPrevented).toBe(true);
+
+        const moveEv = dispatchTouch(stage, "touchmove", [
+          { clientX: 80, clientY: 150 },
+          { clientX: 320, clientY: 150 },
+        ]);
+        expect(moveEv.defaultPrevented).toBe(true);
+
+        dispatchTouch(stage, "touchend", []);
+      });
+
+      expect(content.style.transform).toContain("scale(2.4000)");
+      const resetPill = mountEl.querySelector(
+        '[data-no-video-zoom="true"]',
+      ) as HTMLButtonElement | null;
+      expect(resetPill).toBeTruthy();
+      expect(resetPill?.textContent).toContain("2.4x");
+
+      // 1-finger drag while zoomed (> 5px slop) pans the zoomed video frame smoothly
+      act(() => {
+        dispatchTouch(stage, "touchstart", [{ clientX: 200, clientY: 150 }]);
+        const panMove = dispatchTouch(stage, "touchmove", [{ clientX: 245, clientY: 120 }]);
+        expect(panMove.defaultPrevented).toBe(true);
+        dispatchTouch(stage, "touchend", []);
+      });
+      expect(content.style.transform).toContain("translate3d(45.00px, -30.00px, 0)");
+
+      // Stepping to the next clip (`resetKey` change) resets zoom immediately to 1x
+      act(() => {
+        reactRoot!.render(<VideoStageHarness clipKey="send-2" />);
+      });
+      expect(content.style.transform).toBe("");
+      expect(mountEl.querySelector('[data-no-video-zoom="true"]')).toBeNull();
+
+      // Trackpad ctrlKey wheel pinch zooms in, and 1-tap reset pill snaps back to 1x
+      act(() => {
+        const pinchWheel = new WheelEvent("wheel", {
+          deltaY: -75,
+          bubbles: true,
+          cancelable: true,
+        });
+        Object.defineProperty(pinchWheel, "ctrlKey", { value: true });
+        Object.defineProperty(pinchWheel, "clientX", { value: 200 });
+        Object.defineProperty(pinchWheel, "clientY", { value: 150 });
+        stage.dispatchEvent(pinchWheel);
+        expect(pinchWheel.defaultPrevented).toBe(true);
+      });
+      const pillAfterWheel = mountEl.querySelector(
+        '[data-no-video-zoom="true"]',
+      ) as HTMLButtonElement;
+      expect(pillAfterWheel).toBeTruthy();
+      expect(pillAfterWheel.textContent).toContain("2.1x");
+
+      vi.useFakeTimers();
+      act(() => {
+        pillAfterWheel.click();
+        vi.advanceTimersByTime(200);
+      });
+      expect(content.style.transform).toBe("");
+      expect(mountEl.querySelector('[data-no-video-zoom="true"]')).toBeNull();
     });
   });
 });

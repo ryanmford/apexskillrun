@@ -667,11 +667,11 @@ export const ASRRatingSimulator = React.memo(
                   <div className="grid grid-cols-3 gap-2">
                     <div
                       className={cn(
-                        "p-3 rounded-xl border",
+                        "p-2.5 sm:p-3 rounded-xl border",
                         isDark ? "bg-white/[0.02] border-white/[0.08]" : "bg-black/[0.02] border-black/[0.08]",
                       )}
                     >
-                      <div className="text-[10px] font-black uppercase tracking-wider text-zinc-500">
+                      <div className="text-[9px] sm:text-[10px] font-black uppercase tracking-wider text-zinc-500 leading-tight">
                         NEW RATING
                       </div>
                       <div className="text-lg sm:text-xl font-black mt-0.5">
@@ -697,11 +697,11 @@ export const ASRRatingSimulator = React.memo(
 
                     <div
                       className={cn(
-                        "p-3 rounded-xl border",
+                        "p-2.5 sm:p-3 rounded-xl border",
                         isDark ? "bg-zinc-900/70 border-white/10" : "bg-zinc-50 border-black/8",
                       )}
                     >
-                      <div className="text-[9px] font-black uppercase tracking-widest opacity-55">
+                      <div className="text-[9px] sm:text-[10px] font-black uppercase tracking-wider text-zinc-500 leading-tight">
                         PROJ. RANK
                       </div>
                       <div className="text-lg sm:text-xl font-mono font-black mt-0.5 text-blue-500">
@@ -720,11 +720,11 @@ export const ASRRatingSimulator = React.memo(
 
                     <div
                       className={cn(
-                        "p-3 rounded-xl border",
+                        "p-2.5 sm:p-3 rounded-xl border",
                         isDark ? "bg-zinc-900/70 border-white/10" : "bg-zinc-50 border-black/8",
                       )}
                     >
-                      <div className="text-[9px] font-black uppercase tracking-widest opacity-55">
+                      <div className="text-[9px] sm:text-[10px] font-black uppercase tracking-wider text-zinc-500 leading-tight">
                         NEW POINTS
                       </div>
                       <div className="text-lg sm:text-xl font-black mt-0.5">

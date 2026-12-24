@@ -2111,13 +2111,13 @@ export const SkillDetails = React.memo(
                   })
                 }
                 className={cn(
-                  "min-h-[44px] px-3.5 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-display font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                  "min-h-[44px] px-3.5 py-2 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-display font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                   isDark
                     ? "bg-zinc-950/70 border-white/[0.08] text-zinc-200 hover:border-white/30 hover:text-white"
                     : "bg-zinc-50/80 border-black/[0.08] text-zinc-800 hover:border-zinc-900/30 hover:text-zinc-950",
                 )}
               >
-                <span className="inline-flex items-center gap-2 truncate">
+                <span className="inline-flex items-center gap-2 min-w-0">
                   <Globe
                     size={14}
                     className={cn(
@@ -2125,7 +2125,7 @@ export const SkillDetails = React.memo(
                       isDark ? "text-zinc-300" : "text-zinc-700",
                     )}
                   />
-                  <span className="truncate">
+                  <span className="leading-snug">
                     EXPLORE SPOT ON APEX PARKOUR WORLD
                   </span>
                 </span>

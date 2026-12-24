@@ -389,8 +389,8 @@ export const CompactKpiStrip = React.memo(
                   className={cn(
                     isEmojiOnly
                       ? "text-[13px] leading-none tracking-normal"
-                      : "text-[10px] font-black uppercase tracking-[0.14em] leading-none",
-                    "inline-flex items-center truncate max-w-full transition-colors",
+                      : "text-[9px] sm:text-[10px] font-black uppercase tracking-[0.05em] sm:tracking-[0.12em] leading-tight whitespace-normal break-keep",
+                    "text-center max-w-full transition-colors",
                     item.active
                       ? "text-blue-500"
                       : hasAction
@@ -412,7 +412,7 @@ export const CompactKpiStrip = React.memo(
                 </span>
                 <span
                   className={cn(
-                    "text-[15px] sm:text-base font-black tabular-nums tracking-tight leading-none mt-1.5 truncate max-w-full",
+                    "text-[14px] sm:text-base font-black tabular-nums tracking-tight leading-none mt-1.5 text-center max-w-full",
                     item.accentClass ||
                       (isDark ? "text-white" : "text-zinc-950"),
                   )}
@@ -466,7 +466,7 @@ export const CompactKpiStrip = React.memo(
                   aria-pressed={hasAction ? Boolean(item.active) : undefined}
                   aria-expanded={!hasAction && hasHint ? isHintOpen : undefined}
                   className={cn(
-                    "group relative flex flex-col items-center justify-center py-3 px-2 min-h-[58px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 cursor-pointer",
+                    "group relative min-w-0 flex flex-col items-center justify-center py-3 px-1 sm:px-2 min-h-[58px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 cursor-pointer",
                     isSelected
                       ? isDark
                         ? "bg-white/[0.04]"
@@ -484,7 +484,7 @@ export const CompactKpiStrip = React.memo(
             return (
               <div
                 key={item.label}
-                className="relative flex flex-col items-center justify-center py-3 px-2 min-h-[58px]"
+                className="relative min-w-0 flex flex-col items-center justify-center py-3 px-1 sm:px-2 min-h-[58px]"
               >
                 {inner}
               </div>
@@ -964,16 +964,16 @@ export function InspectorSegmentedControl<T extends string>({
             onKeyDown={(e) => handleKeyDown(e, idx)}
             className={cn(
               isSmall
-                ? "px-2 sm:px-2.5 h-[44px] sm:h-[30px] rounded-[9px]"
+                ? "px-1.5 sm:px-2.5 h-[44px] sm:h-[30px] rounded-[9px]"
                 : isAccent
-                  ? "px-3 h-[44px] sm:h-[40px] rounded-[9px]"
-                  : "px-2 sm:px-3 h-[44px] sm:h-[36px] rounded-[10px]",
+                  ? "px-2.5 sm:px-3 h-[44px] sm:h-[40px] rounded-[9px]"
+                  : "px-1.5 sm:px-3 h-[44px] sm:h-[36px] rounded-[10px]",
               !fullWidth &&
                 (isSmall
-                  ? "min-w-[38px] sm:min-w-[32px]"
+                  ? "min-w-[36px] sm:min-w-[32px]"
                   : "min-w-[44px] sm:min-w-[36px]"),
-              "flex items-center justify-center font-black uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-blue-500 truncate",
-              isAccent ? "font-display text-xs" : "text-[10px]",
+              "flex items-center justify-center font-black uppercase tracking-wide sm:tracking-wider transition-all cursor-pointer whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+              isAccent ? "font-display text-xs" : "text-[9.5px] sm:text-[10px]",
               fullWidth && "flex-1 min-w-0",
               isActive
                 ? isAccent
@@ -1230,8 +1230,8 @@ export const InspectorSpecGrid = React.memo(
             className={cn(
               isEmojiOnly
                 ? "text-[13px] leading-none tracking-normal"
-                : "text-[10px] font-black uppercase tracking-[0.14em]",
-              "text-zinc-500 truncate transition-colors",
+                : "text-[9.5px] sm:text-[10px] font-black uppercase tracking-[0.08em] sm:tracking-[0.14em] leading-snug",
+              "text-zinc-500 transition-colors",
               item.resolvedHint &&
                 cn(
                   "pb-0.5 border-b border-dotted",

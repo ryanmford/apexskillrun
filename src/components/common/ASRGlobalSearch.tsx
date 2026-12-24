@@ -270,7 +270,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         const pKey = String(pinnedPlayer.pKey || pinnedPlayer.name || "");
         out.push({
           id: `pinned-${pKey}`,
-          section: "Pinned Record",
+          section: "Pinned Profile",
           label: pinnedPlayer.name,
           meta: `${pinnedPlayer.rating ? Number(pinnedPlayer.rating).toFixed(2) : "0.00"} Rating · ${pinnedPlayer.challenges || 0} Challenges`,
           icon: <Pin size={15} className="text-blue-500" />,
@@ -292,7 +292,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         });
         out.push({
           id: `pinned-radar-${pKey}`,
-          section: "Pinned Record",
+          section: "Pinned Profile",
           label: "Scout unsent challenges on map",
           meta: `Filter map to ${pinnedPlayer.name}'s unsent challenges`,
           icon: <Compass size={15} className="text-blue-500" />,
@@ -957,6 +957,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
       aria-label="Global Search"
     >
       <div
+        data-asr-no-page-zoom="true"
         className="absolute inset-0 bg-black/70 sm:backdrop-blur-sm touch-none asr-backdrop-in"
         onClick={handleClose}
         aria-hidden="true"
@@ -974,8 +975,9 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
       >
         {/* Search Input Row */}
         <div
+          data-asr-no-page-zoom="true"
           className={cn(
-            "flex items-center gap-3 px-4 sm:px-5 py-3.5 border-b shrink-0",
+            "flex items-center gap-3 px-4 sm:px-5 py-3.5 border-b shrink-0 touch-none",
             theme === "dark" ? "border-white/[0.08]" : "border-black/[0.08]",
           )}
         >

@@ -292,6 +292,7 @@ export const ASRBaseModal = React.memo(
       >
         <div
           ref={backdropRef}
+          data-asr-no-page-zoom="true"
           className="absolute inset-0 bg-black/65 sm:backdrop-blur-sm touch-none asr-backdrop-in"
           onClick={onClose}
           aria-hidden="true"
@@ -310,8 +311,9 @@ export const ASRBaseModal = React.memo(
           {/* Mobile Swipe Handle + Sticky Modal Header */}
           <div
             {...handleProps}
+            data-asr-no-page-zoom="true"
             className={cn(
-              "sticky top-0 z-50 px-3 sm:px-4 pb-2 flex flex-col border-b pt-[calc(0.5rem+var(--safe-top))] sm:pt-3 shrink-0 touch-none sm:touch-auto transition-shadow",
+              "sticky top-0 z-50 px-3 sm:px-4 pb-2 flex flex-col border-b pt-[calc(0.5rem+var(--safe-top))] sm:pt-3 shrink-0 touch-none transition-shadow",
               isDark
                 ? "bg-[#030303] text-zinc-100 border-white/[0.08]"
                 : "bg-white text-zinc-900 border-black/[0.08]",

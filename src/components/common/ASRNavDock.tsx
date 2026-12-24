@@ -219,8 +219,9 @@ export const ASRNavDock = React.memo(
         >
           <nav
             aria-label="Mobile navigation"
+            data-asr-no-page-zoom="true"
             className={cn(
-              "relative grid grid-cols-5 items-center rounded-full border p-1",
+              "relative grid grid-cols-5 items-center rounded-full border p-1 touch-none select-none",
               theme === "dark"
                 ? "bg-[#0a0a0d]/[0.96] border-white/[0.1] shadow-[0_14px_32px_rgba(0,0,0,0.6)]"
                 : "bg-white/[0.97] border-black/[0.08] shadow-[0_14px_32px_rgba(0,0,0,0.12)]",

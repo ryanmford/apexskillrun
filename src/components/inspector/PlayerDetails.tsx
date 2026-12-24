@@ -1160,7 +1160,7 @@ export const PlayerDetails = React.memo(
             {storyStatus === "done"
               ? "Story Saved"
               : pinToast === "pinned"
-                ? "Pinned Record"
+                ? "Pinned Profile"
                 : "Unpinned"}
           </div>
         )}
@@ -1171,9 +1171,9 @@ export const PlayerDetails = React.memo(
           aria-label={
             isPinned
               ? `Unpin ${displayName}`
-              : `Pin ${displayName} as your player record`
+              : `Pin ${displayName} as your profile`
           }
-          title={isPinned ? "Pinned player record (tap to unpin)" : "Pin player record"}
+          title={isPinned ? "Pinned profile (tap to unpin)" : "Pin profile"}
           className={cn(
             "p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl active:scale-95 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
             isPinned
@@ -2042,15 +2042,15 @@ export const PlayerDetails = React.memo(
                               })
                             }
                             className={cn(
-                              "min-h-[44px] px-3.5 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-display font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                              "min-h-[44px] px-3.5 py-2 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-display font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                               isDark
                                 ? "bg-zinc-950/70 border-white/[0.08] text-zinc-200 hover:border-[#f4792f]/45 hover:text-white"
                                 : "bg-zinc-50/80 border-black/[0.08] text-zinc-800 hover:border-[#f4792f]/45 hover:text-zinc-950",
                             )}
                           >
-                            <span className="inline-flex items-center gap-2 truncate">
+                            <span className="inline-flex items-center gap-2 min-w-0">
                               <span className="w-2 h-2 rounded-full bg-[#f4792f] shrink-0" />
-                              <span className="truncate">APEX SPEED RUN</span>
+                              <span className="leading-snug">APEX SPEED RUN</span>
                             </span>
                             <ArrowUpRight size={13} className="opacity-60 shrink-0" />
                           </a>
@@ -2067,20 +2067,20 @@ export const PlayerDetails = React.memo(
                               })
                             }
                             className={cn(
-                              "min-h-[44px] px-3.5 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-display font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                              "min-h-[44px] px-3.5 py-2 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-display font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                               isDark
                                 ? "bg-zinc-950/70 border-white/[0.08] text-zinc-200 hover:border-white/30 hover:text-white"
                                 : "bg-zinc-50/80 border-black/[0.08] text-zinc-800 hover:border-zinc-900/30 hover:text-zinc-950",
                             )}
                           >
-                            <span className="inline-flex items-center gap-2 truncate">
+                            <span className="inline-flex items-center gap-2 min-w-0">
                               <span
                                 className={cn(
                                   "w-2 h-2 rounded-full shrink-0",
                                   isDark ? "bg-white" : "bg-zinc-900",
                                 )}
                               />
-                              <span className="truncate">APEX PARKOUR WORLD</span>
+                              <span className="leading-snug">APEX PARKOUR WORLD</span>
                             </span>
                             <ArrowUpRight size={13} className="opacity-60 shrink-0" />
                           </a>

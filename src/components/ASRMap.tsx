@@ -1787,12 +1787,13 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
     return (
       <div
         id="asr-map-container"
-        className={cn("relative w-full h-full overflow-hidden", className)}
+        data-asr-no-page-zoom="true"
+        className={cn("relative w-full h-full overflow-hidden touch-none select-none", className)}
       >
         <div
           ref={containerRef}
           className={cn(
-            "asr-mapbox-map asr-mapbox-fullscreen w-full h-full",
+            "asr-mapbox-map asr-mapbox-fullscreen w-full h-full touch-none select-none",
             isSidebarOpen && "asr-map-sidebar-open",
             mapLayerMode === "satellite" && "asr-map-satellite",
             showStreetScale && "asr-map-street-scale",
@@ -2016,7 +2017,10 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
         )}
 
         {/* Map Controls Stack (Top-Right) */}
-        <div className="absolute top-4 right-3 sm:right-4 z-20 flex flex-col gap-2 pointer-events-auto">
+        <div
+          data-asr-no-page-zoom="true"
+          className="absolute top-4 right-3 sm:right-4 z-20 flex flex-col gap-2 pointer-events-auto touch-none"
+        >
           <button
             type="button"
             onClick={cycleTrackingMode}

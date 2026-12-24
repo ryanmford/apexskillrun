@@ -420,6 +420,7 @@ export const ASRBottomSheet: React.FC<BottomSheetProps> = ({
         <button
           type="button"
           data-sheet-handle="true"
+          data-asr-no-page-zoom="true"
           onClick={handleCycleSnap}
           onKeyDown={handleHandleKeyDown}
           aria-label="Resize challenge list sheet"

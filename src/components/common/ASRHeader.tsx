@@ -241,8 +241,9 @@ export const ASRHeader = React.memo(
     return (
       <header
         ref={headerRef}
+        data-asr-no-page-zoom="true"
         className={cn(
-          "relative z-[60] w-full px-2 min-[360px]:px-3 sm:px-5 pt-[max(0.375rem,var(--safe-top))] sm:pt-[max(0.5rem,var(--safe-top))] pb-1.5 sm:pb-2 flex flex-col pointer-events-auto border-b select-none",
+          "relative z-[60] w-full px-2 min-[360px]:px-3 sm:px-5 pt-[max(0.375rem,var(--safe-top))] sm:pt-[max(0.5rem,var(--safe-top))] pb-1.5 sm:pb-2 flex flex-col pointer-events-auto border-b select-none touch-none",
           allowSurfaceTransition
             ? "transition-[background-color,border-color,box-shadow,color] duration-200"
             : "transition-none",

@@ -236,10 +236,10 @@ export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
                     isDark ? "hover:bg-white/[0.04]" : "hover:bg-black/[0.03]",
                   )}
                 >
-                  <div className="flex items-center justify-between gap-1 text-[10px] font-mono tabular-nums w-full">
-                    <span className="flex items-center gap-1 font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 truncate">
+                  <div className="flex items-center justify-between gap-1 text-[9.5px] sm:text-[10px] font-mono tabular-nums w-full">
+                    <span className="flex items-center gap-1 min-w-0 font-bold uppercase tracking-normal sm:tracking-wider text-zinc-600 dark:text-zinc-300">
                       {m.icon}
-                      <span className="truncate">{m.label}</span>
+                      <span>{m.label}</span>
                     </span>
                     <span className={cn("font-black shrink-0", m.textClass)}>
                       {m.current.toLocaleString()}/{m.target.toLocaleString()}

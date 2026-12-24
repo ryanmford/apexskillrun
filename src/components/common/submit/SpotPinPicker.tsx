@@ -706,7 +706,11 @@ export function SpotPinPicker({
           </div>
         </div>
 
-        <div className="relative w-full h-52 rounded-xl overflow-hidden border border-blue-500/40" data-no-swipe="true">
+        <div
+          className="relative w-full h-52 rounded-xl overflow-hidden border border-blue-500/40 touch-none"
+          data-no-swipe="true"
+          data-asr-no-page-zoom="true"
+        >
           <div
             ref={mapContainerRef}
             data-no-swipe="true"

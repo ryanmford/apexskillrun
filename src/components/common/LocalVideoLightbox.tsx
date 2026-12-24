@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
 import { Z_LAYER } from "../../lib/z-layers";
+import { VideoPinchZoomStage } from "./VideoPinchZoomStage";
 
 interface LocalVideoLightboxProps {
   isOpen: boolean;
@@ -36,7 +37,8 @@ export function LocalVideoLightbox({
       role="dialog"
       aria-modal="true"
       aria-label={ariaLabel || title}
-      className={`fixed inset-0 ${Z_LAYER.LIGHTBOX} bg-black/90 flex items-center justify-center p-4 asr-backdrop-in`}
+      data-asr-no-page-zoom="true"
+      className={`fixed inset-0 ${Z_LAYER.LIGHTBOX} bg-black/90 flex items-center justify-center p-4 touch-none asr-backdrop-in`}
       onClick={onClose}
     >
       <div
@@ -45,7 +47,7 @@ export function LocalVideoLightbox({
         className="relative w-full max-w-2xl rounded-2xl overflow-hidden bg-black border border-white/15 shadow-2xl outline-none asr-dialog-in"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-white/10 text-white">
+        <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-white/10 text-white touch-none">
           <div className="min-w-0">
             <div className="font-display text-xs font-black uppercase tracking-wider truncate">
               {title}
@@ -65,13 +67,15 @@ export function LocalVideoLightbox({
             <X size={18} />
           </button>
         </div>
-        <video
-          src={src}
-          controls
-          autoPlay
-          playsInline
-          className="w-full max-h-[75dvh] bg-black object-contain"
-        />
+        <VideoPinchZoomStage resetKey={src} className="max-h-[75dvh] bg-black">
+          <video
+            src={src}
+            controls
+            autoPlay
+            playsInline
+            className="w-full max-h-[75dvh] bg-black object-contain"
+          />
+        </VideoPinchZoomStage>
       </div>
     </div>,
     document.body,
