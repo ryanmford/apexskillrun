@@ -6,6 +6,7 @@ import {
   getSkillRating,
   normalizeName,
   resolvePlayerCountries,
+  splitPersonList,
 } from "./asr-utils.ts";
 import type {
   ASRDataContext,
@@ -182,12 +183,8 @@ export function buildEntityBackdropLookup(
       countryCoordsByUpper.set(countryUpper, skill.parsedCoords);
     }
 
-    const rawLeads = Array.isArray(skill.leadSetters)
-      ? skill.leadSetters
-      : String(skill.leadSetters || "").split(",");
-    const rawAssists = Array.isArray(skill.assistantsetters)
-      ? skill.assistantsetters
-      : String(skill.assistantsetters || "").split(",");
+    const rawLeads = splitPersonList(skill.leadSetters);
+    const rawAssists = splitPersonList(skill.assistantsetters);
     for (const rawSetter of [...rawLeads, ...rawAssists]) {
       const norm = normalizeName(String(rawSetter || ""));
       if (norm && !setterCoordsByKey.has(norm)) {
@@ -357,9 +354,7 @@ export function buildChallengeSocialCard(
   const locFormatted = formatLocation(skillInfo);
   const hasKnownLoc =
     Boolean(locFormatted) && locFormatted !== CONFIG.FALLBACKS.UNKNOWN_LOCATION;
-  const leadRaw = Array.isArray(skillInfo.leadSetters)
-    ? skillInfo.leadSetters[0]
-    : String(skillInfo.leadSetters || "").split(",")[0];
+  const leadRaw = splitPersonList(skillInfo.leadSetters)[0];
   const leadUpper = String(leadRaw || "").trim().toUpperCase();
 
   const sublineParts = [

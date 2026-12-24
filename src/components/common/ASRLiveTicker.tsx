@@ -494,22 +494,70 @@ function curateFeedSendsForTicker(
     .map((e) => e.item);
 }
 
+function splitHumanPersonList(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw
+      .flatMap((entry) => String(entry ?? "").split(/[,&/]| and /i))
+      .map((s) => s.trim().replace(/\s+/g, " "))
+      .filter(Boolean);
+  }
+  if (typeof raw === "string" && raw.trim().length > 0) {
+    return raw
+      .split(/[,&/]| and /i)
+      .map((s) => s.trim().replace(/\s+/g, " "))
+      .filter(Boolean);
+  }
+  return [];
+}
+
+function resolveSpacedPersonName(
+  rawName: string,
+  normKey: string,
+  atMet?: Record<string, PlayerProfile>,
+  setterLookup?: Map<string, SetterProfile>,
+): string {
+  const cleaned = String(rawName || "").trim().replace(/\s+/g, " ");
+  const canonical = String(
+    (normKey && (atMet?.[normKey]?.name || setterLookup?.get(normKey)?.name)) ||
+      "",
+  )
+    .trim()
+    .replace(/\s+/g, " ");
+  if (!cleaned) return canonical;
+  if (!cleaned.includes(" ") && canonical.includes(" ")) {
+    return canonical;
+  }
+  return cleaned;
+}
+
 function mapSendToTickerEntry(
   item: FeedItem,
   idx: number,
   challengeLookup: Map<string, SkillData>,
   cMet?: Record<string, SkillData>,
   atMet?: Record<string, PlayerProfile>,
+  setterLookup?: Map<string, SetterProfile>,
 ): TickerEntry {
   const rawPlayerName = String(
     item.athlete?.name || item.name || "UNKNOWN PLAYER",
-  ).trim();
-  const normPKey = normalizeName(item.athlete?.pKey || rawPlayerName);
+  )
+    .trim()
+    .replace(/\s+/g, " ");
+  const itemPKey = (item as { pKey?: string }).pKey;
+  const normPKey = normalizeName(
+    item.athlete?.pKey || itemPKey || rawPlayerName,
+  );
   const resolvedAthlete =
     item.athlete || (normPKey ? atMet?.[normPKey] : undefined);
+  const displayPlayerName = resolveSpacedPersonName(
+    resolvedAthlete?.name || rawPlayerName,
+    normPKey,
+    atMet,
+    setterLookup,
+  );
   // getCombinedFlags extracts valid regional-indicator emoji flags and strips fallback "🏳️"
   const athleteFlag = getCombinedFlags(resolvedAthlete).trim();
-  const playerName = rawPlayerName.toUpperCase();
+  const playerName = (displayPlayerName || "UNKNOWN PLAYER").toUpperCase();
 
   const rawChallengeName = String(
     item.skillName || item.challenge?.name || "UNKNOWN CHALLENGE",
@@ -555,7 +603,7 @@ function mapSendToTickerEntry(
     timeString,
     personEntityType: "player",
     personPayload: (resolvedAthlete || {
-      name: rawPlayerName,
+      name: displayPlayerName || rawPlayerName,
     }) as unknown as Record<string, unknown>,
     personPrefetchKey: normPKey,
     personFlag: athleteFlag,
@@ -583,22 +631,30 @@ function mapChallengeSetToTickerEntry(
   atMet?: Record<string, PlayerProfile>,
   setterLookup?: Map<string, SetterProfile>,
 ): TickerEntry {
-  const hasLeadArray =
-    Array.isArray(challenge.leadSetters) && challenge.leadSetters.length > 0;
-  const rawSetters = hasLeadArray
-    ? (challenge.leadSetters as string[])
-    : Array.isArray(challenge.leadSettersNormalized) &&
-        challenge.leadSettersNormalized.length > 0
-      ? challenge.leadSettersNormalized
-      : String(
-          (!Array.isArray(challenge.leadSetters)
-            ? challenge.leadSetters
-            : "") ||
-            challenge.setter ||
-            "",
-        ).split(",");
+  // Always read human-readable leadSetters (string or string[]) and setter BEFORE leadSettersNormalized
+  // because leadSettersNormalized stores spaceless lowercase pKeys (e.g. "taylorcarpenter").
+  const fromLeads = splitHumanPersonList(challenge.leadSetters);
+  const fromSetter =
+    fromLeads.length === 0 ? splitHumanPersonList(challenge.setter) : [];
+  const rawSetters =
+    fromLeads.length > 0
+      ? fromLeads
+      : fromSetter.length > 0
+        ? fromSetter
+        : Array.isArray(challenge.leadSettersNormalized)
+          ? challenge.leadSettersNormalized
+          : [];
   const setterNames = rawSetters
-    .map((s) => String(s || "").trim())
+    .map((s) => {
+      const token = String(s || "").trim();
+      if (!token) return "";
+      return resolveSpacedPersonName(
+        token,
+        normalizeName(token),
+        atMet,
+        setterLookup,
+      );
+    })
     .filter(
       (s) =>
         Boolean(s) &&
@@ -704,7 +760,7 @@ export function buildLiveTickerEntries({
   ).slice(0, MAX_UNIQUE_TICKER_ITEMS);
 
   const sendEntries = curatedSends.map((item, idx) =>
-    mapSendToTickerEntry(item, idx, challengeLookup, cMet, atMet),
+    mapSendToTickerEntry(item, idx, challengeLookup, cMet, atMet, setterLookup),
   );
 
   const validDatedSets = masterSkillList
@@ -1063,7 +1119,10 @@ export const ASRLiveTicker = React.memo(
     const entriesSignature = useMemo(
       () =>
         singleEntries
-          .map((e) => `${e.key}:${e.badgeText}:${Boolean(e.videoUrl)}`)
+          .map(
+            (e) =>
+              `${e.key}:${e.personName}:${e.badgeText}:${Boolean(e.videoUrl)}`,
+          )
           .join("|"),
       [singleEntries],
     );

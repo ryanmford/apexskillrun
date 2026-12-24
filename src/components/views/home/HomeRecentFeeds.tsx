@@ -16,6 +16,7 @@ import {
   getSkillRating,
   getSkillTierConfig,
   parseCalendarDate,
+  splitPersonList,
 } from "../../../lib/asr-utils";
 import { PlayerProfile, SkillData } from "../../../types";
 import { ASRWeeklyActivityChart } from "../../inspector/ASRWeeklyActivityChart";
@@ -498,14 +499,8 @@ export const HomeRecentFeeds = React.memo(() => {
                       <span className="inline-flex items-center gap-1 min-w-0">
                         <Waypoints className="w-3 h-3 shrink-0" />
                         <span className="truncate uppercase tracking-wider text-zinc-800 dark:text-zinc-200">
-                          {(
-                            (Array.isArray(item.leadSetters)
-                              ? item.leadSetters
-                              : (
-                                  item.leadSetters ||
-                                  item.setter ||
-                                  "Local Community"
-                                ).split(",")) as string[]
+                          {splitPersonList(
+                            item.leadSetters || item.setter || "Local Community",
                           ).map((s: string, idxSetter: number) => {
                             const trimmed = s.trim();
                             if (trimmed.toUpperCase() === "LOCAL COMMUNITY") {

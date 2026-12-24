@@ -11,7 +11,6 @@ import {
   LocateFixed,
   Loader2,
   Play,
-  Plus,
   Trophy,
 } from "lucide-react";
 import { useAppStore } from "../../../store/useAppStore";
@@ -31,12 +30,14 @@ import {
   getCombinedFlags,
   getSkillRating,
   getSkillTierConfig,
+  isSafeHttpUrl,
   matchesPlayerIdentity,
   normalizeName,
   slugify,
 } from "../../../lib/asr-utils";
 import { computeDistanceKm } from "../../../lib/geo-utils";
 import {
+  computeAchievableUpgradeBand,
   computeNextRankUpPlan,
   selectBestOpportunityChallenge,
 } from "../../../lib/asr-client-stats";
@@ -58,7 +59,6 @@ export const HomePinnedCard = React.memo(
       (s) => s.setUserLocationAccuracy,
     );
     const openVideo = useAppStore((s) => s.openVideo);
-    const openSubmitModal = useAppStore((s) => s.openSubmitModal);
 
     const [isLocatingHome, setIsLocatingHome] = useState(false);
 
@@ -229,8 +229,12 @@ export const HomePinnedCard = React.memo(
         masterSkillList &&
         masterSkillList.length > 0
       ) {
-        let nearestUpgrade: typeof nearestLocalAction = null;
-        let nearestUnsent: typeof nearestLocalAction = null;
+        const achievableBand = computeAchievableUpgradeBand(uniqueScores);
+        let nearestAchievableUpgrade: typeof nearestLocalAction = null;
+        let nearestStretchUpgrade: typeof nearestLocalAction = null;
+        let nearestAchievableUnsent: typeof nearestLocalAction = null;
+        let nearestAnyUnsent: typeof nearestLocalAction = null;
+
         for (const s of masterSkillList) {
           if (!s || s.isDivider || !s.parsedCoords || !s.name) continue;
           const upper = s.name.toUpperCase();
@@ -239,14 +243,32 @@ export const HomePinnedCard = React.memo(
           if (!Number.isFinite(dist) || dist > 150) continue;
           const lvl = Math.round(getSkillRating(s));
           const delta = lvl > 0 ? upgrade.simulateNewSendDelta(lvl) : 0;
+          const withinAchievable =
+            lvl > 0 && lvl <= achievableBand.achievableMaxLvl;
           const isUpgradeTarget =
             remainingToQualify === 0 &&
             lvl >= upgrade.minLvlToRaiseRating &&
             delta > 0;
 
           if (isUpgradeTarget) {
-            if (!nearestUpgrade || dist < nearestUpgrade.distanceKm) {
-              nearestUpgrade = {
+            if (withinAchievable) {
+              if (
+                !nearestAchievableUpgrade ||
+                dist < nearestAchievableUpgrade.distanceKm
+              ) {
+                nearestAchievableUpgrade = {
+                  skill: s,
+                  distanceKm: dist,
+                  approximate: isApproximateAnchor,
+                  kind: "upgrade",
+                  lvl,
+                };
+              }
+            } else if (
+              !nearestStretchUpgrade ||
+              dist < nearestStretchUpgrade.distanceKm
+            ) {
+              nearestStretchUpgrade = {
                 skill: s,
                 distanceKm: dist,
                 approximate: isApproximateAnchor,
@@ -255,8 +277,23 @@ export const HomePinnedCard = React.memo(
               };
             }
           }
-          if (!nearestUnsent || dist < nearestUnsent.distanceKm) {
-            nearestUnsent = {
+
+          if (
+            withinAchievable &&
+            (!nearestAchievableUnsent ||
+              dist < nearestAchievableUnsent.distanceKm)
+          ) {
+            nearestAchievableUnsent = {
+              skill: s,
+              distanceKm: dist,
+              approximate: isApproximateAnchor,
+              kind: "unsent",
+              lvl,
+            };
+          }
+
+          if (!nearestAnyUnsent || dist < nearestAnyUnsent.distanceKm) {
+            nearestAnyUnsent = {
               skill: s,
               distanceKm: dist,
               approximate: isApproximateAnchor,
@@ -265,10 +302,14 @@ export const HomePinnedCard = React.memo(
             };
           }
         }
+
+        const preferredUnsent = nearestAchievableUnsent || nearestAnyUnsent;
+        const preferredUpgrade =
+          nearestAchievableUpgrade || nearestStretchUpgrade;
         nearestLocalAction =
           remainingToQualify > 0
-            ? nearestUnsent
-            : nearestUpgrade || nearestUnsent;
+            ? preferredUnsent
+            : preferredUpgrade || preferredUnsent;
       }
 
       const showSecondaryNearest = Boolean(
@@ -727,8 +768,8 @@ export const HomePinnedCard = React.memo(
                     </span>
                   </button>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {opportunity.videoUrl && (
+                  {opportunity.videoUrl && isSafeHttpUrl(opportunity.videoUrl) && (
+                    <div className="flex items-center shrink-0">
                       <button
                         type="button"
                         onClick={() =>
@@ -748,23 +789,8 @@ export const HomePinnedCard = React.memo(
                       >
                         <Play size={12} className="fill-current" />
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        openSubmitModal({
-                          mode: "send",
-                          challengeName: opportunity.skill.name,
-                          challengeLvl: opportunity.lvl,
-                        })
-                      }
-                      aria-label={`Log send on ${opportunity.skill.name}`}
-                      className="min-h-[34px] px-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                    >
-                      <Plus size={12} strokeWidth={2.75} />
-                      <span>Log</span>
-                    </button>
-                  </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

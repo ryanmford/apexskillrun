@@ -431,7 +431,10 @@ export function VideoProofField({
                 }}
                 placeholder="1:24"
                 autoFocus
-                className={cn(inputCls, "min-h-[36px] py-1 px-2.5 w-24 font-mono")}
+                className={cn(
+                  inputCls.replace(/\b(w-full|min-h-\[[^\]]+\]|px-\S+|py-\S+)\b/g, ""),
+                  "min-h-[36px] py-1 px-2.5 w-24 font-mono",
+                )}
               />
             </div>
             <div className="flex items-center gap-1 shrink-0">
@@ -620,7 +623,7 @@ export function VideoProofField({
                   : "paste a link to your clip here..."
               }
               className={cn(
-                inputCls,
+                inputCls.replace(/\bmin-h-\[[^\]]+\]/g, ""),
                 "min-h-[42px] pl-9 placeholder:text-[14px] sm:placeholder:text-[15px]",
                 value ? "pr-10" : "pr-3",
               )}

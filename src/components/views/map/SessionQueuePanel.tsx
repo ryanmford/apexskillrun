@@ -46,6 +46,7 @@ import {
   formatLocation,
   getSkillRating,
   getSkillTierConfig,
+  isSafeHttpUrl,
   matchesPlayerIdentity,
 } from "../../../lib/asr-utils";
 import { formatObstacleMicroSpecs } from "./map-utils";
@@ -188,7 +189,8 @@ function useResolvedCircuitData({
         } else if (Math.abs(rRating - sim.projectedRating) <= 1e-6) {
           if (rPts - projectedPts > 1e-6) {
             betterCount++;
-          } else if (Math.abs(rPts - projectedPts) <= 1e-6 && rSends > projectedSends) {
+          } else if (Math.abs(rPts - projectedPts) <= 1e-6 && rSends >= projectedSends) {
+            // Existing peer's earlier completion date wins chronological tiebreaker #4 over a future simulated send.
             betterCount++;
           }
         }
@@ -853,7 +855,7 @@ export const SessionCircuitDrawer = React.memo(
         {/* Quiet Hairline Sub-Bar Directly Above the Stop List */}
         <div
           className={cn(
-            "px-4 py-1 border-y shrink-0 pointer-events-auto flex items-center justify-between gap-1.5",
+            "px-4 py-1.5 sm:py-1 border-y shrink-0 pointer-events-auto flex flex-wrap items-center justify-between gap-x-2 gap-y-1",
             isDark
               ? "border-white/[0.08] bg-white/[0.02]"
               : "border-black/[0.08] bg-black/[0.015]",
@@ -863,7 +865,7 @@ export const SessionCircuitDrawer = React.memo(
             STOPS ({queuedItems.length}/{MAX_SESSION_QUEUE_ITEMS})
           </span>
 
-          <div className="flex items-center gap-1 shrink-0 -my-1 sm:my-0">
+          <div className="flex flex-wrap items-center gap-1 -my-0.5 sm:my-0">
             <button
               type="button"
               aria-pressed={fieldMode}
@@ -957,8 +959,10 @@ export const SessionCircuitDrawer = React.memo(
             const completedCount = queuedItems.filter(
               (it) => it.isCleared || fieldDoneSet.has(it.upperName),
             ).length;
-            const betaVideoUrl =
-              challenge.firstRunVideoUrl || challenge.demoVideo || challenge.videoUrl || "";
+            const rawBetaVideoUrl = String(
+              challenge.firstRunVideoUrl || challenge.demoVideo || challenge.videoUrl || "",
+            ).trim();
+            const betaVideoUrl = isSafeHttpUrl(rawBetaVideoUrl) ? rawBetaVideoUrl : "";
             const microSpecs = formatObstacleMicroSpecs(challenge);
             const stopCoords = isValidCoordPair(challenge.parsedCoords)
               ? challenge.parsedCoords
@@ -1000,7 +1004,7 @@ export const SessionCircuitDrawer = React.memo(
                       STOP {clampedFieldIdx + 1} / {queuedItems.length} · {completedCount}/
                       {queuedItems.length} SENT
                     </span>
-                    <div className="flex items-center gap-1.5 flex-wrap justify-center">
+                    <div className="flex items-center gap-0.5 flex-wrap justify-center">
                       {queuedItems.map((it, i) => {
                         const done = it.isCleared || fieldDoneSet.has(it.upperName);
                         const active = i === clampedFieldIdx;
@@ -1010,18 +1014,25 @@ export const SessionCircuitDrawer = React.memo(
                             type="button"
                             onClick={() => setFieldStopIdx(i)}
                             aria-label={`Jump to stop ${i + 1}: ${it.upperName}`}
-                            className={cn(
-                              "w-2.5 h-2.5 rounded-full transition-all cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                              done
-                                ? "bg-emerald-500"
-                                : active
-                                  ? "bg-blue-500 scale-125"
-                                  : isDark
-                                    ? "bg-white/20 hover:bg-white/40"
-                                    : "bg-black/20 hover:bg-black/40",
-                              active && "ring-2 ring-blue-400/60 ring-offset-1 ring-offset-transparent",
-                            )}
-                          />
+                            aria-current={active ? "step" : undefined}
+                            className="min-w-[28px] min-h-[36px] px-1 rounded-lg inline-flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={cn(
+                                "w-2.5 h-2.5 rounded-full transition-all",
+                                done
+                                  ? "bg-emerald-500"
+                                  : active
+                                    ? "bg-blue-500 scale-125"
+                                    : isDark
+                                      ? "bg-white/20 hover:bg-white/40"
+                                      : "bg-black/20 hover:bg-black/40",
+                                active &&
+                                  "ring-2 ring-blue-400/60 ring-offset-1 ring-offset-transparent",
+                              )}
+                            />
+                          </button>
                         );
                       })}
                     </div>

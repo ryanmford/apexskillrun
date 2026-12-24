@@ -13,6 +13,7 @@ import { sortAthletesWithTiebreakers } from "../../lib/asr-snapshot";
 import {
   cn,
   computeActivityStreaks,
+  expandPerfActivityItems,
   getCombinedFlags,
   scrollToTopSmooth,
 } from "../../lib/asr-utils";
@@ -85,6 +86,7 @@ export const ASRWallOfFame = React.memo(
     const lbAT = useDataStore((s) => s.lbAT);
     const atMet = useDataStore((s) => s.atMet);
     const cMet = useDataStore((s) => s.cMet);
+    const skillRunsHistory = useDataStore((s) => s.skillRunsHistory);
     const snapshotKind = useDataStore((s) => s.snapshotKind);
     const hasError = useDataStore((s) => s.hasError);
     const isLoading = useDataStore((s) => s.isLoading);
@@ -142,10 +144,18 @@ export const ASRWallOfFame = React.memo(
 
         const perfMap = atPerfs[pKey] || atPerfs[entry.name?.toLowerCase() || ""];
         if (!perfMap || typeof perfMap !== "object") continue;
-        const perfs = Object.values(perfMap) as Array<{ date?: string | null }>;
+        const perfs = Object.values(perfMap) as Array<{
+          date?: string | null;
+          firstDate?: string | null;
+          sendCount?: number | null;
+          label?: string | null;
+        }>;
         if (perfs.length === 0) continue;
 
-        const streaks = computeActivityStreaks(perfs, now);
+        const streaks = computeActivityStreaks(
+          expandPerfActivityItems(perfs, { pKey, skillRunsHistory }),
+          now,
+        );
         if (streaks.sends30d > 0) {
           active30d.push({ ...entry, value: streaks.sends30d });
         }
@@ -181,7 +191,7 @@ export const ASRWallOfFame = React.memo(
       );
 
       return { active30d, activeYear, consistent };
-    }, [data, atPerfs, isFullSnapshot]);
+    }, [data, atPerfs, skillRunsHistory, isFullSnapshot]);
 
     const scrollToSection = React.useCallback((id: string) => {
       const el = document.getElementById(id);

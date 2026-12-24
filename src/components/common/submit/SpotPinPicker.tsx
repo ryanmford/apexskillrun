@@ -634,7 +634,11 @@ export function SpotPinPicker({
 
   const hasAutoLocation = Boolean(city.trim() && country.trim());
   const showCityInputs = showManualCityFields || (Boolean(parsedCoords) && !hasAutoLocation);
-  const compactInputCls = cn(inputCls, "min-h-[42px]");
+  const compactInputCls = cn(inputCls.replace(/\bmin-h-\[[^\]]+\]/g, ""), "min-h-[42px]");
+  const compactCityInputCls = cn(
+    compactInputCls.replace(/\bpx-\S+/g, ""),
+    "px-2.5",
+  );
 
   // Single-Screen Satellite Pin Swap (0px modal overflow, full touch isolation!)
   if (showInteractiveMap) {
@@ -1153,7 +1157,7 @@ export function SpotPinPicker({
             }}
             placeholder="City"
             aria-label="City"
-            className={cn(compactInputCls, "px-2.5")}
+            className={compactCityInputCls}
           />
           <input
             id="asr-set-state"
@@ -1168,7 +1172,7 @@ export function SpotPinPicker({
             }}
             placeholder="State / Prov"
             aria-label="State or province"
-            className={cn(compactInputCls, "px-2.5")}
+            className={compactCityInputCls}
           />
           <input
             id="asr-set-country"
@@ -1183,7 +1187,7 @@ export function SpotPinPicker({
             }}
             placeholder="Country"
             aria-label="Country"
-            className={cn(compactInputCls, "px-2.5")}
+            className={compactCityInputCls}
           />
         </div>
       )}

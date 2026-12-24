@@ -343,6 +343,8 @@ export const PlayerDetails = React.memo(
       meta,
       stats,
       allRuns,
+      allActivityRuns,
+      allTimeSends,
       setterInfo,
       skillsSet,
       rankListSets,
@@ -1893,14 +1895,14 @@ export const PlayerDetails = React.memo(
               {contentTab === "bio" && (
                 <InspectorTabContainer tight>
                   {/* Weekly activity locked to All-Time sends */}
-                  {allRuns.length > 0 && (
+                  {allActivityRuns.length > 0 && (
                     <InspectorDisclosure
                       title="52-WEEK SEND ACTIVITY"
-                      summary={`${allRuns.length} SENDS`}
+                      summary={`${allTimeSends} ${allTimeSends === 1 ? "SEND" : "SENDS"}`}
                       theme={theme}
                     >
                       <ASRWeeklyActivityChart
-                        sends={allRuns}
+                        sends={allActivityRuns}
                         type="send"
                         themeColor="blue"
                         hideWhenEmpty={true}
@@ -1917,7 +1919,7 @@ export const PlayerDetails = React.memo(
                       items={[
                         {
                           label: "All-Time Sends",
-                          value: String(allRuns.length),
+                          value: String(allTimeSends),
                         },
                         {
                           label: "1st Sends",

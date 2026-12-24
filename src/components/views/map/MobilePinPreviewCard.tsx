@@ -5,6 +5,7 @@ import {
   getCombinedFlags,
   getSkillRating,
   getSkillTierConfig,
+  isSafeHttpUrl,
   normalizeName,
   resolveVideoThumbnailUrl,
 } from "../../../lib/asr-utils";
@@ -101,13 +102,13 @@ export const MobilePinPreviewCard = React.memo(
       return null;
     }, [upperName, localReceipts, skillRunsHistory, lbATStore, submissionStatuses]);
 
-    const videoUrl =
-      String(
-        challenge.firstRunVideoUrl ||
-          challenge.videoUrl ||
-          challenge.demoVideo ||
-          "",
-      ).trim() || null;
+    const rawVideoUrl = String(
+      challenge.firstRunVideoUrl ||
+        challenge.videoUrl ||
+        challenge.demoVideo ||
+        "",
+    ).trim();
+    const videoUrl = isSafeHttpUrl(rawVideoUrl) ? rawVideoUrl : null;
     const posterUrl = videoUrl ? resolveVideoThumbnailUrl(videoUrl, "sm") : null;
     const showPoster = Boolean(
       videoUrl && posterUrl && failedPosterUrl !== posterUrl,
@@ -255,7 +256,7 @@ export const MobilePinPreviewCard = React.memo(
             onClick={() => onToggleQueue(challenge)}
             aria-pressed={isQueued}
             className={cn(
-              "min-h-[44px] px-2.5 rounded-xl border inline-flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0",
+              "min-h-[44px] px-2 min-[390px]:px-2.5 rounded-xl border inline-flex items-center justify-center gap-1 min-[390px]:gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0",
               isQueued
                 ? "bg-blue-500/15 border-blue-500/40 text-blue-400"
                 : isDark
@@ -266,7 +267,7 @@ export const MobilePinPreviewCard = React.memo(
             <Bookmark
               size={13}
               strokeWidth={2.5}
-              className={cn(isQueued && "fill-current")}
+              className={cn("shrink-0", isQueued && "fill-current")}
             />
             <span>{isQueued ? "In Circuit" : "+ Circuit"}</span>
           </button>
@@ -276,13 +277,13 @@ export const MobilePinPreviewCard = React.memo(
               type="button"
               onClick={() => onOpenVideo(videoUrl, `${challenge.name} · VIDEO`)}
               className={cn(
-                "min-h-[44px] px-2.5 rounded-xl border inline-flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0",
+                "min-h-[44px] px-2 min-[390px]:px-2.5 rounded-xl border inline-flex items-center justify-center gap-1 min-[390px]:gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0",
                 isDark
                   ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
                   : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200/80",
               )}
             >
-              <Play size={12} className="fill-current" />
+              <Play size={12} className="fill-current shrink-0" />
               <span>Video</span>
             </button>
           )}
@@ -295,24 +296,24 @@ export const MobilePinPreviewCard = React.memo(
               aria-label={`Open 360 degree Street View for ${challenge.name}`}
               title="Curb-level 360° Street View"
               className={cn(
-                "min-h-[44px] min-w-[44px] px-2.5 rounded-xl border inline-flex items-center justify-center gap-1 text-[11px] font-display font-black uppercase tracking-wider transition-colors whitespace-nowrap shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                "min-h-[44px] min-w-[40px] min-[390px]:min-w-[44px] px-2 min-[390px]:px-2.5 rounded-xl border inline-flex items-center justify-center gap-1 text-[11px] font-display font-black uppercase tracking-wider transition-colors whitespace-nowrap shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                 isDark
                   ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
                   : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200/80",
               )}
             >
               <Eye size={13} strokeWidth={2} className="shrink-0" />
-              <span>360°</span>
+              <span className="hidden min-[380px]:inline">360°</span>
             </a>
           )}
 
           <button
             type="button"
             onClick={() => onInspect(challenge)}
-            className="flex-1 min-h-[44px] px-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white inline-flex items-center justify-center gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap"
+            className="flex-1 min-w-0 min-h-[44px] px-2 min-[390px]:px-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white inline-flex items-center justify-center gap-1 min-[390px]:gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap"
           >
-            <span>Open</span>
-            <ArrowRight size={13} strokeWidth={2.5} />
+            <span className="truncate">Open</span>
+            <ArrowRight size={13} strokeWidth={2.5} className="shrink-0" />
           </button>
         </div>
       </div>

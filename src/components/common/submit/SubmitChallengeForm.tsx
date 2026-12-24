@@ -241,7 +241,7 @@ export function SubmitChallengeForm({
   );
 
   const todayIso = formatLocalIsoDate();
-  const compactInputCls = cn(inputCls, "min-h-[42px]");
+  const compactInputCls = cn(inputCls.replace(/\bmin-h-\[[^\]]+\]/g, ""), "min-h-[42px]");
   const textureTokens = useMemo(() => parseCommaSeparatedTokens(textures), [textures]);
 
   return (
@@ -458,23 +458,32 @@ export function SubmitChallengeForm({
             )}
           </div>
 
-          <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-2">
-            <input
-              id="asr-set-date"
-              type="date"
-              value={dateSet}
-              max={todayIso}
-              onChange={(e) => onDateSetChange(e.target.value)}
-              aria-label="Date set"
-              className={cn(compactInputCls, "min-w-0 w-full max-w-full px-2.5 font-mono")}
-            />
+          <div className="grid grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-2 items-stretch">
+            <div
+              className={cn(
+                "relative z-0 flex items-center min-w-0 w-full min-h-[42px] overflow-hidden rounded-xl border transition-colors focus-within:border-blue-500",
+                isDark
+                  ? "bg-zinc-950/80 border-white/[0.1] text-white"
+                  : "bg-white border-black/[0.12] text-zinc-900",
+              )}
+            >
+              <input
+                id="asr-set-date"
+                type="date"
+                value={dateSet}
+                max={todayIso}
+                onChange={(e) => onDateSetChange(e.target.value)}
+                aria-label="Date set"
+                className="asr-date-input w-full min-w-0 max-w-full border-0 bg-transparent px-2.5 text-[16px] font-mono font-medium text-inherit outline-none"
+              />
+            </div>
 
             <button
               type="button"
               onClick={() => setShowStep1Optional((v) => !v)}
               aria-expanded={showStep1Optional}
               className={cn(
-                "min-w-0 min-h-[42px] px-2.5 sm:px-3 rounded-xl border font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap",
+                "relative z-10 min-w-0 min-h-[42px] px-2.5 sm:px-3 rounded-xl border font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap",
                 challengeFilmer.trim()
                   ? isDark
                     ? "bg-blue-500/12 border-blue-500/35 text-blue-200"

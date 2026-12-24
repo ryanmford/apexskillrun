@@ -1,8 +1,10 @@
 import { useMemo } from "react";
 import {
   TEAM_SQUAD_SCORING_LIMIT,
+  expandPerfActivityItems,
   formatIsoCalendarDate,
   normalizeName,
+  splitPersonList,
 } from "../lib/asr-utils";
 import { compareChronologicalSends, parseSafeDate } from "../lib/asr-client-stats";
 import { STAT_DEFINITIONS } from "../lib/stat-definitions";
@@ -80,13 +82,42 @@ export const usePlayerDetailsData = (
     return sourceData["all-time"]?.[pKey] || [];
   }, [pRaw, pKey]);
 
+  const allActivityRuns = useMemo(
+    () =>
+      expandPerfActivityItems(allRuns, {
+        pKey,
+        skillRunsHistory: skillRunsHistory as Record<
+          string,
+          ReadonlyArray<{
+            pKey?: string;
+            name?: string;
+            date?: string | null;
+            isInterim?: boolean;
+          }>
+        >,
+      }),
+    [allRuns, pKey, skillRunsHistory],
+  );
+
+  const allTimeSends = useMemo(() => {
+    const atStats = {
+      ...(playerLB_AT?.M || {}),
+      ...(playerLB_AT?.F || {}),
+    } as Record<string, PlayerProfile>;
+    const lbSends = Number(atStats[pKey]?.sends ?? meta.sends ?? 0);
+    const runsSendSum = allRuns.reduce(
+      (acc: number, r: { sendCount?: number }) =>
+        acc + Math.max(1, Math.round(Number(r?.sendCount || 1))),
+      0,
+    );
+    return Math.max(lbSends, runsSendSum);
+  }, [playerLB_AT, pKey, meta.sends, allRuns]);
+
   const setterInfo = setterMet?.[pKey];
 
   const skillsSet = useMemo(() => {
     const splitNames = (val?: string | string[]) =>
-      (Array.isArray(val) ? val : (val || "").split(",")).map((s: string) =>
-        normalizeName(s),
-      );
+      splitPersonList(val).map((s) => normalizeName(s)).filter(Boolean);
     return Object.entries(cMet)
       .filter((entry): entry is [string, SkillData] => {
         const c = entry[1] as SkillData;
@@ -307,6 +338,8 @@ export const usePlayerDetailsData = (
     stats,
     sends,
     allRuns,
+    allActivityRuns,
+    allTimeSends,
     setterInfo,
     skillsSet,
     rankListSets,

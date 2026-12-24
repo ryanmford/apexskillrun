@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
-import { fetchPlayerDetail } from "../../hooks/useASRData";
+import { fetchPlayerDetail, promoteToFullSnapshot } from "../../hooks/useASRData";
 import {
   extractPlayerChallengeScores,
   sortAthletesWithTiebreakers,
@@ -220,6 +220,9 @@ export const ASRCompareDrawer = React.memo(
 
     useEffect(() => {
       if (snapshotKind !== "directory") return;
+      if (is2026) {
+        void promoteToFullSnapshot();
+      }
       const baseNorm = normalizeName(baseRecord.pKey || baseRecord.name || "");
       if (baseNorm && !hydratedPlayers[baseNorm]) {
         void fetchPlayerDetail(baseRecord.pKey || baseRecord.name);
@@ -230,7 +233,7 @@ export const ASRCompareDrawer = React.memo(
           void fetchPlayerDetail(opponent.pKey || opponent.name);
         }
       }
-    }, [snapshotKind, baseRecord, opponent, hydratedPlayers]);
+    }, [snapshotKind, is2026, baseRecord, opponent, hydratedPlayers]);
 
     const effectiveCMet = useMemo(
       () => (cMet && Object.keys(cMet).length > 0 ? cMet : dataContext?.cMet),
@@ -628,20 +631,115 @@ export const ASRCompareDrawer = React.memo(
           isDark ? "bg-[#030303] text-zinc-100" : "bg-white text-zinc-900",
         )}
       >
-        {/* Action Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <ArrowLeftRight size={15} className="text-blue-500 shrink-0" />
-            <span className="font-display text-xs font-black uppercase tracking-widest truncate">
-              Head-to-Head
-            </span>
-            {onDivisionChange && (
+        {/* Action Strip — Top row stays pinned with Close [X] on the right; Season switch drops cleanly to row 2 on <sm screens */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <ArrowLeftRight size={15} className="text-blue-500 shrink-0" />
+              <span className="font-display text-xs font-black uppercase tracking-widest truncate">
+                Head-to-Head
+              </span>
+              {onDivisionChange && (
+                <SeasonSegmentedControl
+                  ariaLabel="Compare season"
+                  theme={theme}
+                  tone="subtle"
+                  size="sm"
+                  className="hidden sm:inline-flex ml-1"
+                  seasonLabel={
+                    dataContext.activeSeasonYear
+                      ? String(dataContext.activeSeasonYear)
+                      : undefined
+                  }
+                  value={division}
+                  onChange={onDivisionChange}
+                />
+              )}
+            </div>
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 ml-auto">
+              {opponent && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleSwapPlayers}
+                    title="Swap subject and rival"
+                    className={cn(
+                      "min-h-[44px] px-2 sm:px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
+                      isDark
+                        ? "border-white/[0.1] text-zinc-200 hover:bg-white/[0.08]"
+                        : "border-black/[0.1] text-zinc-700 hover:bg-black/[0.05]",
+                    )}
+                  >
+                    <ArrowLeftRight size={12} />
+                    <span>Swap</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportStoryCard}
+                    disabled={storyStatus === "busy"}
+                    title={
+                      is2026
+                        ? "Save 9:16 2026 Head-to-Head Story Card"
+                        : "Save 9:16 Head-to-Head Story Card"
+                    }
+                    className={cn(
+                      "min-h-[44px] px-2 sm:px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
+                      isDark
+                        ? "border-blue-500/35 bg-blue-500/12 text-blue-300 hover:bg-blue-500/20"
+                        : "border-blue-500/30 bg-blue-500/10 text-blue-700 hover:bg-blue-500/15",
+                    )}
+                  >
+                    {storyStatus === "busy" ? (
+                      <Loader2 size={12} className="animate-spin" />
+                    ) : storyStatus === "done" ? (
+                      <Check size={12} className="text-emerald-500" />
+                    ) : (
+                      <ImageDown size={12} />
+                    )}
+                    <span>{storyStatus === "done" ? "Saved" : "Story"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopyMatchup}
+                    className={cn(
+                      "min-h-[44px] px-2 sm:px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
+                      isDark
+                        ? "border-white/[0.1] text-zinc-200 hover:bg-white/[0.08]"
+                        : "border-black/[0.1] text-zinc-700 hover:bg-black/[0.05]",
+                    )}
+                  >
+                    {copiedLink ? (
+                      <Check size={13} className="text-emerald-500" />
+                    ) : (
+                      <Link2 size={13} />
+                    )}
+                    <span>{copiedLink ? "Copied" : "Link"}</span>
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => onSelectOpponent(null)}
+                aria-label="Close compare"
+                className={cn(
+                  "min-w-[40px] sm:min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                  isDark
+                    ? "text-zinc-400 hover:text-white hover:bg-white/[0.08]"
+                    : "text-zinc-500 hover:text-zinc-900 hover:bg-black/[0.05]",
+                )}
+              >
+                <X size={16} />
+              </button>
+            </div>
+          </div>
+
+          {onDivisionChange && (
+            <div className="sm:hidden">
               <SeasonSegmentedControl
                 ariaLabel="Compare season"
                 theme={theme}
                 tone="subtle"
                 size="sm"
-                className="ml-1"
                 seasonLabel={
                   dataContext.activeSeasonYear
                     ? String(dataContext.activeSeasonYear)
@@ -650,83 +748,8 @@ export const ASRCompareDrawer = React.memo(
                 value={division}
                 onChange={onDivisionChange}
               />
-            )}
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-            {opponent && (
-              <>
-                <button
-                  type="button"
-                  onClick={handleSwapPlayers}
-                  title="Swap subject and rival"
-                  className={cn(
-                    "min-h-[44px] px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
-                    isDark
-                      ? "border-white/[0.1] text-zinc-200 hover:bg-white/[0.08]"
-                      : "border-black/[0.1] text-zinc-700 hover:bg-black/[0.05]",
-                  )}
-                >
-                  <ArrowLeftRight size={12} />
-                  <span>Swap</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleExportStoryCard}
-                  disabled={storyStatus === "busy"}
-                  title={
-                    is2026
-                      ? "Save 9:16 2026 Head-to-Head Story Card"
-                      : "Save 9:16 Head-to-Head Story Card"
-                  }
-                  className={cn(
-                    "min-h-[44px] px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
-                    isDark
-                      ? "border-blue-500/35 bg-blue-500/12 text-blue-300 hover:bg-blue-500/20"
-                      : "border-blue-500/30 bg-blue-500/10 text-blue-700 hover:bg-blue-500/15",
-                  )}
-                >
-                  {storyStatus === "busy" ? (
-                    <Loader2 size={12} className="animate-spin" />
-                  ) : storyStatus === "done" ? (
-                    <Check size={12} className="text-emerald-500" />
-                  ) : (
-                    <ImageDown size={12} />
-                  )}
-                  <span>{storyStatus === "done" ? "Saved" : "Story"}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleCopyMatchup}
-                  className={cn(
-                    "min-h-[44px] px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
-                    isDark
-                      ? "border-white/[0.1] text-zinc-200 hover:bg-white/[0.08]"
-                      : "border-black/[0.1] text-zinc-700 hover:bg-black/[0.05]",
-                  )}
-                >
-                  {copiedLink ? (
-                    <Check size={13} className="text-emerald-500" />
-                  ) : (
-                    <Link2 size={13} />
-                  )}
-                  <span>{copiedLink ? "Copied" : "Link"}</span>
-                </button>
-              </>
-            )}
-            <button
-              type="button"
-              onClick={() => onSelectOpponent(null)}
-              aria-label="Close compare"
-              className={cn(
-                "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                isDark
-                  ? "text-zinc-400 hover:text-white hover:bg-white/[0.08]"
-                  : "text-zinc-500 hover:text-zinc-900 hover:bg-black/[0.05]",
-              )}
-            >
-              <X size={16} />
-            </button>
-          </div>
+            </div>
+          )}
         </div>
 
         {/* Opponent Picker */}

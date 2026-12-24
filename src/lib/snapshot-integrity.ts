@@ -3,6 +3,7 @@ import {
   isPlaceholderPlayer,
   isSafeHttpUrl,
   normalizeName,
+  splitPersonList,
 } from "./asr-utils.ts";
 import type {
   ASRDataContext,
@@ -244,14 +245,10 @@ export function auditSnapshotIntegrity(
 
     const rawLeadList = Array.isArray(skill.leadSettersNormalized)
       ? skill.leadSettersNormalized
-      : Array.isArray(skill.leadSetters)
-        ? skill.leadSetters
-        : String(skill.leadSetters || "").split(",");
+      : splitPersonList(skill.leadSetters);
     const rawAssistList = Array.isArray(skill.assistantSettersNormalized)
       ? skill.assistantSettersNormalized
-      : Array.isArray(skill.assistantsetters)
-        ? skill.assistantsetters
-        : String(skill.assistantsetters || "").split(",");
+      : splitPersonList(skill.assistantsetters);
 
     for (const rawSetter of [...rawLeadList, ...rawAssistList]) {
       const token = String(rawSetter || "").trim();

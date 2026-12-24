@@ -1,5 +1,5 @@
 import React from "react";
-import { cn, normalizeName, getSetterLevel } from "../../lib/asr-utils";
+import { cn, normalizeName, getSetterLevel, splitPersonList } from "../../lib/asr-utils";
 import { FallbackAvatar } from "../common/FallbackAvatar";
 import type { ASRDataContext } from "../../types";
 
@@ -14,12 +14,7 @@ interface SetterDisplayProps {
 export const SetterDisplay = React.memo(
   ({ text, dataContext, onSetterClick, theme }: SetterDisplayProps) => {
     if (!text) return null;
-    const rawNames = Array.isArray(text)
-      ? text.flatMap((entry) => String(entry || "").split(",")).map((s) => s.trim()).filter(Boolean)
-      : String(text)
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean);
+    const rawNames = splitPersonList(text);
 
     if (rawNames.length === 0) return null;
 

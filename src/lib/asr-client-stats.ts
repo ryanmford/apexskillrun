@@ -11,6 +11,7 @@ import {
   getNormalizedNameList,
   getSkillRating,
   isPlaceholderPlayer,
+  isSafeHttpUrl,
   matchesPlayerIdentity,
   normalizeCountryKey,
   normalizeForSearch,
@@ -717,20 +718,26 @@ export function computeNextRankUpPlan(params: {
   const exactSumDeltaNeeded = Math.max(0, rivalRating * RATING_SCORECARD_SLOTS - top10Sum);
   const minLvlToOvertake = Math.floor(lowestTop10Score + exactSumDeltaNeeded + 1e-5) + 1;
 
+  const ratingAnchoredMaxLvl = Math.round(playerRating) + 15;
   const realisticMaxLvl = Math.min(
     100,
+    ratingAnchoredMaxLvl,
     Math.max(playerMaxSentLvl + 15, lowestTop10Score + 10),
   );
   const clearsRivalInOneSend =
     minLvlToOvertake <= 100 && minLvlToOvertake <= realisticMaxLvl;
 
+  const stepMaxLvl = Math.min(
+    Math.round(playerRating) + 10,
+    playerMaxSentLvl + 10,
+  );
   const targetLvl = clearsRivalInOneSend
     ? minLvlToOvertake
     : Math.min(
         100,
         Math.max(
           lowestTop10Score + 1,
-          Math.min(playerMaxSentLvl + 10, minLvlToOvertake),
+          Math.min(stepMaxLvl, minLvlToOvertake),
         ),
       );
 
@@ -958,6 +965,7 @@ export function selectBestOpportunityChallenge(params: {
     QUALIFICATION_CHALLENGES_REQUIRED - uniqueCount,
   );
   const upgradeMetrics = computeRatingUpgradeMetrics(cleanScores);
+  const achievableBand = computeAchievableUpgradeBand(cleanScores);
   const currentMean =
     cleanScores.length > 0 ? computePlayerRatingFromScores(cleanScores) : 0;
 
@@ -1000,6 +1008,7 @@ export function selectBestOpportunityChallenge(params: {
 
     const rawCity = String(s.city || "").trim();
     const rawCountry = String(s.country || "").trim();
+    const rawVideo = String(s.firstRunVideoUrl || s.demoVideo || "").trim();
     candidates.push({
       skill: s,
       lvl,
@@ -1014,7 +1023,7 @@ export function selectBestOpportunityChallenge(params: {
       cityDisplay: rawCity.toUpperCase(),
       countryKey: normalizeCountryKey(rawCountry),
       countryDisplay: rawCountry.toUpperCase(),
-      videoUrl: String(s.firstRunVideoUrl || s.demoVideo || "").trim() || null,
+      videoUrl: isSafeHttpUrl(rawVideo) ? rawVideo : null,
     });
   }
 
@@ -1088,11 +1097,7 @@ export function selectBestOpportunityChallenge(params: {
   // Case 1: Unranked player (< 10 unique Challenges) — guide toward qualification sweet spot
   if (remainingToQualify > 0) {
     const isZeroSendNewcomer = uniqueCount === 0 || cleanScores.length === 0;
-    const medianScore =
-      cleanScores.length > 0
-        ? cleanScores[Math.floor(cleanScores.length / 2)]
-        : 25;
-    const idealLvl = Math.max(15, Math.min(72, Math.round(medianScore)));
+    const idealLvl = achievableBand.sweetSpotLvl;
 
     const tiers = bucketize(candidates);
     const pickFromPool = (pool: EvaluatedCandidate[]): EvaluatedCandidate | null => {
@@ -1127,7 +1132,9 @@ export function selectBestOpportunityChallenge(params: {
 
     for (const tier of tiers) {
       const withinBand = tier.items.filter(
-        (c) => Math.abs(c.lvl - idealLvl) <= 22,
+        (c) =>
+          c.lvl >= achievableBand.minUpgradeLvl &&
+          c.lvl <= achievableBand.achievableMaxLvl,
       );
       const activeItems = withinBand.length > 0 ? withinBand : tier.items;
       const chosen = pickFromPool(activeItems);
@@ -1138,16 +1145,30 @@ export function selectBestOpportunityChallenge(params: {
     return null;
   }
 
-  // Case 2: Ranked #2+ player chasing a rival
-  if (nextRankUp) {
-    const targetPool = candidates.filter((c) => c.lvl >= nextRankUp.targetLvl);
-    if (targetPool.length > 0) {
-      for (const tier of bucketize(targetPool)) {
-        const overtakeItems = nextRankUp.clearsRivalInOneSend
-          ? tier.items.filter((c) => c.lvl >= nextRankUp.minLvlToOvertake)
-          : [];
+  // Cases 2 & 3: Ranked player (10+ unique Challenges).
+  // Evaluate geographic tiers nearby -> home_city -> home_country -> global FIRST,
+  // keeping recommendations inside the athlete's achievable LVL ceiling (`achievableMaxLvl`)
+  // rather than suggesting unrealistic LVL 90 leaps to a 65-rated player or flying abroad
+  // when a local achievable upgrade exists.
+  const { achievableMaxLvl, sweetSpotLvl } = achievableBand;
+  const allGeoTiers = bucketize(candidates);
+
+  for (const tier of allGeoTiers) {
+    // 1. Achievable rival overtake / calibrated step target in this geo tier
+    if (nextRankUp && nextRankUp.targetLvl <= achievableMaxLvl) {
+      const achievableRivalItems = tier.items.filter(
+        (c) => c.lvl >= nextRankUp.targetLvl && c.lvl <= achievableMaxLvl,
+      );
+      if (achievableRivalItems.length > 0) {
+        const overtakeItems =
+          nextRankUp.clearsRivalInOneSend &&
+          nextRankUp.minLvlToOvertake <= achievableMaxLvl
+            ? achievableRivalItems.filter(
+                (c) => c.lvl >= nextRankUp.minLvlToOvertake,
+              )
+            : [];
         const activeItems =
-          overtakeItems.length > 0 ? overtakeItems : tier.items;
+          overtakeItems.length > 0 ? overtakeItems : achievableRivalItems;
         const floorTarget =
           overtakeItems.length > 0
             ? nextRankUp.minLvlToOvertake
@@ -1179,31 +1200,27 @@ export function selectBestOpportunityChallenge(params: {
         }
       }
     }
-  }
 
-  // Case 3: Ranked #1 leader (or fallback when all >= targetLvl challenges are already sent)
-  const upgradePool = candidates.filter(
-    (c) =>
-      c.lvl >= upgradeMetrics.minLvlToRaiseRating && c.ratingDelta > 1e-6,
-  );
-  if (upgradePool.length > 0) {
-    for (const tier of bucketize(upgradePool)) {
-      const sorted = [...tier.items].sort((a, b) => {
-        if (nextRankUp) {
-          // Closing a multi-step rival gap: prefer highest available LVL first
-          if (b.lvl !== a.lvl) return b.lvl - a.lvl;
-        } else {
-          // Extending #1 lead: balance solid +RTG gain with proximity & proven popularity
-          const scoreA =
-            (a.distanceKm !== null ? Math.min(a.distanceKm, 200) * 0.2 : 0) -
-            Math.min(a.ratingDelta * 10, 15) -
-            Math.min(a.communitySends, 25) * 0.25;
-          const scoreB =
-            (b.distanceKm !== null ? Math.min(b.distanceKm, 200) * 0.2 : 0) -
-            Math.min(b.ratingDelta * 10, 15) -
-            Math.min(b.communitySends, 25) * 0.25;
-          if (Math.abs(scoreA - scoreB) > 1e-6) return scoreA - scoreB;
-        }
+    // 2. Achievable rating upgrade in this geo tier (calibrated near athlete's level, NEVER sorted highest-LVL-first)
+    const achievableUpgrades = tier.items.filter(
+      (c) =>
+        c.lvl >= upgradeMetrics.minLvlToRaiseRating &&
+        c.lvl <= achievableMaxLvl &&
+        c.ratingDelta > 1e-6,
+    );
+    if (achievableUpgrades.length > 0) {
+      const sorted = [...achievableUpgrades].sort((a, b) => {
+        const levelFitA = Math.abs(a.lvl - sweetSpotLvl);
+        const levelFitB = Math.abs(b.lvl - sweetSpotLvl);
+        const scoreA =
+          levelFitA * 1.6 +
+          (a.distanceKm !== null ? Math.min(a.distanceKm, 200) * 0.2 : 0) -
+          Math.min(a.communitySends, 25) * 0.25;
+        const scoreB =
+          levelFitB * 1.6 +
+          (b.distanceKm !== null ? Math.min(b.distanceKm, 200) * 0.2 : 0) -
+          Math.min(b.communitySends, 25) * 0.25;
+        if (Math.abs(scoreA - scoreB) > 1e-6) return scoreA - scoreB;
         if (a.distanceKm !== null && b.distanceKm !== null) {
           if (Math.abs(a.distanceKm - b.distanceKm) > 0.05) {
             return a.distanceKm - b.distanceKm;
@@ -1215,12 +1232,104 @@ export function selectBestOpportunityChallenge(params: {
         return String(a.skill.name).localeCompare(String(b.skill.name));
       });
       if (sorted[0]) {
-        return toPlan(sorted[0], "upgrade", tier.source);
+        return toPlan(
+          sorted[0],
+          nextRankUp ? "step" : "upgrade",
+          tier.source,
+        );
+      }
+    }
+  }
+
+  // Last-resort fallback only when zero challenges <= achievableMaxLvl remain unsent anywhere:
+  // choose the smallest overshoot above achievableMaxLvl (never highest LVL first).
+  const stretchPool = candidates.filter(
+    (c) =>
+      c.lvl >= upgradeMetrics.minLvlToRaiseRating && c.ratingDelta > 1e-6,
+  );
+  if (stretchPool.length > 0) {
+    for (const tier of bucketize(stretchPool)) {
+      const sorted = [...tier.items].sort((a, b) => {
+        if (a.lvl !== b.lvl) return a.lvl - b.lvl;
+        if (a.distanceKm !== null && b.distanceKm !== null) {
+          if (Math.abs(a.distanceKm - b.distanceKm) > 0.05) {
+            return a.distanceKm - b.distanceKm;
+          }
+        }
+        if (b.communitySends !== a.communitySends) {
+          return b.communitySends - a.communitySends;
+        }
+        return String(a.skill.name).localeCompare(String(b.skill.name));
+      });
+      if (sorted[0]) {
+        const chosen = sorted[0];
+        const kind: OpportunityGoalKind =
+          nextRankUp &&
+          nextRankUp.clearsRivalInOneSend &&
+          chosen.lvl >= nextRankUp.minLvlToOvertake
+            ? "overtake"
+            : nextRankUp
+              ? "step"
+              : "upgrade";
+        return toPlan(chosen, kind, tier.source);
       }
     }
   }
 
   return null;
+}
+
+export interface AchievableUpgradeBand {
+  minUpgradeLvl: number;
+  sweetSpotLvl: number;
+  achievableMaxLvl: number;
+}
+
+/**
+ * Computes an athlete's realistic next-send LVL window from their sent challenge scores
+ * so coach tips and nearby upgrade callouts recommend actionable challenges close to the
+ * athlete's current level rather than extreme +25 LVL reaches (e.g. LVL 90 for a 65-rated player).
+ */
+export function computeAchievableUpgradeBand(
+  uniqueScores: ReadonlyArray<number>,
+): AchievableUpgradeBand {
+  const clean = uniqueScores
+    .map((n) => Number(n))
+    .filter((n) => Number.isFinite(n) && n > 0)
+    .sort((a, b) => b - a);
+
+  if (clean.length === 0) {
+    return { minUpgradeLvl: 1, sweetSpotLvl: 25, achievableMaxLvl: 49 };
+  }
+
+  const currentMean = computePlayerRatingFromScores(clean);
+  if (clean.length < RATING_SCORECARD_SLOTS) {
+    const median = clean[Math.floor(clean.length / 2)];
+    const sweetSpotLvl = Math.max(15, Math.min(72, Math.round(median)));
+    return {
+      minUpgradeLvl: Math.max(1, sweetSpotLvl - 18),
+      sweetSpotLvl,
+      achievableMaxLvl: Math.min(100, sweetSpotLvl + 12),
+    };
+  }
+
+  const playerMaxSentLvl = Math.round(clean[0]);
+  const lowestTop10Score = Math.round(clean[RATING_SCORECARD_SLOTS - 1]);
+  const minUpgradeLvl = Math.min(100, Math.max(1, lowestTop10Score + 1));
+  const sweetSpotLvl = Math.min(
+    100,
+    Math.max(minUpgradeLvl, Math.round(currentMean + 4)),
+  );
+  const achievableMaxLvl = Math.min(
+    100,
+    Math.max(
+      minUpgradeLvl + 4,
+      Math.round(currentMean) + 12,
+      Math.min(playerMaxSentLvl + 4, Math.round(currentMean) + 15),
+    ),
+  );
+
+  return { minUpgradeLvl, sweetSpotLvl, achievableMaxLvl };
 }
 
 export interface ChallengeSendImpact {

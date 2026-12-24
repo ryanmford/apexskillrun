@@ -1093,10 +1093,26 @@ export const isQualifiedAthlete = (p: { sends?: number, challenges?: number, gen
   return challenges >= QUALIFICATION_CHALLENGES_REQUIRED;
 };
 
-export const getNormalizedNameList = (listStr: string) => {
-  if (!listStr) return [];
-  return listStr
-    .split(/[,&/]| and /i)
+export const splitPersonList = (
+  raw?: string | ReadonlyArray<string | null | undefined> | null,
+): string[] => {
+  if (!raw) return [];
+  const entries = Array.isArray(raw) ? raw : [raw];
+  const out: string[] = [];
+  for (const entry of entries) {
+    if (!entry) continue;
+    for (const part of String(entry).split(/[,&/]|\s+and\s+/i)) {
+      const trimmed = part.trim();
+      if (trimmed) out.push(trimmed);
+    }
+  }
+  return out;
+};
+
+export const getNormalizedNameList = (
+  listStr?: string | ReadonlyArray<string | null | undefined> | null,
+) => {
+  return splitPersonList(listStr)
     .map((n) => normalizeName(n))
     .filter(Boolean);
 };
@@ -2266,15 +2282,115 @@ export const pruneOrphanedDividers = <T extends { isDivider?: boolean }>(
   return result;
 };
 
+export interface ActivityDateEntry {
+  date?: string | null;
+  firstDate?: string | null;
+  sendCount?: number | null;
+  label?: string | null;
+  name?: string | null;
+  challenge?: string | null;
+  points?: number | string | null;
+  pts?: number | string | null;
+  skillPoints?: number | string | null;
+}
+
+/**
+ * Expands deduplicated per-challenge performance entries into individual dated send
+ * events so repeating a Challenge in a later month/week (`sendCount > 1`, where
+ * `date` is updated to `latestDate`) never erases earlier sends (`firstDate` or
+ * intermediate `skillRunsHistory` entries) from consistency streaks and 52-week charts.
+ * Idempotent: emitted events normalize `sendCount` to `1`.
+ */
+export const expandPerfActivityItems = <T extends ActivityDateEntry>(
+  items: ReadonlyArray<T>,
+  options?: {
+    pKey?: string | null;
+    skillRunsHistory?: Record<
+      string,
+      ReadonlyArray<{
+        pKey?: string;
+        name?: string;
+        date?: string | null;
+        isInterim?: boolean;
+      }>
+    > | null;
+  },
+): T[] => {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  const normPlayerKey = options?.pKey ? normalizeName(options.pKey) : "";
+  const historyByChallenge = options?.skillRunsHistory || null;
+  const out: T[] = [];
+
+  for (const item of items) {
+    if (!item) continue;
+    const count = Math.max(1, Math.round(Number(item.sendCount || 1)));
+    const challengeKey = String(
+      item.label || item.challenge || item.name || "",
+    )
+      .trim()
+      .toUpperCase();
+
+    if (count > 1 && normPlayerKey && challengeKey && historyByChallenge) {
+      const challengeRuns = historyByChallenge[challengeKey];
+      if (Array.isArray(challengeRuns) && challengeRuns.length > 0) {
+        const matchedDates = challengeRuns
+          .filter(
+            (r) =>
+              r &&
+              !r.isInterim &&
+              Boolean(r.date) &&
+              (r.pKey === normPlayerKey ||
+                normalizeName(String(r.pKey || r.name || "")) === normPlayerKey),
+          )
+          .map((r) => String(r.date));
+        if (matchedDates.length >= 2) {
+          for (const d of matchedDates) {
+            out.push({
+              ...item,
+              date: d,
+              firstDate: d,
+              sendCount: 1,
+            });
+          }
+          continue;
+        }
+      }
+    }
+
+    if (
+      count > 1 &&
+      item.firstDate &&
+      String(item.firstDate).trim() !== "" &&
+      String(item.firstDate).trim() !== String(item.date || "").trim()
+    ) {
+      out.push({
+        ...item,
+        firstDate: item.date ?? null,
+        sendCount: 1,
+      });
+      out.push({
+        ...item,
+        date: item.firstDate,
+        firstDate: item.firstDate,
+        sendCount: 1,
+      });
+    } else {
+      out.push(item);
+    }
+  }
+  return out;
+};
+
 /**
  * Compute consistency streaks & recency counters from dated sends.
  * Current monthly streak grants a 1-month grace window (active if current month OR previous month has a send).
  */
 export const computeActivityStreaks = (
-  items: ReadonlyArray<{ date?: string | null }>,
+  items: ReadonlyArray<ActivityDateEntry>,
   now: Date = new Date(),
 ): ActivityStreakSummary => {
-  if (!Array.isArray(items) || items.length === 0) {
+  const expanded = expandPerfActivityItems(items);
+  if (expanded.length === 0) {
     return {
       sends30d: 0,
       sendsYear: 0,
@@ -2294,7 +2410,7 @@ export const computeActivityStreaks = (
   let sendsYear = 0;
   const monthIndices = new Set<number>();
 
-  for (const item of items) {
+  for (const item of expanded) {
     const dt = parseCalendarDate(item?.date);
     if (!dt) continue;
     const ts = dt.getTime();

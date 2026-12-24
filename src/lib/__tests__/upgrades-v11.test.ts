@@ -3,13 +3,25 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   TOUCH_FLICK_MAX_VELOCITY_PX_PER_MS,
+  buildLiveTickerEntries,
   classifyTickerDragStep,
   computePointerFlickVelocity,
   scrubMarqueeOffsetPx,
   wrapMarqueeOffsetPx,
 } from "../../components/common/ASRLiveTicker";
 import { STREET_SCALE_MIN_ZOOM } from "../../components/ASRMap";
+import {
+  computeAchievableUpgradeBand,
+  computeChallengeSendImpact,
+  computeNextRankUpPlan,
+  selectBestOpportunityChallenge,
+} from "../asr-client-stats";
 import { syncClientJsonLdTag } from "../asr-seo";
+import {
+  computeActivityStreaks,
+  expandPerfActivityItems,
+  splitPersonList,
+} from "../asr-utils";
 import { shareOrCopyUrl } from "../core-utils";
 import {
   matchesChallengeReceipt,
@@ -18,6 +30,7 @@ import {
   summarizeReceipts,
   type LocalSubmissionReceipt,
 } from "../submission-utils";
+import type { PlayerProfile, SkillData } from "../../types";
 
 describe("Ecosystem Convergence v11 ([SKILL-102]) regression guards", () => {
   describe("ASRLiveTicker 1:1 GPU pixel-modulo scrubbing & split touch/mouse flick physics ([SPEED-137] v2)", () => {
@@ -386,6 +399,352 @@ describe("Ecosystem Convergence v11 ([SKILL-102]) regression guards", () => {
       // 3) Client 404 strips #asr-jsonld immediately
       syncClientJsonLdTag(mockDoc, null);
       expect(nodes).toHaveLength(0);
+    });
+  });
+
+  describe("iOS PWA Date/Optional containment & Live Ticker spaced person names ([SKILL-106])", () => {
+    it("preserves spaces in first/last names on NEW CHALLENGE and SEND ticker entries even when leadSettersNormalized contains spaceless pKeys", () => {
+      const { singleEntries } = buildLiveTickerEntries({
+        recentFeed: [
+          {
+            id: "send-1",
+            name: "rolandturner",
+            skillName: "HONOLULU 6",
+            timeString: "2026-12-22",
+            videoUrl: "https://youtu.be/dQw4w9WgXcQ",
+          },
+        ],
+        masterSkillList: [
+          {
+            name: "HONOLULU 6",
+            points: 48,
+            flag: "🇺🇸",
+            city: "HONOLULU",
+            country: "UNITED STATES",
+            dateSet: "2026-12-22",
+            // Exact production SkillData shape: leadSetters is a comma-separated string while leadSettersNormalized is spaceless pKeys
+            leadSetters: "Taylor Carpenter, Alex Smith, Jamie Lee",
+            leadSettersNormalized: [
+              "taylorcarpenter",
+              "alexsmith",
+              "jamielee",
+            ],
+            setter: "Taylor Carpenter, Alex Smith, Jamie Lee",
+          },
+          {
+            name: "BOULDER 9",
+            points: 62,
+            flag: "🇺🇸",
+            city: "BOULDER",
+            country: "UNITED STATES",
+            dateSet: "2026-12-22",
+            // Fallback case: only normalized pKeys present on wire, resolved via setterMet / atMet
+            leadSettersNormalized: ["ryanford"],
+          },
+        ],
+        atMet: {
+          rolandturner: {
+            pKey: "rolandturner",
+            name: "Roland Turner",
+            gender: "M",
+            rating: 55,
+            sends: 4,
+            region: "🇺🇸",
+          },
+          taylorcarpenter: {
+            pKey: "taylorcarpenter",
+            name: "Taylor Carpenter",
+            gender: "M",
+            rating: 61,
+            sends: 12,
+            region: "🇺🇸",
+          },
+        },
+        setterMet: {
+          ryanford: {
+            name: "Ryan Ford",
+            pKey: "ryanford",
+            sets: 15,
+            leads: 15,
+            assists: 0,
+            impact: 180,
+            region: "🇺🇸",
+          },
+        },
+      });
+
+      const honoluluSet = singleEntries.find(
+        (e) => e.kind === "set" && e.challengeName === "HONOLULU 6",
+      );
+      expect(honoluluSet).toBeDefined();
+      expect(honoluluSet?.personName).toBe("TAYLOR CARPENTER");
+      expect(honoluluSet?.extraPersonCount).toBe(2);
+      expect(honoluluSet?.personTitle).toBe(
+        "Set by Taylor Carpenter, Alex Smith, Jamie Lee",
+      );
+      expect(honoluluSet?.personFlag).toBe("🇺🇸");
+
+      const boulderSet = singleEntries.find(
+        (e) => e.kind === "set" && e.challengeName === "BOULDER 9",
+      );
+      expect(boulderSet).toBeDefined();
+      expect(boulderSet?.personName).toBe("RYAN FORD");
+
+      const sendEntry = singleEntries.find((e) => e.kind === "send");
+      expect(sendEntry).toBeDefined();
+      expect(sendEntry?.personName).toBe("ROLAND TURNER");
+    });
+
+    it("wraps native <input type='date'> in an overflow-clipped container with -webkit-appearance: none across SubmitSendForm and SubmitChallengeForm", () => {
+      const indexCss = fs.readFileSync(
+        path.resolve(process.cwd(), "src/index.css"),
+        "utf8",
+      );
+      const sendFormSrc = fs.readFileSync(
+        path.resolve(
+          process.cwd(),
+          "src/components/common/submit/SubmitSendForm.tsx",
+        ),
+        "utf8",
+      );
+      const challengeFormSrc = fs.readFileSync(
+        path.resolve(
+          process.cwd(),
+          "src/components/common/submit/SubmitChallengeForm.tsx",
+        ),
+        "utf8",
+      );
+
+      expect(indexCss).toContain('input.asr-date-input[type="date"]');
+      expect(indexCss).toContain("-webkit-appearance: none;");
+      expect(indexCss).toContain("::-webkit-date-and-time-value");
+
+      expect(sendFormSrc).toContain("asr-date-input");
+      expect(sendFormSrc).toContain("overflow-hidden rounded-xl border");
+      expect(challengeFormSrc).toContain("asr-date-input");
+      expect(challengeFormSrc).toContain("overflow-hidden rounded-xl border");
+    });
+  });
+
+  describe("Secondary-feature audit fixes, pinned Log removal & achievable coach tips ([SKILL-107])", () => {
+    it("splits multi-setter credits across commas, '&', '/', and 'and' without mangling names containing 'and'", () => {
+      expect(
+        splitPersonList("Ryan Ford & Taylor Carpenter / Roland Turner and Ferdinand Anderson"),
+      ).toEqual([
+        "Ryan Ford",
+        "Taylor Carpenter",
+        "Roland Turner",
+        "Ferdinand Anderson",
+      ]);
+      expect(
+        splitPersonList(["Alex Smith & Jamie Lee", "Chris Doe, Pat Roe"]),
+      ).toEqual(["Alex Smith", "Jamie Lee", "Chris Doe", "Pat Roe"]);
+    });
+
+    it("recommends achievable nearby challenges close to a 65-rated player's level instead of nearby LVL 90 monsters", () => {
+      const rival: PlayerProfile = {
+        pKey: "eliterival",
+        name: "Elite Rival",
+        gender: "M",
+        currentRank: 11,
+        rank: 11,
+        challenges: 14,
+        sends: 18,
+        pts: 950,
+        rating: 68.5, // Needs LVL 96 in 1 send -> unrealistic single-send leap for a 65-rated player
+      };
+      const player65: PlayerProfile = {
+        pKey: "player65",
+        name: "Player SixtyFive",
+        gender: "M",
+        currentRank: 12,
+        rank: 12,
+        challenges: 10,
+        sends: 10,
+        pts: 650,
+        rating: 65.0,
+      };
+      // Top-10 scores averaging 65.00, even with one LVL 78 personal-best outlier
+      const scores65 = [78, 68, 66, 65, 64, 63, 62, 62, 61, 61];
+      const band = computeAchievableUpgradeBand(scores65);
+      expect(band.minUpgradeLvl).toBe(62);
+      expect(band.sweetSpotLvl).toBe(69);
+      expect(band.achievableMaxLvl).toBeLessThanOrEqual(80);
+
+      const rankPlan = computeNextRankUpPlan({
+        player: player65,
+        divisionPlayers: [rival, player65],
+        uniqueScores: scores65,
+      });
+      expect(rankPlan).not.toBeNull();
+      // Even with a LVL 78 outlier, a LVL 96 overtake is capped as multi-step (never a 1-send LVL 90+ target)
+      expect(rankPlan?.clearsRivalInOneSend).toBe(false);
+      expect(rankPlan?.targetLvl).toBeLessThanOrEqual(75);
+
+      const nearbySkills: SkillData[] = [
+        {
+          name: "DENVER APEX MONSTER 90",
+          points: 90,
+          city: "Denver",
+          country: "USA",
+          // Very close (0.6 km away), plus non-HTTP placeholder demoVideo
+          parsedCoords: [39.7395, -104.9905],
+          totalAllTimeRuns: 12,
+          demoVideo: "TBD",
+        },
+        {
+          name: "DENVER ACHIEVABLE 68",
+          points: 68,
+          city: "Denver",
+          country: "USA",
+          // Slightly further (3.2 km away), right in the 65-rated player's sweet spot
+          parsedCoords: [39.765, -104.995],
+          totalAllTimeRuns: 7,
+          firstRunVideoUrl: "N/A",
+        },
+        {
+          name: "PARIS PERFECT 75",
+          points: 75,
+          city: "Paris",
+          country: "France",
+          parsedCoords: [48.8566, 2.3522],
+          totalAllTimeRuns: 20,
+        },
+      ];
+
+      const opp = selectBestOpportunityChallenge({
+        player: player65,
+        masterSkillList: nearbySkills,
+        cleared: new Set(),
+        uniqueScores: scores65,
+        nextRankUp: rankPlan,
+        effectiveCoords: [39.7392, -104.9903],
+      });
+
+      expect(opp).not.toBeNull();
+      expect(opp?.skill.name).toBe("DENVER ACHIEVABLE 68");
+      expect(opp?.geoSource).toBe("nearby");
+      expect(opp?.lvl).toBe(68);
+      // Non-HTTP "N/A" video placeholder is stripped to null
+      expect(opp?.videoUrl).toBeNull();
+    });
+
+    it("preserves inaugural firstDate months in activity streaks when a challenge is re-sent in a later month", () => {
+      // Sent Challenge A in Oct 2026 and re-sent it in Dec 2026 (which updates `date` to Dec while preserving `firstDate` = Oct),
+      // plus sent Challenge B in Nov 2026 -> uninterrupted 3-month Oct-Nov-Dec streak!
+      const perfs = [
+        {
+          label: "CIVIC RAIL",
+          date: "2026-12-15",
+          firstDate: "2026-10-10",
+          sendCount: 2,
+          skillPoints: 55,
+        },
+        {
+          label: "PARK WALL",
+          date: "2026-11-12",
+          firstDate: "2026-11-12",
+          sendCount: 1,
+          skillPoints: 48,
+        },
+      ];
+
+      const expandedOnce = expandPerfActivityItems(perfs);
+      expect(expandedOnce).toHaveLength(3);
+      // Idempotent when called again downstream inside charts/streak helpers
+      expect(expandPerfActivityItems(expandedOnce)).toHaveLength(3);
+
+      const streaks = computeActivityStreaks(
+        perfs,
+        new Date("2026-12-23T12:00:00Z"),
+      );
+      expect(streaks.activeMonths).toBe(3);
+      expect(streaks.currentMonthStreak).toBe(3);
+      expect(streaks.bestMonthStreak).toBe(3);
+      expect(streaks.sendsYear).toBe(3);
+
+      // Also expands 3+ repeat sends across 3 months when skillRunsHistory is supplied
+      const threeMonthPerfs = [
+        {
+          label: "CIVIC RAIL",
+          date: "2026-12-15",
+          firstDate: "2026-10-10",
+          sendCount: 3,
+        },
+      ];
+      const expandedFromHistory = expandPerfActivityItems(threeMonthPerfs, {
+        pKey: "ryanford",
+        skillRunsHistory: {
+          "CIVIC RAIL": [
+            { pKey: "ryanford", date: "2026-10-10" },
+            { pKey: "ryanford", date: "2026-11-14" },
+            { pKey: "ryanford", date: "2026-12-15" },
+          ],
+        },
+      });
+      expect(expandedFromHistory).toHaveLength(3);
+      const historyStreaks = computeActivityStreaks(
+        expandedFromHistory,
+        new Date("2026-12-23T12:00:00Z"),
+      );
+      expect(historyStreaks.currentMonthStreak).toBe(3);
+    });
+
+    it("enforces chronological tiebreaker #4 on simulated future sends, removes Log from HomePinnedCard, and strips conflicting w-full on inline timestamp inputs", () => {
+      // Exact rating + pts + sends tie places a future simulated send behind an earlier-dated rival (#2, not #1)
+      const existingPeer: PlayerProfile = {
+        pKey: "pioneer",
+        name: "Pioneer One",
+        gender: "M",
+        currentRank: 1,
+        challenges: 10,
+        sends: 11,
+        pts: 610,
+        rating: 60.0,
+        latestRunDate: new Date("2026-06-01T00:00:00Z"),
+      };
+      const challenger: PlayerProfile = {
+        pKey: "challenger",
+        name: "Challenger Two",
+        gender: "M",
+        currentRank: 2,
+        challenges: 10,
+        sends: 10,
+        pts: 550,
+        rating: 55.0,
+        latestRunDate: new Date("2026-07-01T00:00:00Z"),
+      };
+      // Challenger has [60x9, 10] (sum 550, rating 55.0). Sending LVL 60 gives Top-10 [60x10] -> rating 60.0, pts 610, sends 11 (exact 3-way tie with Pioneer!)
+      const impact = computeChallengeSendImpact({
+        player: challenger,
+        divisionPool: [existingPeer, challenger],
+        cleared: new Set(),
+        uniqueScores: [60, 60, 60, 60, 60, 60, 60, 60, 60, 10],
+        challengeName: "TIE CHALLENGE 60",
+        challengeLvl: 60,
+      });
+      expect(impact?.projectedRank).toBe(2);
+
+      const pinnedCardSrc = fs.readFileSync(
+        path.resolve(
+          process.cwd(),
+          "src/components/views/home/HomePinnedCard.tsx",
+        ),
+        "utf8",
+      );
+      expect(pinnedCardSrc).not.toContain("openSubmitModal");
+      expect(pinnedCardSrc).not.toContain("Log send on");
+
+      const videoFieldSrc = fs.readFileSync(
+        path.resolve(
+          process.cwd(),
+          "src/components/common/submit/VideoProofField.tsx",
+        ),
+        "utf8",
+      );
+      expect(videoFieldSrc).toContain(
+        'inputCls.replace(/\\b(w-full|min-h-\\[[^\\]]+\\]|px-\\S+|py-\\S+)\\b/g, "")',
+      );
     });
   });
 });

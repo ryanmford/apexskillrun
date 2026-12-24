@@ -37,6 +37,7 @@ import {
   extractPlayerClearedSkills,
   filterChallengesByLocationAndSetter,
 } from "../../lib/asr-snapshot";
+import { computeAchievableUpgradeBand } from "../../lib/asr-client-stats";
 import { computeDistanceKm } from "../../lib/geo-utils";
 import {
   ChevronLeft,
@@ -1098,20 +1099,53 @@ export const MapSkillsView = React.memo(
       return (upgradeDeltaMap.get((c.name || "").toUpperCase()) || 0) > 0;
     });
     if (pool.length === 0) return null;
+    const achievableBand = computeAchievableUpgradeBand(pinnedScores || []);
+
     if (userLocation) {
       const withDist = pool.filter(
         (c): c is SkillData & { distanceKm: number } => typeof c.distanceKm === "number",
       );
       if (withDist.length > 0) {
-        return withDist.reduce((best, cur) => (cur.distanceKm < best.distanceKm ? cur : best), withDist[0]);
+        const localAchievable = withDist.filter(
+          (c) =>
+            c.distanceKm <= 150 &&
+            Math.round(getSkillRating(c)) <= achievableBand.achievableMaxLvl,
+        );
+        if (localAchievable.length > 0) {
+          return [...localAchievable].sort((a, b) => {
+            const fitA =
+              Math.abs(Math.round(getSkillRating(a)) - achievableBand.sweetSpotLvl) * 1.4 +
+              a.distanceKm * 0.25;
+            const fitB =
+              Math.abs(Math.round(getSkillRating(b)) - achievableBand.sweetSpotLvl) * 1.4 +
+              b.distanceKm * 0.25;
+            if (Math.abs(fitA - fitB) > 1e-6) return fitA - fitB;
+            return a.distanceKm - b.distanceKm;
+          })[0];
+        }
+        const anyAchievable = withDist.filter(
+          (c) => Math.round(getSkillRating(c)) <= achievableBand.achievableMaxLvl,
+        );
+        const distPool = anyAchievable.length > 0 ? anyAchievable : withDist;
+        return distPool.reduce(
+          (best, cur) => (cur.distanceKm < best.distanceKm ? cur : best),
+          distPool[0],
+        );
       }
     }
-    return [...pool].sort((a, b) => {
-      const lvlDiff = Math.round(getSkillRating(a)) - Math.round(getSkillRating(b));
-      if (lvlDiff !== 0) return lvlDiff;
+
+    const achievablePool = pool.filter(
+      (c) => Math.round(getSkillRating(c)) <= achievableBand.achievableMaxLvl,
+    );
+    const activePool = achievablePool.length > 0 ? achievablePool : pool;
+    return [...activePool].sort((a, b) => {
+      const fitDiff =
+        Math.abs(Math.round(getSkillRating(a)) - achievableBand.sweetSpotLvl) -
+        Math.abs(Math.round(getSkillRating(b)) - achievableBand.sweetSpotLvl);
+      if (fitDiff !== 0) return fitDiff;
       return Number(b[runKey] || 0) - Number(a[runKey] || 0);
     })[0];
-  }, [pinnedPlayerName, upgradeDeltaMap, searchedData, userLocation, runKey]);
+  }, [pinnedPlayerName, pinnedScores, upgradeDeltaMap, searchedData, userLocation, runKey]);
 
   const handleFocusBestUpgrade = React.useCallback(() => {
     if (!bestNextUpgrade) return;

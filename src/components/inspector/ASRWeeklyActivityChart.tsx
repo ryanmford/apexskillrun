@@ -2,6 +2,7 @@ import React, { useMemo, useContext, useState, useRef } from "react";
 import {
   cn,
   computeActivityStreaks,
+  expandPerfActivityItems,
   getSkillTierConfig,
   parseCalendarDate,
   type SkillRatingTierId,
@@ -11,6 +12,8 @@ import { ASREmptyState } from "../common/ASREmptyState";
 
 interface ActivityItem {
   date?: string | null;
+  firstDate?: string | null;
+  sendCount?: number | null;
   points?: number | string | null;
   pts?: number | string | null;
   skillPoints?: number | string | null;
@@ -101,7 +104,8 @@ export const ASRWeeklyActivityChart = ({
     const todayStartOfWeek = new Date(today);
     todayStartOfWeek.setDate(today.getDate() - today.getDay());
 
-    sends.forEach((r) => {
+    const expandedSends = expandPerfActivityItems(sends);
+    expandedSends.forEach((r) => {
       if (!r?.date) return;
       const parsed = parseCalendarDate(r.date);
       if (!parsed) return;

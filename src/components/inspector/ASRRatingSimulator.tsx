@@ -15,6 +15,7 @@ import {
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore } from "../../store/useAppStore";
 import { useSessionQueueStore } from "../../store/useSessionQueueStore";
+import { fetchPlayerDetail, promoteToFullSnapshot } from "../../hooks/useASRData";
 import { extractPlayerClearedSkills } from "../../lib/asr-snapshot";
 import {
   QUALIFICATION_CHALLENGES_REQUIRED,
@@ -25,6 +26,7 @@ import {
   getSkillRating,
   getSkillTierConfig,
   matchesPlayerIdentity,
+  normalizeName,
   prefersReducedMotion,
 } from "../../lib/asr-utils";
 import { PlayerProfile, SkillData } from "../../types";
@@ -271,11 +273,32 @@ export const ASRRatingSimulator = React.memo(
     const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
     const playerList_M_2026 = useDataStore((s) => s.playerList_M_2026);
     const playerList_F_2026 = useDataStore((s) => s.playerList_F_2026);
+    const snapshotKind = useDataStore((s) => s.snapshotKind);
+    const hydratedPlayers = useDataStore((s) => s.hydratedPlayers);
 
     const [isOpen, setIsOpen] = useState(Boolean(defaultOpen));
     const [tab, setTab] = useState<"sandbox" | "goal">("sandbox");
 
     const is2026 = division === "2026";
+
+    useEffect(() => {
+      if (!isOpen || snapshotKind !== "directory") return;
+      if (is2026) {
+        void promoteToFullSnapshot();
+      }
+      const norm = normalizeName(player.pKey || playerNormKey || player.name || "");
+      if (norm && !hydratedPlayers[norm]) {
+        void fetchPlayerDetail(player.pKey || player.name || playerNormKey);
+      }
+    }, [
+      isOpen,
+      snapshotKind,
+      is2026,
+      player.pKey,
+      player.name,
+      playerNormKey,
+      hydratedPlayers,
+    ]);
     const activePlayerPool = useMemo(() => {
       const mPool = is2026 ? playerList_M_2026 : playerList_M_AT;
       const fPool = is2026 ? playerList_F_2026 : playerList_F_AT;
@@ -385,13 +408,13 @@ export const ASRRatingSimulator = React.memo(
 
     const projectedRank = useMemo(() => {
       if (!simulation.isQualifiedAfter) return "UR" as const;
-      const selfKey = (player.pKey || playerNormKey).toLowerCase();
+      const selfIdentity = player.pKey || playerNormKey || player.name;
       const projectedPts = existingPts + simulation.addedPointsTotal;
       const projectedSends = existingSends + hypotheticals.length;
 
       let betterCount = 0;
       for (const peer of divisionRoster) {
-        if ((peer.pKey || "").toLowerCase() === selfKey) continue;
+        if (matchesPlayerIdentity(peer, selfIdentity)) continue;
         const peerRating = Number(peer.rating || 0);
         if (peerRating > simulation.projectedRating + 1e-6) {
           betterCount++;
@@ -401,8 +424,9 @@ export const ASRRatingSimulator = React.memo(
             betterCount++;
           } else if (
             Math.abs(peerPts - projectedPts) <= 1e-6 &&
-            Number(peer.sends || 0) > projectedSends
+            Number(peer.sends || 0) >= projectedSends
           ) {
+            // Existing peer's earlier completion date wins tiebreaker #4 over a future simulated send.
             betterCount++;
           }
         }
@@ -413,6 +437,7 @@ export const ASRRatingSimulator = React.memo(
       existingPts,
       existingSends,
       hypotheticals.length,
+      player.name,
       player.pKey,
       playerNormKey,
       simulation,
@@ -423,21 +448,37 @@ export const ASRRatingSimulator = React.memo(
       [existingScores, targetRating],
     );
 
-    // Quick rank-jump presets for the Goal tab
+    // Quick rank-jump presets for the Goal tab (only when 1+ sends can reach 10-challenge qualification)
     const rankGoalPresets = useMemo(() => {
+      if (existingScores.length + 1 < QUALIFICATION_CHALLENGES_REQUIRED) {
+        return [];
+      }
       const targets = [50, 25, 10, 5, 1];
       const out: Array<{ label: string; rating: number }> = [];
       for (const targetRank of targets) {
         if (currentNumericRank !== null && targetRank >= currentNumericRank) continue;
-        const targetPlayer = divisionRoster[targetRank - 1];
+        const peersAtOrAbove = divisionRoster.filter(
+          (p) => typeof p.currentRank === "number" && p.currentRank <= targetRank,
+        );
+        const targetPlayer =
+          peersAtOrAbove.length > 0
+            ? peersAtOrAbove[peersAtOrAbove.length - 1]
+            : divisionRoster[targetRank - 1];
         if (!targetPlayer) continue;
-        const neededRating = Math.min(100, Number((Number(targetPlayer.rating || 0) + 0.01).toFixed(2)));
+        const peerRating = Number(targetPlayer.rating || 0);
+        if (peerRating >= 100) continue;
+        const neededRating = Math.min(100, Number((peerRating + 0.01).toFixed(2)));
         if (neededRating > upgradeMetrics.currentRating) {
           out.push({ label: `#${targetRank}`, rating: neededRating });
         }
       }
       return out.slice(0, 4);
-    }, [currentNumericRank, divisionRoster, upgradeMetrics.currentRating]);
+    }, [
+      currentNumericRank,
+      divisionRoster,
+      existingScores.length,
+      upgradeMetrics.currentRating,
+    ]);
 
     // Real unsent challenges that satisfy the goal LVL (or minimum upgrade LVL)
     const suggestedChallenges = useMemo<SkillData[]>(() => {
@@ -873,7 +914,10 @@ export const ASRRatingSimulator = React.memo(
                           LVL {goalPlan.minSingleSendLvl}+
                         </strong>{" "}
                         challenge to reach{" "}
-                        <strong className="font-mono">{targetRating.toFixed(2)}</strong> Rating.
+                        <strong className="font-mono">{targetRating.toFixed(2)}</strong> Rating
+                        {existingScores.length + 1 < QUALIFICATION_CHALLENGES_REQUIRED
+                          ? ` (${QUALIFICATION_CHALLENGES_REQUIRED - existingScores.length} more unique challenges needed to unlock a global rank).`
+                          : "."}
                       </span>
                     ) : goalPlan.minSendsAtMaxLvl !== null ? (
                       <span>
@@ -882,7 +926,11 @@ export const ASRRatingSimulator = React.memo(
                           {goalPlan.minSendsAtMaxLvl}
                         </strong>{" "}
                         new LVL 100 sends to reach{" "}
-                        <strong className="font-mono">{targetRating.toFixed(2)}</strong> Rating.
+                        <strong className="font-mono">{targetRating.toFixed(2)}</strong> Rating
+                        {existingScores.length + goalPlan.minSendsAtMaxLvl <
+                        QUALIFICATION_CHALLENGES_REQUIRED
+                          ? ` (${QUALIFICATION_CHALLENGES_REQUIRED - existingScores.length} total new unique challenges needed to unlock a global rank).`
+                          : "."}
                       </span>
                     ) : (
                       <span>
