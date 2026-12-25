@@ -37,6 +37,7 @@ import {
   computeRatingUpgradeMetrics,
   createSlug,
   formatLocation,
+  getCombinedFlags,
   normalizeForSearch,
   getSkillRating,
   getSkillTierConfig,
@@ -51,7 +52,7 @@ import {
   loadCoarseHomeAnchor,
   resolveRegionalWorldView,
 } from "../views/map/map-utils";
-import { PlayerProfile, SearchLocationItem } from "../../types";
+import { PlayerProfile, SearchLocationItem, SkillData } from "../../types";
 import { ASREmptyState } from "./ASREmptyState";
 
 /** Lower score = stronger match: exact (0) > startsWith (1) > word boundary (2) > substring (3) */
@@ -85,6 +86,7 @@ interface CommandItem {
   id: string;
   section: string;
   label: string;
+  flag?: string;
   meta?: string;
   icon: React.ReactNode;
   accentHex?: string;
@@ -106,6 +108,8 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
   const clearRecentSearches = useAppStore((s) => s.clearRecentSearches);
   const openSubmitModal = useAppStore((s) => s.openSubmitModal);
   const userLocation = useAppStore((s) => s.userLocation);
+  const setActiveSkillId = useAppStore((s) => s.setActiveSkillId);
+  const setMapViewport = useAppStore((s) => s.setMapViewport);
 
   const masterSkillList = useDataStore((s) => s.masterSkillList);
   const atPerfs = useDataStore((s) => s.atPerfs);
@@ -260,6 +264,26 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
     [addRecentSearchItem, handleClose, navigateToEntity],
   );
 
+  const jumpToChallengeOnMap = useCallback(
+    (c: SkillData) => {
+      addRecentSearchItem({
+        type: "challenge",
+        name: c.name,
+        flag: c.flag,
+      });
+      if (c.parsedCoords && c.parsedCoords.length === 2) {
+        setMapViewport({
+          center: [c.parsedCoords[0], c.parsedCoords[1]],
+          zoom: 16.5,
+        });
+      }
+      setActiveSkillId(c.name);
+      const evSuffix = eventType === "2026" ? "&eventType=2026" : "";
+      navigateFromSearch(`/challenges?q=${encodeURIComponent(c.name)}${evSuffix}`);
+    },
+    [addRecentSearchItem, setMapViewport, setActiveSkillId, eventType, navigateFromSearch],
+  );
+
   const items = useMemo<CommandItem[]>(() => {
     const trimmed = deferredQuery.trim();
     const out: CommandItem[] = [];
@@ -272,6 +296,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
           id: `pinned-${pKey}`,
           section: "Pinned Profile",
           label: pinnedPlayer.name,
+          flag: getCombinedFlags(pinnedPlayer).trim() || undefined,
           meta: `${pinnedPlayer.rating ? Number(pinnedPlayer.rating).toFixed(2) : "0.00"} Rating · ${pinnedPlayer.challenges || 0} Challenges`,
           icon: <Pin size={15} className="text-blue-500" />,
           onPrefetch: () => {
@@ -312,10 +337,31 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
           ? formatLocation(recentChallenge)
           : "";
 
+        const recentPlayer =
+          recent.type === "player"
+            ? allPlayers.find(
+                (p) => (recent.pKey && p.pKey === recent.pKey) || p.name === recent.name,
+              )
+            : undefined;
+        const recentSetter =
+          recent.type === "setter"
+            ? settersList.find((s) => s.name === recent.name)
+            : undefined;
+        const recentFlag = (
+          recentChallenge
+            ? getCombinedFlags(recentChallenge)
+            : recentPlayer
+              ? getCombinedFlags(recentPlayer)
+              : recentSetter
+                ? getCombinedFlags(recentSetter as unknown as Record<string, unknown>)
+                : recent.flag || ""
+        ).trim();
+
         out.push({
           id: `recent-${idx}-${recent.type}-${recent.name}`,
           section: "Recent",
           label: recent.name,
+          flag: recentFlag || undefined,
           meta:
             recent.type === "challenge"
               ? recentChallengeLoc || "CHALLENGE"
@@ -329,14 +375,17 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
             ) : (
               <Clock size={15} className="opacity-55" />
             ),
+          ...(recentChallenge
+            ? {
+                mapJumpLabel: `Fly to ${recentChallenge.name} on map`,
+                onMapJump: () => jumpToChallengeOnMap(recentChallenge),
+              }
+            : {}),
           onSelect: () => {
             if (recent.type === "player") {
-              const found = allPlayers.find(
-                (p) => (recent.pKey && p.pKey === recent.pKey) || p.name === recent.name,
-              );
               selectEntity(
                 "player",
-                (found as unknown as Record<string, unknown>) || {
+                (recentPlayer as unknown as Record<string, unknown>) || {
                   name: recent.name,
                   pKey: recent.pKey,
                 },
@@ -506,11 +555,14 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
             id: `suggested-challenge-${c.name}`,
             section: sectionTitle,
             label: c.name,
+            flag: getCombinedFlags(c).trim() || undefined,
             meta: `${rating > 0 ? `LVL ${Math.round(rating)}` : "UNRATED"}${loc ? ` · ${loc}` : ""} · ${c.totalAllTimeRuns || 0} sends`,
             icon: <MapPin size={15} style={{ color: tier.pinHex }} />,
             accentHex: tier.pinHex,
             onPrefetch: () => prefetchChallengeDetail(c.name),
             onCancelPrefetch: cancelPrefetchChallengeDetail,
+            mapJumpLabel: `Fly to ${c.name} on map`,
+            onMapJump: () => jumpToChallengeOnMap(c),
             onSelect: () =>
               selectEntity("challenge", c as unknown as Record<string, unknown>, {
                 type: "challenge",
@@ -552,11 +604,14 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         id: `challenge-${c.name}`,
         section: "Challenges",
         label: c.name,
+        flag: getCombinedFlags(c).trim() || undefined,
         meta: `${rating > 0 ? `LVL ${Math.round(rating)}` : "UNRATED"}${loc ? ` · ${loc}` : ""} · ${c.totalAllTimeRuns || 0} sends`,
         icon: <MapPin size={15} style={{ color: tier.pinHex }} />,
         accentHex: tier.pinHex,
         onPrefetch: () => prefetchChallengeDetail(c.name),
         onCancelPrefetch: cancelPrefetchChallengeDetail,
+        mapJumpLabel: `Fly to ${c.name} on map`,
+        onMapJump: () => jumpToChallengeOnMap(c),
         onSelect: () =>
           selectEntity("challenge", c as unknown as Record<string, unknown>, {
             type: "challenge",
@@ -610,6 +665,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         id: `player-${pKey}`,
         section: "Players",
         label: p.name,
+        flag: getCombinedFlags(p).trim() || undefined,
         meta: `${Number(p.rating || 0).toFixed(2)} Rating · ${p.sends || 0} sends`,
         icon: isRowPinned ? (
           <Pin size={15} className="text-blue-500 fill-current" />
@@ -727,10 +783,14 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
       .slice(0, 5);
 
     matchedSetters.forEach((s) => {
+      const setterFlag = getCombinedFlags(
+        s as unknown as Record<string, unknown>,
+      ).trim();
       out.push({
         id: `setter-${s.name}`,
         section: "Setters",
         label: s.name,
+        flag: setterFlag || undefined,
         meta: `${s.sets || 0} sets · ${s.impact || 0} impact`,
         icon: <Waypoints size={15} className="opacity-65" />,
         onPrefetch: () => {
@@ -741,6 +801,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
           selectEntity("setter", s as unknown as Record<string, unknown>, {
             type: "setter",
             name: s.name,
+            ...(setterFlag ? { flag: setterFlag } : {}),
           }),
       });
     });
@@ -882,6 +943,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
     eventType,
     locationsList,
     selectEntity,
+    jumpToChallengeOnMap,
     handleClose,
     navigateFromSearch,
     navigate,
@@ -909,7 +971,12 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
     } else if (e.key === "Enter") {
       e.preventDefault();
       const chosen = items[activeIndex];
-      if (chosen) chosen.onSelect();
+      if (!chosen) return;
+      if ((e.metaKey || e.ctrlKey) && chosen.onMapJump) {
+        chosen.onMapJump();
+      } else {
+        chosen.onSelect();
+      }
     }
   };
 
@@ -1110,7 +1177,17 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
                             {item.icon}
                           </span>
                           <div className="flex-1 min-w-0">
-                            <div className="text-sm font-bold truncate">{item.label}</div>
+                            <div className="text-sm font-bold truncate">
+                              {item.flag && (
+                                <span
+                                  className="mr-1.5 leading-none tracking-normal"
+                                  aria-hidden="true"
+                                >
+                                  {item.flag}
+                                </span>
+                              )}
+                              {item.label}
+                            </div>
                             {item.meta && (
                               <div className="text-[11px] font-mono tabular-nums opacity-60 truncate">
                                 {item.meta}
@@ -1179,7 +1256,11 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
             theme === "dark" ? "border-white/[0.08]" : "border-black/[0.08]",
           )}
         >
-          <span>↑↓ Navigate · ↵ Open · Esc Close</span>
+          <span>
+            {items[activeIndex]?.onMapJump
+              ? "↑↓ Navigate · ↵ Open · ⌘↵ Map · Esc Close"
+              : "↑↓ Navigate · ↵ Open · Esc Close"}
+          </span>
           <span>Apex Skill Run</span>
         </div>
       </div>

@@ -938,19 +938,28 @@ export function buildChallengeJsonLd(
       minValue: 1,
     });
   }
-  if (challenge.length && Number.isFinite(challenge.length) && challenge.length > 0) {
+  if (
+    challenge.length !== undefined &&
+    challenge.length !== null &&
+    Number.isFinite(challenge.length) &&
+    challenge.length > 0
+  ) {
     additionalProperty.push({
       "@type": "PropertyValue",
       name: "Length",
-      value: Number(challenge.length).toFixed(2),
+      value: Math.round(challenge.length),
       unitCode: "MTR",
     });
   }
-  if (challenge.elevation && Number.isFinite(challenge.elevation)) {
+  if (
+    challenge.elevation !== undefined &&
+    challenge.elevation !== null &&
+    Number.isFinite(challenge.elevation)
+  ) {
     additionalProperty.push({
       "@type": "PropertyValue",
       name: "Elevation",
-      value: Number(challenge.elevation).toFixed(2),
+      value: Math.round(challenge.elevation),
       unitCode: "MTR",
     });
   }

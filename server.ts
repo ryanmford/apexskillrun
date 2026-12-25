@@ -19,6 +19,7 @@ import {
   getPageMeta,
   getServerSnapshot,
   getSnapshotHealth,
+  getWarmServerSnapshot,
 } from "./src/meta-injector.ts";
 import { OG_IMAGE_CACHE_BUST } from "./src/lib/asr-og.ts";
 import {
@@ -180,6 +181,8 @@ export async function createApp(options?: CreateAppOptions) {
   ) => {
     const parts = reqPath.replace(/^\//, "").split("/").filter(Boolean);
     const entityName = meta.ogTitle || meta.title;
+    const warmFull = getWarmServerSnapshot()?.full || null;
+
     if ((parts[0] === "players" || parts[0] === "setters") && parts[1]) {
       let slug = parts[1];
       try {
@@ -187,10 +190,40 @@ export async function createApp(options?: CreateAppOptions) {
       } catch {
         // keep raw
       }
+      const normKey = normalizeName(slug);
+      const rawSlug = createSlug(slug);
+      const playerEntity = warmFull
+        ? (warmFull.data || []).find(
+            (p) =>
+              normalizeName(p.name || "") === normKey ||
+              (rawSlug && createSlug(p.name || "") === rawSlug),
+          ) || warmFull.atMet?.[normKey]
+        : undefined;
+      const setterEntity = warmFull
+        ? (warmFull.settersWithImpact || []).find(
+            (s) =>
+              normalizeName(s.name || "") === normKey ||
+              (rawSlug && createSlug(s.name || "") === rawSlug),
+          ) || warmFull.setterMet?.[normKey]
+        : undefined;
+      const countryName =
+        playerEntity?.countryName ||
+        playerEntity?.country ||
+        setterEntity?.countryName ||
+        setterEntity?.country;
+      const homeGym = playerEntity?.homeGym;
+      const ig =
+        (playerEntity as { igHandle?: string; ig?: string } | undefined)?.igHandle ||
+        playerEntity?.ig ||
+        setterEntity?.ig;
+
       return buildPersonJsonLd(baseUrl, {
-        name: entityName,
+        name: playerEntity?.name || setterEntity?.name || entityName,
         slug,
         role: parts[0] === "setters" ? "setter" : "player",
+        countryName: typeof countryName === "string" ? countryName : undefined,
+        homeGym: typeof homeGym === "string" ? homeGym : undefined,
+        ig: typeof ig === "string" ? ig : undefined,
         description: meta.description,
       });
     }
@@ -201,10 +234,50 @@ export async function createApp(options?: CreateAppOptions) {
       } catch {
         // keep raw
       }
+      const normKey = normalizeName(slug);
+      const rawSlug = createSlug(slug);
+      const matchedSkill = warmFull
+        ? (warmFull.masterSkillList || []).find(
+            (c) =>
+              normalizeName(c.name || "") === normKey ||
+              (rawSlug && createSlug(c.name || "") === rawSlug),
+          )
+        : undefined;
+      const fallbackName =
+        !matchedSkill && warmFull
+          ? Object.keys(warmFull.cMet || {}).find(
+              (k) =>
+                normalizeName(k) === normKey ||
+                (rawSlug && createSlug(k) === rawSlug),
+            )
+          : undefined;
+      const skillInfo =
+        matchedSkill ||
+        (fallbackName && warmFull?.cMet?.[fallbackName]) ||
+        undefined;
+      const pts = Math.round(Number(skillInfo?.points || 0));
+      const rawLen = Number(skillInfo?.length);
+      const rawElev =
+        skillInfo?.elevation !== undefined &&
+        skillInfo?.elevation !== null &&
+        String(skillInfo.elevation).trim() !== ""
+          ? Number(skillInfo.elevation)
+          : NaN;
+
       return buildChallengeJsonLd(baseUrl, {
-        name: entityName,
+        name: skillInfo?.name || fallbackName || entityName,
         slug,
-        parsedCoords: meta.ogMapCoords || null,
+        city: skillInfo?.city || undefined,
+        stateProv: skillInfo?.stateProv || undefined,
+        country: skillInfo?.country || undefined,
+        points: pts > 0 ? pts : undefined,
+        length: Number.isFinite(rawLen) && rawLen > 0 ? rawLen : undefined,
+        elevation: Number.isFinite(rawElev) ? rawElev : undefined,
+        parsedCoords:
+          (Array.isArray(skillInfo?.parsedCoords) &&
+          skillInfo.parsedCoords.length === 2
+            ? skillInfo.parsedCoords
+            : meta.ogMapCoords) || null,
         notes: meta.description,
       });
     }
@@ -212,6 +285,7 @@ export async function createApp(options?: CreateAppOptions) {
     return buildWebAppJsonLd(baseUrl, {
       totalAthletes: health.players,
       totalSkills: health.challenges,
+      sends: health.sends,
     });
   };
 

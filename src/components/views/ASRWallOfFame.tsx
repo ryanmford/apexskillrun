@@ -245,9 +245,14 @@ export const ASRWallOfFame = React.memo(
       return <WallOfFameSkeleton />;
     }
 
+    const isHydratingActivityBoards =
+      !isFullSnapshot && snapshotKind === "directory" && isOnline;
     const showMostActive =
-      activityBoards.active30d.length > 0 || activityBoards.activeYear.length > 0;
-    const showMostConsistent = activityBoards.consistent.length > 0;
+      isHydratingActivityBoards ||
+      activityBoards.active30d.length > 0 ||
+      activityBoards.activeYear.length > 0;
+    const showMostConsistent =
+      isHydratingActivityBoards || activityBoards.consistent.length > 0;
 
     const quickJumpItems: ReadonlyArray<{ id: string; label: string; ariaLabel: string }> = [
       ...HOF_SECTIONS.map((sec) => ({
@@ -327,7 +332,7 @@ export const ASRWallOfFame = React.memo(
           </div>
 
           <p className="text-[10px] font-bold text-zinc-500/80 tracking-[0.12em] uppercase select-none">
-            * 10+ CHALLENGES TO QUALIFY
+            * 10+ CHALLENGES TO QUALIFY (CAREER BOARDS)
           </p>
         </div>
 
@@ -541,6 +546,41 @@ export const ASRWallOfFame = React.memo(
                     const limitKey = `most-active-${activeWindow}`;
                     const limit = visibleCounts[limitKey] || 10;
 
+                    if (isHydratingActivityBoards && list.length === 0) {
+                      return (
+                        <>
+                          {Array.from({ length: 5 }, (_, idx) => (
+                            <div
+                              key={idx}
+                              aria-hidden="true"
+                              className="min-h-[44px] flex items-center justify-between py-2 sm:py-3.5 px-3.5 sm:px-5"
+                            >
+                              <div className="flex items-center gap-3 flex-1">
+                                <div
+                                  className={cn(
+                                    "w-6 h-6 rounded-full animate-pulse",
+                                    theme === "dark" ? "bg-white/[0.08]" : "bg-black/[0.07]",
+                                  )}
+                                />
+                                <div
+                                  className={cn(
+                                    "h-4 w-32 sm:w-44 rounded animate-pulse",
+                                    theme === "dark" ? "bg-white/[0.08]" : "bg-black/[0.07]",
+                                  )}
+                                />
+                              </div>
+                              <div
+                                className={cn(
+                                  "h-5 w-10 rounded animate-pulse",
+                                  theme === "dark" ? "bg-white/[0.08]" : "bg-black/[0.07]",
+                                )}
+                              />
+                            </div>
+                          ))}
+                        </>
+                      );
+                    }
+
                     if (list.length === 0) {
                       return (
                         <div className="py-10 px-6 text-center text-xs font-bold uppercase tracking-widest opacity-50">
@@ -656,6 +696,41 @@ export const ASRWallOfFame = React.memo(
                     const list = activityBoards.consistent;
                     const limitKey = "most-consistent";
                     const limit = visibleCounts[limitKey] || 10;
+
+                    if (isHydratingActivityBoards && list.length === 0) {
+                      return (
+                        <>
+                          {Array.from({ length: 5 }, (_, idx) => (
+                            <div
+                              key={idx}
+                              aria-hidden="true"
+                              className="min-h-[44px] flex items-center justify-between py-2 sm:py-3.5 px-3.5 sm:px-5"
+                            >
+                              <div className="flex items-center gap-3 flex-1">
+                                <div
+                                  className={cn(
+                                    "w-6 h-6 rounded-full animate-pulse",
+                                    theme === "dark" ? "bg-white/[0.08]" : "bg-black/[0.07]",
+                                  )}
+                                />
+                                <div
+                                  className={cn(
+                                    "h-4 w-32 sm:w-44 rounded animate-pulse",
+                                    theme === "dark" ? "bg-white/[0.08]" : "bg-black/[0.07]",
+                                  )}
+                                />
+                              </div>
+                              <div
+                                className={cn(
+                                  "h-5 w-14 rounded animate-pulse",
+                                  theme === "dark" ? "bg-white/[0.08]" : "bg-black/[0.07]",
+                                )}
+                              />
+                            </div>
+                          ))}
+                        </>
+                      );
+                    }
 
                     if (list.length === 0) {
                       return (

@@ -2340,6 +2340,10 @@ export function ASRSubmitModal() {
       setChallengeStepHint("Upload a video or paste your demo link first.");
       return;
     }
+    if (firstSender.trim().length < 2) {
+      setChallengeStepHint("Enter the player in the video (1st send).");
+      return;
+    }
     if (firstSenderDivision !== "M" && firstSenderDivision !== "F") {
       setChallengeStepHint("Tap MEN or WOMEN for the player in the video.");
       return;

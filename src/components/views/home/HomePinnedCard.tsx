@@ -13,7 +13,7 @@ import {
   Play,
   Trophy,
 } from "lucide-react";
-import { useAppStore } from "../../../store/useAppStore";
+import { useAppStore, type VideoQueueItem } from "../../../store/useAppStore";
 import { useDataStore } from "../../../store/useDataStore";
 import { useAppNavigation } from "../../../hooks/useDerivedData";
 import {
@@ -27,6 +27,7 @@ import {
   cn,
   computeActivityStreaks,
   computeRatingUpgradeMetrics,
+  expandPerfActivityItems,
   getCombinedFlags,
   getSkillRating,
   getSkillTierConfig,
@@ -66,6 +67,7 @@ export const HomePinnedCard = React.memo(
     const playerList_F_AT = useDataStore((s) => s.playerList_F_AT);
     const masterSkillList = useDataStore((s) => s.masterSkillList);
     const atPerfs = useDataStore((s) => s.atPerfs);
+    const skillRunsHistory = useDataStore((s) => s.skillRunsHistory);
     const lbAT = useDataStore((s) => s.lbAT);
     const cMet = useDataStore((s) => s.cMet);
     const snapshotKind = useDataStore((s) => s.snapshotKind);
@@ -188,10 +190,20 @@ export const HomePinnedCard = React.memo(
       const remainingToQualify = Math.max(0, 10 - uniqueCount);
       const playerPerfs = atPerfs?.[player.pKey]
         ? (Object.values(atPerfs[player.pKey]) as Array<
-            Record<string, unknown> & { date?: string | null }
+            Record<string, unknown> & {
+              date?: string | null;
+              firstDate?: string | null;
+              sendCount?: number | null;
+              label?: string | null;
+            }
           >)
         : [];
-      const streaks = computeActivityStreaks(playerPerfs);
+      const streaks = computeActivityStreaks(
+        expandPerfActivityItems(playerPerfs, {
+          pKey: player.pKey,
+          skillRunsHistory,
+        }),
+      );
       const isHydrated =
         snapshotKind === "full" ||
         Boolean(hydratedPlayers[normalizeName(player.pKey || player.name)]) ||
@@ -351,6 +363,7 @@ export const HomePinnedCard = React.memo(
       playerList_F_AT,
       masterSkillList,
       atPerfs,
+      skillRunsHistory,
       lbAT,
       cMet,
       snapshotKind,
@@ -462,6 +475,30 @@ export const HomePinnedCard = React.memo(
             : "Recommended"
       : "";
 
+    const targetVideoQueue: VideoQueueItem[] = [];
+    if (opportunity?.videoUrl && isSafeHttpUrl(opportunity.videoUrl)) {
+      targetVideoQueue.push({
+        url: opportunity.videoUrl,
+        title: opportunity.skill.name,
+        subtitle: `${opportunityRoleLabel.toUpperCase()}${opportunity.lvl > 0 ? ` · LVL ${opportunity.lvl}` : ""}`,
+      });
+    }
+    if (
+      nearestActionChallenge?.videoUrl &&
+      isSafeHttpUrl(nearestActionChallenge.videoUrl) &&
+      !targetVideoQueue.some((q) => q.url === nearestActionChallenge.videoUrl)
+    ) {
+      const nearestLabel =
+        nearestActionChallenge.kind === "upgrade"
+          ? "NEAREST UPGRADE"
+          : "NEAREST UNSENT";
+      targetVideoQueue.push({
+        url: nearestActionChallenge.videoUrl,
+        title: nearestActionChallenge.skill.name,
+        subtitle: `${nearestLabel}${nearestActionChallenge.lvl > 0 ? ` · LVL ${nearestActionChallenge.lvl}` : ""}`,
+      });
+    }
+
     const renderTargetChallengeRow = (params: {
       key: string;
       skill: SkillData;
@@ -543,7 +580,17 @@ export const HomePinnedCard = React.memo(
           {params.videoUrl && isSafeHttpUrl(params.videoUrl) && (
             <button
               type="button"
-              onClick={() => openVideo(params.videoUrl!, params.skill.name)}
+              onClick={() => {
+                const qIdx = targetVideoQueue.findIndex(
+                  (q) => q.url === params.videoUrl,
+                );
+                openVideo(
+                  params.videoUrl!,
+                  params.skill.name,
+                  targetVideoQueue.length > 1 ? targetVideoQueue : undefined,
+                  qIdx >= 0 ? qIdx : undefined,
+                );
+              }}
               aria-label={`Watch ${params.skill.name} video`}
               title="Watch challenge beta"
               className={cn(
@@ -654,7 +701,7 @@ export const HomePinnedCard = React.memo(
           <div className="mt-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <p
               className={cn(
-                "text-[11px] sm:text-xs font-medium leading-snug whitespace-nowrap overflow-x-auto no-scrollbar",
+                "relative z-10 text-[11px] sm:text-xs font-medium leading-snug whitespace-nowrap overflow-x-auto no-scrollbar",
                 isDark ? "text-zinc-300" : "text-zinc-600",
               )}
             >

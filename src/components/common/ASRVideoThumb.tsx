@@ -1,6 +1,10 @@
 import React, { useContext, useState } from "react";
 import { Play } from "lucide-react";
-import { cn, resolveVideoThumbnailUrl } from "../../lib/asr-utils";
+import {
+  cn,
+  recordDriveVideoAspect,
+  resolveVideoThumbnailUrl,
+} from "../../lib/asr-utils";
 import { ThemeContext } from "../../theme-context";
 
 export type ASRVideoThumbSize = "xs" | "sm" | "md";
@@ -123,6 +127,13 @@ export const ASRVideoThumb = React.memo(
               loading="lazy"
               decoding="async"
               referrerPolicy="no-referrer"
+              onLoad={(e) => {
+                recordDriveVideoAspect(
+                  videoUrl,
+                  e.currentTarget.naturalWidth,
+                  e.currentTarget.naturalHeight,
+                );
+              }}
               onError={() => setFailedUrl(posterUrl)}
               className="absolute inset-0 w-full h-full object-cover transition-transform duration-200 group-hover/thumb:scale-105"
             />

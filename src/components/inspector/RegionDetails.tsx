@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { MapPin } from "lucide-react";
 import {
+  UNRANKED_DIVIDER_LABEL,
   cn,
   normalizeName,
   fixCountryEntity,
@@ -57,6 +58,7 @@ interface RegionDetailsProps {
 
 interface RankedRegionalSkill extends SkillData {
   sends: number;
+  value: number;
   pKey: string;
   rank: number;
   subtitle?: React.ReactNode;
@@ -140,10 +142,10 @@ export const RegionDetails = React.memo(
     }, [resolvedUrlMode]);
 
     useEffect(() => {
-      if (contentMode === "2026" && snapshotKind === "directory") {
+      if (snapshotKind === "directory") {
         void promoteToFullSnapshot();
       }
-    }, [contentMode, snapshotKind]);
+    }, [snapshotKind]);
 
     const urlSort = searchParams.get("sort");
     const urlDir = searchParams.get("dir");
@@ -280,6 +282,7 @@ export const RegionDetails = React.memo(
           return {
             ...c,
             sends: divSends,
+            value: divSends,
             pKey: normalizeName(c.name),
             rank: 1,
           };
@@ -351,6 +354,7 @@ export const RegionDetails = React.memo(
 
         return {
           ...c,
+          value: skillSort === "level" ? lvlInt : c.sends,
           rank: rankByKey.get(c.pKey) || 1,
           subtitle,
         };
@@ -492,23 +496,27 @@ export const RegionDetails = React.memo(
         if (k) livePlayersMap.set(k, p);
       });
 
+      const hasLocalChallenges = regionalSkills.length > 0;
       const seen = new Set<string>();
       const matched = Object.values(atMet)
         .filter((p) => {
           if (!p || p.isDivider || !p.name || isPlaceholderPlayer(p.name)) return false;
           const pKey = p.pKey || normalizeName(p.name);
           if (!pKey || seen.has(pKey)) return false;
-          const isFromRegion = matchRegion(
-            p as unknown as Record<string, unknown>,
-          );
-          const competedHere = Boolean(regionStats[pKey]);
-          if (!isFromRegion && !competedHere) return false;
-          const liveP = livePlayersMap.get(pKey);
-          const isRanked = divisionRankedPKeys.has(pKey);
-          const totalDivSends = Number(
-            regionStats[pKey]?.sends ?? liveP?.sends ?? (contentMode === "all-time" ? p.sends : 0) ?? 0,
-          );
-          if (!isRanked && totalDivSends <= 0) return false;
+          const localSends = Number(regionStats[pKey]?.sends ?? 0);
+          if (hasLocalChallenges) {
+            if (localSends <= 0) return false;
+          } else {
+            const isFromRegion = matchRegion(
+              p as unknown as Record<string, unknown>,
+            );
+            if (!isFromRegion) return false;
+            const liveP = livePlayersMap.get(pKey);
+            const fallbackDivSends = Number(
+              liveP?.sends ?? (contentMode === "all-time" ? p.sends : 0) ?? 0,
+            );
+            if (fallbackDivSends <= 0) return false;
+          }
           seen.add(pKey);
           return true;
         })
@@ -632,24 +640,42 @@ export const RegionDetails = React.memo(
       });
     }, [allRegionalPlayers, playerDiv, playerSort, sortDir]);
 
-    const regionalPlayerTuples = useMemo(
-      () =>
-        regionalPlayers.map((p) => {
-          const divRank =
-            playerDiv === "M"
-              ? p.rankM
-              : playerDiv === "F"
-                ? p.rankF
-                : p.rank;
-          return [
-            p.pKey || normalizeName(p.name),
-            playerSort === "sends" ? p.sends : p.pts || 0,
-            undefined,
-            divRank,
-          ] as [string, number, undefined, number | "UR"];
-        }),
-      [regionalPlayers, playerSort, playerDiv],
-    );
+    const regionalPlayerItems = useMemo(() => {
+      const toTuple = (
+        p: RankedRegionalPlayer,
+      ): [string, number, undefined, number | "UR"] => {
+        const divRank =
+          playerDiv === "M"
+            ? p.rankM
+            : playerDiv === "F"
+              ? p.rankF
+              : p.rank;
+        return [
+          p.pKey || normalizeName(p.name),
+          playerSort === "sends" ? p.sends : p.pts || 0,
+          undefined,
+          divRank,
+        ];
+      };
+
+      const rankedRows = regionalPlayers.filter((p) => p.isRanked).map(toTuple);
+      const unrankedRows = regionalPlayers
+        .filter((p) => !p.isRanked)
+        .map(toTuple);
+
+      if (rankedRows.length > 0 && unrankedRows.length > 0) {
+        return [
+          ...rankedRows,
+          {
+            id: "region-unranked-divider",
+            isDivider: true,
+            label: UNRANKED_DIVIDER_LABEL,
+          },
+          ...unrankedRows,
+        ];
+      }
+      return [...rankedRows, ...unrankedRows];
+    }, [regionalPlayers, playerSort, playerDiv]);
 
     const totalRegionalSends = useMemo(
       () => regionalSkills.reduce((sum, c) => sum + (c.sends || 0), 0),
@@ -875,9 +901,9 @@ export const RegionDetails = React.memo(
                 />
               </div>
 
-              {regionalPlayerTuples.length > 0 ? (
+              {regionalPlayerItems.length > 0 ? (
                 <ASRRankList
-                  athletes={regionalPlayerTuples}
+                  athletes={regionalPlayerItems}
                   valueLabel={playerSort === "sends" ? "SENDS" : "PTS"}
                   dataContext={dataContext}
                   onEntityClick={onEntityClick}

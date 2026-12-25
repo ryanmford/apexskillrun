@@ -124,8 +124,19 @@ export const MapSkillsView = React.memo(
     [isActive, searchParams],
   );
   const searchKey = `q_SKILLS`;
-  const search =
+  const urlSearch =
     activeSearchParams.get("q") || activeSearchParams.get(searchKey) || "";
+  const [search, setSearchState] = React.useState(urlSearch);
+  const lastSyncedUrlSearchRef = useRef(urlSearch);
+  const locationStateRef = useRef(location.state);
+  locationStateRef.current = location.state;
+
+  React.useEffect(() => {
+    if (urlSearch !== lastSyncedUrlSearchRef.current) {
+      lastSyncedUrlSearchRef.current = urlSearch;
+      setSearchState(urlSearch);
+    }
+  }, [urlSearch]);
   const ratingParam =
     activeSearchParams.get("rating") || activeSearchParams.get("tier") || "all";
   const rawMinLvl = activeSearchParams.get("minLvl");
@@ -719,20 +730,36 @@ export const MapSkillsView = React.memo(
     });
   }, [validSkillList, userLocation, clearedSet, upgradeDeltaMap, runKey, theme]);
 
+  const commitUrlSearch = React.useCallback(
+    (val: string) => {
+      lastSyncedUrlSearchRef.current = val;
+      startTransition(() => {
+        setSearchParams(
+          (prev) => {
+            const currentQ = prev.get("q") || prev.get(searchKey) || "";
+            if (currentQ === val && !prev.has("q")) return prev;
+            const next = new URLSearchParams(prev);
+            if (val) {
+              next.set(searchKey, val);
+              next.delete("q");
+            } else {
+              next.delete(searchKey);
+              next.delete("q");
+            }
+            return next;
+          },
+          { replace: true, preventScrollReset: true, state: locationStateRef.current },
+        );
+      });
+    },
+    [setSearchParams, searchKey],
+  );
+
   const setSearch = (val: string) => {
-    startTransition(() => {
-      setSearchParams(prev => {
-        const next = new URLSearchParams(prev);
-        if (val) {
-          next.set(searchKey, val);
-          next.delete("q");
-        } else {
-          next.delete(searchKey);
-          next.delete("q");
-        }
-        return next;
-      }, { replace: true, state: location.state });
-    });
+    setSearchState(val);
+    if (!val) {
+      commitUrlSearch("");
+    }
     if (val && typeof window !== "undefined" && window.innerWidth < 768) {
       setSelectedPinChallenge(null);
       setSnap(prevSnap => (prevSnap < 0.52 ? 0.52 : prevSnap));
@@ -816,6 +843,8 @@ export const MapSkillsView = React.memo(
     setSelectedPinChallenge(null);
     setMapFilterMode("all");
     setCircuitOnlyFilter(false);
+    lastSyncedUrlSearchRef.current = "";
+    setSearchState("");
     startTransition(() => {
       setSearchParams(prev => {
         const next = new URLSearchParams(prev);
@@ -903,6 +932,8 @@ export const MapSkillsView = React.memo(
       setSkillSortMode("runs");
       setMapFilterMode("all");
       setCircuitOnlyFilter(false);
+      lastSyncedUrlSearchRef.current = "";
+      setSearchState("");
       startTransition(() => {
         setSearchParams(prev => {
           const next = new URLSearchParams(prev);
@@ -938,8 +969,16 @@ export const MapSkillsView = React.memo(
     }
   }, [mapResetTrigger, setActiveSkillId, setIsNavCompact, setSearchParams, location.state, searchKey, setSkillSortMode, setMapFilterMode, setCircuitOnlyFilter]);
 
-  const debouncedSearch = useDebounce(search, 300);
-  const effectiveSearch = search === "" ? "" : debouncedSearch;
+  const debouncedSearch = useDebounce(search, 200);
+  React.useEffect(() => {
+    if (!isActive) return;
+    if (debouncedSearch !== lastSyncedUrlSearchRef.current) {
+      commitUrlSearch(debouncedSearch);
+    }
+  }, [isActive, debouncedSearch, commitUrlSearch]);
+
+  const deferredSearch = React.useDeferredValue(search);
+  const effectiveSearch = search === "" ? "" : deferredSearch;
 
   const { textQuery, ratingRange: searchRatingRange } = useMemo(
     () => parseSearchQueryWithRating(String(effectiveSearch || "")),
@@ -2184,7 +2223,7 @@ export const MapSkillsView = React.memo(
             ref={mapRef}
             challenges={searchedData}
             totalSkills={validSkillList.length}
-            searchQuery={String(effectiveSearch || "").trim()}
+            searchQuery={String(search === "" ? "" : debouncedSearch).trim()}
             theme={theme}
             isActive={isActive}
             onSkillClick={handleItemClick}

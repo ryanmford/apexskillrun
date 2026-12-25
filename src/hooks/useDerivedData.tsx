@@ -20,6 +20,7 @@ import {
 import { safeDecodeSegment } from "../lib/core-utils";
 import { buildSearchLocations } from "../lib/asr-snapshot";
 import { hasActiveModalHistorySlot } from "./useModalBehavior";
+import { fetchChallengeDetail, fetchPlayerDetail } from "./useASRData";
 import {
   SkillData,
   SetterProfile,
@@ -350,6 +351,17 @@ export const useAppNavigation = () => {
             return;
           }
 
+          // Kick off inspector JS chunks + entity detail JSON in parallel with router commit
+          prefetchEntity();
+          if (type === "challenge") {
+            void fetchChallengeDetail(rawEntityName);
+          } else if (type === "player" || type === "setter") {
+            const targetPlayerKey =
+              (typeof entityObj?.pKey === "string" && entityObj.pKey.trim()) ||
+              rawEntityName;
+            void fetchPlayerDetail(targetPlayerKey);
+          }
+
           // Preserve only global view context (eventType); strip entity-scoped params
           const search = stripEntityScopedParams(location.search);
 
@@ -371,7 +383,7 @@ export const useAppNavigation = () => {
         console.error("Navigation error:", e);
       }
     },
-    [navigate, location],
+    [navigate, location, prefetchEntity],
   );
 
   const closeModals = useCallback(() => {

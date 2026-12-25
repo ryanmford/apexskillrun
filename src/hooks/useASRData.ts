@@ -260,6 +260,16 @@ function writeSyncEtagHint(etag: string | null | undefined): void {
   }
 }
 
+function clearSyncEtagHint(): void {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.removeItem(ETAG_HINT_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function readLiveSyncStamp(): number {
   try {
     if (typeof localStorage === "undefined") return 0;
@@ -935,6 +945,10 @@ export const useFetchASRData = () => {
           }
 
           if (!restored) {
+            // IndexedDB was cold or evicted by the browser: purge any stale localStorage ETag hint
+            // so subsequent boots don't trigger empty 304 responses without local cached data.
+            clearSyncEtagHint();
+            idbKv.removeItem(SNAPSHOT_ETAG_KEY).catch(() => {});
             setFetchStatus({ isLoading: true });
           } else {
             setFetchStatus({ isLoading: false, isSyncing: true });
@@ -958,6 +972,38 @@ export const useFetchASRData = () => {
             let apiUnavailable = false;
             let paintedDirThisTurn = false;
             if (!restored && isInitialFetch && !forceRefresh) {
+              // If main.tsx primed /api/snapshot?full=1 from a stale ETag hint before IDB eviction was detected,
+              // reuse it directly if it returned 200 OK JSON (saving 2 RTTs), or discard if 304 and fall through.
+              const orphanPrimedFull = consumePrimedSnapshot("api-full");
+              if (orphanPrimedFull) {
+                try {
+                  const fullRes = await orphanPrimedFull.promise;
+                  const fullCt = (fullRes.headers.get("content-type") || "").toLowerCase();
+                  if (fullRes.status === 200 && fullCt.includes("application/json")) {
+                    const rawSnap = (await fullRes.json()) as ASRDataContext;
+                    if (rawSnap && Array.isArray(rawSnap.data) && rawSnap.data.length > 0) {
+                      const snap = hydrateSnapshot(rawSnap);
+                      const newEtag = fullRes.headers.get("etag");
+                      setData({ ...snap, snapshotKind: "full", isLoading: false });
+                      setFetchStatus({
+                        isLoading: false,
+                        isSyncing: false,
+                        hasError: false,
+                        hasPartialError: Boolean(snap.hasPartialError),
+                      });
+                      idbKv.setItem(CONFIG.SNAPSHOT_KEY, rawSnap).catch(() => {});
+                      if (newEtag) {
+                        writeSyncEtagHint(newEtag);
+                        idbKv.setItem(SNAPSHOT_ETAG_KEY, newEtag).catch(() => {});
+                      }
+                      return;
+                    }
+                  }
+                } catch {
+                  // Fall through to directory -> full fetch
+                }
+              }
+
               const primedDir = consumePrimedSnapshot("api-dir");
               const dirRes = primedDir
                 ? await primedDir.promise

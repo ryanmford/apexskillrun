@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from "react";
 import { Play, ArrowUpRight } from "lucide-react";
 import { useDataStore } from "../../../store/useDataStore";
-import { useAppStore } from "../../../store/useAppStore";
+import { useAppStore, type VideoQueueItem } from "../../../store/useAppStore";
 import { useAppNavigation } from "../../../hooks/useDerivedData";
 import {
   prefetchPlayerDetail,
@@ -15,6 +15,7 @@ import {
   getCombinedFlags,
   getSkillTierConfig,
   isPlaceholderPlayer,
+  recordDriveVideoAspect,
   resolveVideoThumbnailUrl,
 } from "../../../lib/asr-utils";
 import { InspectorSegmentedControl } from "../../common/ASRPrimitives";
@@ -77,6 +78,13 @@ const VideoPreviewStage = React.memo(
             alt={ariaLabel}
             referrerPolicy="no-referrer"
             loading="lazy"
+            onLoad={(e) => {
+              recordDriveVideoAspect(
+                videoUrl,
+                e.currentTarget.naturalWidth,
+                e.currentTarget.naturalHeight,
+              );
+            }}
             onError={() => setFailedUrl(posterUrl)}
             className="absolute inset-0 w-full h-full object-cover transition-transform duration-300 group-hover/vid:scale-[1.02]"
           />
@@ -370,6 +378,38 @@ export const HomeSpotlights = React.memo(
       [dailyRecord, topPlayer, topSkill],
     );
 
+    const { spotlightQueue, queueIndexByTab } = useMemo(() => {
+      const queue: VideoQueueItem[] = [];
+      const idxMap: Partial<Record<SpotlightTab, number>> = {};
+
+      if (dailyRecord?.videoUrl) {
+        idxMap.send = queue.length;
+        queue.push({
+          url: dailyRecord.videoUrl,
+          title: `${dailyRecord.playerObj.name} — ${dailyRecord.challenge.name || dailyRecord.skillName}`,
+          subtitle: "Send of the Day",
+        });
+      }
+      if (topPlayer?._bestSend?.videoUrl) {
+        idxMap.player = queue.length;
+        queue.push({
+          url: topPlayer._bestSend.videoUrl,
+          title: `${topPlayer.name} — ${topPlayer._bestSend.challengeName}`,
+          subtitle: "Player of the Day",
+        });
+      }
+      if (topSkill && topSkillVideoUrl) {
+        idxMap.challenge = queue.length;
+        queue.push({
+          url: topSkillVideoUrl,
+          title: `${topSkill.name} — ${topSkillVideoLabel}`,
+          subtitle: "Challenge of the Day",
+        });
+      }
+
+      return { spotlightQueue: queue, queueIndexByTab: idxMap };
+    }, [dailyRecord, topPlayer, topSkill, topSkillVideoUrl, topSkillVideoLabel]);
+
     if (availableTabs.length === 0) return null;
 
     const currentTab: SpotlightTab = availableTabs.some(
@@ -450,6 +490,8 @@ export const HomeSpotlights = React.memo(
                     openVideo(
                       dailyRecord.videoUrl,
                       `${dailyRecord.playerObj.name} — ${dailyRecord.challenge.name || dailyRecord.skillName}`,
+                      spotlightQueue.length > 1 ? spotlightQueue : undefined,
+                      queueIndexByTab.send,
                     )
                   }
                 />
@@ -552,6 +594,8 @@ export const HomeSpotlights = React.memo(
                     openVideo(
                       topPlayer._bestSend!.videoUrl,
                       `${topPlayer.name} — ${topPlayer._bestSend!.challengeName}`,
+                      spotlightQueue.length > 1 ? spotlightQueue : undefined,
+                      queueIndexByTab.player,
                     )
                   }
                 />
@@ -694,6 +738,8 @@ export const HomeSpotlights = React.memo(
                     openVideo(
                       topSkillVideoUrl,
                       `${topSkill.name} — ${topSkillVideoLabel}`,
+                      spotlightQueue.length > 1 ? spotlightQueue : undefined,
+                      queueIndexByTab.challenge,
                     )
                   }
                 />

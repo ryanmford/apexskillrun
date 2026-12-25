@@ -284,6 +284,10 @@ export async function getServerSnapshot(options?: {
   return inflightFetch;
 }
 
+export function getWarmServerSnapshot(): ServerSnapshotBundle | null {
+  return cachedBundle;
+}
+
 export function getSnapshotHealth() {
   return {
     warmed: Boolean(cachedData),
@@ -297,6 +301,9 @@ export function getSnapshotHealth() {
     setters: Array.isArray(cachedData?.settersWithImpact)
       ? cachedData.settersWithImpact.length
       : 0,
+    sends: Math.round(
+      Number(cachedData?.kpiStats?.sends ?? cachedData?.kpiStats?.totalRuns ?? 0),
+    ),
   };
 }
 

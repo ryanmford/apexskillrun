@@ -508,6 +508,7 @@ function MainAppContent({
   };
   const inspectorData = inspectorDataObj.current;
   const activeSeasonYear = useDataStore((s) => s.activeSeasonYear);
+  const triggerRefresh = useDataStore((s) => s.triggerRefresh);
   const hasModalBackgroundLocation = backgroundLocation !== activeLocation;
   const coldEntryBaseUrl =
     !hasModalBackgroundLocation && inspectorData
@@ -821,23 +822,29 @@ function MainAppContent({
   const handleViewChange = useCallback(
     (v: string) => {
       const targetPath = v === "home" ? "/" : `/${v}`;
-      const isSameRoot =
-        backgroundLocation.pathname === targetPath &&
-        !backgroundLocation.search &&
-        !inspectorData;
+      const isOnTargetView =
+        !inspectorData &&
+        (backgroundLocation.pathname === targetPath ||
+          (v === "rankings" && view === "rankings"));
 
-      if (v === "challenges" && view === "challenges") {
-        if (isSameRoot) {
-          triggerMapReset();
-          return;
-        }
-        navigate(targetPath);
+      if (v === "challenges" && view === "challenges" && !inspectorData) {
+        triggerMapReset();
         return;
       }
 
-      if (isSameRoot) {
-        scrollToTopSmooth();
-        return;
+      if (isOnTargetView) {
+        if (typeof window !== "undefined" && window.scrollY > 40) {
+          scrollToTopSmooth();
+          return;
+        }
+        if (
+          !backgroundLocation.search &&
+          backgroundLocation.pathname === targetPath
+        ) {
+          scrollToTopSmooth();
+          triggerRefresh();
+          return;
+        }
       }
 
       navigate(targetPath);
@@ -850,6 +857,7 @@ function MainAppContent({
       inspectorData,
       view,
       triggerMapReset,
+      triggerRefresh,
     ],
   );
 

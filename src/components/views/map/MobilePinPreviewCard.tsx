@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo } from "react";
 import { ArrowRight, Bookmark, Clock, Eye, Play, X } from "lucide-react";
 import {
   cn,
@@ -7,6 +7,7 @@ import {
   getSkillTierConfig,
   isSafeHttpUrl,
   normalizeName,
+  recordDriveVideoAspect,
   resolveVideoThumbnailUrl,
 } from "../../../lib/asr-utils";
 import { buildStreetViewPanoUrl, computeDistanceKm } from "../../../lib/geo-utils";
@@ -14,6 +15,7 @@ import {
   matchesChallengeReceipt,
   resolveReceiptStatus,
 } from "../../../lib/submission-utils";
+import { prefetchChallengeDetail } from "../../../hooks/useASRData";
 import { useLocalReceiptsSummary } from "../../../hooks/useLocalReceiptsSummary";
 import { useAppStore } from "../../../store/useAppStore";
 import { useDataStore } from "../../../store/useDataStore";
@@ -81,6 +83,12 @@ export const MobilePinPreviewCard = React.memo(
     const skillRunsHistory = useDataStore((s) => s.skillRunsHistory);
     const lbATStore = useDataStore((s) => s.lbAT);
     const { receipts: localReceipts } = useLocalReceiptsSummary();
+
+    useEffect(() => {
+      if (challenge.name) {
+        prefetchChallengeDetail(challenge.name);
+      }
+    }, [challenge.name]);
 
     const activeLocalReceipt = useMemo(() => {
       if (!upperName || localReceipts.length === 0) return null;
@@ -167,6 +175,13 @@ export const MobilePinPreviewCard = React.memo(
                 alt={`${challenge.name} video thumbnail`}
                 referrerPolicy="no-referrer"
                 loading="lazy"
+                onLoad={(e) => {
+                  recordDriveVideoAspect(
+                    videoUrl,
+                    e.currentTarget.naturalWidth,
+                    e.currentTarget.naturalHeight,
+                  );
+                }}
                 onError={() => onPosterError(posterUrl)}
                 className="absolute inset-0 w-full h-full object-cover"
               />

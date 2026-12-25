@@ -228,6 +228,7 @@ export function SubmitChallengeForm({
 
   const step1Valid = Boolean(
     (challengeVideoCheck?.ok || isVideoUploading) &&
+      firstSender.trim().length >= 2 &&
       (firstSenderDivision === "M" || firstSenderDivision === "F"),
   );
   const step2Valid = Boolean(
@@ -410,6 +411,7 @@ export function SubmitChallengeForm({
               value={firstSender}
               onChange={(val) => {
                 onFirstSenderChange(val);
+                onStepHintChange(null);
                 if (!leadSetters || leadSetters === firstSender) {
                   onLeadSettersChange(val);
                 }
@@ -797,20 +799,20 @@ export function SubmitChallengeForm({
                 </span>
 
                 {proposedLvl !== null && proposedTier ? (
-                  <div className="inline-flex items-center gap-1">
+                  <div className="inline-flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => onProposedLvlChange(Math.max(1, proposedLvl - 1))}
                       disabled={proposedLvl <= 1}
                       aria-label="Decrease level by 1"
                       className={cn(
-                        "min-w-[30px] min-h-[30px] rounded-lg border flex items-center justify-center cursor-pointer disabled:opacity-35",
+                        "relative min-w-[40px] min-h-[40px] after:content-[''] after:absolute after:-inset-1 rounded-lg border flex items-center justify-center cursor-pointer disabled:opacity-35",
                         isDark
                           ? "border-white/[0.14] text-zinc-200 hover:bg-white/[0.07]"
                           : "border-black/[0.14] text-zinc-800 hover:bg-black/[0.05]",
                       )}
                     >
-                      <Minus size={12} strokeWidth={2.5} />
+                      <Minus size={14} strokeWidth={2.5} />
                     </button>
                     <span className="font-mono text-xs font-black tabular-nums px-1.5">
                       LVL {proposedLvl} · {proposedTier.tierName}
@@ -821,13 +823,13 @@ export function SubmitChallengeForm({
                       disabled={proposedLvl >= 100}
                       aria-label="Increase level by 1"
                       className={cn(
-                        "min-w-[30px] min-h-[30px] rounded-lg border flex items-center justify-center cursor-pointer disabled:opacity-35",
+                        "relative min-w-[40px] min-h-[40px] after:content-[''] after:absolute after:-inset-1 rounded-lg border flex items-center justify-center cursor-pointer disabled:opacity-35",
                         isDark
                           ? "border-white/[0.14] text-zinc-200 hover:bg-white/[0.07]"
                           : "border-black/[0.14] text-zinc-800 hover:bg-black/[0.05]",
                       )}
                     >
-                      <Plus size={12} strokeWidth={2.5} />
+                      <Plus size={14} strokeWidth={2.5} />
                     </button>
                   </div>
                 ) : (

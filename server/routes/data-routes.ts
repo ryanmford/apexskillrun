@@ -1,6 +1,9 @@
+import crypto from "crypto";
 import type express from "express";
 import {
+  brotliAsync,
   CompressedEntityCache,
+  gzipAsync,
   sendCompressedPayload,
 } from "../compression.ts";
 import {
@@ -43,8 +46,15 @@ export function registerDataRoutes(
   const adminRefreshRateLimiter = new SlidingWindowRateLimiter(25, 60_000);
   const proxyRateLimiter = new SlidingWindowRateLimiter(60, 60_000);
   const entityDetailCache = new CompressedEntityCache(200);
-  const sheetProxyCache = new Map<string, { csv: string; expiresAt: number }>();
-  const sheetProxyInflight = new Map<string, Promise<string>>();
+  interface CachedSheetEntry {
+    raw: Buffer;
+    gzip: Buffer;
+    brotli: Buffer;
+    etag: string;
+    expiresAt: number;
+  }
+  const sheetProxyCache = new Map<string, CachedSheetEntry>();
+  const sheetProxyInflight = new Map<string, Promise<CachedSheetEntry>>();
 
   const detailApiStats = {
     playersHits: 0,
@@ -146,9 +156,9 @@ export function registerDataRoutes(
       const cacheKey = `p:${slug.toLowerCase()}`;
       let cached = entityDetailCache.get(bundle.etag, cacheKey);
       if (!cached) {
+        detailApiStats.playersMisses++;
         const detail = buildPlayerDetailPayload(bundle.full, slug);
         if (!detail) {
-          detailApiStats.playersMisses++;
           return res.status(404).json({ error: "Player not found" });
         }
         const rawTag = bundle.etag.replace(/"/g, "");
@@ -159,8 +169,9 @@ export function registerDataRoutes(
           etag,
           JSON.stringify(detail),
         );
+      } else {
+        detailApiStats.playersHits++;
       }
-      detailApiStats.playersHits++;
 
       await sendCompressedPayload(
         req,
@@ -200,9 +211,9 @@ export function registerDataRoutes(
       const cacheKey = `c:${slug.toLowerCase()}`;
       let cached = entityDetailCache.get(bundle.etag, cacheKey);
       if (!cached) {
+        detailApiStats.challengesMisses++;
         const detail = buildChallengeDetailPayload(bundle.full, slug);
         if (!detail) {
-          detailApiStats.challengesMisses++;
           return res.status(404).json({ error: "Challenge not found" });
         }
         const rawTag = bundle.etag.replace(/"/g, "");
@@ -213,8 +224,9 @@ export function registerDataRoutes(
           etag,
           JSON.stringify(detail),
         );
+      } else {
+        detailApiStats.challengesHits++;
       }
-      detailApiStats.challengesHits++;
 
       await sendCompressedPayload(
         req,
@@ -241,9 +253,16 @@ export function registerDataRoutes(
     const now = Date.now();
     const cached = sheetProxyCache.get(gid);
     if (cached && cached.expiresAt > now) {
-      res.setHeader("Content-Type", "text/csv; charset=utf-8");
-      res.setHeader("Cache-Control", "public, max-age=60");
-      return res.send(cached.csv);
+      await sendCompressedPayload(
+        req,
+        res,
+        cached.raw,
+        "text/csv; charset=utf-8",
+        cached.etag,
+        "public, max-age=60, stale-while-revalidate=120",
+        { gzip: cached.gzip, brotli: cached.brotli },
+      );
+      return;
     }
 
     const rl = proxyRateLimiter.allow(getClientIp(req));
@@ -288,21 +307,41 @@ export function registerDataRoutes(
               check.reason || `Invalid CSV payload for gid=${gid}`,
             );
           }
-          sheetProxyCache.set(gid, {
-            csv: csvText,
+          const rawBuf = Buffer.from(csvText, "utf8");
+          const hash = crypto
+            .createHash("sha256")
+            .update(rawBuf)
+            .digest("hex")
+            .slice(0, 16);
+          const [gzipBuf, brotliBuf] = await Promise.all([
+            gzipAsync(rawBuf, 6),
+            brotliAsync(rawBuf, 4),
+          ]);
+          const entry: CachedSheetEntry = {
+            raw: rawBuf,
+            gzip: gzipBuf,
+            brotli: brotliBuf,
+            etag: `"sheet-${gid}-${hash}"`,
             expiresAt: Date.now() + SHEET_PROXY_TTL_MS,
-          });
-          return csvText;
+          };
+          sheetProxyCache.set(gid, entry);
+          return entry;
         })().finally(() => {
           sheetProxyInflight.delete(gid);
         });
         sheetProxyInflight.set(gid, pending);
       }
 
-      const data = await pending;
-      res.setHeader("Content-Type", "text/csv; charset=utf-8");
-      res.setHeader("Cache-Control", "public, max-age=60");
-      res.send(data);
+      const entry = await pending;
+      await sendCompressedPayload(
+        req,
+        res,
+        entry.raw,
+        "text/csv; charset=utf-8",
+        entry.etag,
+        "public, max-age=60, stale-while-revalidate=120",
+        { gzip: entry.gzip, brotli: entry.brotli },
+      );
     } catch (error) {
       console.error("Proxy Fetch Error:", error);
       res.status(500).send("Failed to fetch sheet data");

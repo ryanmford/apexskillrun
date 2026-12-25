@@ -40,7 +40,10 @@ interface RankListRowObject extends Record<string, unknown> {
   value?: number | string;
   num?: number;
   impact?: number;
+  sets?: number;
+  leads?: number;
   sends?: number;
+  firstSends?: number;
   rank?: number | string;
   currentRank?: number | string;
   firstRunVideoUrl?: string;
@@ -73,6 +76,39 @@ interface RankListRowObject extends Record<string, unknown> {
 
 type RankListTuple = [string, number | string | undefined, string | undefined, (number | string)?];
 type RankListItem = RankListRowObject | RankListTuple;
+
+export function resolveRankListObjectMetric(
+  obj: RankListRowObject,
+  valueLabel: string | undefined,
+): number | string | undefined {
+  const normalizedValueLabel = String(valueLabel || "").toUpperCase();
+  const points = obj.pts ?? obj.points;
+  if (normalizedValueLabel === "SENDS") {
+    return obj.sends ?? obj.value ?? obj.num ?? obj.pts ?? obj.points;
+  }
+  if (normalizedValueLabel === "1ST SENDS") {
+    return obj.firstSends ?? obj.value ?? obj.sends ?? obj.num;
+  }
+  if (normalizedValueLabel === "IMPACT") {
+    return obj.impact ?? obj.value ?? obj.sends ?? obj.num;
+  }
+  if (normalizedValueLabel === "SETS") {
+    return obj.sets ?? obj.value ?? obj.num;
+  }
+  if (normalizedValueLabel === "LEADS") {
+    return obj.leads ?? obj.value ?? obj.num;
+  }
+  if (normalizedValueLabel === "LVL" || normalizedValueLabel === "LEVEL") {
+    return obj.points ?? obj.pts ?? obj.value ?? obj.num;
+  }
+  if (normalizedValueLabel === "PTS" || normalizedValueLabel === "POINTS") {
+    return obj.pts ?? obj.points ?? obj.value ?? obj.impact ?? obj.sends ?? obj.num;
+  }
+  if (obj.time !== undefined && points !== undefined) {
+    return cleanNumeric(points) || 0;
+  }
+  return obj.value ?? obj.pts ?? obj.points ?? obj.impact ?? obj.sends ?? obj.num;
+}
 
 interface ASRRankListProps {
   title?: string;
@@ -221,12 +257,13 @@ export const ASRRankList = ({
     };
   }, [finalAthletes, atMet, cMet, strictSendVideo]);
 
-  const [visibleCount, setVisibleCount] = React.useState(20);
+  const RANK_LIST_BATCH_SIZE = 36;
+  const [visibleCount, setVisibleCount] = React.useState(RANK_LIST_BATCH_SIZE);
   const loaderRef = React.useRef<HTMLDivElement>(null);
   const isBusyRef = React.useRef(false);
 
   React.useEffect(() => {
-    setVisibleCount(20);
+    setVisibleCount(RANK_LIST_BATCH_SIZE);
     isBusyRef.current = false;
   }, [finalAthletes]);
 
@@ -236,11 +273,9 @@ export const ASRRankList = ({
       if (prev >= finalAthletes.length) return prev;
       isBusyRef.current = true;
       requestAnimationFrame(() => {
-        setTimeout(() => {
-          isBusyRef.current = false;
-        }, 50);
+        isBusyRef.current = false;
       });
-      return Math.min(prev + 20, finalAthletes.length);
+      return Math.min(prev + RANK_LIST_BATCH_SIZE, finalAthletes.length);
     });
   }, [finalAthletes.length]);
 
@@ -282,11 +317,11 @@ export const ASRRankList = ({
         ? (() => {
             const containerRect = (container as HTMLElement).getBoundingClientRect();
             return (
-              loaderRect.top <= containerRect.bottom + 350 &&
+              loaderRect.top <= containerRect.bottom + 600 &&
               loaderRect.bottom >= containerRect.top - 100
             );
           })()
-        : loaderRect.top <= window.innerHeight + 350 &&
+        : loaderRect.top <= window.innerHeight + 600 &&
           loaderRect.bottom >= -100;
 
       if (isNear) {
@@ -304,7 +339,7 @@ export const ASRRankList = ({
           },
           {
             root: isElement ? (container as HTMLElement) : null,
-            rootMargin: "400px 0px 400px 0px",
+            rootMargin: "640px 0px 640px 0px",
             threshold: 0,
           },
         );
@@ -347,6 +382,7 @@ export const ASRRankList = ({
   const isWholeNumber = [
     "IMPACT",
     "SETS",
+    "LEADS",
     "RANK",
     "SENDS",
     "1ST SENDS",
@@ -392,8 +428,6 @@ export const ASRRankList = ({
             const pKey = isArray
               ? String(item[0] ?? "")
               : String(obj.pKey || obj.label || obj.id || "");
-            const points = isArray ? undefined : (obj.pts ?? obj.points);
-            const time = isArray ? item[1] : (obj.time ?? obj.value ?? obj.num);
             const explicitVideoUrl = isArray ? item[2] : obj.videoUrl;
 
             const meta: RankListRowObject =
@@ -429,17 +463,9 @@ export const ASRRankList = ({
                   width: "min-w-[44px]",
                 });
               } else {
-                const rawVal =
-                  !isArray && points !== undefined && time !== undefined
-                    ? cleanNumeric(points) || 0
-                    : isArray
-                      ? item[1]
-                      : (obj.pts ??
-                        obj.points ??
-                        obj.value ??
-                        obj.impact ??
-                        obj.sends ??
-                        obj.num);
+                const rawVal = isArray
+                  ? item[1]
+                  : resolveRankListObjectMetric(obj, normalizedValueLabel);
                 const numericVal =
                   typeof rawVal === "number" ? rawVal : cleanNumeric(rawVal);
 

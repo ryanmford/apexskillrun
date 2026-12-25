@@ -89,31 +89,67 @@ function AnimatedListViewInner<T extends ListItemBase>({
   const location = useLocation();
   const legacyKey = `q_${title}`;
   const isSearchEnabled = Boolean(searchPlaceholder);
-  const search = isSearchEnabled
+  const urlSearch = isSearchEnabled
     ? searchParams.get("q") ?? searchParams.get(legacyKey) ?? ""
     : "";
 
-  const setSearch = (val: string) => {
-    startTransition(() => {
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          next.delete(legacyKey);
-          if (val) {
-            next.set("q", val);
-          } else {
-            next.delete("q");
-          }
-          return next;
-        },
-        { replace: true, state: location.state },
-      );
-    });
-  };
+  const [search, setSearchState] = React.useState(urlSearch);
+  const lastSyncedUrlSearchRef = React.useRef(urlSearch);
+  const locationStateRef = React.useRef(location.state);
+  locationStateRef.current = location.state;
 
-  const debouncedSearch = useDebounce(search, 250);
-  // Bypass debounce when clearing so clearing the search box is instant
-  const effectiveSearch = isSearchEnabled && search.trim() ? debouncedSearch : "";
+  React.useEffect(() => {
+    if (urlSearch !== lastSyncedUrlSearchRef.current) {
+      lastSyncedUrlSearchRef.current = urlSearch;
+      setSearchState(urlSearch);
+    }
+  }, [urlSearch]);
+
+  const commitUrlSearch = React.useCallback(
+    (val: string) => {
+      lastSyncedUrlSearchRef.current = val;
+      startTransition(() => {
+        setSearchParams(
+          (prev) => {
+            const currentQ = prev.get("q") ?? prev.get(legacyKey) ?? "";
+            if (currentQ === val && !prev.has(legacyKey)) return prev;
+            const next = new URLSearchParams(prev);
+            next.delete(legacyKey);
+            if (val) {
+              next.set("q", val);
+            } else {
+              next.delete("q");
+            }
+            return next;
+          },
+          { replace: true, preventScrollReset: true, state: locationStateRef.current },
+        );
+      });
+    },
+    [setSearchParams, legacyKey],
+  );
+
+  const setSearch = React.useCallback(
+    (val: string) => {
+      setSearchState(val);
+      if (!val) {
+        commitUrlSearch("");
+      }
+    },
+    [commitUrlSearch],
+  );
+
+  const debouncedUrlSearch = useDebounce(search, 180);
+  React.useEffect(() => {
+    if (!isSearchEnabled) return;
+    if (debouncedUrlSearch !== lastSyncedUrlSearchRef.current) {
+      commitUrlSearch(debouncedUrlSearch);
+    }
+  }, [debouncedUrlSearch, isSearchEnabled, commitUrlSearch]);
+
+  const deferredSearch = React.useDeferredValue(search);
+  // Bypass deferral when clearing so clearing the search box is instant
+  const effectiveSearch = isSearchEnabled && search.trim() ? deferredSearch : "";
 
   const searchedData = useMemo<T[]>(() => {
     const term = normalizeForSearch(String(effectiveSearch || ""));

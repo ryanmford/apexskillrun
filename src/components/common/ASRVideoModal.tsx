@@ -16,7 +16,10 @@ import { useAppStore } from "../../store/useAppStore";
 import {
   cn,
   formatMediaTimestamp,
+  getCachedDriveVideoAspect,
   isSafeHttpUrl,
+  prefetchDriveVideoAspect,
+  recordDriveVideoAspect,
   resolveVideoEmbed,
   resolveVideoThumbnailUrl,
   shouldBypassVideoIframe,
@@ -34,35 +37,6 @@ const YT_TRUSTED_ORIGINS = new Set([
   "https://www.youtube-nocookie.com",
   "https://www.youtube.com",
 ]);
-
-// Cache probed Google Drive aspect ratios per URL so repeat opens and queue steps have 0ms layout shift
-const GDRIVE_ASPECT_CACHE = new Map<string, "portrait" | "landscape">();
-const GDRIVE_PROBE_INFLIGHT = new Set<string>();
-
-function prefetchDriveAspect(url: string | null | undefined): void {
-  if (!url || !isSafeHttpUrl(url)) return;
-  if (GDRIVE_ASPECT_CACHE.has(url) || GDRIVE_PROBE_INFLIGHT.has(url)) return;
-  const spec = resolveVideoEmbed(url);
-  if (!spec || spec.provider !== "gdrive-file") return;
-  const thumb = resolveVideoThumbnailUrl(url, "sm");
-  if (!thumb || typeof Image === "undefined") return;
-  GDRIVE_PROBE_INFLIGHT.add(url);
-  const img = new Image();
-  img.referrerPolicy = "no-referrer";
-  img.onload = () => {
-    GDRIVE_PROBE_INFLIGHT.delete(url);
-    if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-      GDRIVE_ASPECT_CACHE.set(
-        url,
-        img.naturalHeight > img.naturalWidth ? "portrait" : "landscape",
-      );
-    }
-  };
-  img.onerror = () => {
-    GDRIVE_PROBE_INFLIGHT.delete(url);
-  };
-  img.src = thumb;
-}
 
 const PROVIDER_LABELS: Record<VideoEmbedProvider, string> = {
   youtube: "YouTube",
@@ -217,39 +191,9 @@ export const ASRVideoModal = () => {
     const len = playingVideoQueue.length;
     const prevItem = playingVideoQueue[(playingVideoQueueIndex - 1 + len) % len];
     const nextItem = playingVideoQueue[(playingVideoQueueIndex + 1) % len];
-    prefetchDriveAspect(nextItem?.url);
-    prefetchDriveAspect(prevItem?.url);
+    prefetchDriveVideoAspect(nextItem?.url);
+    prefetchDriveVideoAspect(prevItem?.url);
   }, [isOpen, hasQueue, playingVideoQueue, playingVideoQueueIndex]);
-
-  // Keyboard queue stepping: Shift+ArrowLeft/Right or P/N
-  useEffect(() => {
-    if (!isOpen || !hasQueue) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT" ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if ((e.shiftKey && e.key === "ArrowLeft") || (!e.shiftKey && e.key.toLowerCase() === "p")) {
-        e.preventDefault();
-        stepVideoQueue(-1);
-      } else if (
-        (e.shiftKey && e.key === "ArrowRight") ||
-        (!e.shiftKey && e.key.toLowerCase() === "n")
-      ) {
-        e.preventDefault();
-        stepVideoQueue(1);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, hasQueue, stepVideoQueue]);
 
   // Listen for YouTube IFrame JS API readiness so handshake retries stop immediately once connected
   useEffect(() => {
@@ -293,7 +237,7 @@ export const ASRVideoModal = () => {
       return;
     }
 
-    const cached = GDRIVE_ASPECT_CACHE.get(safeExternalUrl);
+    const cached = getCachedDriveVideoAspect(safeExternalUrl);
     if (cached) {
       setProbedDriveLayout({ url: safeExternalUrl, layout: cached });
       return;
@@ -304,10 +248,12 @@ export const ASRVideoModal = () => {
     probe.referrerPolicy = "no-referrer";
     probe.onload = () => {
       if (cancelled) return;
-      if (probe.naturalWidth > 0 && probe.naturalHeight > 0) {
-        const nextLayout: "portrait" | "landscape" =
-          probe.naturalHeight > probe.naturalWidth ? "portrait" : "landscape";
-        GDRIVE_ASPECT_CACHE.set(safeExternalUrl, nextLayout);
+      const nextLayout = recordDriveVideoAspect(
+        safeExternalUrl,
+        probe.naturalWidth,
+        probe.naturalHeight,
+      );
+      if (nextLayout) {
         setProbedDriveLayout({ url: safeExternalUrl, layout: nextLayout });
       }
     };
@@ -349,8 +295,8 @@ export const ASRVideoModal = () => {
   }, [clearYtHandshakeTimers]);
 
   const handleReplayFromTimestamp = useCallback(() => {
-    if (!embedSpec || embedSpec.startSeconds === undefined) return;
-    const startAt = embedSpec.startSeconds;
+    if (!embedSpec) return;
+    const startAt = embedSpec.startSeconds ?? 0;
     if (embedSpec.kind === "video" && videoRef.current) {
       try {
         videoRef.current.currentTime = startAt;
@@ -367,6 +313,87 @@ export const ASRVideoModal = () => {
     }
     handleRetryMedia();
   }, [embedSpec, isYouTubeEmbed, isLoading, sendYouTubeCommand, handleRetryMedia]);
+
+  const handleTogglePlayPause = useCallback(() => {
+    if (embedSpec?.kind === "video" && videoRef.current) {
+      if (videoRef.current.paused) {
+        videoRef.current.play()?.catch(() => {});
+      } else {
+        videoRef.current.pause();
+      }
+    }
+  }, [embedSpec?.kind]);
+
+  // Keyboard shortcuts: queue stepping (Shift+←/→, P/N), slow-mo beta study (S), replay (R), and direct video play/pause (Space/K)
+  useEffect(() => {
+    if (!isOpen) return;
+    const showInline = Boolean(embedSpec) && !hasMediaError && !bypassIframe;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const lower = e.key.toLowerCase();
+
+      if (hasQueue) {
+        if ((e.shiftKey && e.key === "ArrowLeft") || (!e.shiftKey && lower === "p")) {
+          e.preventDefault();
+          stepVideoQueue(-1);
+          return;
+        }
+        if ((e.shiftKey && e.key === "ArrowRight") || (!e.shiftKey && lower === "n")) {
+          e.preventDefault();
+          stepVideoQueue(1);
+          return;
+        }
+      }
+
+      if (e.shiftKey) return;
+
+      if (supportsSlowMo && lower === "s") {
+        e.preventDefault();
+        handleToggleSlowMo();
+        return;
+      }
+
+      if (showInline && lower === "r") {
+        e.preventDefault();
+        handleReplayFromTimestamp();
+        return;
+      }
+
+      if (showInline && embedSpec?.kind === "video") {
+        const isInteractiveControl =
+          target === videoRef.current ||
+          target?.tagName === "BUTTON" ||
+          target?.tagName === "A";
+        if (lower === "k" || (e.key === " " && !isInteractiveControl)) {
+          e.preventDefault();
+          handleTogglePlayPause();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    isOpen,
+    hasQueue,
+    stepVideoQueue,
+    supportsSlowMo,
+    handleToggleSlowMo,
+    handleReplayFromTimestamp,
+    handleTogglePlayPause,
+    embedSpec,
+    hasMediaError,
+    bypassIframe,
+  ]);
 
   const handleCopySourceLink = useCallback(async () => {
     if (!safeExternalUrl) return;
@@ -414,9 +441,7 @@ export const ASRVideoModal = () => {
   const detectedDrive =
     safeExternalUrl && probedDriveLayout?.url === safeExternalUrl
       ? probedDriveLayout.layout
-      : safeExternalUrl
-        ? GDRIVE_ASPECT_CACHE.get(safeExternalUrl) ?? null
-        : null;
+      : getCachedDriveVideoAspect(safeExternalUrl);
   const autoLayout: "landscape" | "portrait" | "card" =
     embedSpec?.provider === "gdrive-file" && detectedDrive
       ? detectedDrive
@@ -511,7 +536,7 @@ export const ASRVideoModal = () => {
                   type="button"
                   onClick={handleToggleSlowMo}
                   aria-pressed={slowMo}
-                  title={slowMo ? "Return to 1x speed" : "Study beta at 0.5x speed"}
+                  title={slowMo ? "Return to 1x speed (S)" : "Study beta at 0.5x speed (S)"}
                   aria-label={slowMo ? "Return to 1x playback speed" : "Switch to 0.5x slow motion"}
                   className={cn(
                     "min-h-[44px] px-2.5 rounded-full text-[11px] font-mono font-black uppercase tracking-wider inline-flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap tabular-nums",
@@ -527,7 +552,7 @@ export const ASRVideoModal = () => {
                 <button
                   type="button"
                   onClick={handleReplayFromTimestamp}
-                  title={`Replay from ${formatMediaTimestamp(embedSpec.startSeconds)}`}
+                  title={`Replay from ${formatMediaTimestamp(embedSpec.startSeconds)} (R)`}
                   aria-label={`Replay from ${formatMediaTimestamp(embedSpec.startSeconds)}`}
                   className="min-h-[44px] px-2.5 rounded-full text-blue-300 hover:text-white hover:bg-blue-500/20 text-[11px] font-mono font-black uppercase tracking-wider inline-flex items-center justify-center gap-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap"
                 >

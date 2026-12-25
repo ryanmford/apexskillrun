@@ -12,6 +12,13 @@ import {
 import { cn, copyTextWithFallback } from "../../lib/core-utils";
 import { useModalBehavior } from "../../hooks/useModalBehavior";
 import { useSwipeSheet } from "../../hooks/useSwipeSheet";
+import { useAppStore } from "../../store/useAppStore";
+import {
+  prefetchChallengeDetail,
+  cancelPrefetchChallengeDetail,
+  prefetchPlayerDetail,
+  cancelPrefetchPlayerDetail,
+} from "../../hooks/useASRData";
 
 interface ModalHistoryItem {
   type?: string;
@@ -19,6 +26,7 @@ interface ModalHistoryItem {
   titleFlags?: string;
   data?: {
     name?: string;
+    pKey?: string;
     skillName?: string;
     level?: string | number;
     athleteName?: string;
@@ -155,6 +163,48 @@ export const ASRBaseModal = React.memo(
         return () => clearTimeout(t);
       }
     }, [copied]);
+
+    // Keyboard history stepping inside deep entity chains: Alt+ArrowLeft / Alt+ArrowRight
+    useEffect(() => {
+      if (!isOpen) return;
+      const canStepBack = historyIndex > 0 && Boolean(onBack);
+      const canStepForward = Boolean(canForward && onForward);
+      if (!canStepBack && !canStepForward) return;
+
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (!e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        const appState = useAppStore.getState();
+        if (
+          appState.playingVideoUrl ||
+          appState.isSearchOpen ||
+          (appState.isSubmitModalOpen && !appState.isSubmitMinimized) ||
+          appState.storyCardPreview
+        ) {
+          return;
+        }
+        const target = e.target as HTMLElement | null;
+        if (
+          target &&
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.tagName === "SELECT" ||
+            target.isContentEditable)
+        ) {
+          return;
+        }
+        if (e.key === "ArrowLeft" && canStepBack) {
+          e.preventDefault();
+          onBack?.();
+        } else if (e.key === "ArrowRight" && canStepForward) {
+          e.preventDefault();
+          onForward?.();
+        }
+      };
+
+      window.addEventListener("keydown", onKeyDown);
+      return () => window.removeEventListener("keydown", onKeyDown);
+    }, [isOpen, historyIndex, onBack, canForward, onForward]);
 
     // Auto-scroll overflowing breadcrumbs to the latest ancestor
     useEffect(() => {
@@ -350,7 +400,7 @@ export const ASRBaseModal = React.memo(
                           ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
                           : "text-zinc-500 hover:text-zinc-950 hover:bg-black/[0.05]",
                       )}
-                      title="Back"
+                      title="Back (Alt+←)"
                       aria-label="Back"
                     >
                       <CornerUpLeft size={18} strokeWidth={2.5} />
@@ -366,7 +416,7 @@ export const ASRBaseModal = React.memo(
                           ? "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
                           : "text-zinc-500 hover:text-zinc-950 hover:bg-black/[0.05]",
                       )}
-                      title="Forward"
+                      title="Forward (Alt+→)"
                       aria-label="Forward"
                     >
                       <CornerUpRight size={18} strokeWidth={2.5} />
@@ -381,7 +431,38 @@ export const ASRBaseModal = React.memo(
                   ref={crumbsRef}
                   className="flex items-center gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain no-scrollbar whitespace-nowrap px-0.5 min-w-0"
                 >
-                  {ancestorItems.map((item, idx) => (
+                  {ancestorItems.map((item, idx) => {
+                    const crumbName = String(
+                      item.data?.name ||
+                        item.data?.skillName ||
+                        item.data?.athleteName ||
+                        item.requestedId ||
+                        "",
+                    );
+                    const crumbPlayerKey = String(
+                      item.data?.pKey || crumbName || "",
+                    );
+                    const warmCrumb = () => {
+                      if (item.type === "challenge" && crumbName) {
+                        prefetchChallengeDetail(crumbName);
+                      } else if (
+                        (item.type === "player" || item.type === "setter") &&
+                        crumbPlayerKey
+                      ) {
+                        prefetchPlayerDetail(crumbPlayerKey);
+                      }
+                    };
+                    const cancelWarmCrumb = () => {
+                      if (item.type === "challenge" && crumbName) {
+                        cancelPrefetchChallengeDetail(crumbName);
+                      } else if (
+                        (item.type === "player" || item.type === "setter") &&
+                        crumbPlayerKey
+                      ) {
+                        cancelPrefetchPlayerDetail(crumbPlayerKey);
+                      }
+                    };
+                    return (
                     <React.Fragment key={idx}>
                       {idx > 0 && (
                         <span className="text-[10px] font-black opacity-25 shrink-0">
@@ -390,6 +471,9 @@ export const ASRBaseModal = React.memo(
                       )}
                       <button
                         type="button"
+                        onMouseEnter={warmCrumb}
+                        onFocus={warmCrumb}
+                        onMouseLeave={cancelWarmCrumb}
                         onClick={() => onJump?.(idx)}
                         className={cn(
                           "text-[10px] min-h-[44px] px-1.5 flex items-center gap-1 font-black uppercase tracking-widest transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg shrink-0",
@@ -415,7 +499,8 @@ export const ASRBaseModal = React.memo(
                         </span>
                       </button>
                     </React.Fragment>
-                  ))}
+                    );
+                  })}
                   {ancestorItems.length > 0 && (
                     <span className="text-[10px] font-black opacity-25 shrink-0">
                       /
@@ -447,7 +532,11 @@ export const ASRBaseModal = React.memo(
               {/* Custom Actions + Unified Share/Story + Close */}
               <div className="flex items-center gap-0.5 shrink-0 relative">
                 {copied && (
-                  <div className="absolute -bottom-9 right-2 px-2.5 py-1 bg-blue-600 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-xl pointer-events-none whitespace-nowrap">
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="absolute -bottom-9 right-2 px-2.5 py-1 bg-blue-600 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-xl pointer-events-none whitespace-nowrap"
+                  >
                     Link Copied
                   </div>
                 )}

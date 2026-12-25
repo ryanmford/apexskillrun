@@ -445,9 +445,11 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
                 : activeScrollMargin;
 
               const headerEl = document.querySelector("header");
-              const topObstruction = headerEl
+              const baseHeaderBottom = headerEl
                 ? Math.max(0, headerEl.getBoundingClientRect().bottom)
                 : 0;
+              const topObstruction =
+                baseHeaderBottom + (showRankings ? 38 : 0);
               const mobileNavEl = document.querySelector(
                 'nav[aria-label="Mobile navigation"]',
               );
@@ -496,7 +498,7 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
             virtualizer.scrollToIndex(index, { align });
           },
         }),
-        [virtualizer, data, scrollElementRef, activeScrollMargin, estimateSize],
+        [virtualizer, data, scrollElementRef, activeScrollMargin, estimateSize, showRankings],
       );
 
       const statColumns = React.useMemo(
@@ -593,21 +595,27 @@ const ASRDataTableInner = React.forwardRef<ASRDataTableRef, ASRDataTableProps<Re
         >
           <div
             className={getListFrameClass(isDark, {
-              overflowVisible: hasHeaderControl,
+              overflowVisible:
+                hasHeaderControl || (!scrollElementRef && showRankings),
             })}
           >
             {showRankings && (
               <div
                 className={cn(
                   "flex items-center justify-between gap-2.5 text-[10px] font-black uppercase tracking-widest select-none border-b rounded-t-2xl",
+                  !scrollElementRef && "sticky top-[var(--asr-header-h,56px)] z-20",
                   hasHeaderControl
                     ? "px-3 sm:px-4 py-1 sm:py-1.5"
                     : isCompact
                       ? "px-3 py-2"
                       : "px-3 sm:px-4 py-2.5",
-                  isDark
-                    ? "text-zinc-500 border-white/[0.08] bg-white/[0.02]"
-                    : "text-zinc-500 border-black/[0.08] bg-black/[0.02]",
+                  !scrollElementRef
+                    ? isDark
+                      ? "text-zinc-400 border-white/[0.08] bg-[#08080b]"
+                      : "text-zinc-500 border-black/[0.08] bg-[#F8F8FA]"
+                    : isDark
+                      ? "text-zinc-500 border-white/[0.08] bg-white/[0.02]"
+                      : "text-zinc-500 border-black/[0.08] bg-black/[0.02]",
                 )}
               >
                 <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">

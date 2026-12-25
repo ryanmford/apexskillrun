@@ -29,7 +29,7 @@ import {
   useQueueCapToast,
   useSessionQueueStore,
 } from "../../../store/useSessionQueueStore";
-import { useAppStore } from "../../../store/useAppStore";
+import { useAppStore, type VideoQueueItem } from "../../../store/useAppStore";
 import { simulateMultiSendRating } from "../../inspector/ASRRatingSimulator";
 import {
   buildMultiStopWalkingUrl,
@@ -528,6 +528,26 @@ export const SessionCircuitDrawer = React.memo(
     const titleInputRef = useRef<HTMLInputElement | null>(null);
 
     const fieldDoneSet = useMemo(() => new Set(fieldDoneStops), [fieldDoneStops]);
+    const { circuitVideoQueue, queueIdxByStop } = useMemo(() => {
+      const queue: VideoQueueItem[] = [];
+      const byStop = new Map<string, number>();
+      queuedItems.forEach((it, idx) => {
+        const rawUrl = String(
+          it.challenge.firstRunVideoUrl ||
+            it.challenge.demoVideo ||
+            it.challenge.videoUrl ||
+            "",
+        ).trim();
+        if (!rawUrl || !isSafeHttpUrl(rawUrl)) return;
+        byStop.set(it.upperName, queue.length);
+        queue.push({
+          url: rawUrl,
+          title: `${it.upperName} — ${it.challenge.firstRunVideoUrl ? "1st Send" : "Demo"}`,
+          subtitle: `STOP ${idx + 1}/${queuedItems.length}${it.lvl > 0 ? ` · LVL ${it.lvl}` : ""}`,
+        });
+      });
+      return { circuitVideoQueue: queue, queueIdxByStop: byStop };
+    }, [queuedItems]);
     const clampedFieldIdx = Math.min(
       Math.max(0, fieldStopIdx),
       Math.max(0, queuedItems.length - 1),
@@ -968,7 +988,7 @@ export const SessionCircuitDrawer = React.memo(
               ? challenge.parsedCoords
               : null;
             const directionsUrl = stopCoords
-              ? `https://www.google.com/maps/dir/?api=1&destination=${stopCoords[1]},${stopCoords[0]}&travelmode=walking`
+              ? buildMultiStopWalkingUrl(userLocation, [stopCoords])
               : null;
             const streetViewUrl = stopCoords ? buildStreetViewPanoUrl(stopCoords) : null;
 
@@ -1114,12 +1134,15 @@ export const SessionCircuitDrawer = React.memo(
                     {betaVideoUrl && (
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          const qIdx = queueIdxByStop.get(upperName);
                           openVideo(
                             betaVideoUrl,
                             `${upperName} — ${challenge.firstRunVideoUrl ? "1st Send" : "Demo"}`,
-                          )
-                        }
+                            circuitVideoQueue.length > 1 ? circuitVideoQueue : undefined,
+                            qIdx,
+                          );
+                        }}
                         className={cn(
                           "min-h-[44px] px-3 rounded-xl border text-[11px] font-display font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                           isDark
@@ -1288,6 +1311,35 @@ export const SessionCircuitDrawer = React.memo(
                 </button>
 
                 <div className="flex items-center gap-0.5 shrink-0">
+                  {(() => {
+                    const qIdx = queueIdxByStop.get(upperName);
+                    const stopClip =
+                      qIdx !== undefined ? circuitVideoQueue[qIdx] : undefined;
+                    if (!stopClip) return null;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openVideo(
+                            stopClip.url,
+                            stopClip.title,
+                            circuitVideoQueue.length > 1
+                              ? circuitVideoQueue
+                              : undefined,
+                            qIdx,
+                          )
+                        }
+                        aria-label={`Watch ${upperName} beta`}
+                        title="Watch challenge beta"
+                        className={cn(
+                          "min-w-[36px] min-h-[44px] rounded-lg flex items-center justify-center text-blue-500 opacity-80 hover:opacity-100 transition-opacity cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                          isDark ? "hover:bg-white/10" : "hover:bg-black/5",
+                        )}
+                      >
+                        <Play size={13} className="fill-current" />
+                      </button>
+                    );
+                  })()}
                   {queuedItems.length > 1 && (
                     <div className="flex flex-col items-center justify-center mr-0.5">
                       <button

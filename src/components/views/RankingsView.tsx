@@ -195,13 +195,7 @@ export function sortPlayersWithQualificationGate(
     const compareByMetric = (a: PlayerProfile, b: PlayerProfile): number => {
       const diff = getMetric(b) - getMetric(a);
       if (Math.abs(diff) > 1e-6) return diff;
-      const ratingDiff = Number(b.rating || 0) - Number(a.rating || 0);
-      if (Math.abs(ratingDiff) > 1e-6) return ratingDiff;
-      const ptsDiff = Number(b.pts || 0) - Number(a.pts || 0);
-      if (Math.abs(ptsDiff) > 1e-6) return ptsDiff;
-      const sendsDiff = Number(b.sends || 0) - Number(a.sends || 0);
-      if (sendsDiff !== 0) return sendsDiff;
-      return String(a.name || "").localeCompare(String(b.name || ""));
+      return sortAthletesWithTiebreakers(a, b);
     };
 
     const sortedQual = realPlayers.filter(isQualified).sort(compareByMetric);
@@ -370,17 +364,26 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
   );
 
   const rawSortParam = searchParams.get("sort");
-  const initialSort: PlayerSortKey =
-    rawSortParam === "pts" || rawSortParam === "sends" || rawSortParam === "firstSends"
-      ? rawSortParam
-      : "rating";
-  const [playerSort, setPlayerSort] = useState<PlayerSortKey>(initialSort);
+  const resolvePlayerSortFromParam = (val: string | null): PlayerSortKey =>
+    val === "pts" || val === "sends" || val === "firstSends" ? val : "rating";
+  const resolveSetterSortFromParam = (val: string | null): SetterSortKey =>
+    val === "sets" || val === "leads" ? val : "impact";
+  const resolveTeamSortFromParam = (val: string | null): TeamSortKey =>
+    val === "sends" || val === "roster" ? val : "pts";
+
+  const [playerSort, setPlayerSort] = useState<PlayerSortKey>(() =>
+    resolvePlayerSortFromParam(rawSortParam),
+  );
   const [playerSortDir, setPlayerSortDir] = useState<SortDir>("desc");
 
-  const [setterSort, setSetterSort] = useState<SetterSortKey>("impact");
+  const [setterSort, setSetterSort] = useState<SetterSortKey>(() =>
+    resolveSetterSortFromParam(rawSortParam),
+  );
   const [setterSortDir, setSetterSortDir] = useState<SortDir>("desc");
 
-  const [teamSort, setTeamSort] = useState<TeamSortKey>("pts");
+  const [teamSort, setTeamSort] = useState<TeamSortKey>(() =>
+    resolveTeamSortFromParam(rawSortParam),
+  );
   const [teamSortDir, setTeamSortDir] = useState<SortDir>("desc");
 
   const listRef = useRef<AnimatedListViewHandle<RankingsRow>>(null);
@@ -395,8 +398,16 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
 
   useEffect(() => {
     const next = resolveModeAndTeamType(location.pathname, searchParams);
+    const sortParam = searchParams.get("sort");
     setUiMode(next.mode);
     setContentMode(next.mode);
+    if (next.mode === "players") {
+      setPlayerSort(resolvePlayerSortFromParam(sortParam));
+    } else if (next.mode === "setters") {
+      setSetterSort(resolveSetterSortFromParam(sortParam));
+    } else if (next.mode === "teams") {
+      setTeamSort(resolveTeamSortFromParam(sortParam));
+    }
     if (next.forcedTeamType) {
       setUiTeamType(next.forcedTeamType);
       setTeamCategory(next.forcedTeamType);
@@ -541,6 +552,7 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
             else next.set("mode", nextMode);
             if (nextMode !== "teams") next.delete("teamType");
             next.delete("country");
+            next.delete("sort");
             if (nextMode !== "hof") {
               next.delete("cat");
               next.delete("div");
@@ -614,16 +626,51 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
     [playerSort, playerSortDir, handleSortChange, theme],
   );
 
+  const handleSetterSortChange = React.useCallback(
+    (nextSort: SetterSortKey) => {
+      setSetterSort(nextSort);
+      setSetterSortDir("desc");
+      React.startTransition(() => {
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            if (nextSort === "impact") next.delete("sort");
+            else next.set("sort", nextSort);
+            return next;
+          },
+          { replace: true, preventScrollReset: true, state: location.state },
+        );
+      });
+    },
+    [setSearchParams, location.state],
+  );
+
+  const handleTeamSortChange = React.useCallback(
+    (nextSort: TeamSortKey) => {
+      setTeamSort(nextSort);
+      setTeamSortDir("desc");
+      React.startTransition(() => {
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            if (nextSort === "pts") next.delete("sort");
+            else next.set("sort", nextSort);
+            return next;
+          },
+          { replace: true, preventScrollReset: true, state: location.state },
+        );
+      });
+    },
+    [setSearchParams, location.state],
+  );
+
   const setterSortMenu = useMemo(
     () => (
       <InspectorSortMenu
         options={SETTER_SORT_OPTIONS}
         value={setterSort}
         direction={setterSortDir}
-        onSelect={(next) => {
-          setSetterSort(next);
-          setSetterSortDir("desc");
-        }}
+        onSelect={handleSetterSortChange}
         onToggleDirection={() =>
           setSetterSortDir((d) => (d === "desc" ? "asc" : "desc"))
         }
@@ -632,7 +679,7 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
         size="sm"
       />
     ),
-    [setterSort, setterSortDir, theme],
+    [setterSort, setterSortDir, handleSetterSortChange, theme],
   );
 
   const teamSortMenu = useMemo(
@@ -641,10 +688,7 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
         options={TEAM_SORT_OPTIONS}
         value={teamSort}
         direction={teamSortDir}
-        onSelect={(next) => {
-          setTeamSort(next);
-          setTeamSortDir("desc");
-        }}
+        onSelect={handleTeamSortChange}
         onToggleDirection={() =>
           setTeamSortDir((d) => (d === "desc" ? "asc" : "desc"))
         }
@@ -653,7 +697,7 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
         size="sm"
       />
     ),
-    [teamSort, teamSortDir, theme],
+    [teamSort, teamSortDir, handleTeamSortChange, theme],
   );
 
   const playerColumns = useMemo(() => {

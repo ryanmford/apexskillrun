@@ -3,6 +3,7 @@ import { ArrowRight, Play } from "lucide-react";
 import {
   cn,
   isSafeHttpUrl,
+  recordDriveVideoAspect,
   resolveVideoThumbnailUrl,
   trackEvent,
 } from "../../lib/asr-utils";
@@ -151,6 +152,13 @@ export const InspectorVideoStage = React.memo(
             alt={ariaLabel}
             referrerPolicy="no-referrer"
             loading="lazy"
+            onLoad={(e) => {
+              recordDriveVideoAspect(
+                videoUrl,
+                e.currentTarget.naturalWidth,
+                e.currentTarget.naturalHeight,
+              );
+            }}
             onError={() => setFailedUrl(posterUrl)}
             className="absolute inset-0 w-full h-full object-cover transition-transform duration-300 group-hover/vid:scale-[1.02]"
           />

@@ -29,6 +29,7 @@ import {
   normalizeName,
   prefersReducedMotion,
 } from "../../lib/asr-utils";
+import { computeDistanceKm } from "../../lib/geo-utils";
 import { PlayerProfile, SkillData } from "../../types";
 
 export interface MultiSendSimulationResult {
@@ -181,6 +182,161 @@ export function computeRequiredSendsForTargetRating(
   };
 }
 
+/**
+ * Computes the exact Target Rating slider preset needed to overtake `peer` under the
+ * 4-tier player leaderboard tiebreaker (rating -> pts -> sends -> chronological date),
+ * avoiding +0.01 rating overshoot (+1 LVL error) when tying rating with higher pts wins.
+ */
+export function computeMinOvertakeTargetRating(
+  existingUniqueScores: number[],
+  existingPts: number,
+  existingSends: number,
+  peer: { rating?: number; pts?: number; sends?: number },
+): number | null {
+  const peerRating = Number(peer.rating || 0);
+  if (peerRating >= 100) return null;
+  const peerPts = Number(peer.pts || 0);
+  const peerSends = Number(peer.sends || 0);
+  const baseMetrics = computeRatingUpgradeMetrics(existingUniqueScores);
+  const currentRating = baseMetrics.currentRating;
+
+  const overtakesPeer = (
+    projRating: number,
+    projPts: number,
+    projSends: number,
+    qualified: boolean,
+  ): boolean => {
+    if (!qualified) return false;
+    if (projRating > peerRating + 1e-6) return true;
+    if (Math.abs(projRating - peerRating) <= 1e-6) {
+      if (projPts > peerPts + 1e-6) return true;
+      if (Math.abs(projPts - peerPts) <= 1e-6 && projSends > peerSends) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  for (let lvl = 1; lvl <= 100; lvl++) {
+    const sim = simulateMultiSendRating(existingUniqueScores, [lvl]);
+    if (
+      sim.projectedRating > currentRating + 1e-6 &&
+      overtakesPeer(
+        sim.projectedRating,
+        existingPts + lvl,
+        existingSends + 1,
+        sim.isQualifiedAfter,
+      )
+    ) {
+      return Math.min(100, Number(sim.projectedRating.toFixed(2)));
+    }
+  }
+
+  for (let count = 2; count <= 10; count++) {
+    const sim = simulateMultiSendRating(
+      existingUniqueScores,
+      Array.from({ length: count }, () => 100),
+    );
+    if (
+      overtakesPeer(
+        sim.projectedRating,
+        existingPts + count * 100,
+        existingSends + count,
+        sim.isQualifiedAfter,
+      )
+    ) {
+      const exactPeerRounded = Number(peerRating.toFixed(2));
+      const tiesAtPeerRatingWinPts = existingPts + count * 100 > peerPts + 1e-6;
+      const needed = tiesAtPeerRatingWinPts
+        ? Math.max(exactPeerRounded, Number((currentRating + 0.01).toFixed(2)))
+        : Math.min(100, Number((peerRating + 0.01).toFixed(2)));
+      return needed > currentRating ? needed : null;
+    }
+  }
+
+  return null;
+}
+
+export function rankSuggestedChallengesForPlayer(
+  challengePool: SkillData[],
+  opts: {
+    clearedUpperSet: Set<string>;
+    minLvl: number;
+    is2026: boolean;
+    userLocation?: [number, number] | null;
+    player?: Partial<PlayerProfile> & Record<string, unknown>;
+    limit?: number;
+  },
+): SkillData[] {
+  const {
+    clearedUpperSet,
+    minLvl,
+    is2026,
+    userLocation = null,
+    player,
+    limit = 5,
+  } = opts;
+
+  const homeTokens = new Set<string>();
+  const rawLocFields = [
+    player?.city,
+    player?.countryName,
+    player?.country,
+    ...(typeof player?.location === "string" ? player.location.split(",") : []),
+  ];
+  for (const raw of rawLocFields) {
+    const norm = normalizeName(String(raw || ""));
+    if (norm.length >= 2) homeTokens.add(norm);
+  }
+
+  const runsKey = is2026 ? "season26Runs" : "totalAllTimeRuns";
+
+  const scored = challengePool
+    .filter((c) => {
+      if (!c || c.isDivider) return false;
+      const upper = (c.name || "").toUpperCase();
+      if (clearedUpperSet.has(upper)) return false;
+      const lvl = Math.round(getSkillRating(c));
+      return lvl >= minLvl;
+    })
+    .map((c) => {
+      const lvlDiff = Math.round(getSkillRating(c)) - minLvl;
+      const distKm =
+        userLocation &&
+        Array.isArray(c.parsedCoords) &&
+        c.parsedCoords.length === 2
+          ? computeDistanceKm(userLocation, c.parsedCoords)
+          : null;
+      const cityNorm = normalizeName(String(c.city || ""));
+      const countryNorm = normalizeName(String(c.country || ""));
+      const matchesHomeCity = Boolean(cityNorm && homeTokens.has(cityNorm));
+      const matchesHomeCountry = Boolean(countryNorm && homeTokens.has(countryNorm));
+
+      const geoTier =
+        distKm !== null && distKm <= 150
+          ? 0
+          : matchesHomeCity
+            ? 1
+            : matchesHomeCountry
+              ? 2
+              : 3;
+
+      const sends = Number(c[runsKey] || c.totalAllTimeRuns || 0);
+      return { c, geoTier, lvlDiff, distKm, sends };
+    });
+
+  scored.sort((a, b) => {
+    if (a.geoTier !== b.geoTier) return a.geoTier - b.geoTier;
+    if (a.lvlDiff !== b.lvlDiff) return a.lvlDiff - b.lvlDiff;
+    if (a.distKm !== null && b.distKm !== null && Math.abs(a.distKm - b.distKm) > 0.5) {
+      return a.distKm - b.distKm;
+    }
+    return b.sends - a.sends;
+  });
+
+  return scored.slice(0, limit).map((item) => item.c);
+}
+
 function RollingNumber({
   value,
   decimals = 2,
@@ -257,6 +413,7 @@ export const ASRRatingSimulator = React.memo(
   }: ASRRatingSimulatorProps) => {
     const navigate = useNavigate();
     const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
+    const userLocation = useAppStore((s) => s.userLocation);
     const setMapFilterMode = useAppStore((s) => s.setMapFilterMode);
     const openSubmitModal = useAppStore((s) => s.openSubmitModal);
     const queuedNames = useSessionQueueStore((s) => s.queuedNames);
@@ -465,10 +622,13 @@ export const ASRRatingSimulator = React.memo(
             ? peersAtOrAbove[peersAtOrAbove.length - 1]
             : divisionRoster[targetRank - 1];
         if (!targetPlayer) continue;
-        const peerRating = Number(targetPlayer.rating || 0);
-        if (peerRating >= 100) continue;
-        const neededRating = Math.min(100, Number((peerRating + 0.01).toFixed(2)));
-        if (neededRating > upgradeMetrics.currentRating) {
+        const neededRating = computeMinOvertakeTargetRating(
+          existingScores,
+          existingPts,
+          existingSends,
+          targetPlayer,
+        );
+        if (neededRating !== null && neededRating > upgradeMetrics.currentRating) {
           out.push({ label: `#${targetRank}`, rating: neededRating });
         }
       }
@@ -476,11 +636,13 @@ export const ASRRatingSimulator = React.memo(
     }, [
       currentNumericRank,
       divisionRoster,
-      existingScores.length,
+      existingPts,
+      existingScores,
+      existingSends,
       upgradeMetrics.currentRating,
     ]);
 
-    // Real unsent challenges that satisfy the goal LVL (or minimum upgrade LVL)
+    // Real unsent challenges that satisfy the goal LVL (or minimum upgrade LVL), prioritizing nearby/home-region spots
     const suggestedChallenges = useMemo<SkillData[]>(() => {
       const minLvl =
         tab === "goal"
@@ -490,30 +652,24 @@ export const ASRRatingSimulator = React.memo(
         is2026 && skillList_2026 && skillList_2026.length > 0
           ? skillList_2026
           : (masterSkillList || []).filter((c) => !is2026 || c.is2026Skill);
-      return challengePool
-        .filter((c) => {
-          if (!c || c.isDivider) return false;
-          const upper = (c.name || "").toUpperCase();
-          if (clearedUpperSet.has(upper)) return false;
-          const lvl = Math.round(getSkillRating(c));
-          return lvl >= minLvl;
-        })
-        .sort((a, b) => {
-          const diffA = Math.round(getSkillRating(a)) - minLvl;
-          const diffB = Math.round(getSkillRating(b)) - minLvl;
-          if (diffA !== diffB) return diffA - diffB;
-          const runsKey = is2026 ? "season26Runs" : "totalAllTimeRuns";
-          return Number(b[runsKey] || b.totalAllTimeRuns || 0) - Number(a[runsKey] || a.totalAllTimeRuns || 0);
-        })
-        .slice(0, 5);
+      return rankSuggestedChallengesForPlayer(challengePool, {
+        clearedUpperSet,
+        minLvl,
+        is2026,
+        userLocation,
+        player,
+        limit: 5,
+      });
     }, [
       clearedUpperSet,
       goalPlan.minSingleSendLvl,
       is2026,
       masterSkillList,
+      player,
       skillList_2026,
       tab,
       upgradeMetrics.minLvlToRaiseRating,
+      userLocation,
     ]);
 
     const queuedSet = useMemo(() => new Set(queuedNames), [queuedNames]);
@@ -962,7 +1118,9 @@ export const ASRRatingSimulator = React.memo(
                         ) {
                           setMapFilterMode("unsent");
                         }
-                        navigate(`/challenges?minLvl=${minLvl}`);
+                        navigate(
+                          `/challenges?minLvl=${minLvl}${is2026 ? "&eventType=2026" : ""}`,
+                        );
                       }}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-600 hover:bg-blue-500 text-white text-[9px] font-mono font-black uppercase tracking-wider transition-all active:scale-95 cursor-pointer"
                     >

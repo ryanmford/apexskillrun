@@ -797,7 +797,13 @@ export const SkillDetails = React.memo(
         const rawUrl = String(r?.videoUrl || "").trim();
         if (!rawUrl || !isSafeHttpUrl(rawUrl) || seen.has(rawUrl)) continue;
         seen.add(rawUrl);
-        const athleteName = String(r.name || r.pKey || "PLAYER")
+        const resolvedName =
+          (r.pKey && atMet?.[r.pKey]?.name) ||
+          r.name ||
+          (r as { athlete?: string }).athlete ||
+          r.pKey ||
+          "PLAYER";
+        const athleteName = String(resolvedName)
           .trim()
           .toUpperCase();
         const dateStr = r.date ? formatIsoCalendarDate(String(r.date)) : "";
@@ -810,7 +816,7 @@ export const SkillDetails = React.memo(
         });
       }
       return queue;
-    }, [cName, showcaseVideos, contentGender, sortedRecordsM, sortedRecordsF]);
+    }, [cName, showcaseVideos, contentGender, sortedRecordsM, sortedRecordsF, atMet]);
 
     const openChallengeClip = React.useCallback(
       (url: string, fallbackTitle: string) => {
@@ -1301,11 +1307,18 @@ export const SkillDetails = React.memo(
       if (!targetKey) return null;
       const matched = allSkillRuns.find((r) => {
         if (!r || !r.videoUrl) return false;
-        const rName = normalizeName(String(r.name || r.pKey || ""));
-        return rName === targetKey;
+        const candidates = [
+          r.name,
+          (r as { athlete?: string }).athlete,
+          r.pKey,
+          r.pKey ? atMet?.[r.pKey]?.name : "",
+        ];
+        return candidates.some(
+          (val) => Boolean(val) && normalizeName(String(val)) === targetKey,
+        );
       });
       return matched?.videoUrl ? String(matched.videoUrl) : null;
-    }, [calloutPayload, allSkillRuns]);
+    }, [calloutPayload, allSkillRuns, atMet]);
 
     const handleDismissCallout = () => {
       const next = new URLSearchParams(searchParams);

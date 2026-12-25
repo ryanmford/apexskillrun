@@ -1752,6 +1752,55 @@ export const resolveVideoThumbnailUrl = (
   return null;
 };
 
+const GDRIVE_ASPECT_CACHE = new Map<string, "portrait" | "landscape">();
+const GDRIVE_PROBE_INFLIGHT = new Set<string>();
+
+function resolveDriveAspectCacheKey(url?: string | null): string | null {
+  if (!url) return null;
+  const gdId = extractGoogleDriveFileId(url);
+  if (gdId) return `gd:${gdId}`;
+  return null;
+}
+
+export const getCachedDriveVideoAspect = (
+  url?: string | null,
+): "portrait" | "landscape" | null => {
+  const key = resolveDriveAspectCacheKey(url);
+  return key ? (GDRIVE_ASPECT_CACHE.get(key) ?? null) : null;
+};
+
+export const recordDriveVideoAspect = (
+  url: string | null | undefined,
+  naturalWidth: number,
+  naturalHeight: number,
+): "portrait" | "landscape" | null => {
+  const key = resolveDriveAspectCacheKey(url);
+  if (!key || !(naturalWidth > 0) || !(naturalHeight > 0)) return null;
+  const layout: "portrait" | "landscape" =
+    naturalHeight > naturalWidth ? "portrait" : "landscape";
+  GDRIVE_ASPECT_CACHE.set(key, layout);
+  return layout;
+};
+
+export const prefetchDriveVideoAspect = (url?: string | null): void => {
+  const key = resolveDriveAspectCacheKey(url);
+  if (!key || !url || !isSafeHttpUrl(url)) return;
+  if (GDRIVE_ASPECT_CACHE.has(key) || GDRIVE_PROBE_INFLIGHT.has(key)) return;
+  const thumb = resolveVideoThumbnailUrl(url, "sm");
+  if (!thumb || typeof Image === "undefined") return;
+  GDRIVE_PROBE_INFLIGHT.add(key);
+  const img = new Image();
+  img.referrerPolicy = "no-referrer";
+  img.onload = () => {
+    GDRIVE_PROBE_INFLIGHT.delete(key);
+    recordDriveVideoAspect(url, img.naturalWidth, img.naturalHeight);
+  };
+  img.onerror = () => {
+    GDRIVE_PROBE_INFLIGHT.delete(key);
+  };
+  img.src = thumb;
+};
+
 export const resolveVideoEmbed = (url?: string | null): VideoEmbedSpec | null => {
   const parsed = parseSafeHttpUrl(url);
   if (!parsed) return null;

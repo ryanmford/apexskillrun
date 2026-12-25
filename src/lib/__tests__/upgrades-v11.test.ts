@@ -16,10 +16,25 @@ import {
   computeNextRankUpPlan,
   selectBestOpportunityChallenge,
 } from "../asr-client-stats";
-import { syncClientJsonLdTag } from "../asr-seo";
+import {
+  buildChallengeJsonLd,
+  buildWebAppJsonLd,
+  syncClientJsonLdTag,
+} from "../asr-seo";
+import { resolveRankListObjectMetric } from "../../components/list/ASRRankList";
+import { sortPlayersWithQualificationGate } from "../../components/views/RankingsView";
+import { buildMultiStopWalkingUrl } from "../geo-utils";
+import {
+  computeMinOvertakeTargetRating,
+  computeRequiredSendsForTargetRating,
+  rankSuggestedChallengesForPlayer,
+} from "../../components/inspector/ASRRatingSimulator";
+import { getSnapshotHealth } from "../../meta-injector";
 import {
   computeActivityStreaks,
   expandPerfActivityItems,
+  getCachedDriveVideoAspect,
+  recordDriveVideoAspect,
   splitPersonList,
 } from "../asr-utils";
 import { shareOrCopyUrl } from "../core-utils";
@@ -797,5 +812,285 @@ describe("Ecosystem Convergence v11 ([SKILL-102]) regression guards", () => {
       expect(primitivesSrc).toContain("whitespace-normal break-keep");
     });
   });
-});
 
+  describe("Sub-100ms latency, Frame-0 Drive aspect cache & high-frequency loop polish ([SKILL-110])", () => {
+    it("shares cached Google Drive aspect orientation across /file/d/ and /open?id= URL variants", () => {
+      const viewUrl =
+        "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz012345/view?usp=sharing";
+      const openUrl =
+        "https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrStUvWxYz012345";
+
+      expect(getCachedDriveVideoAspect(viewUrl)).toBeNull();
+      expect(recordDriveVideoAspect(viewUrl, 360, 640)).toBe("portrait");
+      expect(getCachedDriveVideoAspect(viewUrl)).toBe("portrait");
+      expect(getCachedDriveVideoAspect(openUrl)).toBe("portrait");
+
+      // Non-Drive URLs are ignored cleanly
+      expect(
+        recordDriveVideoAspect("https://youtu.be/dQw4w9WgXcQ", 1280, 720),
+      ).toBeNull();
+    });
+
+    it("enforces synchronous entity detail kickoff, sticky rankings table header without backdrop-blur, and 3-clip spotlight queue", () => {
+      const derivedSrc = fs.readFileSync(
+        path.resolve(process.cwd(), "src/hooks/useDerivedData.tsx"),
+        "utf8",
+      );
+      expect(derivedSrc).toContain("fetchChallengeDetail(rawEntityName)");
+      expect(derivedSrc).toContain("fetchPlayerDetail(targetPlayerKey)");
+
+      const tableSrc = fs.readFileSync(
+        path.resolve(process.cwd(), "src/components/list/ASRDataTable.tsx"),
+        "utf8",
+      );
+      expect(tableSrc).toContain("sticky top-[var(--asr-header-h,56px)] z-20");
+      expect(tableSrc).not.toContain("backdrop-blur");
+
+      const spotlightsSrc = fs.readFileSync(
+        path.resolve(
+          process.cwd(),
+          "src/components/views/home/HomeSpotlights.tsx",
+        ),
+        "utf8",
+      );
+      expect(spotlightsSrc).toContain("spotlightQueue");
+    });
+  });
+
+  describe("Precision bug fixes, field GPS, simulator tiebreakers, proxy compression & SSR JSON-LD ([SKILL-111])", () => {
+    it("resolves ASRRankList metrics by valueLabel so SkillData rows show sends under SENDS and points under LVL", () => {
+      const challengeRow = {
+        name: "CIVIC RAIL",
+        points: 74,
+        sends: 6,
+        value: 6,
+      };
+      expect(resolveRankListObjectMetric(challengeRow, "SENDS")).toBe(6);
+      expect(resolveRankListObjectMetric(challengeRow, "LVL")).toBe(74);
+      expect(resolveRankListObjectMetric(challengeRow, "LEVEL")).toBe(74);
+      expect(
+        resolveRankListObjectMetric({ sets: 12, impact: 145, leads: 9 }, "SETS"),
+      ).toBe(12);
+      expect(
+        resolveRankListObjectMetric({ sets: 12, impact: 145, leads: 9 }, "LEADS"),
+      ).toBe(9);
+      expect(
+        resolveRankListObjectMetric({ sets: 12, impact: 145, leads: 9 }, "IMPACT"),
+      ).toBe(145);
+      expect(
+        resolveRankListObjectMetric({ firstSends: 4, sends: 19 }, "1ST SENDS"),
+      ).toBe(4);
+    });
+
+    it("formats Session Circuit Field Mode walking URLs strictly as [lat, lng] with optional user GPS origin", () => {
+      const withOrigin = buildMultiStopWalkingUrl(
+        [39.7392, -104.9903],
+        [[40.015, -105.2705]],
+      );
+      expect(withOrigin).toContain("origin=39.739200%2C-104.990300");
+      expect(withOrigin).toContain("destination=40.015000%2C-105.270500");
+      // Must never emit longitude (-105.270500) as latitude first
+      expect(withOrigin).not.toContain("destination=-105.2705");
+
+      const queuePanelSrc = fs.readFileSync(
+        path.resolve(
+          process.cwd(),
+          "src/components/views/map/SessionQueuePanel.tsx",
+        ),
+        "utf8",
+      );
+      expect(queuePanelSrc).toContain("buildMultiStopWalkingUrl(userLocation, [stopCoords])");
+      expect(queuePanelSrc).toContain("circuitVideoQueue");
+    });
+
+    it("enforces chronological tiebreaker #4 across pts, sends, and firstSends sorts in RankingsView", () => {
+      const laterAlpha: PlayerProfile = {
+        pKey: "aaronalpha",
+        name: "Aaron Alpha",
+        gender: "M",
+        challenges: 10,
+        sends: 12,
+        firstSends: 3,
+        pts: 620,
+        rating: 62.0,
+        latestRunDate: new Date("2026-08-15T00:00:00Z"),
+      };
+      const earlierZeta: PlayerProfile = {
+        pKey: "zoezeta",
+        name: "Zoe Zeta",
+        gender: "M",
+        challenges: 10,
+        sends: 12,
+        firstSends: 3,
+        pts: 620,
+        rating: 62.0,
+        latestRunDate: new Date("2026-05-01T00:00:00Z"),
+      };
+
+      for (const sortKey of ["pts", "sends", "firstSends"] as const) {
+        const sorted = sortPlayersWithQualificationGate(
+          [laterAlpha, earlierZeta],
+          sortKey,
+          "desc",
+        );
+        expect(sorted[0].pKey).toBe("zoezeta");
+        expect(sorted[1].pKey).toBe("aaronalpha");
+        expect(sorted[0].currentRank).toBe(1);
+        expect(sorted[1].currentRank).toBe(1);
+      }
+    });
+
+    it("computes tiebreaker-exact rank presets without +1 LVL overshoot and prioritizes nearby/home-region challenges in ASRRatingSimulator", () => {
+      // 10 sends of LVL 50 -> rating 50.00, pts 500. Peer has rating 51.00, pts 505.
+      // Sending LVL 60 raises Top-10 mean to exact 51.00 AND raises pts to 560 > 505, overtaking peer without needing 51.01 (LVL 61)!
+      const scores = Array.from({ length: 10 }, () => 50);
+      const targetPreset = computeMinOvertakeTargetRating(scores, 500, 10, {
+        rating: 51.0,
+        pts: 505,
+        sends: 10,
+      });
+      expect(targetPreset).toBe(51.0);
+      const plan = computeRequiredSendsForTargetRating(scores, targetPreset!);
+      expect(plan.minSingleSendLvl).toBe(60);
+
+      const pool: SkillData[] = [
+        {
+          name: "TOKYO POPULAR 55",
+          points: 55,
+          city: "Tokyo",
+          country: "Japan",
+          parsedCoords: [35.6762, 139.6503],
+          totalAllTimeRuns: 45,
+        },
+        {
+          name: "DENVER HOME CITY 56",
+          points: 56,
+          city: "Denver",
+          country: "USA",
+          parsedCoords: [39.7392, -104.9903],
+          totalAllTimeRuns: 4,
+        },
+        {
+          name: "BOULDER NEARBY GPS 57",
+          points: 57,
+          city: "Boulder",
+          country: "USA",
+          parsedCoords: [40.015, -105.2705],
+          totalAllTimeRuns: 3,
+        },
+      ];
+
+      // With GPS in Boulder, both Boulder (0 km) and Denver (~39 km) are <= 150 km (Tier 0), ordered by smallest (lvl - minLvl)
+      const withGps = rankSuggestedChallengesForPlayer(pool, {
+        clearedUpperSet: new Set(),
+        minLvl: 55,
+        is2026: false,
+        userLocation: [40.015, -105.2705],
+        player: { location: "Denver, USA", countryName: "USA" },
+      });
+      expect(withGps.map((c) => c.name)).toEqual([
+        "DENVER HOME CITY 56",
+        "BOULDER NEARBY GPS 57",
+        "TOKYO POPULAR 55",
+      ]);
+
+      // Without GPS, player's home city (Denver) -> home country (Boulder, USA) -> global (Tokyo)
+      const withoutGps = rankSuggestedChallengesForPlayer(pool, {
+        clearedUpperSet: new Set(),
+        minLvl: 55,
+        is2026: false,
+        userLocation: null,
+        player: { city: "Denver", countryName: "USA" },
+      });
+      expect(withoutGps.map((c) => c.name)).toEqual([
+        "DENVER HOME CITY 56",
+        "BOULDER NEARBY GPS 57",
+        "TOKYO POPULAR 55",
+      ]);
+    });
+
+    it("formats Challenge JSON-LD length and elevation as discrete integers and includes sends AchieveAction in WebApplication JSON-LD", () => {
+      const challengeLd = buildChallengeJsonLd("https://apexskillrun.com", {
+        name: "CIVIC RAIL",
+        slug: "civic-rail",
+        points: 68,
+        length: 14.2,
+        elevation: -2.7,
+      });
+      const props = challengeLd.additionalProperty as Array<{
+        name: string;
+        value: unknown;
+      }>;
+      expect(props.find((p) => p.name === "Length")?.value).toBe(14);
+      expect(props.find((p) => p.name === "Elevation")?.value).toBe(-3);
+
+      const webAppLd = buildWebAppJsonLd("https://apexskillrun.com", {
+        totalAthletes: 25,
+        totalSkills: 140,
+        sends: 310,
+      });
+      const interactions = webAppLd.interactionStatistic as Array<{
+        interactionType: string;
+        userInteractionCount: number;
+      }>;
+      expect(
+        interactions.find((i) => i.interactionType.endsWith("AchieveAction"))
+          ?.userInteractionCount,
+      ).toBe(310);
+      expect(typeof getSnapshotHealth().sends).toBe("number");
+    });
+
+    it("verifies RegionDetails, HomePinnedCard, SkillDetails, SubmitChallengeForm, ASRWallOfFame, useASRData, and data-routes wiring", () => {
+      const regionSrc = fs.readFileSync(
+        path.resolve(process.cwd(), "src/components/inspector/RegionDetails.tsx"),
+        "utf8",
+      );
+      expect(regionSrc).toContain("UNRANKED_DIVIDER_LABEL");
+      expect(regionSrc).toContain('if (snapshotKind === "directory")');
+
+      const pinnedSrc = fs.readFileSync(
+        path.resolve(process.cwd(), "src/components/views/home/HomePinnedCard.tsx"),
+        "utf8",
+      );
+      expect(pinnedSrc).toContain("expandPerfActivityItems(playerPerfs");
+      expect(pinnedSrc).toContain("targetVideoQueue");
+
+      const skillSrc = fs.readFileSync(
+        path.resolve(process.cwd(), "src/components/inspector/SkillDetails.tsx"),
+        "utf8",
+      );
+      expect(skillSrc).toContain("r.pKey && atMet?.[r.pKey]?.name");
+
+      const submitFormSrc = fs.readFileSync(
+        path.resolve(
+          process.cwd(),
+          "src/components/common/submit/SubmitChallengeForm.tsx",
+        ),
+        "utf8",
+      );
+      expect(submitFormSrc).toContain("firstSender.trim().length >= 2");
+      expect(submitFormSrc).toContain("min-w-[40px] min-h-[40px]");
+
+      const hofSrc = fs.readFileSync(
+        path.resolve(process.cwd(), "src/components/views/ASRWallOfFame.tsx"),
+        "utf8",
+      );
+      expect(hofSrc).toContain("isHydratingActivityBoards");
+      expect(hofSrc).toContain("* 10+ CHALLENGES TO QUALIFY (CAREER BOARDS)");
+
+      const dataHookSrc = fs.readFileSync(
+        path.resolve(process.cwd(), "src/hooks/useASRData.ts"),
+        "utf8",
+      );
+      expect(dataHookSrc).toContain("clearSyncEtagHint()");
+      expect(dataHookSrc).toContain('consumePrimedSnapshot("api-full")');
+
+      const dataRoutesSrc = fs.readFileSync(
+        path.resolve(process.cwd(), "server/routes/data-routes.ts"),
+        "utf8",
+      );
+      expect(dataRoutesSrc).toContain('"text/csv; charset=utf-8"');
+      expect(dataRoutesSrc).toContain("`\"sheet-${gid}-${hash}\"`");
+    });
+  });
+});
