@@ -29,21 +29,55 @@ function collectSourceFiles(dir: string, extFilter: (file: string) => boolean): 
 }
 
 describe("SKILL-113 — 4-App Ecosystem Sync v12", () => {
-  it("routes all dynamic component boundaries through lazyWithRetry with zero raw React.lazy calls outside lazy-with-retry.ts", () => {
+  it("routes all dynamic component boundaries through lazyWithRetry with zero raw React.lazy or named react lazy imports outside lazy-with-retry.ts", () => {
     const srcDir = path.join(process.cwd(), "src");
     const allowed = path.normalize(path.join(srcDir, "lib", "lazy-with-retry.ts"));
     const files = collectSourceFiles(srcDir, (f) => f.endsWith(".ts") || f.endsWith(".tsx"));
     const offenders: string[] = [];
+    const namedReactLazyRe =
+      /import\s+(?:React\s*,\s*)?\{[^}]*\blazy\b[^}]*\}\s+from\s+["']react["']/;
 
     for (const file of files) {
       if (path.normalize(file) === allowed) continue;
       const content = fs.readFileSync(file, "utf8");
-      if (/\bReact\.lazy\s*\(/.test(content)) {
+      if (/\bReact\.lazy\s*\(/.test(content) || namedReactLazyRe.test(content)) {
         offenders.push(path.relative(process.cwd(), file));
       }
     }
 
     expect(offenders).toEqual([]);
+  });
+
+  it("places proportional fonts ahead of color emoji fonts and Segoe UI Symbol last across CSS font stacks while omitting 200ms root/theme color transitions", () => {
+    const css = fs.readFileSync(path.join(process.cwd(), "src", "index.css"), "utf8");
+
+    for (const stackName of ["--font-sans", "--font-mono", "--font-display"]) {
+      const match = css.match(new RegExp(`${stackName}:([\\s\\S]*?);`));
+      expect(match, `Missing ${stackName}`).toBeTruthy();
+      const rule = match![1];
+      const appleIdx = rule.indexOf('"Apple Color Emoji"');
+      const notoIdx = rule.indexOf('"Noto Color Emoji"');
+      const symbolIdx = rule.indexOf('"Segoe UI Symbol"');
+      expect(appleIdx).toBeGreaterThan(0);
+      expect(notoIdx).toBeGreaterThan(appleIdx);
+      expect(symbolIdx).toBeGreaterThan(notoIdx);
+    }
+
+    const emojiFontMatch = css.match(/\.emoji-font\s*\{([^}]*)\}/);
+    expect(emojiFontMatch).toBeTruthy();
+    const emojiFontRule = emojiFontMatch![1];
+    expect(emojiFontRule.indexOf('"Inter"')).toBeGreaterThanOrEqual(0);
+    expect(emojiFontRule.indexOf('"Apple Color Emoji"')).toBeGreaterThan(
+      emojiFontRule.indexOf('"Inter"'),
+    );
+    expect(emojiFontRule.indexOf('"Segoe UI Symbol"')).toBeGreaterThan(
+      emojiFontRule.indexOf('"Noto Color Emoji"'),
+    );
+
+    expect(css).not.toContain("transition: background-color 0.2s ease");
+    expect(css).toContain("transition-delay: 0s !important;");
+    const themeBlock = css.match(/@layer components\s*\{([\s\S]*?)\n\}/);
+    expect(themeBlock?.[1] || "").not.toContain("transition-colors");
   });
 
   it("maintains zero flex/inline-flex + truncate class token collisions across all TSX components", () => {

@@ -475,12 +475,13 @@ export function useModalBehavior(
       if (!isTopModal(id)) return;
       const container = containerRef?.current;
       if (!container) return;
-      const target = e.target as HTMLElement | null;
-      if (!target || container.contains(target)) return;
-      // Allow nested portaled alertdialogs / stat popouts mounted outside containerRef
+      const target = e.target;
+      if (!(target instanceof Node) || container.contains(target)) return;
+      // Allow nested portaled alertdialogs / tooltips / stat popouts mounted outside containerRef
       if (
+        target instanceof Element &&
         target.closest(
-          '[role="alertdialog"], [role="dialog"], [data-asr-stat-popout="true"]',
+          '[role="alertdialog"], [role="tooltip"], [data-asr-stat-popout="true"]',
         )
       ) {
         return;

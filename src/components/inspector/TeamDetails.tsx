@@ -377,6 +377,8 @@ export const TeamDetails = React.memo(
                   {
                     label: "IMPACT",
                     value: Math.round(Number(setterStats.impact || 0)),
+                    accentClass:
+                      theme === "dark" ? "text-blue-400" : "text-blue-700",
                   },
                   {
                     label: "SETS",

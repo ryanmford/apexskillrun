@@ -1506,7 +1506,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
 
     const pinnedPlayerKey = useAppStore((s) => s.pinnedPlayerKey);
     const hasPinnedPlayer = Boolean(pinnedPlayerKey);
-    const isDarkControl = theme === "dark" || mapLayerMode === "satellite";
+    const isDarkControl = theme === "dark";
 
     // Keep LAYER_CLUSTER_RING icon expression synced when pinned player or theme/satellite switches
     useEffect(() => {
@@ -2027,7 +2027,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             aria-label={locateTitle}
             title={locateTitle}
             className={cn(
-              "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-md transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:backdrop-blur-md",
+              "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-md transition-[background-color,border-color,color,transform] duration-150 transform-gpu backface-hidden active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:backdrop-blur-md",
               isLocating
                 ? "bg-blue-600 border-blue-400 text-white animate-pulse"
                 : trackingMode === "compass"
@@ -2059,7 +2059,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
               aria-label="Reset map orientation to North"
               title="Reset to North"
               className={cn(
-                "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-md transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:backdrop-blur-md",
+                "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-md transition-[background-color,border-color,color,transform] duration-150 transform-gpu backface-hidden active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:backdrop-blur-md",
                 isDarkControl
                   ? "bg-zinc-950/92 border-white/15 text-zinc-100 hover:text-white"
                   : "bg-white/95 border-black/10 text-zinc-900 hover:text-black",
@@ -2093,7 +2093,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             aria-label={`Switch to ${mapLayerMode === "satellite" ? "vector" : "satellite"} map`}
             title={mapLayerMode === "satellite" ? "Vector map" : "Satellite view"}
             className={cn(
-              "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-md transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:backdrop-blur-md",
+              "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-md transition-[background-color,border-color,color,transform] duration-150 transform-gpu backface-hidden active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:backdrop-blur-md",
               mapLayerMode === "satellite"
                 ? "bg-blue-600 border-blue-400 text-white"
                 : isDarkControl
@@ -2110,7 +2110,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
             aria-label="Reset globe view"
             title="Reset globe view"
             className={cn(
-              "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-md transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:backdrop-blur-md",
+              "w-11 h-11 rounded-2xl border flex items-center justify-center shadow-md transition-[background-color,border-color,color,transform] duration-150 transform-gpu backface-hidden active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:backdrop-blur-md",
               isDarkControl
                 ? "bg-zinc-950/92 border-white/15 text-zinc-200 hover:text-white"
                 : "bg-white/95 border-black/10 text-zinc-800 hover:text-black",
@@ -2126,7 +2126,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
               aria-label="Show challenge list"
               title="Show challenge list"
               className={cn(
-                "md:hidden w-11 h-11 rounded-2xl border flex items-center justify-center shadow-md transition-all active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                "md:hidden w-11 h-11 rounded-2xl border flex items-center justify-center shadow-md transition-[background-color,border-color,color,transform] duration-150 transform-gpu backface-hidden active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                 isDarkControl
                   ? "bg-zinc-950/92 border-white/15 text-zinc-200 hover:text-white"
                   : "bg-white/95 border-black/10 text-zinc-800 hover:text-black",

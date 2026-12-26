@@ -1,6 +1,8 @@
 import React from "react";
 import { AlertCircle } from "lucide-react";
 import { cn } from "../../lib/core-utils";
+import { isChunkLoadError } from "../../lib/lazy-with-retry";
+import { bumpLazyRetryEpoch } from "../../lib/pwa-reload-guard";
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -10,6 +12,7 @@ interface ErrorBoundaryProps {
 interface ErrorBoundaryState {
   hasError: boolean;
   error: Error | null;
+  retryCount: number;
 }
 
 export class GlobalErrorBoundary extends React.Component<
@@ -19,9 +22,10 @@ export class GlobalErrorBoundary extends React.Component<
   public state: ErrorBoundaryState = {
     hasError: false,
     error: null,
+    retryCount: 0,
   };
 
-  static getDerivedStateFromError(error: Error) {
+  static getDerivedStateFromError(error: Error): Partial<ErrorBoundaryState> {
     return { hasError: true, error };
   }
 
@@ -29,9 +33,29 @@ export class GlobalErrorBoundary extends React.Component<
     console.error("ASR Core Crash:", error, errorInfo);
   }
 
+  private handleRecover = () => {
+    const canRetryInPlace =
+      this.state.retryCount === 0 || isChunkLoadError(this.state.error);
+    const isOffline =
+      typeof navigator !== "undefined" && navigator.onLine === false;
+
+    if (canRetryInPlace || isOffline) {
+      bumpLazyRetryEpoch();
+      this.setState((prev) => ({
+        hasError: false,
+        error: null,
+        retryCount: prev.retryCount + 1,
+      }));
+      return;
+    }
+
+    window.location.reload();
+  };
+
   render() {
     if (this.state.hasError) {
       const isLight = this.props.theme === "light";
+      const isChunk = isChunkLoadError(this.state.error);
       return (
         <div
           className={cn(
@@ -58,17 +82,19 @@ export class GlobalErrorBoundary extends React.Component<
                 VIEW FAILED TO LOAD
               </h1>
               <p className="text-sm opacity-65 leading-relaxed">
-                Reload this view or return home.
+                {isChunk
+                  ? "Connection interrupted while loading this view. Tap Retry to continue."
+                  : "Retry this view or return home."}
               </p>
             </div>
 
             <div className="flex items-center justify-center gap-2.5 mt-1 w-full max-w-xs">
               <button
                 type="button"
-                onClick={() => window.location.reload()}
+                onClick={this.handleRecover}
                 className="flex-1 min-h-[44px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-display font-black uppercase tracking-wider transition-colors active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
-                Reload
+                {this.state.retryCount === 0 || isChunk ? "Retry" : "Reload"}
               </button>
               <a
                 href="/"
@@ -87,6 +113,10 @@ export class GlobalErrorBoundary extends React.Component<
       );
     }
 
-    return this.props.children;
+    return (
+      <React.Fragment key={this.state.retryCount}>
+        {this.props.children}
+      </React.Fragment>
+    );
   }
 }

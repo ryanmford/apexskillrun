@@ -588,7 +588,7 @@ export const ASRHeader = React.memo(
               onClick={() => setIsSearchOpen(true)}
               aria-label="Open global search"
               className={cn(
-                "hidden md:inline-flex min-h-[44px] px-3.5 rounded-xl border items-center justify-center gap-2 text-xs font-bold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap",
+                "hidden md:inline-flex min-h-[44px] px-3.5 rounded-xl border items-center justify-center gap-2 text-xs font-bold transition-[background-color,border-color,color,transform] duration-150 transform-gpu backface-hidden active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap",
                 isOverDarkHero
                   ? "bg-black/40 border-white/20 text-white hover:bg-black/60 hover:border-blue-400/70"
                   : isOverLightHero
@@ -620,7 +620,7 @@ export const ASRHeader = React.memo(
                   ? `Submit (${receiptSummary.total} local ${receiptSummary.total === 1 ? "receipt" : "receipts"})`
                   : "Submit"
               }
-              className="relative hidden md:inline-flex min-h-[44px] px-4 rounded-xl items-center gap-1.5 text-[11px] font-black uppercase tracking-wider transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 bg-blue-600 hover:bg-blue-500 text-white cursor-pointer whitespace-nowrap"
+              className="relative hidden md:inline-flex min-h-[44px] px-4 rounded-xl items-center gap-1.5 text-[11px] font-black uppercase tracking-wider transition-[background-color,border-color,color,transform] duration-150 transform-gpu backface-hidden active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 bg-blue-600 hover:bg-blue-500 text-white cursor-pointer whitespace-nowrap"
             >
               <Plus size={14} strokeWidth={2.5} />
               <span>Submit</span>
@@ -652,7 +652,7 @@ export const ASRHeader = React.memo(
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
               aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
               className={cn(
-                "w-11 h-11 flex items-center justify-center rounded-xl border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
+                "w-11 h-11 flex items-center justify-center rounded-xl border transition-[background-color,border-color,color,transform] duration-150 transform-gpu backface-hidden active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
                 isOverDarkHero
                   ? "bg-black/40 border-white/20 text-white hover:bg-black/60"
                   : isOverLightHero

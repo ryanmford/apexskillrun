@@ -21,6 +21,13 @@ function stripPlatformArtifactsPlugin(): Plugin {
         // ignore
       }
     }
+    if (includePublicScratch) {
+      try {
+        fs.rmdirSync(path.resolve(__dirname, 'public/assets'));
+      } catch {
+        // ignore if missing or non-empty
+      }
+    }
   };
   let isBuild = false;
   return {

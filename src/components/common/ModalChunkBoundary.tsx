@@ -27,12 +27,16 @@ export function ModalChunkLoadingFallback({
     <div
       role="status"
       aria-live="polite"
+      data-asr-no-page-zoom="true"
+      onClick={onCancel}
       className={cn(
-        "fixed inset-0 flex items-center justify-center p-4 bg-black/45",
+        "touch-none fixed inset-0 flex items-center justify-center p-4",
+        isDark ? "bg-black/75" : "bg-black/45",
         Z_LAYER.MODAL,
       )}
     >
       <div
+        onClick={(e) => e.stopPropagation()}
         className={cn(
           "flex items-center gap-3 rounded-2xl border px-4 py-2.5 shadow-2xl",
           isDark
@@ -40,7 +44,13 @@ export function ModalChunkLoadingFallback({
             : "bg-white border-black/10 text-zinc-900",
         )}
       >
-        <Loader2 size={16} className="animate-spin text-blue-500 shrink-0" />
+        <Loader2
+          size={16}
+          className={cn(
+            "animate-spin shrink-0",
+            isDark ? "text-blue-400" : "text-blue-600",
+          )}
+        />
         <span className="font-display text-xs font-black uppercase tracking-wider">
           {label}
         </span>
@@ -121,12 +131,16 @@ export class ModalChunkErrorBoundary extends React.Component<
         role="alertdialog"
         aria-modal="true"
         aria-label={this.props.title || "Connection needed"}
+        data-asr-no-page-zoom="true"
+        onClick={this.props.onDismiss}
         className={cn(
-          "fixed inset-0 flex items-end sm:items-center justify-center p-4 bg-black/60",
+          "asr-backdrop-in touch-none fixed inset-0 flex items-end sm:items-center justify-center p-4",
+          isDark ? "bg-black/75" : "bg-black/45",
           Z_LAYER.MODAL,
         )}
       >
         <div
+          onClick={(e) => e.stopPropagation()}
           className={cn(
             "w-full max-w-sm rounded-2xl border p-4 shadow-2xl space-y-3",
             isDark
@@ -140,7 +154,13 @@ export class ModalChunkErrorBoundary extends React.Component<
                 size={16}
                 className={cn(
                   "shrink-0",
-                  isOffline ? "text-amber-500" : "text-blue-500",
+                  isOffline
+                    ? isDark
+                      ? "text-amber-400"
+                      : "text-amber-600"
+                    : isDark
+                      ? "text-blue-400"
+                      : "text-blue-600",
                 )}
               />
               <h3 className="font-display text-sm font-black uppercase tracking-wide leading-tight">

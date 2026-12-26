@@ -531,7 +531,12 @@ export const HomePinnedCard = React.memo(
           )}
         >
           <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 min-w-0 max-w-full">
-            <span className="font-display font-black uppercase text-xs sm:text-[13px] leading-snug break-words group-hover/target:text-blue-500 transition-colors">
+            <span
+              className={cn(
+                "font-display font-black uppercase text-xs sm:text-[13px] leading-snug break-words group-hover/target:text-blue-500 transition-colors",
+                isDark ? "text-zinc-100" : "text-zinc-900",
+              )}
+            >
               {params.skill.name}
             </span>
             {params.lvl > 0 && params.tier && (
@@ -677,7 +682,12 @@ export const HomePinnedCard = React.memo(
                     {flag}
                   </span>
                 )}
-                <h2 className="font-display text-xl sm:text-2xl font-black uppercase tracking-tight leading-tight break-words group-hover:text-blue-500 transition-colors">
+                <h2
+                  className={cn(
+                    "font-display text-xl sm:text-2xl font-black uppercase tracking-tight leading-tight break-words group-hover:text-blue-500 transition-colors",
+                    isDark ? "text-white" : "text-zinc-950",
+                  )}
+                >
                   {player.name}
                 </h2>
               </button>
@@ -866,7 +876,12 @@ export const HomePinnedCard = React.memo(
                             ? `Pass #${nextRankUp.rivalRank}`
                             : `Chase #${nextRankUp.rivalRank}`}
                         </span>
-                        <span className="font-display font-black text-xs uppercase leading-snug break-words group-hover/rival:text-blue-500 transition-colors">
+                        <span
+                          className={cn(
+                            "font-display font-black text-xs uppercase leading-snug break-words group-hover/rival:text-blue-500 transition-colors",
+                            isDark ? "text-zinc-100" : "text-zinc-900",
+                          )}
+                        >
                           {nextRankUp.rivalName}
                         </span>
                       </button>

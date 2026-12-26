@@ -9,6 +9,7 @@ import {
 } from "../../hooks/useModalBehavior";
 import { useSwipeSheet } from "../../hooks/useSwipeSheet";
 import { lazyWithRetry } from "../../App";
+import { GlobalErrorBoundary } from "../../components/common/GlobalErrorBoundary";
 import { ModalChunkErrorBoundary } from "../../components/common/ModalChunkBoundary";
 import {
   CHUNK_RELOAD_STORAGE_KEY,
@@ -862,6 +863,147 @@ describe("DOM behavioral hook suite (happy-dom)", () => {
       });
       expect(content.style.transform).toBe("");
       expect(mountEl.querySelector('[data-no-video-zoom="true"]')).toBeNull();
+    });
+  });
+
+  describe("SKILL-114 Stacked Portal Focus Containment & Root Error Recovery", () => {
+    it("snaps focus escaping into an underlying [role='dialog'] back into the top modal while exempting [role='tooltip'] and surviving non-Element focusin targets", () => {
+      function StackedDialogsHarness() {
+        const lowerRef = useRef<HTMLDivElement>(null);
+        const topRef = useRef<HTMLDivElement>(null);
+        useModalBehavior(true, () => {}, lowerRef);
+        useModalBehavior(true, () => {}, topRef, { kind: "lightbox" });
+
+        return (
+          <div>
+            <div ref={lowerRef} role="dialog" tabIndex={-1}>
+              <button data-testid="lower-btn" type="button">
+                LOWER MODAL ACTION
+              </button>
+            </div>
+            <div ref={topRef} role="dialog" tabIndex={-1}>
+              <button data-testid="top-btn" type="button">
+                TOP LIGHTBOX ACTION
+              </button>
+            </div>
+            <div role="tooltip">
+              <button data-testid="tooltip-btn" type="button">
+                STAT POPOUT LINK
+              </button>
+            </div>
+          </div>
+        );
+      }
+
+      act(() => {
+        reactRoot!.render(<StackedDialogsHarness />);
+      });
+
+      const lowerBtn = mountEl.querySelector('[data-testid="lower-btn"]') as HTMLButtonElement;
+      const topBtn = mountEl.querySelector('[data-testid="top-btn"]') as HTMLButtonElement;
+      const tooltipBtn = mountEl.querySelector('[data-testid="tooltip-btn"]') as HTMLButtonElement;
+
+      // Focus escaping into underlying [role="dialog"] is pulled back to the top modal's first focusable
+      act(() => {
+        lowerBtn.focus();
+        lowerBtn.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+      });
+      expect(document.activeElement).toBe(topBtn);
+
+      // Portaled [role="tooltip"] (StatHintPopout) remains focus-exempt
+      act(() => {
+        tooltipBtn.focus();
+        tooltipBtn.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+      });
+      expect(document.activeElement).toBe(tooltipBtn);
+
+      // Non-Element focusin targets (e.g. document) never throw TypeError on .closest()
+      expect(() => {
+        document.dispatchEvent(new FocusEvent("focusin", { bubbles: false }));
+      }).not.toThrow();
+    });
+
+    it("supports backdrop click-to-dismiss on ModalChunkErrorBoundary and in-place lazy Retry on GlobalErrorBoundary", async () => {
+      __resetPwaReloadGuardForTests();
+      const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      Object.defineProperty(window.navigator, "onLine", {
+        configurable: true,
+        value: false,
+      });
+
+      // 1. ModalChunkErrorBoundary backdrop dismiss
+      const AlwaysFailLazy = lazyWithRetry(async () => {
+        throw new Error("Failed to fetch dynamically imported module: /assets/Panel.js");
+      }, 1);
+      const onDismiss = vi.fn();
+
+      await act(async () => {
+        reactRoot!.render(
+          <ModalChunkErrorBoundary theme="light" title="Search" onDismiss={onDismiss}>
+            <React.Suspense fallback={<div>LOADING</div>}>
+              <AlwaysFailLazy />
+            </React.Suspense>
+          </ModalChunkErrorBoundary>,
+        );
+      });
+
+      const backdrop = mountEl.querySelector('[role="alertdialog"]') as HTMLDivElement;
+      expect(backdrop).toBeTruthy();
+      expect(backdrop.className).toContain("bg-black/45");
+      expect(backdrop.className).toContain("touch-none");
+      act(() => {
+        backdrop.click();
+      });
+      expect(onDismiss).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        reactRoot!.render(null);
+      });
+
+      // 2. GlobalErrorBoundary in-place Retry evicts rejected lazy promise without hard reload
+      let shouldFailRoot = true;
+      let rootImportCalls = 0;
+      const FlakyRootRoute = lazyWithRetry(async () => {
+        rootImportCalls += 1;
+        if (shouldFailRoot) {
+          throw new Error("Failed to fetch dynamically imported module: /assets/HomeView.js");
+        }
+        return {
+          default: () => <div data-testid="root-recovered">HOME READY</div>,
+        };
+      }, 1);
+
+      await act(async () => {
+        reactRoot!.render(
+          <GlobalErrorBoundary theme="light">
+            <React.Suspense fallback={<div>BOOTING</div>}>
+              <FlakyRootRoute />
+            </React.Suspense>
+          </GlobalErrorBoundary>,
+        );
+      });
+
+      expect(mountEl.textContent).toContain("VIEW FAILED TO LOAD");
+      expect(rootImportCalls).toBe(1);
+
+      shouldFailRoot = false;
+      Object.defineProperty(window.navigator, "onLine", {
+        configurable: true,
+        value: true,
+      });
+      const retryBtn = Array.from(mountEl.querySelectorAll("button")).find((b) =>
+        b.textContent?.includes("Retry"),
+      );
+      expect(retryBtn).toBeTruthy();
+
+      await act(async () => {
+        retryBtn!.click();
+      });
+
+      expect(rootImportCalls).toBe(2);
+      expect(mountEl.querySelector('[data-testid="root-recovered"]')?.textContent).toBe(
+        "HOME READY",
+      );
+      consoleErrorSpy.mockRestore();
     });
   });
 });

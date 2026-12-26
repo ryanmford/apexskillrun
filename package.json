@@ -14,9 +14,9 @@
     "build:pages": "npm run build && npm run prerender",
     "test": "vitest run",
     "test:e2e": "node scripts/e2e-smoke.mjs",
-    "pretest": "rm -rf bun.lock bun.lockb public/assets/aistudio",
+    "pretest": "rm -rf bun.lock bun.lockb public/assets/aistudio && (rmdir public/assets 2>/dev/null || true)",
     "preview": "vite preview",
-    "clean": "rm -rf dist bun.lock bun.lockb public/assets/aistudio",
+    "clean": "rm -rf dist bun.lock bun.lockb public/assets/aistudio && (rmdir public/assets 2>/dev/null || true)",
     "lint": "eslint \"src/**/*.{ts,tsx}\" \"server/**/*.ts\" server.ts scripts/prerender.ts",
     "typecheck": "tsc --noEmit"
   },
