@@ -3,6 +3,7 @@ import { Activity, Calendar } from "lucide-react";
 import {
   cn,
   isPlaceholderPlayer,
+  isSafeHttpUrl,
   cleanNumeric,
   getCombinedFlags,
   getSkillTierConfig,
@@ -81,6 +82,7 @@ export function resolveRankListObjectMetric(
   obj: RankListRowObject,
   valueLabel: string | undefined,
 ): number | string | undefined {
+  if (!obj || typeof obj !== "object") return undefined;
   const normalizedValueLabel = String(valueLabel || "").toUpperCase();
   const points = obj.pts ?? obj.points;
   if (normalizedValueLabel === "SENDS") {
@@ -185,11 +187,16 @@ export const ASRRankList = ({
   const { anyRowHasVideo, listVideoQueue, queueIndexByRow } = React.useMemo(() => {
     const queue: VideoQueueItem[] = [];
     const indexByRow = new Map<number, number>();
+    const seenUrlToIndex = new Map<string, number>();
 
     for (let idx = 0; idx < finalAthletes.length; idx++) {
       const item = finalAthletes[idx] as RankListItem;
       const isArray = Array.isArray(item);
-      if (!isArray && (!item || item.isDivider || item.isUnclaimed || item.isInterim)) {
+      const isObj = Boolean(item && typeof item === "object" && !isArray);
+      if (!isArray && !isObj) {
+        continue;
+      }
+      if (!isArray && (item.isDivider || item.isUnclaimed || item.isInterim)) {
         continue;
       }
 
@@ -213,7 +220,7 @@ export const ASRRankList = ({
         obj.rawSkill ||
         {};
 
-      const resolvedUrl = strictSendVideo
+      const rawResolvedUrl = strictSendVideo
         ? explicitVideoUrl || obj.videoUrl || undefined
         : explicitVideoUrl ||
           obj.firstRunVideoUrl ||
@@ -223,7 +230,14 @@ export const ASRRankList = ({
           skillMeta.demoVideo ||
           skillMeta.videoUrl;
 
-      if (!resolvedUrl) continue;
+      const resolvedUrl = rawResolvedUrl ? String(rawResolvedUrl).trim() : "";
+      if (!resolvedUrl || !isSafeHttpUrl(resolvedUrl)) continue;
+
+      const existingQueueIdx = seenUrlToIndex.get(resolvedUrl);
+      if (existingQueueIdx !== undefined) {
+        indexByRow.set(idx, existingQueueIdx);
+        continue;
+      }
 
       const rowTitle = String(
         isArray
@@ -242,9 +256,11 @@ export const ASRRankList = ({
           ? String(locText)
           : undefined;
 
-      indexByRow.set(idx, queue.length);
+      const nextIdx = queue.length;
+      seenUrlToIndex.set(resolvedUrl, nextIdx);
+      indexByRow.set(idx, nextIdx);
       queue.push({
-        url: String(resolvedUrl),
+        url: resolvedUrl,
         title: rowTitle,
         subtitle,
       });
@@ -406,6 +422,8 @@ export const ASRRankList = ({
           {finalAthletes.slice(0, visibleCount).map((rawItem, i) => {
             const item = rawItem as RankListItem;
             const isArray = Array.isArray(item);
+            const isObj = Boolean(item && typeof item === "object" && !isArray);
+            if (!isArray && !isObj) return null;
             const obj: RankListRowObject = isArray ? {} : item;
 
             if (!isArray && obj.isDivider) {
@@ -527,7 +545,7 @@ export const ASRRankList = ({
             // Send lists (strictSendVideo) must strictly use that specific send's videoUrl
             // so unlinked sends never display another player's demo thumbnail.
             // Challenge catalogs prefer earliest verified send video (firstRunVideoUrl) -> demoVideo.
-            const resolvedVideoUrl = strictSendVideo
+            const rawResolvedVideoUrl = strictSendVideo
               ? explicitVideoUrl || obj.videoUrl || undefined
               : explicitVideoUrl ||
                 obj.firstRunVideoUrl ||
@@ -536,6 +554,13 @@ export const ASRRankList = ({
                 skillMeta.firstRunVideoUrl ||
                 skillMeta.demoVideo ||
                 skillMeta.videoUrl;
+            const candidateVideoUrl = rawResolvedVideoUrl
+              ? String(rawResolvedVideoUrl).trim()
+              : "";
+            const resolvedVideoUrl =
+              candidateVideoUrl && isSafeHttpUrl(candidateVideoUrl)
+                ? candidateVideoUrl
+                : undefined;
 
             const repeatCount = !isArray
               ? Math.round(Number(obj.sendCount || 0))

@@ -995,6 +995,7 @@ export const SessionCircuitDrawer = React.memo(
             return (
               <div
                 data-sheet-scrollable={currentSnap >= 0.45 ? "true" : undefined}
+                data-asr-allow-page-zoom="true"
                 style={{ touchAction: currentSnap >= 0.45 ? "pan-y" : "none" }}
                 className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 pb-24 md:pb-6 pointer-events-auto flex flex-col gap-3"
               >
@@ -1258,6 +1259,7 @@ export const SessionCircuitDrawer = React.memo(
         ) : (
           <div
             data-sheet-scrollable={currentSnap >= 0.45 ? "true" : undefined}
+            data-asr-allow-page-zoom="true"
             style={{ touchAction: currentSnap >= 0.45 ? "pan-y" : "none" }}
             className={cn(
               "flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y pb-24 md:pb-6 pointer-events-auto",

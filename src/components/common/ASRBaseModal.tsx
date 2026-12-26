@@ -95,7 +95,7 @@ export const ASRBaseModal = React.memo(
     const shareMenuWrapperRef = useRef<HTMLDivElement>(null);
     const historyScrollPositions = useRef<Record<string, number>>({});
     const prevKeyRef = useRef<string | null>(null);
-    const [copied, setCopied] = useState(false);
+    const [shareStatus, setShareStatus] = useState<"idle" | "copied" | "failed">("idle");
     const [isScrolled, setIsScrolled] = useState(false);
     const [headerActionsNode, setHeaderActionsNode] =
       useState<HTMLDivElement | null>(null);
@@ -158,11 +158,12 @@ export const ASRBaseModal = React.memo(
     }, [isShareMenuOpen]);
 
     useEffect(() => {
-      if (copied) {
-        const t = setTimeout(() => setCopied(false), 2000);
+      if (shareStatus !== "idle") {
+        const delayMs = shareStatus === "failed" ? 2600 : 2000;
+        const t = setTimeout(() => setShareStatus("idle"), delayMs);
         return () => clearTimeout(t);
       }
-    }, [copied]);
+    }, [shareStatus]);
 
     // Keyboard history stepping inside deep entity chains: Alt+ArrowLeft / Alt+ArrowRight
     useEffect(() => {
@@ -301,7 +302,7 @@ export const ASRBaseModal = React.memo(
         }
       }
       const ok = await copyTextWithFallback(url);
-      if (ok) setCopied(true);
+      setShareStatus(ok ? "copied" : "failed");
     };
 
     const handleShareButtonClick = () => {
@@ -531,13 +532,16 @@ export const ASRBaseModal = React.memo(
 
               {/* Custom Actions + Unified Share/Story + Close */}
               <div className="flex items-center gap-0.5 shrink-0 relative">
-                {copied && (
+                {shareStatus !== "idle" && (
                   <div
                     role="status"
                     aria-live="polite"
-                    className="absolute -bottom-9 right-2 px-2.5 py-1 bg-blue-600 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-xl pointer-events-none whitespace-nowrap"
+                    className={cn(
+                      "absolute -bottom-9 right-2 px-2.5 py-1 text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-xl pointer-events-none whitespace-nowrap",
+                      shareStatus === "failed" ? "bg-rose-600" : "bg-blue-600",
+                    )}
                   >
-                    Link Copied
+                    {shareStatus === "failed" ? "Copy Failed" : "Link Copied"}
                   </div>
                 )}
                 <div ref={setHeaderActionsNode} className="contents" />
@@ -562,7 +566,7 @@ export const ASRBaseModal = React.memo(
                     title={storyAction ? "Share or export Story card" : "Share link"}
                     aria-label={storyAction ? "Share or export Story card" : "Share link"}
                   >
-                    {copied ? (
+                    {shareStatus === "copied" ? (
                       <Check size={18} strokeWidth={2.5} className="text-emerald-500" />
                     ) : (
                       <Share size={18} strokeWidth={2.5} />

@@ -7,6 +7,7 @@ import React, {
   useState,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
 } from "react";
 import { useLocation, useNavigate, useParams, Routes, Route, Navigate } from "react-router-dom";
@@ -23,68 +24,12 @@ import {
   ModalChunkLoadingFallback,
 } from "./components/common/ModalChunkBoundary";
 import {
-  canAttemptChunkErrorReload,
   flushPendingSwUpdateReload,
-  getLazyRetryEpoch,
   registerAutoReloadBusyCheck,
 } from "./lib/pwa-reload-guard";
+import { isChunkLoadError, lazyWithRetry } from "./lib/lazy-with-retry";
 
-function isChunkLoadError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err || "");
-  return (
-    msg.includes("Failed to fetch dynamically imported module") ||
-    msg.includes("Importing a module script failed") ||
-    msg.includes("ChunkLoadError") ||
-    msg.includes("Loading chunk")
-  );
-}
-
-export function lazyWithRetry<P extends object = Record<string, never>>(
-  importer: () => Promise<{ default: React.ComponentType<P> }>,
-  retries = 2,
-): React.ComponentType<P> {
-  const createLazy = () =>
-    React.lazy(async () => {
-      let lastError: unknown;
-      const isOfflineNow =
-        typeof navigator !== "undefined" && navigator.onLine === false;
-      const maxAttempts = isOfflineNow ? 0 : retries;
-
-      for (let attempt = 0; attempt <= maxAttempts; attempt++) {
-        try {
-          return await importer();
-        } catch (err) {
-          lastError = err;
-          if (!isChunkLoadError(err)) {
-            throw err;
-          }
-          if (attempt < maxAttempts) {
-            await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
-          }
-        }
-      }
-
-      if (canAttemptChunkErrorReload()) {
-        window.location.reload();
-        return await new Promise<never>(() => {});
-      }
-
-      throw lastError;
-    });
-
-  let activeEpoch = getLazyRetryEpoch();
-  let LazyComp = createLazy();
-  const ResettableLazyWrapper: React.FC<P> = (props) => {
-    const currentEpoch = getLazyRetryEpoch();
-    if (activeEpoch !== currentEpoch) {
-      activeEpoch = currentEpoch;
-      LazyComp = createLazy();
-    }
-    const CurrentLazy = LazyComp;
-    return <CurrentLazy {...props} />;
-  };
-  return ResettableLazyWrapper;
-}
+export { isChunkLoadError, lazyWithRetry };
 
 const ASROnboarding = lazyWithRetry(() => import("./components/common/ASROnboarding").then(m => ({ default: m.ASROnboarding })));
 const ASRGlobalSearch = lazyWithRetry(() => import("./components/common/ASRGlobalSearch").then(m => ({ default: m.ASRGlobalSearch })));
@@ -150,6 +95,22 @@ function LegacyStatsRedirect() {
   return (
     <Navigate
       to={`/rankings${location.search}`}
+      replace
+      state={location.state}
+    />
+  );
+}
+
+function BareRegionsRedirect() {
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  if (!params.get("mode")) {
+    params.set("mode", "hof");
+  }
+  const qs = params.toString();
+  return (
+    <Navigate
+      to={`/rankings${qs ? `?${qs}` : ""}`}
       replace
       state={location.state}
     />
@@ -407,19 +368,46 @@ function MainAppContent({
     }
   }, [pinnedPlayerKey, pinnedNormKey, snapshotKind, isPinnedPlayerHydrated]);
 
-  useEffect(() => {
+  const prevThemeRef = useRef(theme);
+  useLayoutEffect(() => {
     const isDark = theme === "dark";
     const bg = isDark ? "#030303" : "#FAFAFA";
     const fg = isDark ? "#f4f4f5" : "#18181b";
+    const didSwitchTheme = prevThemeRef.current !== theme;
+    prevThemeRef.current = theme;
+
+    if (didSwitchTheme) {
+      document.documentElement.setAttribute("data-theme-switching", "true");
+    }
     document.documentElement.classList.toggle("dark", isDark);
     document.documentElement.style.backgroundColor = bg;
     document.documentElement.style.color = fg;
     document.documentElement.style.colorScheme = isDark ? "dark" : "light";
     document.body.style.backgroundColor = bg;
     document.body.style.color = fg;
-    const themeMeta = document.getElementById("asr-theme-color");
-    if (themeMeta) themeMeta.setAttribute("content", bg);
+
+    if (!didSwitchTheme) return;
+    let raf2: number | null = null;
+    const raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        document.documentElement.removeAttribute("data-theme-switching");
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      if (raf2 !== null) window.cancelAnimationFrame(raf2);
+      document.documentElement.removeAttribute("data-theme-switching");
+    };
   }, [theme]);
+
+  const isVideoModalActive = Boolean(playingVideoUrl);
+  useLayoutEffect(() => {
+    const themeMeta = document.getElementById("asr-theme-color");
+    if (!themeMeta) return;
+    const metaColor =
+      isVideoModalActive || theme === "dark" ? "#030303" : "#FAFAFA";
+    themeMeta.setAttribute("content", metaColor);
+  }, [theme, isVideoModalActive]);
 
   // Cross-tab theme synchronization via storage event
   useEffect(() => {
@@ -817,7 +805,8 @@ function MainAppContent({
     };
   }, [view]);
 
-  const overDarkHero = view === "home" && !isHeroScrolled;
+  const overHero = view === "home" && !isHeroScrolled;
+  const overDarkHero = overHero && theme === "dark";
 
   const handleViewChange = useCallback(
     (v: string) => {
@@ -953,6 +942,7 @@ function MainAppContent({
               : null
           }
           isTransparent={view === "home"}
+          overHero={overHero}
           overDarkHero={overDarkHero}
         />
       </div>
@@ -999,7 +989,11 @@ function MainAppContent({
                   <div
                     className={cn(
                       "flex-1 flex flex-col items-center justify-center",
-                      view === "home" ? "min-h-[100dvh] bg-black" : "min-h-[50vh]",
+                      view === "home"
+                        ? theme === "dark"
+                          ? "min-h-[100dvh] bg-[#030303]"
+                          : "min-h-[100dvh] bg-[#FAFAFA]"
+                        : "min-h-[50vh]",
                     )}
                   >
                     <div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin opacity-70" />
@@ -1049,8 +1043,9 @@ function MainAppContent({
                     </div>
                   }
                 />
+                <Route path="/regions" element={<BareRegionsRedirect />} />
                 <Route
-                  path="/regions/:id?"
+                  path="/regions/:id"
                   element={
                     <div className="flex-1 flex flex-col">
                       <RankingsView theme={theme} />

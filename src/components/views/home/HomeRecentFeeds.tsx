@@ -15,6 +15,7 @@ import {
   getCombinedFlags,
   getSkillRating,
   getSkillTierConfig,
+  isSafeHttpUrl,
   parseCalendarDate,
   splitPersonList,
 } from "../../../lib/asr-utils";
@@ -165,10 +166,12 @@ export const HomeRecentFeeds = React.memo(() => {
       0,
       homeVisibleRuns,
     );
+    const seenSendVideoUrls = new Set<string>();
     const sendsVideoQueue = visibleSends
       .map((entry) => {
         const url = String(entry.videoUrl || "").trim();
-        if (!url) return null;
+        if (!url || !isSafeHttpUrl(url) || seenSendVideoUrls.has(url)) return null;
+        seenSendVideoUrls.add(url);
         const pName = String(entry.name || "").trim();
         const sName = String(
           entry.skillName || entry.challenge?.name || "UNKNOWN CHALLENGE",
@@ -215,8 +218,9 @@ export const HomeRecentFeeds = React.memo(() => {
               );
               const tier = getSkillTierConfig(lvl);
 
-              // Strictly gate on send's own verified videoUrl (never challenge demoVideo)
-              const sendVideoUrl = String(item.videoUrl || "").trim();
+              // Strictly gate on send's own verified safe HTTP videoUrl (never challenge demoVideo)
+              const rawSendVideoUrl = String(item.videoUrl || "").trim();
+              const sendVideoUrl = isSafeHttpUrl(rawSendVideoUrl) ? rawSendVideoUrl : "";
 
               return (
                 <div
@@ -282,8 +286,9 @@ export const HomeRecentFeeds = React.memo(() => {
                           LVL {lvl}
                         </span>
                       )}
-                      <span
-                        className="inline-flex items-center gap-1 min-w-0 truncate uppercase tracking-wider text-[10px] sm:text-[11px] hover:!text-blue-500 transition-colors cursor-pointer"
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1 min-w-0 uppercase tracking-wider text-[10px] sm:text-[11px] hover:!text-blue-500 transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                         onMouseEnter={() => prefetchChallengeDetail(skillName)}
                         onMouseLeave={() =>
                           cancelPrefetchChallengeDetail(skillName)
@@ -300,7 +305,7 @@ export const HomeRecentFeeds = React.memo(() => {
                       >
                         <MapPin className="w-3 h-3 shrink-0" />
                         <span className="truncate">{skillName}</span>
-                      </span>
+                      </button>
                     </div>
                   </div>
 
@@ -313,7 +318,7 @@ export const HomeRecentFeeds = React.memo(() => {
                       onPlay={() => {
                         const title = `${playerName} — ${skillName}`;
                         const qIdx = sendsVideoQueue.findIndex(
-                          (q) => q.url === sendVideoUrl && q.title === title,
+                          (q) => q.url === sendVideoUrl,
                         );
                         openVideo(
                           sendVideoUrl,
@@ -379,12 +384,13 @@ export const HomeRecentFeeds = React.memo(() => {
               ).flag;
               const lvl = Math.round(getSkillRating(item));
               const tier = getSkillTierConfig(lvl);
-              const demoVid = String(
+              const rawDemoVid = String(
                 item.firstRunVideoUrl ||
                   item.videoUrl ||
                   item.demoVideo ||
                   "",
               ).trim();
+              const demoVid = isSafeHttpUrl(rawDemoVid) ? rawDemoVid : "";
 
               return (
                 <div
@@ -496,9 +502,9 @@ export const HomeRecentFeeds = React.memo(() => {
 
                       <span aria-hidden="true">·</span>
 
-                      <span className="inline-flex items-center gap-1 min-w-0">
+                      <span className="inline-flex flex-wrap items-center gap-1 min-w-0 max-w-full">
                         <Waypoints className="w-3 h-3 shrink-0" />
-                        <span className="truncate uppercase tracking-wider text-zinc-800 dark:text-zinc-200">
+                        <span className="inline-flex flex-wrap items-center gap-x-1 gap-y-0.5 min-w-0 uppercase tracking-wider text-zinc-800 dark:text-zinc-200">
                           {splitPersonList(
                             item.leadSetters || item.setter || "Local Community",
                           ).map((s: string, idxSetter: number) => {
@@ -516,10 +522,13 @@ export const HomeRecentFeeds = React.memo(() => {
                             return (
                               <React.Fragment key={idxSetter}>
                                 {idxSetter > 0 && (
-                                  <span className="text-zinc-500 mr-1">,</span>
+                                  <span className="text-zinc-500" aria-hidden="true">
+                                    ,
+                                  </span>
                                 )}
-                                <span
-                                  className="setter-target hover:text-emerald-500 transition-colors cursor-pointer"
+                                <button
+                                  type="button"
+                                  className="setter-target inline-flex items-center min-w-0 max-w-full hover:text-emerald-500 transition-colors cursor-pointer uppercase tracking-wider rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                                   onMouseEnter={() =>
                                     prefetchPlayerDetail(trimmed)
                                   }
@@ -533,8 +542,10 @@ export const HomeRecentFeeds = React.memo(() => {
                                     });
                                   }}
                                 >
-                                  {trimmed.toUpperCase()}
-                                </span>
+                                  <span className="truncate">
+                                    {trimmed.toUpperCase()}
+                                  </span>
+                                </button>
                               </React.Fragment>
                             );
                           })}
@@ -550,11 +561,17 @@ export const HomeRecentFeeds = React.memo(() => {
                       ariaLabel={`Play video for ${item.name}`}
                       accent="emerald"
                       onPlay={() => {
+                        const seenSetVideoUrls = new Set<string>();
                         const setsQueue = (recentSets || [])
                           .slice(0, homeVisibleSets)
                           .map((s) => {
-                            const vid = s.firstRunVideoUrl || s.demoVideo || s.videoUrl || "";
-                            if (!vid) return null;
+                            const vid = String(
+                              s.firstRunVideoUrl || s.demoVideo || s.videoUrl || "",
+                            ).trim();
+                            if (!vid || !isSafeHttpUrl(vid) || seenSetVideoUrls.has(vid)) {
+                              return null;
+                            }
+                            seenSetVideoUrls.add(vid);
                             return {
                               url: vid,
                               title: `${s.name} — ${s.firstRunVideoUrl ? "1st Send" : "Demo"}`,
@@ -567,7 +584,7 @@ export const HomeRecentFeeds = React.memo(() => {
                           );
                         const title = `${item.name} — ${item.firstRunVideoUrl ? "1st Send" : "Demo"}`;
                         const qIdx = setsQueue.findIndex(
-                          (q) => q.url === demoVid && q.title === title,
+                          (q) => q.url === demoVid,
                         );
                         openVideo(demoVid, title, setsQueue, qIdx >= 0 ? qIdx : undefined);
                       }}

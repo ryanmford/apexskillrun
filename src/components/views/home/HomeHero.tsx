@@ -114,12 +114,13 @@ function getNextWorkingIndex(
   return workingEntries[(pos + 1) % workingEntries.length].index;
 }
 
+const HERO_SESSION_INDEX_KEY = "asr_skill_hero_video_index";
+
 function pickInitialHeroIndex(): number {
-  const key = "asr_skill_hero_video_index";
-  // Cold session deterministically starts on clip 0 to match preloaded LCP poster
+  // Pure read: cold session deterministically starts on clip 0 to match preloaded LCP poster
   let nextIndex = 0;
   try {
-    const saved = sessionStorage.getItem(key);
+    const saved = sessionStorage.getItem(HERO_SESSION_INDEX_KEY);
     if (saved !== null) {
       const parsed = parseInt(saved, 10);
       if (
@@ -130,7 +131,6 @@ function pickInitialHeroIndex(): number {
         nextIndex = (parsed + 1) % ALL_HERO_VIDEOS.length;
       }
     }
-    sessionStorage.setItem(key, String(nextIndex));
   } catch {
     // safe fallback if sessionStorage is unavailable
   }
@@ -208,6 +208,17 @@ export const HomeHero = React.memo(
         return [first, second];
       },
     );
+
+    const initialIndexPersistedRef = React.useRef(false);
+    React.useEffect(() => {
+      if (initialIndexPersistedRef.current) return;
+      initialIndexPersistedRef.current = true;
+      try {
+        sessionStorage.setItem(HERO_SESSION_INDEX_KEY, String(slotIndices[0]));
+      } catch {
+        // safe fallback if sessionStorage is unavailable
+      }
+    }, [slotIndices]);
 
     const workingEntries = useMemo<WorkingHeroEntry[]>(
       () =>
@@ -833,16 +844,28 @@ export const HomeHero = React.memo(
       (kpiStats?.cities || 0) > 0 &&
       (kpiStats?.challenges || 0) > 0;
 
+    const isDark = theme === "dark";
+
     return (
       <div
         ref={heroContainerRef}
         className={cn(
-          "relative h-[82vh] h-[82dvh] md:h-[calc(100vh-44px)] md:h-[calc(100dvh-44px)] w-full flex flex-col justify-start overflow-hidden transition-colors duration-500 group z-10",
-          theme === "dark" ? "bg-[#0A0A0A]" : "bg-black",
+          "relative h-[82vh] h-[82dvh] md:h-[calc(100vh-44px)] md:h-[calc(100dvh-44px)] w-full flex flex-col justify-start overflow-hidden transition-colors duration-300 group z-10",
+          isDark ? "bg-[#0A0A0A]" : "bg-[#FAFAFA]",
         )}
       >
-        <div className="absolute inset-0 z-0 bg-black">
-          <div className="absolute inset-0 opacity-85">
+        <div
+          className={cn(
+            "absolute inset-0 z-0",
+            isDark ? "bg-black" : "bg-[#FAFAFA]",
+          )}
+        >
+          <div
+            className={cn(
+              "absolute inset-0",
+              isDark ? "opacity-85" : "opacity-[0.66]",
+            )}
+          >
             {showVideos &&
               ([0, 1] as const).map((slot) => {
                 const entry = slotEntries[slot];
@@ -902,8 +925,22 @@ export const HomeHero = React.memo(
               )}
             />
           </div>
-          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_0%,rgba(0,0,0,0.65)_100%)] pointer-events-none z-[4]" />
-          <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/20 to-black/85 pointer-events-none z-[4]" />
+          <div
+            className={cn(
+              "absolute inset-0 pointer-events-none z-[4]",
+              isDark
+                ? "bg-[radial-gradient(ellipse_at_center,transparent_0%,rgba(0,0,0,0.65)_100%)]"
+                : "bg-[radial-gradient(ellipse_at_center,rgba(250,250,250,0.06)_0%,rgba(250,250,250,0.58)_100%)]",
+            )}
+          />
+          <div
+            className={cn(
+              "absolute inset-0 pointer-events-none z-[4]",
+              isDark
+                ? "bg-gradient-to-b from-black/75 via-black/20 to-black/85"
+                : "bg-gradient-to-b from-[#FAFAFA]/88 via-[#FAFAFA]/28 to-[#FAFAFA]",
+            )}
+          />
         </div>
 
         <div
@@ -913,11 +950,23 @@ export const HomeHero = React.memo(
           }}
         >
           <div className="space-y-2 w-full">
-            <h1 className="font-display text-[clamp(1.375rem,7.2vw,2.5rem)] sm:text-5xl md:text-6xl font-black uppercase tracking-tight leading-[0.95] text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.75)]">
+            <h1
+              className={cn(
+                "font-display text-[clamp(1.375rem,7.2vw,2.5rem)] sm:text-5xl md:text-6xl font-black uppercase tracking-tight leading-[0.95]",
+                isDark
+                  ? "text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.75)]"
+                  : "text-zinc-950 drop-shadow-[0_2px_16px_rgba(255,255,255,0.92)]",
+              )}
+            >
               <span className="block whitespace-nowrap">LVL 1-100 PARKOUR</span>{" "}
               <span className="block whitespace-nowrap">SKILL CHALLENGES</span>
             </h1>
-            <p className="whitespace-nowrap text-[10px] xs:text-[11px] sm:text-sm font-mono uppercase tracking-[0.08em] sm:tracking-[0.14em] text-zinc-200/90 tabular-nums">
+            <p
+              className={cn(
+                "whitespace-nowrap text-[10px] xs:text-[11px] sm:text-sm font-mono uppercase tracking-[0.08em] sm:tracking-[0.14em] tabular-nums",
+                isDark ? "text-zinc-200/90" : "text-zinc-800 font-bold",
+              )}
+            >
               {hasLiveCounts
                 ? `${kpiStats.countries} COUNTRIES · ${kpiStats.cities} CITIES · ${kpiStats.challenges} CHALLENGES`
                 : "PASS OR FAIL. VERIFIED ON VIDEO."}
@@ -931,7 +980,12 @@ export const HomeHero = React.memo(
               onFocus={() => preloadRouteChunk("challenges")}
               onTouchStart={() => preloadRouteChunk("challenges")}
               onClick={() => navigate("/challenges")}
-              className="w-full sm:w-auto min-h-[48px] px-7 py-3.5 rounded-full bg-blue-600 hover:bg-blue-500 border border-blue-300/25 text-white font-display text-xs sm:text-sm font-black uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 shadow-[0_10px_28px_rgba(37,99,235,0.42)] transition-all active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black cursor-pointer whitespace-nowrap"
+              className={cn(
+                "w-full sm:w-auto min-h-[48px] px-7 py-3.5 rounded-full bg-blue-600 hover:bg-blue-500 border border-blue-300/25 text-white font-display text-xs sm:text-sm font-black uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 shadow-[0_10px_28px_rgba(37,99,235,0.42)] transform-gpu backface-hidden transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 cursor-pointer whitespace-nowrap",
+                isDark
+                  ? "focus-visible:ring-offset-black"
+                  : "focus-visible:ring-offset-[#FAFAFA]",
+              )}
             >
               <MapPin size={16} strokeWidth={2.5} />
               <span>Explore Map</span>
@@ -943,7 +997,12 @@ export const HomeHero = React.memo(
               onFocus={() => preloadRouteChunk("rankings")}
               onTouchStart={() => preloadRouteChunk("rankings")}
               onClick={() => navigate("/rankings")}
-              className="w-full sm:w-auto min-h-[48px] px-7 py-3.5 rounded-full bg-black/70 hover:bg-black/85 border border-white/25 hover:border-white/40 text-white sm:backdrop-blur-sm font-display text-xs sm:text-sm font-black uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 shadow-xl transition-all active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black cursor-pointer whitespace-nowrap"
+              className={cn(
+                "w-full sm:w-auto min-h-[48px] px-7 py-3.5 rounded-full border sm:backdrop-blur-sm font-display text-xs sm:text-sm font-black uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 transform-gpu backface-hidden transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 cursor-pointer whitespace-nowrap",
+                isDark
+                  ? "bg-black/70 hover:bg-black/85 border-white/25 hover:border-white/40 text-white shadow-xl focus-visible:ring-offset-black"
+                  : "bg-white/92 hover:bg-white border-black/15 hover:border-black/25 text-zinc-950 shadow-lg focus-visible:ring-offset-[#FAFAFA]",
+              )}
             >
               <Trophy size={16} strokeWidth={2.5} />
               <span>See Stats</span>
@@ -953,7 +1012,12 @@ export const HomeHero = React.memo(
           <button
             type="button"
             onClick={onGetStarted}
-            className="pointer-events-auto min-h-[44px] sm:min-h-[36px] px-3 py-1 rounded-full text-[11px] font-mono font-bold uppercase tracking-[0.18em] text-zinc-200/80 hover:text-white transition-colors underline underline-offset-4 decoration-white/35 hover:decoration-blue-400 outline-none focus-visible:ring-2 focus-visible:ring-blue-400 cursor-pointer whitespace-nowrap"
+            className={cn(
+              "pointer-events-auto min-h-[44px] sm:min-h-[36px] px-3 py-1 rounded-full text-[11px] font-mono font-bold uppercase tracking-[0.18em] transition-colors underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-blue-400 cursor-pointer whitespace-nowrap",
+              isDark
+                ? "text-zinc-200/80 hover:text-white decoration-white/35 hover:decoration-blue-400"
+                : "text-zinc-700 hover:text-zinc-950 decoration-zinc-900/35 hover:decoration-blue-600",
+            )}
           >
             How it works
           </button>

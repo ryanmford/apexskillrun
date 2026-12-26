@@ -1,5 +1,6 @@
 import express from "express";
 import path from "path";
+import fsSync from "fs";
 import fs from "fs/promises";
 import crypto from "crypto";
 import {
@@ -24,7 +25,6 @@ import {
 import { OG_IMAGE_CACHE_BUST } from "./src/lib/asr-og.ts";
 import {
   injectMetaTags,
-  injectHomeHeroPreload,
   buildWebAppJsonLd,
   buildPersonJsonLd,
   buildChallengeJsonLd,
@@ -99,18 +99,34 @@ export async function createApp(options?: CreateAppOptions) {
       : prodPreviewCspHeader;
   let prodIndexLoadPromise: Promise<string | null> | null = null;
 
+  const applyProductionIndexHtml = (html: string): string => {
+    prodIndexHtml = html;
+    const hashes = extractInlineScriptHashes(html);
+    prodPreviewCspHeader = buildProductionCsp(hashes, false);
+    prodFrameLockedCspHeader = buildProductionCsp(hashes, true);
+    return html;
+  };
+
+  if (isProd) {
+    try {
+      const initialHtml = fsSync.readFileSync(
+        path.join(distPath, "index.html"),
+        "utf-8",
+      );
+      if (initialHtml) {
+        applyProductionIndexHtml(initialHtml);
+      }
+    } catch {
+      // dist/index.html not present yet (e.g. test harness); async loader will populate on demand
+    }
+  }
+
   const ensureProductionIndexHtml = async (): Promise<string | null> => {
     if (prodIndexHtml) return prodIndexHtml;
     if (prodIndexLoadPromise) return prodIndexLoadPromise;
     const p = fs
       .readFile(path.join(distPath, "index.html"), "utf-8")
-      .then((html) => {
-        prodIndexHtml = html;
-        const hashes = extractInlineScriptHashes(html);
-        prodPreviewCspHeader = buildProductionCsp(hashes, false);
-        prodFrameLockedCspHeader = buildProductionCsp(hashes, true);
-        return html;
-      })
+      .then((html) => applyProductionIndexHtml(html))
       .catch(() => null)
       .finally(() => {
         prodIndexLoadPromise = null;
@@ -119,7 +135,7 @@ export async function createApp(options?: CreateAppOptions) {
     return p;
   };
 
-  if (isProd) {
+  if (isProd && !prodIndexHtml) {
     void ensureProductionIndexHtml();
   }
 
@@ -332,9 +348,7 @@ export async function createApp(options?: CreateAppOptions) {
       noIndex: isNotFound,
       jsonLd: isNotFound ? null : buildRouteJsonLd(req.path, baseUrl, meta),
     });
-    return req.path === "/" || req.path === "/home"
-      ? injectHomeHeroPreload(withMeta)
-      : withMeta;
+    return withMeta;
   };
 
   app.get("/robots.txt", (req, res) => {

@@ -21,6 +21,7 @@ import { safeDecodeSegment } from "../lib/core-utils";
 import { buildSearchLocations } from "../lib/asr-snapshot";
 import { hasActiveModalHistorySlot } from "./useModalBehavior";
 import { fetchChallengeDetail, fetchPlayerDetail } from "./useASRData";
+import { isUnbundledDevServer, warmChunk } from "../lib/route-preload";
 import {
   SkillData,
   SetterProfile,
@@ -244,12 +245,12 @@ export const useAppNavigation = () => {
 
   const prefetchEntity = useCallback((entity?: unknown) => {
     void entity;
-    if (hasPrefetchedInspector) return;
+    if (hasPrefetchedInspector || isUnbundledDevServer()) return;
     hasPrefetchedInspector = true;
-    import("../components/inspector/InspectorBody").catch(() => {});
-    import("../components/inspector/PlayerDetails").catch(() => {});
-    import("../components/inspector/SkillDetails").catch(() => {});
-    import("../components/inspector/TeamDetails").catch(() => {});
+    warmChunk("inspector", () => import("../components/inspector/InspectorBody"));
+    warmChunk("inspector:player", () => import("../components/inspector/PlayerDetails"));
+    warmChunk("inspector:skill", () => import("../components/inspector/SkillDetails"));
+    warmChunk("inspector:team", () => import("../components/inspector/TeamDetails"));
   }, []);
 
   const navigateToEntity = useCallback(

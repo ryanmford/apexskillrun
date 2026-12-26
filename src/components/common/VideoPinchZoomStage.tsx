@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { cn } from "../../lib/core-utils";
+import { cn, matchesMediaQuery } from "../../lib/core-utils";
 
 export const VIDEO_ZOOM_MIN = 1;
 export const VIDEO_ZOOM_MAX = 4;
@@ -106,6 +106,8 @@ interface PanBaseline {
 interface VideoPinchZoomStageProps {
   resetKey?: string | number | null;
   className?: string;
+  onZoomChange?: (isZoomed: boolean) => void;
+  passthroughSingleFingerAt1x?: boolean;
   children: React.ReactNode;
 }
 
@@ -125,6 +127,8 @@ interface VideoPinchZoomStageProps {
 export const VideoPinchZoomStage: React.FC<VideoPinchZoomStageProps> = ({
   resetKey,
   className,
+  onZoomChange,
+  passthroughSingleFingerAt1x = true,
   children,
 }) => {
   const stageRef = useRef<HTMLDivElement>(null);
@@ -135,6 +139,9 @@ export const VideoPinchZoomStage: React.FC<VideoPinchZoomStageProps> = ({
   const snapTimerRef = useRef<number | null>(null);
   const wheelSettleTimerRef = useRef<number | null>(null);
   const badgeQuantizedRef = useRef<number>(1);
+  const isZoomedRef = useRef<boolean>(false);
+  const onZoomChangeRef = useRef(onZoomChange);
+  onZoomChangeRef.current = onZoomChange;
   const [badgeScale, setBadgeScale] = useState<number>(1);
 
   const clearTimers = useCallback(() => {
@@ -165,10 +172,7 @@ export const VideoPinchZoomStage: React.FC<VideoPinchZoomStageProps> = ({
           window.clearTimeout(snapTimerRef.current);
           snapTimerRef.current = null;
         }
-        const prefersReduced =
-          typeof window !== "undefined" &&
-          typeof window.matchMedia === "function" &&
-          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        const prefersReduced = matchesMediaQuery("(prefers-reduced-motion: reduce)");
         const useTransition = animate && !prefersReduced;
         content.style.transition = useTransition
           ? "transform 160ms cubic-bezier(0.22, 1, 0.36, 1)"
@@ -199,6 +203,11 @@ export const VideoPinchZoomStage: React.FC<VideoPinchZoomStageProps> = ({
           }
         }
       }
+      const nextZoomed = next.scale > 1.04;
+      if (isZoomedRef.current !== nextZoomed) {
+        isZoomedRef.current = nextZoomed;
+        onZoomChangeRef.current?.(nextZoomed);
+      }
       syncBadgeScale(next.scale);
     },
     [syncBadgeScale],
@@ -221,6 +230,10 @@ export const VideoPinchZoomStage: React.FC<VideoPinchZoomStageProps> = ({
   useEffect(() => {
     return () => {
       clearTimers();
+      if (isZoomedRef.current) {
+        isZoomedRef.current = false;
+        onZoomChangeRef.current?.(false);
+      }
     };
   }, [clearTimers]);
 
@@ -302,8 +315,12 @@ export const VideoPinchZoomStage: React.FC<VideoPinchZoomStageProps> = ({
       if (e.touches.length >= 2) {
         e.preventDefault();
         beginTwoFingerPinch(e.touches[0], e.touches[1]);
-      } else if (e.touches.length === 1 && transformRef.current.scale > 1.001) {
-        beginOneFingerPan(e.touches[0], false);
+      } else if (e.touches.length === 1) {
+        if (transformRef.current.scale > 1.001) {
+          beginOneFingerPan(e.touches[0], false);
+        } else if (!passthroughSingleFingerAt1x) {
+          e.stopPropagation();
+        }
       }
     };
 
@@ -454,7 +471,7 @@ export const VideoPinchZoomStage: React.FC<VideoPinchZoomStageProps> = ({
       stage.removeEventListener("touchcancel", onTouchEndOrCancel);
       stage.removeEventListener("wheel", onWheel, nonPassive);
     };
-  }, [applyTransform]);
+  }, [applyTransform, passthroughSingleFingerAt1x]);
 
   return (
     <div

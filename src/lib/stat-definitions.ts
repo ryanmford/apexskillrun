@@ -56,7 +56,7 @@ export const STAT_DEFINITIONS = {
   setterLevel: {
     title: "Setter Certification Level",
     description:
-      "Unlocked by setting volume and community impact: L1 (3+ sets, 10+ impact), L2 (10+ sets, 100+ impact), L3 (100+ sets, 1,000+ impact).",
+      "Unlocked by setting volume and community impact: L1 (10+ sets, 50+ impact), L2 (50+ sets, 300+ impact), L3 (300+ sets, 3,000+ impact).",
   },
   setterImpact: {
     title: "Setter Impact",

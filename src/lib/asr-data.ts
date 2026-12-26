@@ -599,6 +599,21 @@ export interface ProcessedLiveFeedResult {
   >;
 }
 
+export function shouldPromoteDisplayName(
+  currentName: string | undefined | null,
+  candidateName: string | undefined | null,
+): boolean {
+  const next = String(candidateName || "").trim();
+  if (!next) return false;
+  const curr = String(currentName || "").trim();
+  if (!curr) return true;
+  const currHasSpace = /\s/.test(curr);
+  const nextHasSpace = /\s/.test(next);
+  if (!currHasSpace && nextHasSpace) return true;
+  if (currHasSpace && !nextHasSpace) return false;
+  return next.length > curr.length;
+}
+
 export const processLiveFeedData = (
   csv: string,
   athleteMetadata: Record<string, PlayerProfile> = {},
@@ -765,7 +780,7 @@ export const processLiveFeedData = (
           ),
         };
       } else {
-        if (pName.length > (athleteMetadata[pKey].name || "").length) {
+        if (shouldPromoteDisplayName(athleteMetadata[pKey].name, pName)) {
           athleteMetadata[pKey].name = pName;
           athleteDisplayNameMap[pKey] = pName;
         }
@@ -931,6 +946,28 @@ export const processLiveFeedData = (
     }
   });
 
+  // Propagate canonical promoted display names onto all earlier run entries & display name map
+  Object.keys(athleteMetadata).forEach((pKey) => {
+    const canonical = athleteMetadata[pKey]?.name;
+    if (canonical && !isPlaceholderPlayer(canonical)) {
+      athleteDisplayNameMap[pKey] = canonical;
+    }
+  });
+  for (const historyMap of [
+    allKnownRunsBySkill,
+    skillRunsHistory,
+    season26RunsHistory,
+  ]) {
+    Object.values(historyMap).forEach((entries) => {
+      entries.forEach((entry) => {
+        const canonical = entry.pKey ? athleteMetadata[entry.pKey]?.name : undefined;
+        if (canonical && !isPlaceholderPlayer(canonical)) {
+          entry.name = canonical;
+        }
+      });
+    });
+  }
+
   const buildPerfs = (
     source: Record<string, Record<string, RawBestEntry>>,
     mode: "all-time" | "2026" = "all-time",
@@ -1074,7 +1111,7 @@ export const processLiveFeedData = (
 
     return {
       id: `feed-${i}`,
-      name: pName,
+      name: athleteMeta?.name || pName,
       athlete: athleteMeta,
       athleteMeta: athleteMeta,
       skillName: challengeRaw,

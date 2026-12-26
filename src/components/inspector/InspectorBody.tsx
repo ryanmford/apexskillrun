@@ -4,6 +4,7 @@ import { useSettersDerived } from "../../hooks/useDerivedData";
 import { DetailsSkeleton } from "../common/Skeletons";
 import { cn } from "../../lib/asr-utils";
 import { SearchX, AlertCircle } from "lucide-react";
+import { lazyWithRetry } from "../../lib/lazy-with-retry";
 import type {
   ASRDataContext,
   PlayerProfile,
@@ -11,16 +12,16 @@ import type {
   TeamProfile,
 } from "../../types";
 
-const PlayerDetails = React.lazy(() =>
+const PlayerDetails = lazyWithRetry(() =>
   import("./PlayerDetails").then((m) => ({ default: m.PlayerDetails })),
 );
-const SkillDetails = React.lazy(() =>
+const SkillDetails = lazyWithRetry(() =>
   import("./SkillDetails").then((m) => ({ default: m.SkillDetails })),
 );
-const TeamDetails = React.lazy(() =>
+const TeamDetails = lazyWithRetry(() =>
   import("./TeamDetails").then((m) => ({ default: m.TeamDetails })),
 );
-const RegionDetails = React.lazy(() =>
+const RegionDetails = lazyWithRetry(() =>
   import("./RegionDetails").then((m) => ({ default: m.RegionDetails })),
 );
 

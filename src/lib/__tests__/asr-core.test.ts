@@ -193,11 +193,15 @@ describe("ASR Scoring, Top-10 Mean Rating, 10+ Qualification & Repeater Consensu
   });
 
   it("enforces Setter Certification Level thresholds", () => {
-    expect(getSetterLevel(9, 3)).toBeNull();
-    expect(getSetterLevel(10, 2)).toBeNull();
-    expect(getSetterLevel(10, 3)).toBe("1");
-    expect(getSetterLevel(100, 10)).toBe("2");
-    expect(getSetterLevel(1000, 100)).toBe("3");
+    expect(getSetterLevel(49, 10)).toBeNull();
+    expect(getSetterLevel(50, 9)).toBeNull();
+    expect(getSetterLevel(50, 10)).toBe("1");
+    expect(getSetterLevel(299, 50)).toBe("1");
+    expect(getSetterLevel(300, 49)).toBe("1");
+    expect(getSetterLevel(300, 50)).toBe("2");
+    expect(getSetterLevel(2999, 300)).toBe("2");
+    expect(getSetterLevel(3000, 299)).toBe("2");
+    expect(getSetterLevel(3000, 300)).toBe("3");
   });
 });
 

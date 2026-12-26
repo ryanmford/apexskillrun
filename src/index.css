@@ -194,6 +194,13 @@ body {
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 
+html[data-theme-switching="true"],
+html[data-theme-switching="true"] *,
+html[data-theme-switching="true"] *::before,
+html[data-theme-switching="true"] *::after {
+  transition-duration: 0s !important;
+}
+
 html[data-modal-lock="true"],
 html[data-modal-lock="true"] body,
 html[data-map-route="true"],

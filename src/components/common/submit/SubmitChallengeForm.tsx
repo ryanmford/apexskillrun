@@ -319,7 +319,7 @@ export function SubmitChallengeForm({
                   : surfaceCls,
             )}
           >
-            <span className="inline-flex items-center gap-1.5 min-w-0 truncate font-medium">
+            <span className="inline-flex items-center gap-1.5 min-w-0 font-medium">
               {uploadError && !isVideoUploading ? (
                 <>
                   <AlertCircle size={13} className="text-rose-500 shrink-0" />
@@ -930,9 +930,9 @@ export function SubmitChallengeForm({
                   : surfaceCls,
               )}
             >
-              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold uppercase tracking-wider truncate">
+              <span className="inline-flex items-center gap-1.5 min-w-0 font-mono text-[11px] font-bold uppercase tracking-wider">
                 <SlidersHorizontal size={13} className="text-blue-500 shrink-0" />
-                <span>Spot Type &amp; Surface Textures</span>
+                <span className="truncate">Spot Type &amp; Surface Textures</span>
               </span>
               <span className="shrink-0 inline-flex items-center gap-1 font-mono text-[11px] font-black uppercase text-blue-500 whitespace-nowrap">
                 <span>

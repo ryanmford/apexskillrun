@@ -27,7 +27,6 @@ import {
   UNRANKED_TEAM_DIVIDER_LABEL,
   cn,
   getCombinedFlags,
-  getSetterLevel,
   isQualifiedTeam,
   matchesPlayerIdentity,
   normalizeForSearch,
@@ -117,6 +116,7 @@ function resolveModeAndTeamType(
   if (
     pathname.includes("/hof") ||
     pathname.includes("/wof") ||
+    pathname.includes("/regions") ||
     queryMode === "hof" ||
     queryMode === "records"
   ) {
@@ -433,12 +433,7 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
         const sets = Math.round(Number(s.sets || 0));
         const leads = Math.round(Number(s.leads || 0));
         const assists = Math.round(Number(s.assists || 0));
-        const impact = Math.round(Number(s.impact || 0));
-        const certLvl = getSetterLevel(impact, sets);
-        const baseSetsLabel = `${sets} ${sets === 1 ? "SET" : "SETS"} (${leads}L · ${assists}A)`;
-        const subtitle = certLvl
-          ? `${baseSetsLabel} · CERT L${certLvl}`
-          : baseSetsLabel;
+        const subtitle = `${sets} ${sets === 1 ? "SET" : "SETS"} (${leads}L · ${assists}A)`;
         const countryTerms = resolvePlayerCountries(athlete || s)
           .map((c) => `${c.key} ${c.name}`)
           .join(" ");

@@ -299,7 +299,12 @@ export function VideoProofField({
               ) : null}
             </div>
             <div className="flex items-center gap-1 shrink-0">
-              <span className="font-mono text-xs font-black tabular-nums text-blue-500 mr-1">
+              <span
+                className={cn(
+                  "font-mono text-xs font-black tabular-nums mr-1",
+                  isDark ? "text-blue-400" : "text-blue-700",
+                )}
+              >
                 {`${Math.max(1, Math.round(slotState.progress))}%`}
               </span>
               {slotState.localPreviewUrl && (
@@ -321,7 +326,10 @@ export function VideoProofField({
               <button
                 type="button"
                 onClick={handleCancelOrClearUpload}
-                className="min-h-[36px] px-2 rounded-lg font-mono text-[11px] font-black uppercase text-rose-500 hover:underline cursor-pointer"
+                className={cn(
+                  "min-h-[36px] px-2 rounded-lg font-mono text-[11px] font-black uppercase hover:underline cursor-pointer",
+                  isDark ? "text-rose-400" : "text-rose-700",
+                )}
               >
                 CANCEL
               </button>
@@ -538,7 +546,10 @@ export function VideoProofField({
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   title="Replace link with uncompressed raw video"
-                  className="min-h-[38px] px-2 rounded-lg font-mono text-[11px] font-black uppercase text-blue-500 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  className={cn(
+                    "min-h-[38px] px-2 rounded-lg font-mono text-[11px] font-black uppercase hover:underline inline-flex items-center gap-1 cursor-pointer",
+                    isDark ? "text-blue-400" : "text-blue-700",
+                  )}
                 >
                   <UploadCloud size={12} />
                   <span className="hidden sm:inline">RAW</span>
@@ -583,7 +594,12 @@ export function VideoProofField({
                 </div>
               </div>
 
-              <span className="shrink-0 font-mono text-xs font-black uppercase text-blue-500 inline-flex items-center gap-1 whitespace-nowrap">
+              <span
+                className={cn(
+                  "shrink-0 font-mono text-xs font-black uppercase inline-flex items-center gap-1 whitespace-nowrap",
+                  isDark ? "text-blue-400" : "text-blue-700",
+                )}
+              >
                 <span>CHOOSE</span>
                 <ArrowRight size={13} />
               </span>
@@ -641,7 +657,12 @@ export function VideoProofField({
           </div>
 
           {validation && validation.ok === false && (
-            <div className="text-xs text-rose-500 flex items-center gap-1.5 font-medium">
+            <div
+              className={cn(
+                "text-xs flex items-center gap-1.5 font-medium",
+                isDark ? "text-rose-400" : "text-rose-700",
+              )}
+            >
               <AlertCircle size={14} className="shrink-0" />
               <span>{validation.error}</span>
             </div>
@@ -652,7 +673,10 @@ export function VideoProofField({
               <button
                 type="button"
                 onClick={() => setShowPhoneHelper((v) => !v)}
-                className="min-h-[38px] text-xs font-semibold text-blue-500 hover:underline inline-flex items-center gap-1.5 cursor-pointer"
+                className={cn(
+                  "min-h-[38px] text-xs font-semibold hover:underline inline-flex items-center gap-1.5 cursor-pointer",
+                  isDark ? "text-blue-400" : "text-blue-700",
+                )}
               >
                 <UploadCloud size={13} />
                 <span>Only have the video on your phone?</span>

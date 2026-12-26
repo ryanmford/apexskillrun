@@ -5,6 +5,7 @@ import {
   normalizeName,
   splitPersonList,
 } from "./asr-utils.ts";
+import { isIsoDateArtifactOceanCoords } from "./submission-utils.ts";
 import type {
   ASRDataContext,
   PlayerProfile,
@@ -233,6 +234,10 @@ export function auditSnapshotIntegrity(
           );
         } else if (Math.abs(lat) < 1e-6 && Math.abs(lng) < 1e-6) {
           errors.push(`Challenge "${upper}" points to Null Island [0, 0].`);
+        } else if (isIsoDateArtifactOceanCoords(lat, lng)) {
+          errors.push(
+            `Challenge "${upper}" has ISO-date ocean artifact coordinates [${lat}, ${lng}].`,
+          );
         }
       }
     }

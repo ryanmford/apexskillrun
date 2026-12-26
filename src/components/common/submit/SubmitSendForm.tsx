@@ -854,7 +854,7 @@ export function SubmitSendForm({
                 : "bg-blue-50 border-blue-500/40 text-blue-950",
             )}
           >
-            <span className="truncate inline-flex items-center gap-1.5 min-w-0">
+            <span className="inline-flex items-center gap-1.5 min-w-0">
               <MapPin size={13} className="text-blue-500 shrink-0" />
               <span className="truncate">No ASR challenge at clip GPS</span>
             </span>

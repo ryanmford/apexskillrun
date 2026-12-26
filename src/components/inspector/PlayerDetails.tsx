@@ -874,7 +874,7 @@ export const PlayerDetails = React.memo(
                 <span
                   className={cn(
                     "font-black shrink-0",
-                    isDark ? "text-blue-400" : "text-blue-600",
+                    isDark ? "text-blue-400" : "text-blue-700",
                   )}
                 >
                   1ST SEND
@@ -1376,11 +1376,12 @@ export const PlayerDetails = React.memo(
                 ) : (
                   "-"
                 ),
-                hint: "Setter certification tier (L1: 10+ impact & 3+ sets).",
+                hint: "Setter certification tier (L1: 10+ sets & 50+ impact · L2: 50+ sets & 300+ impact · L3: 300+ sets & 3,000+ impact).",
               },
               {
                 label: "IMPACT",
                 value: setterInfo?.impact || 0,
+                accentClass: isDark ? "text-blue-400" : "text-blue-700",
                 hint: "Total verified community sends across challenges set.",
               },
               {
@@ -1432,19 +1433,19 @@ export const PlayerDetails = React.memo(
                   : "No dated sends or sets recorded yet.",
               },
               {
+                label: "SENDS",
+                value: allTimeSends,
+                hint: "Total verified sends across all seasons.",
+              },
+              {
                 label: "CITIES",
                 value: Math.round(Number(meta.cities || 0)),
                 hint: "Unique cities with verified sends all-time.",
               },
               {
-                label: "NATIONS",
+                label: "COUNTRIES",
                 value: Math.round(Number(meta.countries || 0)),
                 hint: "Unique countries with verified sends all-time.",
-              },
-              {
-                label: "FILMS",
-                value: Math.round(Number(meta.films || 0)),
-                hint: "Total verified filming credits.",
               },
             ]}
           />

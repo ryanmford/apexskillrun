@@ -953,7 +953,6 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
       let contextRestoreTimer: number | null = null;
       const onContextLost = (e: Event) => {
         e.preventDefault();
-        setWebglLost(true);
         if (contextRestoreTimer !== null) window.clearTimeout(contextRestoreTimer);
         const isDocVisible =
           typeof document === "undefined" || document.visibilityState !== "hidden";
@@ -962,6 +961,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
           contextRestoreTimer = null;
           return;
         }
+        setWebglLost(true);
         contextRestoreTimer = window.setTimeout(() => {
           contextRestoreTimer = null;
           const stillVisible =
@@ -1886,7 +1886,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
                       )}
                     </div>
 
-                    <div className="flex items-center gap-1 text-[10px] font-mono font-bold uppercase tracking-wider tabular-nums truncate">
+                    <div className="flex items-center gap-1 min-w-0 text-[10px] font-mono font-bold uppercase tracking-wider tabular-nums">
                       <span
                         className="font-black shrink-0"
                         style={{ color: tier.pinHex }}

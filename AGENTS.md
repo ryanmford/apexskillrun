@@ -54,10 +54,10 @@ All ranking and stat math lives in `src/lib/asr-data.ts`, `src/lib/asr-data-comp
   * **First Send Protection (`buildFirstSendsMap`):** If a Challenge contains undated legacy sends, a later dated send must never claim `"1st Send"` credit.
   * **Repeater Grade Consensus (`computeConsensusChallengeLvl`):** Optional repeater `feltLvl` (`1–100`) votes are deduplicated to 1 vote per unique verified player per challenge, clamped within `±15` LVL of the official assigned `points`, and aggregated via Bayesian shrinkage (prior weight `2` on the official LVL) into `consensusLvl` and `gradeVotesCount`.
 * **Setter Impact & Certification Levels (`getSetterLevel`):**
-  * **Impact:** Total verified community sends across all Challenges where the setter is credited as Lead or Assist.
-  * **Level 1 Badge:** `impact >= 10` AND `sets >= 3`
-  * **Level 2 Badge:** `impact >= 100` AND `sets >= 10`
-  * **Level 3 Badge:** `impact >= 1000` AND `sets >= 100`
+  * **Impact:** Sum of unique verified senders per authored Challenge where the setter is credited as Lead or Assist.
+  * **Level 1 Badge:** `sets >= 10` AND `impact >= 50`
+  * **Level 2 Badge:** `sets >= 50` AND `impact >= 300`
+  * **Level 3 Badge:** `sets >= 300` AND `impact >= 3000`
 * **Contribution Coins (`🪙 contributionScore`):**
   * Real-time formula: `(sends * 0.1) + (leads * 0.2) + (assists * 0.1)`.
 * **Decimal Precision Rules:**

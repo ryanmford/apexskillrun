@@ -811,6 +811,7 @@ export function buildWebAppJsonLd(
     name: "Apex Skill Run",
     alternateName: "ASR",
     url: `${base}/`,
+    image: `${base}/asr.png`,
     applicationCategory: "SportsApplication",
     operatingSystem: "Any",
     description:
@@ -820,6 +821,7 @@ export function buildWebAppJsonLd(
       name: "Apex Skill Run",
       sport: "Parkour",
       url: `${base}/`,
+      logo: `${base}/asr.png`,
     },
     ...(playersCount > 0 || sendsCount > 0
       ? {

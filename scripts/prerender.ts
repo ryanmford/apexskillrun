@@ -37,7 +37,6 @@ import {
 } from "../src/lib/asr-og.ts";
 import {
   injectMetaTags,
-  injectHomeHeroPreload,
   buildEntityBackdropLookup,
   buildPlayerSocialCard,
   buildChallengeSocialCard,
@@ -835,19 +834,17 @@ async function main() {
   const homeOgUrl = `${SITE_ORIGIN}/og/home.png?v=${OG_IMAGE_CACHE_BUST}`;
   const homeDescription = `Global skill parkour leaderboards, ${totalChallenges} verified challenges, and ${totalPlayers} players across ${totalCountries} countries.`;
   const rootHtml = injectStaticCspMetaTag(
-    injectHomeHeroPreload(
-      injectMetaTags(baseHtml, {
-        title: "Apex Skill Run",
-        ogTitle: "APEX SKILL RUN",
-        description: homeDescription,
-        canonicalUrl: `${SITE_ORIGIN}/`,
-        ogImageUrl: homeOgUrl,
-        jsonLd: webAppJsonLd,
-        extraHeadTags: lazyChunks.home
-          ? [`<link rel="modulepreload" href="${lazyChunks.home}" crossorigin />`]
-          : undefined,
-      }),
-    ),
+    injectMetaTags(baseHtml, {
+      title: "Apex Skill Run",
+      ogTitle: "APEX SKILL RUN",
+      description: homeDescription,
+      canonicalUrl: `${SITE_ORIGIN}/`,
+      ogImageUrl: homeOgUrl,
+      jsonLd: webAppJsonLd,
+      extraHeadTags: lazyChunks.home
+        ? [`<link rel="modulepreload" href="${lazyChunks.home}" crossorigin />`]
+        : undefined,
+    }),
     uploadPublicOrigin,
     staticCspOptions,
   );

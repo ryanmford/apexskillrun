@@ -286,38 +286,49 @@ export const CompactKpiStrip = React.memo(
     theme,
     className,
     statContext,
+    interactiveHints = true,
   }: {
     items: KpiStripItem[];
     theme: "light" | "dark";
     className?: string;
     statContext?: "player" | "setter" | "challenge" | "team" | "region";
+    interactiveHints?: boolean;
   }) => {
     const [pinnedKey, setPinnedKey] = useState<string | null>(null);
     const [hoveredKey, setHoveredKey] = useState<string | null>(null);
     const [openUpward, setOpenUpward] = useState(false);
     const rootRef = useRef<HTMLDivElement>(null);
+    const cellRefs = useRef<Record<string, HTMLElement | null>>({});
+    const activeCellRef = useRef<HTMLElement | null>(null);
     const isDark = theme === "dark";
 
     const enrichedItems = useMemo(
       () =>
         items.map((item) => {
-          const def = resolveStatDefinition(item.label, statContext);
+          const def = interactiveHints
+            ? resolveStatDefinition(item.label, statContext)
+            : null;
           return {
             ...item,
-            resolvedHint: item.hint ?? def?.description,
+            resolvedHint: interactiveHints
+              ? (item.hint ?? def?.description)
+              : undefined,
             resolvedTitle: item.hintTitle ?? def?.title ?? item.label,
           };
         }),
-      [items, statContext],
+      [items, statContext, interactiveHints],
     );
 
-    const activeKey = pinnedKey ?? hoveredKey;
+    const activeKey = interactiveHints ? (pinnedKey ?? hoveredKey) : null;
     const activeIndex = activeKey
       ? enrichedItems.findIndex(
           (i) => i.label === activeKey && Boolean(i.resolvedHint),
         )
       : -1;
     const activeItem = activeIndex >= 0 ? enrichedItems[activeIndex] : null;
+    activeCellRef.current = activeItem
+      ? (cellRefs.current[activeItem.label] ?? rootRef.current)
+      : null;
 
     useEffect(() => {
       if (!pinnedKey) return;
@@ -389,22 +400,26 @@ export const CompactKpiStrip = React.memo(
                   className={cn(
                     isEmojiOnly
                       ? "text-[13px] leading-none tracking-normal"
-                      : "text-[9px] sm:text-[10px] font-black uppercase tracking-[0.05em] sm:tracking-[0.12em] leading-tight whitespace-normal break-keep",
+                      : "text-[8.5px] min-[375px]:text-[9px] sm:text-[10px] font-black uppercase tracking-[0.02em] min-[375px]:tracking-[0.05em] sm:tracking-[0.12em] leading-tight whitespace-normal break-keep",
                     "text-center max-w-full transition-colors",
                     item.active
-                      ? "text-blue-500"
+                      ? isDark
+                        ? "text-blue-400"
+                        : "text-blue-700"
                       : hasAction
                         ? isDark
                           ? "text-zinc-400 group-hover:text-zinc-200 underline decoration-zinc-700 underline-offset-4"
                           : "text-zinc-600 group-hover:text-zinc-900 underline decoration-zinc-300 underline-offset-4"
-                        : "text-zinc-500",
+                        : isDark
+                          ? "text-zinc-400"
+                          : "text-zinc-600",
                     !hasAction &&
                       hasHint &&
                       cn(
                         "pb-0.5 border-b border-dotted",
                         isDark
-                          ? "border-zinc-600 group-hover:text-zinc-300 group-hover:border-zinc-400"
-                          : "border-zinc-400 group-hover:text-zinc-800 group-hover:border-zinc-600",
+                          ? "border-zinc-600 group-hover:text-zinc-200 group-hover:border-zinc-400"
+                          : "border-zinc-400 group-hover:text-zinc-900 group-hover:border-zinc-600",
                       ),
                   )}
                 >
@@ -432,6 +447,9 @@ export const CompactKpiStrip = React.memo(
               return (
                 <button
                   key={item.label}
+                  ref={(el) => {
+                    cellRefs.current[item.label] = el;
+                  }}
                   type="button"
                   aria-label={
                     isEmojiOnly
@@ -440,7 +458,7 @@ export const CompactKpiStrip = React.memo(
                   }
                   onPointerEnter={(e) => {
                     if (e.pointerType === "mouse" && hasHint) {
-                      setOpenUpward(shouldFlipPopoutUpward(rootRef.current));
+                      setOpenUpward(shouldFlipPopoutUpward(e.currentTarget));
                       setHoveredKey(item.label);
                     }
                   }}
@@ -451,13 +469,13 @@ export const CompactKpiStrip = React.memo(
                       );
                     }
                   }}
-                  onClick={() => {
+                  onClick={(e) => {
                     if (item.onClick) {
                       setPinnedKey(null);
                       setHoveredKey(null);
                       item.onClick();
                     } else if (hasHint) {
-                      setOpenUpward(shouldFlipPopoutUpward(rootRef.current));
+                      setOpenUpward(shouldFlipPopoutUpward(e.currentTarget));
                       setPinnedKey((prev) =>
                         prev === item.label ? null : item.label,
                       );
@@ -484,6 +502,9 @@ export const CompactKpiStrip = React.memo(
             return (
               <div
                 key={item.label}
+                ref={(el) => {
+                  cellRefs.current[item.label] = el;
+                }}
                 className="relative min-w-0 flex flex-col items-center justify-center py-3 px-1 sm:px-2 min-h-[58px]"
               >
                 {inner}
@@ -499,6 +520,7 @@ export const CompactKpiStrip = React.memo(
             align={popoutAlign}
             openUpward={openUpward}
             interactive={Boolean(pinnedKey)}
+            anchorRef={activeCellRef}
             onDismiss={() => {
               setPinnedKey(null);
               setHoveredKey(null);
@@ -547,16 +569,16 @@ const PROMO_ACCENT_STYLES: Record<
   { badge: string; hoverDark: string; hoverLight: string; ctaText: string }
 > = {
   purple: {
-    badge: "bg-purple-500/12 text-purple-500",
+    badge: "bg-purple-500/12 text-purple-700 dark:text-purple-400",
     hoverDark: "hover:border-purple-500/35 hover:bg-purple-500/[0.05]",
     hoverLight: "hover:border-purple-500/40 hover:bg-purple-50/60",
-    ctaText: "text-purple-500",
+    ctaText: "text-purple-700 dark:text-purple-400",
   },
   blue: {
-    badge: "bg-blue-500/12 text-blue-500",
+    badge: "bg-blue-500/12 text-blue-700 dark:text-blue-400",
     hoverDark: "hover:border-blue-500/35 hover:bg-blue-500/[0.05]",
     hoverLight: "hover:border-blue-500/40 hover:bg-blue-50/60",
-    ctaText: "text-blue-500",
+    ctaText: "text-blue-700 dark:text-blue-400",
   },
   orange: {
     badge: "bg-[#f4792f]/12 text-[#d65317] dark:text-[#f99b52]",
@@ -565,22 +587,22 @@ const PROMO_ACCENT_STYLES: Record<
     ctaText: "text-[#d65317] dark:text-[#f99b52]",
   },
   emerald: {
-    badge: "bg-emerald-500/12 text-emerald-500",
+    badge: "bg-emerald-500/12 text-emerald-700 dark:text-emerald-400",
     hoverDark: "hover:border-emerald-500/35 hover:bg-emerald-500/[0.05]",
     hoverLight: "hover:border-emerald-500/40 hover:bg-emerald-50/60",
-    ctaText: "text-emerald-500",
+    ctaText: "text-emerald-700 dark:text-emerald-400",
   },
   amber: {
-    badge: "bg-amber-500/12 text-amber-500",
+    badge: "bg-amber-500/12 text-amber-700 dark:text-amber-400",
     hoverDark: "hover:border-amber-500/35 hover:bg-amber-500/[0.05]",
     hoverLight: "hover:border-amber-500/40 hover:bg-amber-50/60",
-    ctaText: "text-amber-500",
+    ctaText: "text-amber-700 dark:text-amber-400",
   },
   zinc: {
-    badge: "bg-zinc-500/12 text-zinc-500 dark:text-zinc-300",
+    badge: "bg-zinc-500/12 text-zinc-700 dark:text-zinc-300",
     hoverDark: "hover:border-white/20 hover:bg-white/[0.03]",
     hoverLight: "hover:border-black/20 hover:bg-zinc-100/70",
-    ctaText: "text-zinc-500 dark:text-zinc-300",
+    ctaText: "text-zinc-700 dark:text-zinc-300",
   },
 };
 
@@ -630,11 +652,16 @@ export const AdoptChallengeStrip = React.memo(
           >
             Adopt This Challenge
           </span>
-          <span className="hidden sm:inline text-[11px] opacity-55 truncate">
+          <span className="hidden sm:inline text-[11px] opacity-65 truncate">
             · Fund upkeep &amp; showcase your brand
           </span>
         </div>
-        <span className="text-[10px] font-black uppercase tracking-wider text-amber-500 inline-flex items-center gap-1 shrink-0">
+        <span
+          className={cn(
+            "text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 shrink-0",
+            isDark ? "text-amber-400" : "text-amber-700",
+          )}
+        >
           <span>Inquire</span>
           <ArrowUpRight size={13} />
         </span>
@@ -852,7 +879,7 @@ export const SectionTitle = React.memo(
   }) => (
     <span
       className={cn(
-        "text-[11px] font-black uppercase tracking-[0.16em] text-zinc-500",
+        "text-[11px] font-black uppercase tracking-[0.16em] text-zinc-600 dark:text-zinc-400",
         !noPadding && "pl-0.5",
         className,
       )}
@@ -1231,13 +1258,14 @@ export const InspectorSpecGrid = React.memo(
               isEmojiOnly
                 ? "text-[13px] leading-none tracking-normal"
                 : "text-[9.5px] sm:text-[10px] font-black uppercase tracking-[0.08em] sm:tracking-[0.14em] leading-snug",
-              "text-zinc-500 transition-colors",
+              isDark ? "text-zinc-400" : "text-zinc-600",
+              "transition-colors",
               item.resolvedHint &&
                 cn(
                   "pb-0.5 border-b border-dotted",
                   isDark
-                    ? "border-zinc-600 group-hover:text-zinc-300 group-hover:border-zinc-400"
-                    : "border-zinc-400 group-hover:text-zinc-800 group-hover:border-zinc-600",
+                    ? "border-zinc-600 group-hover:text-zinc-200 group-hover:border-zinc-400"
+                    : "border-zinc-400 group-hover:text-zinc-900 group-hover:border-zinc-600",
                 ),
             )}
           >

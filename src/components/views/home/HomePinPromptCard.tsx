@@ -233,7 +233,10 @@ export const HomePinPromptCard = React.memo(
                 <button
                   type="button"
                   onClick={() => openSubmitModal({ mode: "send" })}
-                  className="min-h-[44px] sm:min-h-[34px] px-2.5 rounded-lg text-[10px] font-display font-black uppercase tracking-wider text-blue-500 hover:underline inline-flex items-center gap-1 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  className={cn(
+                    "min-h-[44px] sm:min-h-[34px] px-2.5 rounded-lg text-[10px] font-display font-black uppercase tracking-wider hover:underline inline-flex items-center gap-1 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
+                    isDark ? "text-blue-400" : "text-blue-700",
+                  )}
                 >
                   <span>SUBMIT 1ST SEND</span>
                   <ArrowRight size={11} strokeWidth={2.5} className="shrink-0" />
@@ -373,7 +376,12 @@ export const HomePinPromptCard = React.memo(
         >
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <div className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-blue-500">
+              <div
+                className={cn(
+                  "inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest",
+                  isDark ? "text-blue-400" : "text-blue-700",
+                )}
+              >
                 <Pin size={12} className="shrink-0" />
                 <span>PIN YOUR PROFILE</span>
               </div>

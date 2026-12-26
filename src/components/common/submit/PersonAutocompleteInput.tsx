@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Plus, X } from "lucide-react";
-import { cn, normalizeForSearch, normalizeName } from "../../../lib/asr-utils";
-import { parseCommaSeparatedTokens } from "../../../lib/submission-utils";
+import { Pencil, Plus, X } from "lucide-react";
+import {
+  cn,
+  normalizeForSearch,
+  normalizeName,
+  splitPersonList,
+} from "../../../lib/asr-utils";
 import { rankTextMatch, type PersonSuggestion } from "./types";
 
 interface PersonAutocompleteInputProps {
@@ -22,11 +26,13 @@ interface PersonAutocompleteInputProps {
   className?: string;
 }
 
+const MULTI_PERSON_TYPED_DELIMITER_RE = /[,\n&/;+|]/;
+
 export function dedupePeopleNames(names: string[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const raw of names) {
-    const clean = raw.replace(/,/g, "").replace(/\s+/g, " ").trim();
+    const clean = raw.replace(/[,\n&/;+|]/g, " ").replace(/\s+/g, " ").trim();
     if (!clean) continue;
     const key = normalizeName(clean) || clean.toLowerCase();
     if (seen.has(key)) continue;
@@ -38,7 +44,7 @@ export function dedupePeopleNames(names: string[]): string[] {
 
 export function parseCommittedPeople(raw: string, maxNames: number): string[] {
   if (!raw.trim()) return [];
-  const tokens = dedupePeopleNames(parseCommaSeparatedTokens(raw));
+  const tokens = dedupePeopleNames(splitPersonList(raw));
   return Number.isFinite(maxNames) ? tokens.slice(0, maxNames) : tokens;
 }
 
@@ -56,7 +62,7 @@ export function canAddCustomPersonName(
   existingKeys: Set<string>,
   people: PersonSuggestion[],
 ): boolean {
-  const clean = rawDraft.replace(/,/g, "").replace(/\s+/g, " ").trim();
+  const clean = rawDraft.replace(/[,\n&/;+|]/g, " ").replace(/\s+/g, " ").trim();
   if (clean.length < 2) return false;
   const norm = normalizeName(clean);
   if (!norm || existingKeys.has(norm)) return false;
@@ -92,6 +98,8 @@ export function PersonAutocompleteInput({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const blurTimerRef = useRef<number | null>(null);
   const pendingFocusRef = useRef(false);
+  const pendingSelectAllRef = useRef(false);
+  const restoreSingleOnCancelRef = useRef<string | null>(null);
 
   const [committed, setCommitted] = useState<string[]>(() =>
     parseCommittedPeople(value, effectiveMaxNames),
@@ -113,6 +121,7 @@ export function PersonAutocompleteInput({
         window.clearTimeout(blurTimerRef.current);
         blurTimerRef.current = null;
       }
+      restoreSingleOnCancelRef.current = null;
       const nextTokens = parseCommittedPeople(value, effectiveMaxNames);
       setCommitted(nextTokens);
       committedRef.current = nextTokens;
@@ -124,11 +133,18 @@ export function PersonAutocompleteInput({
     }
   }, [value, effectiveMaxNames]);
 
-  // Focus the input right after clearing a full single-name selection
+  // Focus (and optionally select-all) the input right after entering edit mode or clearing a full selection
   useEffect(() => {
     if (!isAtLimit && pendingFocusRef.current) {
       pendingFocusRef.current = false;
-      inputRef.current?.focus();
+      const el = inputRef.current;
+      if (el) {
+        el.focus();
+        if (pendingSelectAllRef.current) {
+          pendingSelectAllRef.current = false;
+          el.select();
+        }
+      }
     }
   }, [isAtLimit, committed.length]);
 
@@ -157,7 +173,10 @@ export function PersonAutocompleteInput({
     const cleanCommitted = mergeCommittedPeople([], nextCommitted, effectiveMaxNames);
     const reachedLimit = cleanCommitted.length >= effectiveMaxNames;
     const effectiveDraft = reachedLimit ? "" : nextDraft;
-    const cleanDraft = effectiveDraft.replace(/,/g, "").replace(/\s+/g, " ").trim();
+    const cleanDraft = effectiveDraft
+      .replace(/[,\n&/;+|]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
     const combined =
       cleanDraft && !reachedLimit
         ? mergeCommittedPeople(cleanCommitted, [cleanDraft], effectiveMaxNames)
@@ -177,6 +196,7 @@ export function PersonAutocompleteInput({
       window.clearTimeout(blurTimerRef.current);
       blurTimerRef.current = null;
     }
+    restoreSingleOnCancelRef.current = null;
     emitState([...committedRef.current, person.name], "");
     onSelectPerson?.(person);
     setOpen(false);
@@ -188,13 +208,21 @@ export function PersonAutocompleteInput({
       window.clearTimeout(blurTimerRef.current);
       blurTimerRef.current = null;
     }
-    const tokens = parseCommaSeparatedTokens(rawText);
+    const tokens = dedupePeopleNames(splitPersonList(rawText));
     if (tokens.length === 0) {
-      emitState(committedRef.current, "");
+      const fallbackSingle = restoreSingleOnCancelRef.current;
+      restoreSingleOnCancelRef.current = null;
+      if (fallbackSingle && committedRef.current.length === 0) {
+        emitState([fallbackSingle], "");
+      } else {
+        emitState(committedRef.current, "");
+      }
       setOpen(false);
       setActiveIndex(-1);
       return;
     }
+
+    restoreSingleOnCancelRef.current = null;
 
     // Single exact match -> snap to canonical casing & trigger person metadata callback
     if (tokens.length === 1) {
@@ -220,13 +248,42 @@ export function PersonAutocompleteInput({
     commitDraftText(draftRef.current);
   };
 
+  const startEditingSingleCommitted = (index: number) => {
+    if (blurTimerRef.current !== null) {
+      window.clearTimeout(blurTimerRef.current);
+      blurTimerRef.current = null;
+    }
+    const targetName = committedRef.current[index] || "";
+    if (!targetName) return;
+    restoreSingleOnCancelRef.current = targetName;
+    const remaining = committedRef.current.filter((_, idx) => idx !== index);
+    pendingFocusRef.current = true;
+    pendingSelectAllRef.current = true;
+    emitState(remaining, targetName);
+    setOpen(true);
+    setActiveIndex(-1);
+    window.requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (pendingFocusRef.current && el) {
+        pendingFocusRef.current = false;
+        el.focus();
+        if (pendingSelectAllRef.current) {
+          pendingSelectAllRef.current = false;
+          el.select();
+        }
+      }
+    });
+  };
+
   const removeCommittedAt = (index: number) => {
     if (blurTimerRef.current !== null) {
       window.clearTimeout(blurTimerRef.current);
       blurTimerRef.current = null;
     }
+    restoreSingleOnCancelRef.current = null;
     const next = committedRef.current.filter((_, idx) => idx !== index);
     pendingFocusRef.current = true;
+    pendingSelectAllRef.current = false;
     emitState(next, draftRef.current);
     setActiveIndex(-1);
     window.requestAnimationFrame(() => {
@@ -237,7 +294,10 @@ export function PersonAutocompleteInput({
     });
   };
 
-  const activeToken = draft.replace(/,/g, "").replace(/\s+/g, " ").trim();
+  const activeToken = draft
+    .replace(/[,\n&/;+|]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 
   const matches = useMemo<PersonSuggestion[]>(() => {
     if (isAtLimit) return [];
@@ -271,33 +331,54 @@ export function PersonAutocompleteInput({
 
   return (
     <div className={cn("space-y-1.5", className)}>
-      {committed.map((name, idx) => (
-        <div
-          key={`${normalizeName(name)}-${idx}`}
-          id={isAtLimit && idx === 0 ? id : undefined}
-          tabIndex={isAtLimit && idx === 0 ? -1 : undefined}
-          data-person-selected="true"
-          className={cn(
-            "w-full min-h-[42px] rounded-xl border pl-3 pr-0 flex items-center justify-between gap-2 transition-colors outline-none",
-            isDark
-              ? "bg-zinc-950/80 border-white/[0.1] text-white"
-              : "bg-white border-black/[0.12] text-zinc-900",
-          )}
-        >
-          <span className="min-w-0 flex-1 py-2 text-[16px] font-medium leading-normal truncate">
-            {name}
-          </span>
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => removeCommittedAt(idx)}
-            aria-label={`Remove ${name}`}
-            className="min-w-[42px] h-[40px] shrink-0 rounded-r-xl flex items-center justify-center opacity-55 hover:opacity-100 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 transition-opacity"
+      {committed.map((name, idx) => {
+        const isSingleAtLimit = effectiveMaxNames === 1 && isAtLimit && idx === 0;
+        return (
+          <div
+            key={`${normalizeName(name)}-${idx}`}
+            data-person-selected="true"
+            className={cn(
+              "w-full min-h-[42px] rounded-xl border pr-0 flex items-center justify-between gap-1 transition-colors",
+              isSingleAtLimit ? "pl-0" : "pl-3",
+              isDark
+                ? "bg-zinc-950/80 border-white/[0.1] text-white"
+                : "bg-white border-black/[0.12] text-zinc-900",
+            )}
           >
-            <X size={15} />
-          </button>
-        </div>
-      ))}
+            {isSingleAtLimit ? (
+              <button
+                id={id}
+                type="button"
+                onClick={() => startEditingSingleCommitted(idx)}
+                aria-label={`Edit ${ariaLabel || "selected person"}: ${name}`}
+                className="min-w-0 flex-1 min-h-[40px] pl-3 pr-1 py-2 rounded-l-xl flex items-center justify-between gap-2 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 group"
+              >
+                <span className="min-w-0 flex-1 text-[16px] font-medium leading-normal truncate">
+                  {name}
+                </span>
+                <Pencil
+                  size={13}
+                  aria-hidden="true"
+                  className="shrink-0 opacity-40 group-hover:opacity-85 transition-opacity"
+                />
+              </button>
+            ) : (
+              <span className="min-w-0 flex-1 py-2 text-[16px] font-medium leading-normal truncate">
+                {name}
+              </span>
+            )}
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => removeCommittedAt(idx)}
+              aria-label={`Remove ${name}`}
+              className="min-w-[42px] h-[40px] shrink-0 rounded-r-xl flex items-center justify-center opacity-55 hover:opacity-100 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 transition-opacity"
+            >
+              <X size={15} />
+            </button>
+          </div>
+        );
+      })}
 
       {!isAtLimit && (
         <div className="relative">
@@ -318,20 +399,31 @@ export function PersonAutocompleteInput({
               if (blurTimerRef.current !== null) window.clearTimeout(blurTimerRef.current);
               blurTimerRef.current = window.setTimeout(() => {
                 setOpen(false);
-                if (draftRef.current.replace(/,/g, "").trim().length >= 2) {
+                const cleaned = draftRef.current
+                  .replace(/[,\n&/;+|]/g, " ")
+                  .trim();
+                if (cleaned.length >= 2) {
                   commitDraftText(draftRef.current);
+                } else if (
+                  restoreSingleOnCancelRef.current &&
+                  committedRef.current.length === 0
+                ) {
+                  const fallback = restoreSingleOnCancelRef.current;
+                  restoreSingleOnCancelRef.current = null;
+                  emitState([fallback], "");
                 }
               }, 160);
             }}
             onChange={(e) => {
               const nextRaw = e.target.value;
-              if (nextRaw.includes(",")) {
-                const segments = nextRaw.split(",");
+              if (MULTI_PERSON_TYPED_DELIMITER_RE.test(nextRaw)) {
+                const segments = nextRaw.split(MULTI_PERSON_TYPED_DELIMITER_RE);
                 const trailing = segments.pop() || "";
-                const toCommit = segments
-                  .map((s) => s.replace(/\s+/g, " ").trim())
-                  .filter(Boolean);
+                const toCommit = dedupePeopleNames(
+                  segments.flatMap((seg) => splitPersonList(seg)),
+                );
                 if (toCommit.length > 0) {
+                  restoreSingleOnCancelRef.current = null;
                   const firstNorm =
                     toCommit.length === 1 ? normalizeName(toCommit[0]) : "";
                   const exactSingle =
@@ -358,6 +450,21 @@ export function PersonAutocompleteInput({
               setOpen(true);
             }}
             onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                if (
+                  restoreSingleOnCancelRef.current &&
+                  committedRef.current.length === 0
+                ) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const fallback = restoreSingleOnCancelRef.current;
+                  restoreSingleOnCancelRef.current = null;
+                  emitState([fallback], "");
+                  setOpen(false);
+                  setActiveIndex(-1);
+                  return;
+                }
+              }
               if (e.key === "Backspace" && !draft && committedRef.current.length > 0) {
                 e.preventDefault();
                 removeCommittedAt(committedRef.current.length - 1);
@@ -393,7 +500,9 @@ export function PersonAutocompleteInput({
               }
               if (e.key === "Enter" && draft.trim()) {
                 e.preventDefault();
-                if (draft.replace(/,/g, "").trim().length >= 2) {
+                if (
+                  draft.replace(/[,\n&/;+|]/g, " ").trim().length >= 2
+                ) {
                   commitDraftText(draft);
                 }
               }

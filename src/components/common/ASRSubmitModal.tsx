@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowRight,
@@ -87,6 +87,8 @@ import {
 import { SubmitSendForm } from "./submit/SubmitSendForm";
 import { SubmitCloseGuards } from "./submit/SubmitCloseGuards";
 import { useSubmitDirectory } from "./submit/useSubmitDirectory";
+
+import { lazyWithRetry as lazy } from "../../lib/lazy-with-retry";
 
 const SubmitChallengeForm = lazy(() =>
   import("./submit/SubmitChallengeForm").then((m) => ({

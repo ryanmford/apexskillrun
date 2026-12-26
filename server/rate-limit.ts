@@ -19,22 +19,41 @@ export class SlidingWindowRateLimiter {
   private hits = new Map<string, number[]>();
   private readonly maxRequests: number;
   private readonly windowMs: number;
-  private readonly maxKeys = 5000;
+  private readonly maxKeys: number;
+  private opsSinceSweep = 0;
 
-  constructor(maxRequests: number, windowMs: number) {
+  constructor(maxRequests: number, windowMs: number, maxKeys = 5000) {
     this.maxRequests = maxRequests;
     this.windowMs = windowMs;
+    this.maxKeys = maxKeys;
   }
 
-  allow(ip: string): { allowed: boolean; retryAfterSec: number } {
-    const now = Date.now();
+  private sweepExpired(cutoff: number): void {
+    this.opsSinceSweep = 0;
+    for (const [k, timestamps] of this.hits.entries()) {
+      const last = timestamps[timestamps.length - 1];
+      if (last === undefined || last <= cutoff) {
+        this.hits.delete(k);
+      }
+    }
+  }
+
+  allow(ip: string, now: number = Date.now()): { allowed: boolean; retryAfterSec: number } {
     const cutoff = now - this.windowMs;
     const key = ip || "unknown";
+
+    if (++this.opsSinceSweep >= 256) {
+      this.sweepExpired(cutoff);
+    }
 
     const existing = this.hits.get(key);
     const recent = existing ? existing.filter((t) => t > cutoff) : [];
 
     if (recent.length >= this.maxRequests) {
+      // Refresh LRU insertion order so active blocked offenders aren't evicted ahead of idle keys
+      if (existing !== undefined) {
+        this.hits.delete(key);
+      }
       this.hits.set(key, recent);
       const oldest = recent[0] ?? now;
       const retryAfterSec = Math.max(
@@ -45,11 +64,14 @@ export class SlidingWindowRateLimiter {
     }
 
     recent.push(now);
-    if (this.hits.has(key)) {
+    if (existing !== undefined) {
       this.hits.delete(key);
     } else if (this.hits.size >= this.maxKeys) {
-      const oldestKey = this.hits.keys().next().value;
-      if (oldestKey !== undefined) this.hits.delete(oldestKey);
+      this.sweepExpired(cutoff);
+      if (this.hits.size >= this.maxKeys) {
+        const oldestKey = this.hits.keys().next().value;
+        if (oldestKey !== undefined) this.hits.delete(oldestKey);
+      }
     }
     this.hits.set(key, recent);
     return { allowed: true, retryAfterSec: 0 };

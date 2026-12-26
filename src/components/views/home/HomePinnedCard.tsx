@@ -548,13 +548,13 @@ export const HomePinnedCard = React.memo(
           <div
             className={cn(
               "mt-0.5 flex items-center gap-1.5 text-[10px] min-w-0",
-              isDark ? "text-zinc-400" : "text-zinc-500",
+              isDark ? "text-zinc-400" : "text-zinc-600",
             )}
           >
             <span
               className={cn(
                 "font-display font-black uppercase tracking-wider shrink-0",
-                params.roleAccent && "text-blue-500",
+                params.roleAccent && (isDark ? "text-blue-400" : "text-blue-700"),
               )}
             >
               {params.roleLabel}
@@ -562,8 +562,11 @@ export const HomePinnedCard = React.memo(
             <span aria-hidden="true" className="opacity-50">
               ·
             </span>
-            <span className="inline-flex items-center gap-1 font-mono tabular-nums truncate">
-              <MapPin size={10} className="text-blue-500 shrink-0" />
+            <span className="inline-flex items-center gap-1 min-w-0 font-mono tabular-nums">
+              <MapPin
+                size={10}
+                className={cn("shrink-0", isDark ? "text-blue-400" : "text-blue-600")}
+              />
               <span className="truncate">{params.locationText}</span>
             </span>
           </div>
@@ -571,7 +574,12 @@ export const HomePinnedCard = React.memo(
 
         <div className="flex items-center gap-2 shrink-0">
           {(params.ratingDelta > 0.004 || params.ptsGain > 0) && (
-            <span className="font-mono tabular-nums font-black text-[11px] text-blue-500">
+            <span
+              className={cn(
+                "font-mono tabular-nums font-black text-[11px]",
+                isDark ? "text-blue-400" : "text-blue-700",
+              )}
+            >
               {params.ratingDelta > 0.004
                 ? `+${params.ratingDelta.toFixed(2)} RTG`
                 : `+${params.ptsGain} PTS`}
@@ -626,21 +634,34 @@ export const HomePinnedCard = React.memo(
         >
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] font-black uppercase tracking-widest text-blue-500">
+              <div
+                className={cn(
+                  "flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] font-black uppercase tracking-widest",
+                  isDark ? "text-blue-400" : "text-blue-700",
+                )}
+              >
                 <span className="inline-flex items-center gap-1.5">
-                  <Pin size={12} className="fill-blue-500 shrink-0" />
+                  <Pin size={12} className="fill-current shrink-0" />
                   <span>Pinned Profile</span>
                 </span>
                 {streaks.currentMonthStreak > 0 ? (
                   <span
-                    className="inline-flex items-center gap-1 font-mono tabular-nums text-emerald-500"
+                    className={cn(
+                      "inline-flex items-center gap-1 font-mono tabular-nums",
+                      isDark ? "text-emerald-400" : "text-emerald-700",
+                    )}
                     title={`Best monthly streak: ${streaks.bestMonthStreak} mo · ${streaks.sends30d} sends in last 30d`}
                   >
                     <Calendar size={10} className="shrink-0" />
                     <span>{streaks.currentMonthStreak}MO STREAK</span>
                   </span>
                 ) : streaks.sends30d > 0 ? (
-                  <span className="font-mono tabular-nums text-emerald-500">
+                  <span
+                    className={cn(
+                      "font-mono tabular-nums",
+                      isDark ? "text-emerald-400" : "text-emerald-700",
+                    )}
+                  >
                     · {streaks.sends30d} IN 30D
                   </span>
                 ) : null}
@@ -670,8 +691,8 @@ export const HomePinnedCard = React.memo(
               className={cn(
                 "relative z-10 min-w-[44px] min-h-[44px] -mt-1.5 -mr-1.5 rounded-xl flex items-center justify-center transition-colors shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                 isDark
-                  ? "text-zinc-500 hover:text-white hover:bg-white/10"
-                  : "text-zinc-400 hover:text-zinc-900 hover:bg-black/5",
+                  ? "text-zinc-400 hover:text-white hover:bg-white/10"
+                  : "text-zinc-500 hover:text-zinc-900 hover:bg-black/5",
               )}
             >
               <X size={17} strokeWidth={2.5} />
@@ -680,6 +701,7 @@ export const HomePinnedCard = React.memo(
 
           <CompactKpiStrip
             theme={theme}
+            interactiveHints={false}
             className="mt-4 relative z-10"
             items={[
               { label: "RANK", value: rankDisplay },
@@ -688,7 +710,7 @@ export const HomePinnedCard = React.memo(
                 value: Number(
                   player.rating || upgrade.currentRating || 0,
                 ).toFixed(2),
-                accentClass: "text-blue-500",
+                accentClass: isDark ? "text-blue-400" : "text-blue-700",
               },
               { label: "CHALLENGES", value: uniqueCount },
               {
@@ -702,7 +724,7 @@ export const HomePinnedCard = React.memo(
             <p
               className={cn(
                 "relative z-10 text-[11px] sm:text-xs font-medium leading-snug whitespace-nowrap overflow-x-auto no-scrollbar",
-                isDark ? "text-zinc-300" : "text-zinc-600",
+                isDark ? "text-zinc-300" : "text-zinc-700",
               )}
             >
               {!isHydrated ? (
@@ -710,7 +732,12 @@ export const HomePinnedCard = React.memo(
               ) : remainingToQualify > 0 ? (
                 <>
                   Send{" "}
-                  <strong className="font-mono tabular-nums tracking-tight text-blue-500">
+                  <strong
+                    className={cn(
+                      "font-mono tabular-nums tracking-tight",
+                      isDark ? "text-blue-400" : "text-blue-700",
+                    )}
+                  >
                     {remainingToQualify}
                   </strong>{" "}
                   more {remainingToQualify === 1 ? "challenge" : "challenges"}{" "}
@@ -718,28 +745,43 @@ export const HomePinnedCard = React.memo(
                 </>
               ) : upgrade.slotsRemainingInTop10 > 0 ? (
                 <>
-                  <strong className="font-mono tabular-nums tracking-tight text-blue-500">
+                  <strong
+                    className={cn(
+                      "font-mono tabular-nums tracking-tight",
+                      isDark ? "text-blue-400" : "text-blue-700",
+                    )}
+                  >
                     LVL {upgrade.minLvlToRaiseRating}+
                   </strong>{" "}
                   raises Rating{" "}
-                  <span className="opacity-65">
+                  <span className="opacity-70">
                     · {upgrade.slotsRemainingInTop10} Top-10 open
                   </span>
                 </>
               ) : upgrade.lowestTop10Score >= 100 ? (
                 <>
                   Top-10 Rating maxed at{" "}
-                  <strong className="font-mono tabular-nums tracking-tight text-blue-500">
+                  <strong
+                    className={cn(
+                      "font-mono tabular-nums tracking-tight",
+                      isDark ? "text-blue-400" : "text-blue-700",
+                    )}
+                  >
                     LVL 100
                   </strong>
                 </>
               ) : (
                 <>
-                  <strong className="font-mono tabular-nums tracking-tight text-blue-500">
+                  <strong
+                    className={cn(
+                      "font-mono tabular-nums tracking-tight",
+                      isDark ? "text-blue-400" : "text-blue-700",
+                    )}
+                  >
                     LVL {upgrade.minLvlToRaiseRating}+
                   </strong>{" "}
                   raises Rating{" "}
-                  <span className="opacity-65">
+                  <span className="opacity-70">
                     · replaces{" "}
                     <span className="font-mono tabular-nums tracking-tight">
                       LVL {Math.round(upgrade.lowestTop10Score)}
@@ -812,9 +854,14 @@ export const HomePinnedCard = React.memo(
                       >
                         <TrendingUp
                           size={13}
-                          className="text-blue-500 shrink-0"
+                          className={cn("shrink-0", isDark ? "text-blue-400" : "text-blue-700")}
                         />
-                        <span className="font-display font-black uppercase tracking-wider text-[10px] text-blue-500 shrink-0">
+                        <span
+                          className={cn(
+                            "font-display font-black uppercase tracking-wider text-[10px] shrink-0",
+                            isDark ? "text-blue-400" : "text-blue-700",
+                          )}
+                        >
                           {nextRankUp.clearsRivalInOneSend
                             ? `Pass #${nextRankUp.rivalRank}`
                             : `Chase #${nextRankUp.rivalRank}`}
@@ -832,9 +879,14 @@ export const HomePinnedCard = React.memo(
                       >
                         <TrendingUp
                           size={13}
-                          className="text-blue-500 shrink-0"
+                          className={cn("shrink-0", isDark ? "text-blue-400" : "text-blue-700")}
                         />
-                        <span className="font-display font-black uppercase tracking-wider text-[10px] text-blue-500">
+                        <span
+                          className={cn(
+                            "font-display font-black uppercase tracking-wider text-[10px]",
+                            isDark ? "text-blue-400" : "text-blue-700",
+                          )}
+                        >
                           Qualify For Rank
                         </span>
                       </span>
@@ -845,8 +897,16 @@ export const HomePinnedCard = React.memo(
                           isDark ? "text-zinc-100" : "text-zinc-900",
                         )}
                       >
-                        <Trophy size={13} className="text-blue-500 shrink-0" />
-                        <span className="font-display font-black uppercase tracking-wider text-[10px] text-blue-500">
+                        <Trophy
+                          size={13}
+                          className={cn("shrink-0", isDark ? "text-blue-400" : "text-blue-700")}
+                        />
+                        <span
+                          className={cn(
+                            "font-display font-black uppercase tracking-wider text-[10px]",
+                            isDark ? "text-blue-400" : "text-blue-700",
+                          )}
+                        >
                           #1 Leader · Extend Lead
                         </span>
                       </span>
@@ -855,20 +915,30 @@ export const HomePinnedCard = React.memo(
                     <div className="flex items-center gap-1.5 shrink-0">
                       {nextRankUp ? (
                         <span className="inline-flex items-center gap-1.5 font-mono tabular-nums text-[10px]">
-                          <span className="opacity-60">
+                          <span className="opacity-65">
                             {nextRankUp.rivalRating.toFixed(2)}
                           </span>
                           <span aria-hidden="true" className="opacity-40">
                             ·
                           </span>
-                          <span className="font-black text-blue-500">
+                          <span
+                            className={cn(
+                              "font-black",
+                              isDark ? "text-blue-400" : "text-blue-700",
+                            )}
+                          >
                             {nextRankUp.clearsRivalInOneSend
                               ? `1× LVL ${nextRankUp.minLvlToOvertake}+`
                               : `GAP ${nextRankUp.ratingGap.toFixed(2)}`}
                           </span>
                         </span>
                       ) : remainingToQualify > 0 ? (
-                        <span className="font-mono tabular-nums font-black text-[10px] text-blue-500">
+                        <span
+                          className={cn(
+                            "font-mono tabular-nums font-black text-[10px]",
+                            isDark ? "text-blue-400" : "text-blue-700",
+                          )}
+                        >
                           {uniqueCount}/10 SENT
                         </span>
                       ) : null}

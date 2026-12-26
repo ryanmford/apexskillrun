@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { isSafeHttpUrl } from "../lib/core-utils";
 
 export interface RecentSearchItem {
   type: "player" | "challenge" | "setter" | "gym" | "team" | "region";
@@ -189,16 +190,35 @@ export const useAppStore = create<AppState>((set) => ({
   playingVideoQueue: [],
   playingVideoQueueIndex: 0,
   openVideo: (url, title = null, queue, startIndex) => {
-    const validQueue = Array.isArray(queue)
-      ? queue.filter((q) => q && typeof q.url === "string" && q.url.trim().length > 0)
-      : [];
+    const cleanPrimaryUrl = typeof url === "string" ? url.trim() : "";
+    const targetFromRawQueue =
+      Array.isArray(queue) &&
+      typeof startIndex === "number" &&
+      startIndex >= 0 &&
+      startIndex < queue.length &&
+      typeof queue[startIndex]?.url === "string"
+        ? queue[startIndex].url.trim()
+        : cleanPrimaryUrl;
+
+    const seenUrls = new Set<string>();
+    const validQueue: VideoQueueItem[] = [];
+    if (Array.isArray(queue)) {
+      for (const q of queue) {
+        if (!q || typeof q.url !== "string") continue;
+        const trimmed = q.url.trim();
+        if (!trimmed || !isSafeHttpUrl(trimmed) || seenUrls.has(trimmed)) continue;
+        seenUrls.add(trimmed);
+        validQueue.push(trimmed === q.url ? q : { ...q, url: trimmed });
+      }
+    }
+
     if (validQueue.length > 1) {
-      let resolvedIdx =
-        typeof startIndex === "number" &&
-        startIndex >= 0 &&
-        startIndex < validQueue.length
-          ? startIndex
-          : validQueue.findIndex((q) => q.url === url);
+      let resolvedIdx = targetFromRawQueue
+        ? validQueue.findIndex((q) => q.url === targetFromRawQueue)
+        : -1;
+      if (resolvedIdx < 0 && cleanPrimaryUrl) {
+        resolvedIdx = validQueue.findIndex((q) => q.url === cleanPrimaryUrl);
+      }
       if (resolvedIdx < 0) resolvedIdx = 0;
       const active = validQueue[resolvedIdx];
       set({
@@ -209,9 +229,15 @@ export const useAppStore = create<AppState>((set) => ({
       });
       return;
     }
+
+    const fallbackUrl = isSafeHttpUrl(cleanPrimaryUrl)
+      ? cleanPrimaryUrl
+      : validQueue[0]?.url ?? "";
+    if (!fallbackUrl) return;
+
     set({
-      playingVideoUrl: url,
-      playingVideoTitle: title,
+      playingVideoUrl: fallbackUrl,
+      playingVideoTitle: validQueue[0]?.title ?? title,
       playingVideoQueue: [],
       playingVideoQueueIndex: 0,
     });

@@ -70,6 +70,7 @@ export const ASRVideoModal = () => {
     sourceLinkShare;
   const [failedPosterUrl, setFailedPosterUrl] = useState<string | null>(null);
   const [slowMo, setSlowMo] = useState(false);
+  const [isVideoZoomed, setIsVideoZoomed] = useState(false);
   const [probedDriveLayout, setProbedDriveLayout] = useState<{
     url: string;
     layout: "portrait" | "landscape";
@@ -180,6 +181,7 @@ export const ASRVideoModal = () => {
       resetSourceLinkShare();
       setFailedPosterUrl(null);
       setSlowMo(false);
+      setIsVideoZoomed(false);
       ytReadyRef.current = false;
       clearYtHandshakeTimers();
     }
@@ -289,6 +291,7 @@ export const ASRVideoModal = () => {
     setTimedOut(false);
     setIsLoading(true);
     setSlowMo(false);
+    setIsVideoZoomed(false);
     ytReadyRef.current = false;
     clearYtHandshakeTimers();
     setReplayNonce((n) => n + 1);
@@ -431,7 +434,7 @@ export const ASRVideoModal = () => {
     sheetRef: containerRef,
     backdropRef,
     onClose: handleClose,
-    enabled: isOpen,
+    enabled: isOpen && !isVideoZoomed,
     mobileOnly: true,
   });
 
@@ -626,7 +629,10 @@ export const ASRVideoModal = () => {
             )}
 
             {embedSpec.kind === "video" ? (
-              <VideoPinchZoomStage resetKey={`${embedSpec.src}#${replayNonce}`}>
+              <VideoPinchZoomStage
+                resetKey={`${embedSpec.src}#${replayNonce}`}
+                onZoomChange={setIsVideoZoomed}
+              >
                 <video
                   ref={videoRef}
                   key={`${embedSpec.src}#${replayNonce}`}
@@ -817,11 +823,16 @@ export const ASRVideoModal = () => {
           <div
             data-no-swipe="true"
             onTouchStart={(e) => {
+              if (isVideoZoomed || e.touches.length !== 1) {
+                queueTouchStartXRef.current = null;
+                return;
+              }
               queueTouchStartXRef.current = e.touches[0]?.clientX ?? null;
             }}
             onTouchEnd={(e) => {
               const startX = queueTouchStartXRef.current;
               queueTouchStartXRef.current = null;
+              if (isVideoZoomed) return;
               const endX = e.changedTouches[0]?.clientX;
               if (startX === null || endX === undefined) return;
               const dx = endX - startX;

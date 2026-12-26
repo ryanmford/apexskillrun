@@ -125,11 +125,37 @@ function isSlowConnection(): boolean {
   return conn.effectiveType === "slow-2g" || conn.effectiveType === "2g";
 }
 
+export function isUnbundledDevServer(): boolean {
+  try {
+    return Boolean(
+      import.meta.env?.DEV && import.meta.env?.MODE !== "test",
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function warmChunk(
+  key: string,
+  loader: () => Promise<unknown>,
+): void {
+  if (preloaded.has(key)) return;
+  preloaded.add(key);
+  Promise.resolve()
+    .then(() => loader())
+    .catch(() => {
+      // Allow retry on next hover/tap if network hiccups without unhandled rejection
+      preloaded.delete(key);
+    });
+}
+
 export function preloadRouteChunk(
   routeId: string,
   options?: { force?: boolean },
 ): void {
-  if (!options?.force && isSlowConnection()) return;
+  if (!options?.force && (isSlowConnection() || isUnbundledDevServer())) {
+    return;
+  }
 
   const key = String(routeId || "").toLowerCase();
   const normalizedKey =
@@ -153,15 +179,9 @@ export function preloadRouteChunk(
     void prefetchSubmitCapabilities();
   }
 
-  if (preloaded.has(normalizedKey)) return;
   const loader = ROUTE_LOADERS[normalizedKey];
   if (!loader) return;
-
-  preloaded.add(normalizedKey);
-  void loader().catch(() => {
-    // Allow retry on next hover/tap if network hiccups
-    preloaded.delete(normalizedKey);
-  });
+  warmChunk(normalizedKey, loader);
 }
 
 const IDLE_WARMUP_KEYS = ["submit", "inspector", "video", "search"] as const;
@@ -170,19 +190,22 @@ const IDLE_WARMUP_KEYS = ["submit", "inspector", "video", "search"] as const;
  * Quietly warms core modal/drawer chunks ~2.5s after mount on online, non-Save-Data connections
  * so Workbox's `asr-lazy-chunks-cache` has `ASRSubmitModal` (and its offline draft UI),
  * `InspectorBody`, `ASRVideoModal`, and `ASRGlobalSearch` ready before an athlete walks into a dead signal zone.
+ * Skipped on unbundled Vite dev servers to prevent 200+ `.tsx` HTTP request storms against rate-limited dev proxies.
  */
 export function scheduleIdleCoreChunkWarmup(): () => void {
-  if (typeof window === "undefined") return () => {};
+  if (typeof window === "undefined" || isUnbundledDevServer()) {
+    return () => {};
+  }
   let cancelled = false;
   const timers: number[] = [];
   let idleHandle: number | null = null;
 
   const startStaggeredWarmup = () => {
-    if (cancelled || isSlowConnection()) return;
+    if (cancelled || isSlowConnection() || isUnbundledDevServer()) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     IDLE_WARMUP_KEYS.forEach((key, idx) => {
       const id = window.setTimeout(() => {
-        if (cancelled || isSlowConnection()) return;
+        if (cancelled || isSlowConnection() || isUnbundledDevServer()) return;
         if (typeof navigator !== "undefined" && navigator.onLine === false) return;
         preloadRouteChunk(key);
       }, idx * 350);

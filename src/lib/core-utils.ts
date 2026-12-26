@@ -478,12 +478,19 @@ export const shareOrCopyUrl = async (
   return ok ? "copied" : "failed";
 };
 
-export const prefersReducedMotion = (): boolean => {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+export const matchesMediaQuery = (query: string): boolean => {
+  try {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return false;
+    }
+    return Boolean(window.matchMedia(query)?.matches);
+  } catch {
     return false;
   }
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 };
+
+export const prefersReducedMotion = (): boolean =>
+  matchesMediaQuery("(prefers-reduced-motion: reduce)");
 
 export const scrollToTopSmooth = (
   target?: Window | Element | null,

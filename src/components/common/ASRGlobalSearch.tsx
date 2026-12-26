@@ -17,10 +17,12 @@ import {
   Trophy,
   Award,
   Plus,
+  Check,
   Compass,
 } from "lucide-react";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore, RecentSearchItem } from "../../store/useAppStore";
+import { useSessionQueueStore } from "../../store/useSessionQueueStore";
 import { useAppNavigation, useURLState } from "../../hooks/useDerivedData";
 import {
   useModalBehavior,
@@ -110,6 +112,12 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
   const userLocation = useAppStore((s) => s.userLocation);
   const setActiveSkillId = useAppStore((s) => s.setActiveSkillId);
   const setMapViewport = useAppStore((s) => s.setMapViewport);
+  const queuedNames = useSessionQueueStore((s) => s.queuedNames);
+  const toggleChallengeInQueue = useSessionQueueStore((s) => s.toggleChallenge);
+  const queuedChallengeSet = useMemo(
+    () => new Set(queuedNames.map((n) => String(n || "").trim().toUpperCase())),
+    [queuedNames],
+  );
 
   const masterSkillList = useDataStore((s) => s.masterSkillList);
   const atPerfs = useDataStore((s) => s.atPerfs);
@@ -284,6 +292,25 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
     [addRecentSearchItem, setMapViewport, setActiveSkillId, eventType, navigateFromSearch],
   );
 
+  const buildChallengeCircuitAction = useCallback(
+    (challengeName: string): SecondaryAction => {
+      const upper = String(challengeName || "").trim().toUpperCase();
+      const isQueued = Boolean(upper && queuedChallengeSet.has(upper));
+      return {
+        id: `circuit-${upper}`,
+        label: isQueued
+          ? `Remove ${challengeName} from session circuit`
+          : `Add ${challengeName} to session circuit`,
+        active: isQueued,
+        icon: isQueued ? <Check size={15} strokeWidth={2.5} /> : <Plus size={15} />,
+        onClick: () => {
+          toggleChallengeInQueue(challengeName);
+        },
+      };
+    },
+    [queuedChallengeSet, toggleChallengeInQueue],
+  );
+
   const items = useMemo<CommandItem[]>(() => {
     const trimmed = deferredQuery.trim();
     const out: CommandItem[] = [];
@@ -377,6 +404,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
             ),
           ...(recentChallenge
             ? {
+                secondaryActions: [buildChallengeCircuitAction(recentChallenge.name)],
                 mapJumpLabel: `Fly to ${recentChallenge.name} on map`,
                 onMapJump: () => jumpToChallengeOnMap(recentChallenge),
               }
@@ -561,6 +589,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
             accentHex: tier.pinHex,
             onPrefetch: () => prefetchChallengeDetail(c.name),
             onCancelPrefetch: cancelPrefetchChallengeDetail,
+            secondaryActions: [buildChallengeCircuitAction(c.name)],
             mapJumpLabel: `Fly to ${c.name} on map`,
             onMapJump: () => jumpToChallengeOnMap(c),
             onSelect: () =>
@@ -610,6 +639,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         accentHex: tier.pinHex,
         onPrefetch: () => prefetchChallengeDetail(c.name),
         onCancelPrefetch: cancelPrefetchChallengeDetail,
+        secondaryActions: [buildChallengeCircuitAction(c.name)],
         mapJumpLabel: `Fly to ${c.name} on map`,
         onMapJump: () => jumpToChallengeOnMap(c),
         onSelect: () =>
@@ -944,6 +974,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
     locationsList,
     selectEntity,
     jumpToChallengeOnMap,
+    buildChallengeCircuitAction,
     handleClose,
     navigateFromSearch,
     navigate,

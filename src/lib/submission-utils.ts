@@ -501,7 +501,27 @@ export function sanitizeSheetCell(
 }
 
 /**
+ * Detects exact integer South Atlantic Ocean coordinate pairs (`lat in -12..-1`, `lng in -31..-1`)
+ * produced when an ISO-8601 date string (`YYYY-MM-DD`, e.g. `2026-12-22` -> `-12, -22`) was
+ * mis-parsed as an ISO 6709 coordinate. Every integer degree pair in this box lies in open ocean
+ * (east of Brazil `-34.8°W`, west of Africa `+8.7°E`, away from Ascension `-7.94, -14.36`).
+ */
+export function isIsoDateArtifactOceanCoords(lat: number, lng: number): boolean {
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    Math.abs(lat - Math.round(lat)) < 1e-6 &&
+    Math.abs(lng - Math.round(lng)) < 1e-6 &&
+    Math.round(lat) >= -12 &&
+    Math.round(lat) <= -1 &&
+    Math.round(lng) >= -31 &&
+    Math.round(lng) <= -1
+  );
+}
+
+/**
  * Validates and normalizes a `lat, lng` coordinate string.
+ * Rejects out-of-bounds values, Null Island `(0, 0)`, and ISO-date ocean artifacts.
  */
 export function parseAndFormatCoordinates(
   raw: string | null | undefined,
@@ -520,7 +540,9 @@ export function parseAndFormatCoordinates(
     lat < -90 ||
     lat > 90 ||
     lng < -180 ||
-    lng > 180
+    lng > 180 ||
+    (Math.abs(lat) < 1e-6 && Math.abs(lng) < 1e-6) ||
+    isIsoDateArtifactOceanCoords(lat, lng)
   ) {
     return null;
   }
@@ -544,9 +566,12 @@ export function extractCoordsFromMapsUrl(
   const direct = parseAndFormatCoordinates(s);
   if (direct) return direct;
 
-  // !3dLAT!4dLNG (exact place pin — more accurate than viewport @lat,lng)
-  const bangMatch = s.match(/!3d(-?\d{1,2}(?:\.\d+)?)!4d(-?\d{1,3}(?:\.\d+)?)/);
-  if (bangMatch) {
+  // !3dLAT!4dLNG (exact place pin — multi-pin/directions URLs append the active place pin last)
+  const bangMatches = Array.from(
+    s.matchAll(/!3d(-?\d{1,2}(?:\.\d+)?)!4d(-?\d{1,3}(?:\.\d+)?)/g),
+  );
+  for (let i = bangMatches.length - 1; i >= 0; i--) {
+    const bangMatch = bangMatches[i];
     const parsed = parseAndFormatCoordinates(`${bangMatch[1]}, ${bangMatch[2]}`);
     if (parsed) return parsed;
   }

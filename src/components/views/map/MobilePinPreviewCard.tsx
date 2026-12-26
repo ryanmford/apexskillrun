@@ -232,7 +232,12 @@ export const MobilePinPreviewCard = React.memo(
         </div>
 
         {isQueueCapToastVisible && !isQueued && (
-          <div className="mt-1.5 text-[10px] font-mono font-black uppercase tracking-wider text-amber-500">
+          <div
+            className={cn(
+              "mt-1.5 text-[10px] font-mono font-black uppercase tracking-wider",
+              isDark ? "text-amber-400" : "text-amber-700",
+            )}
+          >
             Circuit Full ({MAX_SESSION_QUEUE_ITEMS}/{MAX_SESSION_QUEUE_ITEMS} Max)
           </div>
         )}
@@ -252,7 +257,7 @@ export const MobilePinPreviewCard = React.memo(
                   : "bg-amber-50 border-amber-500/30 text-amber-900",
             )}
           >
-            <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-black uppercase tracking-wider truncate">
+            <span className="inline-flex items-center gap-1.5 min-w-0 font-mono text-[10px] font-black uppercase tracking-wider">
               <Clock size={11} className="shrink-0" />
               <span className="truncate">
                 {activeLocalReceipt.status.state === "rejected"
@@ -274,7 +279,9 @@ export const MobilePinPreviewCard = React.memo(
             className={cn(
               "min-h-[44px] px-2 min-[390px]:px-2.5 rounded-xl border inline-flex items-center justify-center gap-1 min-[390px]:gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0",
               isQueued
-                ? "bg-blue-500/15 border-blue-500/40 text-blue-400"
+                ? isDark
+                  ? "bg-blue-500/15 border-blue-500/40 text-blue-300"
+                  : "bg-blue-50 border-blue-500/40 text-blue-700"
                 : isDark
                   ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
                   : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200/80",

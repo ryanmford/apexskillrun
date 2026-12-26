@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 
 export const NO_PAGE_ZOOM_SELECTOR = '[data-asr-no-page-zoom="true"]';
+export const ALLOW_PAGE_ZOOM_SELECTOR = '[data-asr-allow-page-zoom="true"]';
 
 /**
  * Determines whether a native WebKit multi-touch page-zoom gesture (`gesturestart` /
@@ -8,6 +9,7 @@ export const NO_PAGE_ZOOM_SELECTOR = '[data-asr-no-page-zoom="true"]';
  *
  * 4-Zone Touch & Zoom Policy:
  * - Zone 1 (Locked Chrome) & Zone 4 (Video Lightbox): `[data-asr-no-page-zoom="true"]` -> prevent
+ * - Zone 3 Carve-out on Map Route: `[data-asr-allow-page-zoom="true"]` (scrollable challenge/circuit list bodies) -> allow
  * - Zone 2 (Spatial Map Route `/challenges` when no reading modal is open): `html[data-map-route="true"]`
  *   without `html[data-modal-lock="true"]` -> prevent (eliminates the stranded `visualViewport` over WebGL map bug
  *   even when thumbs straddle floating map overlays/sheets and the Mapbox canvas)
@@ -28,6 +30,10 @@ export function shouldPreventNativePageZoom(
 
   if (el?.closest(NO_PAGE_ZOOM_SELECTOR)) {
     return true;
+  }
+
+  if (el?.closest(ALLOW_PAGE_ZOOM_SELECTOR)) {
+    return false;
   }
 
   const root = doc.documentElement;

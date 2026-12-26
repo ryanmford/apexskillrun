@@ -451,9 +451,9 @@ export const fixCountryEntity = (name: string, flag: string) => {
 };
 
 export const getSetterLevel = (impact: number, sets: number): string | null => {
-  if (impact >= 1000 && sets >= 100) return "3";
-  if (impact >= 100 && sets >= 10) return "2";
-  if (impact >= 10 && sets >= 3) return "1";
+  if (impact >= 3000 && sets >= 300) return "3";
+  if (impact >= 300 && sets >= 50) return "2";
+  if (impact >= 50 && sets >= 10) return "1";
   return null;
 };
 
@@ -1101,8 +1101,8 @@ export const splitPersonList = (
   const out: string[] = [];
   for (const entry of entries) {
     if (!entry) continue;
-    for (const part of String(entry).split(/[,&/]|\s+and\s+/i)) {
-      const trimmed = part.trim();
+    for (const part of String(entry).split(/[,\n&/;+|]+|\s+\band\b\s+/i)) {
+      const trimmed = part.replace(/\s+/g, " ").trim();
       if (trimmed) out.push(trimmed);
     }
   }

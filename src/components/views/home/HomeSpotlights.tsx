@@ -638,7 +638,12 @@ export const HomeSpotlights = React.memo(
                         : "UR"}
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span className="text-blue-500 font-bold">
+                    <span
+                      className={cn(
+                        "font-bold",
+                        isDark ? "text-blue-400" : "text-blue-700",
+                      )}
+                    >
                       {Number(topPlayer.rating || 0).toFixed(2)} RTG
                     </span>
                     <span aria-hidden="true">·</span>
@@ -651,7 +656,7 @@ export const HomeSpotlights = React.memo(
                     <div
                       className={cn(
                         "mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-mono tabular-nums",
-                        isDark ? "text-zinc-400" : "text-zinc-500",
+                        isDark ? "text-zinc-400" : "text-zinc-600",
                       )}
                     >
                       <span className="uppercase opacity-70">Featured send:</span>

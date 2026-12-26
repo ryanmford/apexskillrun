@@ -9,6 +9,7 @@ interface PWAInstallButtonProps {
   theme: "light" | "dark";
   surfaceTheme?: "light" | "dark";
   overDarkHero?: boolean;
+  overLightHero?: boolean;
   compact?: boolean;
 }
 
@@ -17,6 +18,7 @@ export const PWAInstallButton = React.memo(
     theme,
     surfaceTheme,
     overDarkHero = false,
+    overLightHero = false,
     compact = false,
   }: PWAInstallButtonProps) => {
     const btnTheme = surfaceTheme || theme;
@@ -107,9 +109,11 @@ export const PWAInstallButton = React.memo(
             compact ? "w-11 h-11 px-0" : "min-w-[44px] px-3.5",
             overDarkHero
               ? "bg-black/40 border-white/20 text-zinc-100 hover:bg-black/60 hover:border-blue-400/70 hover:text-white"
-              : btnTheme === "dark"
-                ? "bg-zinc-900/80 border-white/[0.08] text-zinc-200 hover:bg-zinc-800 hover:border-blue-500/40 hover:text-white"
-                : "bg-white border-black/[0.08] text-zinc-700 hover:bg-zinc-50 hover:border-blue-500/40 hover:text-zinc-950 shadow-xs",
+              : overLightHero
+                ? "bg-white/75 border-black/[0.12] text-zinc-800 hover:bg-white/95 hover:border-blue-500/40 hover:text-zinc-950 shadow-none"
+                : btnTheme === "dark"
+                  ? "bg-zinc-900/80 border-white/[0.08] text-zinc-200 hover:bg-zinc-800 hover:border-blue-500/40 hover:text-white"
+                  : "bg-white border-black/[0.08] text-zinc-700 hover:bg-zinc-50 hover:border-blue-500/40 hover:text-zinc-950 shadow-xs",
           )}
         >
           <Download

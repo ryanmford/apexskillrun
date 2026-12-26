@@ -1,4 +1,9 @@
-import { formatLocalIsoDate } from "./submission-utils";
+import {
+  formatLocalIsoDate,
+  isIsoDateArtifactOceanCoords,
+} from "./submission-utils";
+
+export { isIsoDateArtifactOceanCoords };
 
 export interface ExtractedVideoMetadata {
   recordedDate?: string;
@@ -157,24 +162,7 @@ export function formatVideoDuration(seconds: number): string {
   return `${mins}:${String(secs).padStart(2, "0")}`;
 }
 
-/**
- * Detects exact integer South Atlantic Ocean coordinate pairs (`lat in -12..-1`, `lng in -31..-1`)
- * produced when an ISO-8601 date string (`YYYY-MM-DD`, e.g. `2026-12-22` -> `-12, -22`) was
- * mis-parsed as an ISO 6709 coordinate. Every integer degree pair in this box lies in open ocean
- * (east of Brazil `-34.8°W`, west of Africa `+8.7°E`, away from Ascension `-7.94, -14.36`).
- */
-export function isIsoDateArtifactOceanCoords(lat: number, lng: number): boolean {
-  return (
-    Number.isFinite(lat) &&
-    Number.isFinite(lng) &&
-    Math.abs(lat - Math.round(lat)) < 1e-6 &&
-    Math.abs(lng - Math.round(lng)) < 1e-6 &&
-    Math.round(lat) >= -12 &&
-    Math.round(lat) <= -1 &&
-    Math.round(lng) >= -31 &&
-    Math.round(lng) <= -1
-  );
-}
+
 
 /**
  * Parses an ISO 6709 coordinate string embedded by iOS/Android cameras in QuickTime/MP4

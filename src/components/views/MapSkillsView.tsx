@@ -64,9 +64,10 @@ import {
   SessionQueuePanel,
 } from "./map/SessionQueuePanel";
 import { Z_LAYER } from "../../lib/z-layers";
+import { lazyWithRetry } from "../../lib/lazy-with-retry";
 import type { ASRMapHandle } from "../ASRMap";
 
-const ASRMap = React.lazy(() => import("../ASRMap").then((m) => ({ default: m.ASRMap })));
+const ASRMap = lazyWithRetry(() => import("../ASRMap").then((m) => ({ default: m.ASRMap })));
 
 const DEFAULT_MAP_SHEET_SNAP = 0.32;
 const MAP_SHEET_SNAP_POINTS = [0, 0.32, 0.52, 0.88];
@@ -1957,6 +1958,7 @@ export const MapSkillsView = React.memo(
       <div 
         ref={scrollRef}
         data-sheet-scrollable="true"
+        data-asr-allow-page-zoom="true"
         onScroll={(e) => {
           const target = e.target as HTMLDivElement;
           if (scrollRef === scrollContainerRefDesktop) {

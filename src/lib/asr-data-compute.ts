@@ -20,7 +20,9 @@ import {
   processSetListData,
   processSettersData,
   compareChronologicalSends,
+  shouldPromoteDisplayName,
 } from "./asr-data.ts";
+import { parseAndFormatCoordinates } from "./submission-utils.ts";
 import { collectChallengeConsensusVotes } from "./asr-client-stats.ts";
 import {
   sortAthletesWithTiebreakers,
@@ -114,6 +116,18 @@ export function computeAllState(payload: {
     ...processSettersData(rM || ""),
     ...processSettersData(rF || ""),
   ];
+  allSetters.forEach((s) => {
+    if (!s) return;
+    const meta = processed.athleteMetadata[s.pKey];
+    if (meta) {
+      if (shouldPromoteDisplayName(meta.name, s.name)) {
+        meta.name = s.name;
+        processed.athleteDisplayNameMap[s.pKey] = s.name;
+      } else if (shouldPromoteDisplayName(s.name, meta.name)) {
+        s.name = meta.name;
+      }
+    }
+  });
 
   const nextState = {
     activeSeasonYear,
@@ -173,9 +187,7 @@ export function computeAllState(payload: {
     const contData = getContinentData(meta.country || "UNKNOWN");
     const mRecs = athletesMAll.map((a) => a[1] as number);
     const fRecs = athletesFAll.map((a) => a[1] as number);
-    const coordsMatch = String(meta.coordinates || "").match(
-      /(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/,
-    );
+    const validCoords = parseAndFormatCoordinates(meta.coordinates);
     const filteredM = athletesMAll.filter(
       (a) => !isPlaceholderPlayer(dnMap[a[0] as string] || a[0]),
     );
@@ -257,8 +269,8 @@ export function computeAllState(payload: {
       season26Runs,
       consensusLvl,
       gradeVotesCount,
-      parsedCoords: coordsMatch
-        ? ([parseFloat(coordsMatch[1]), parseFloat(coordsMatch[2])] as [number, number])
+      parsedCoords: validCoords
+        ? ([validCoords.lat, validCoords.lng] as [number, number])
         : null,
     };
   });

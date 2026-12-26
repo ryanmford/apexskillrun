@@ -21,6 +21,7 @@ import {
 import { preloadRouteChunk } from "../../lib/route-preload";
 import { useLocalReceiptsSummary } from "../../hooks/useLocalReceiptsSummary";
 import { PWAInstallButton } from "./PWAInstallButton";
+import { ASRLogoMark } from "./ASRLogoMark";
 import { useAppStore } from "../../store/useAppStore";
 
 interface ASRHeaderProps {
@@ -35,6 +36,7 @@ interface ASRHeaderProps {
   activeEntityCity?: string | null;
   centerSlot?: React.ReactNode;
   isTransparent?: boolean;
+  overHero?: boolean;
   overDarkHero?: boolean;
 }
 
@@ -57,6 +59,7 @@ export const ASRHeader = React.memo(
     activeEntityCity,
     centerSlot,
     isTransparent,
+    overHero: overHeroProp,
     overDarkHero: overDarkHeroProp,
   }: ASRHeaderProps) => {
     const setIsSearchOpen = useAppStore((s) => s.setIsSearchOpen);
@@ -100,7 +103,7 @@ export const ASRHeader = React.memo(
     }, []);
 
     useEffect(() => {
-      if (typeof overDarkHeroProp === "boolean") return;
+      if (typeof overHeroProp === "boolean" || typeof overDarkHeroProp === "boolean") return;
       if (!isTransparent) {
         setIsScrolled(false);
         return;
@@ -111,13 +114,20 @@ export const ASRHeader = React.memo(
       handleScroll();
       window.addEventListener("scroll", handleScroll, { passive: true });
       return () => window.removeEventListener("scroll", handleScroll);
-    }, [isTransparent, overDarkHeroProp]);
+    }, [isTransparent, overHeroProp, overDarkHeroProp]);
 
-    // Over the dark full-bleed Home hero, force light-on-dark surface until scrolled past hero
+    // Over the full-bleed Home hero, feather borderless/shadowless chrome in both Dark and Light themes until scrolled
+    const isOverHero =
+      typeof overHeroProp === "boolean"
+        ? overHeroProp
+        : typeof overDarkHeroProp === "boolean"
+          ? overDarkHeroProp
+          : Boolean(isTransparent && !isScrolled);
     const isOverDarkHero =
       typeof overDarkHeroProp === "boolean"
         ? overDarkHeroProp
-        : Boolean(isTransparent && !isScrolled);
+        : Boolean(isOverHero && theme === "dark");
+    const isOverLightHero = Boolean(isOverHero && !isOverDarkHero && theme === "light");
     const useDarkSurface = theme === "dark" || isOverDarkHero;
     const surfaceTheme: "light" | "dark" = useDarkSurface ? "dark" : "light";
 
@@ -247,12 +257,12 @@ export const ASRHeader = React.memo(
           allowSurfaceTransition
             ? "transition-[background-color,border-color,box-shadow,color] duration-200"
             : "transition-none",
-          isOverDarkHero
+          isOverHero
             ? cn(
-                "shadow-none text-white",
-                theme === "dark"
-                  ? "bg-zinc-950/0 border-white/0"
-                  : "bg-white/0 border-black/0",
+                "shadow-none",
+                useDarkSurface
+                  ? "bg-zinc-950/0 border-white/0 text-white"
+                  : "bg-[#FAFAFA]/0 border-black/0 text-zinc-950",
               )
             : theme === "dark"
               ? "bg-zinc-950 border-white/[0.08] text-white"
@@ -262,11 +272,14 @@ export const ASRHeader = React.memo(
         <div
           aria-hidden="true"
           className={cn(
-            "pointer-events-none absolute inset-0 bg-gradient-to-b from-black/75 via-black/35 to-transparent bg-no-repeat",
+            "pointer-events-none absolute inset-0 bg-gradient-to-b bg-no-repeat",
+            useDarkSurface
+              ? "from-black/75 via-black/35 to-transparent"
+              : "from-[#FAFAFA]/88 via-[#FAFAFA]/45 to-transparent",
             allowSurfaceTransition
               ? "transition-opacity duration-200"
               : "transition-none",
-            isOverDarkHero ? "opacity-100" : "opacity-0",
+            isOverHero ? "opacity-100" : "opacity-0",
           )}
         />
 
@@ -286,13 +299,16 @@ export const ASRHeader = React.memo(
                 onNavigateView("home");
               }}
               className={cn(
-                "flex items-center gap-1 min-[360px]:gap-1.5 sm:gap-2 min-h-[44px] px-1 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-blue-500 group transition-colors cursor-pointer",
+                "flex items-center gap-1.5 min-[375px]:gap-2 sm:gap-2.5 min-h-[44px] px-1 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-blue-500 group transition-colors cursor-pointer",
                 useDarkSurface ? "text-white" : "text-zinc-950",
               )}
               aria-label="Apex Skill Run Home"
             >
-              <span className="w-2.5 h-2.5 rounded-full bg-[#3b82f6] shadow-[0_0_10px_rgba(59,130,246,0.75)] shrink-0" />
-              <span className="font-display text-[11.5px] min-[360px]:text-[13px] sm:text-base font-black uppercase tracking-tight whitespace-nowrap">
+              <ASRLogoMark
+                surfaceTheme={surfaceTheme}
+                className="h-5 sm:h-6 w-auto"
+              />
+              <span className="font-display text-[12.5px] min-[375px]:text-sm sm:text-base font-black uppercase tracking-tight whitespace-nowrap">
                 APEX SKILL RUN
               </span>
             </button>
@@ -317,13 +333,17 @@ export const ASRHeader = React.memo(
                   ? isNetworkOpen
                     ? "bg-white/15 text-white"
                     : "text-white/65 hover:text-white hover:bg-white/10"
-                  : theme === "dark"
+                  : isOverLightHero
                     ? isNetworkOpen
-                      ? "bg-white/10 text-white"
-                      : "text-zinc-400 hover:text-white hover:bg-white/10"
-                    : isNetworkOpen
-                      ? "bg-zinc-100 text-zinc-950"
-                      : "text-zinc-500 hover:text-zinc-950 hover:bg-zinc-100",
+                      ? "bg-black/[0.08] text-zinc-950"
+                      : "text-zinc-700 hover:text-zinc-950 hover:bg-black/[0.06]"
+                    : theme === "dark"
+                      ? isNetworkOpen
+                        ? "bg-white/10 text-white"
+                        : "text-zinc-400 hover:text-white hover:bg-white/10"
+                      : isNetworkOpen
+                        ? "bg-zinc-100 text-zinc-950"
+                        : "text-zinc-500 hover:text-zinc-950 hover:bg-zinc-100",
               )}
             >
               <ChevronDown
@@ -571,9 +591,11 @@ export const ASRHeader = React.memo(
                 "hidden md:inline-flex min-h-[44px] px-3.5 rounded-xl border items-center justify-center gap-2 text-xs font-bold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap",
                 isOverDarkHero
                   ? "bg-black/40 border-white/20 text-white hover:bg-black/60 hover:border-blue-400/70"
-                  : theme === "dark"
-                    ? "bg-zinc-900/80 border-white/[0.08] text-zinc-300 hover:text-white hover:bg-zinc-800 hover:border-blue-500/40"
-                    : "bg-white border-black/[0.08] text-zinc-700 hover:text-zinc-950 hover:bg-zinc-50 hover:border-blue-500/40 shadow-xs",
+                  : isOverLightHero
+                    ? "bg-white/75 border-black/[0.12] text-zinc-800 hover:text-zinc-950 hover:bg-white/95 hover:border-blue-500/40 shadow-none"
+                    : theme === "dark"
+                      ? "bg-zinc-900/80 border-white/[0.08] text-zinc-300 hover:text-white hover:bg-zinc-800 hover:border-blue-500/40"
+                      : "bg-white border-black/[0.08] text-zinc-700 hover:text-zinc-950 hover:bg-zinc-50 hover:border-blue-500/40 shadow-xs",
               )}
             >
               <Search size={15} strokeWidth={2.5} />
@@ -581,7 +603,7 @@ export const ASRHeader = React.memo(
               <kbd
                 className={cn(
                   "inline-block px-1.5 py-0.5 rounded text-[10px] font-mono",
-                  useDarkSurface ? "bg-white/15 text-zinc-100" : "bg-black/5 text-zinc-600",
+                  useDarkSurface ? "bg-white/15 text-zinc-100" : "bg-black/5 text-zinc-700",
                 )}
               >
                 {shortcutLabel}
@@ -621,6 +643,7 @@ export const ASRHeader = React.memo(
               theme={theme}
               surfaceTheme={surfaceTheme}
               overDarkHero={isOverDarkHero}
+              overLightHero={isOverLightHero}
               compact
             />
 
@@ -632,9 +655,11 @@ export const ASRHeader = React.memo(
                 "w-11 h-11 flex items-center justify-center rounded-xl border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
                 isOverDarkHero
                   ? "bg-black/40 border-white/20 text-white hover:bg-black/60"
-                  : theme === "dark"
-                    ? "bg-zinc-900/80 border-white/[0.08] text-zinc-300 hover:text-white hover:bg-zinc-800"
-                    : "bg-white border-black/[0.08] text-zinc-700 hover:text-zinc-950 hover:bg-zinc-50 shadow-xs",
+                  : isOverLightHero
+                    ? "bg-white/75 border-black/[0.12] text-zinc-800 hover:text-zinc-950 hover:bg-white/95 shadow-none"
+                    : theme === "dark"
+                      ? "bg-zinc-900/80 border-white/[0.08] text-zinc-300 hover:text-white hover:bg-zinc-800"
+                      : "bg-white border-black/[0.08] text-zinc-700 hover:text-zinc-950 hover:bg-zinc-50 shadow-xs",
               )}
             >
               {theme === "dark" ? <Sun size={16} strokeWidth={2} /> : <Moon size={16} strokeWidth={2} />}
