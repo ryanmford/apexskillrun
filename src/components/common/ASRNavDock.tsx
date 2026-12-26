@@ -277,7 +277,9 @@ export const ASRNavDock = React.memo(
                   onClick={() => {
                     if (item.id === "submit") {
                       setIsSearchOpen(false);
-                      openSubmitModal();
+                      openSubmitModal(
+                        receiptSummary.rejected > 0 ? { showReceipts: true } : null,
+                      );
                       return;
                     }
                     if (item.id === "search") {

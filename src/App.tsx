@@ -42,7 +42,10 @@ const MapSkillsView = lazyWithRetry(() => import("./components/views/MapSkillsVi
 const InspectorBody = lazyWithRetry(() => import("./components/inspector/InspectorBody").then(m => ({ default: m.InspectorBody })));
 
 import { RouteScrollRestoration } from "./components/common/RouteScrollRestoration";
-import { hasBlockingModalForSearch } from "./hooks/useModalBehavior";
+import {
+  hasBlockingModalForSearch,
+  useTopOpenModalKind,
+} from "./hooks/useModalBehavior";
 import { useAppStore } from "./store/useAppStore";
 import { useDataStore } from "./store/useDataStore";
 import {
@@ -399,15 +402,6 @@ function MainAppContent({
       document.documentElement.removeAttribute("data-theme-switching");
     };
   }, [theme]);
-
-  const isVideoModalActive = Boolean(playingVideoUrl);
-  useLayoutEffect(() => {
-    const themeMeta = document.getElementById("asr-theme-color");
-    if (!themeMeta) return;
-    const metaColor =
-      isVideoModalActive || theme === "dark" ? "#030303" : "#FAFAFA";
-    themeMeta.setAttribute("content", metaColor);
-  }, [theme, isVideoModalActive]);
 
   // Cross-tab theme synchronization via storage event
   useEffect(() => {
@@ -793,7 +787,8 @@ function MainAppContent({
         window.innerWidth < 768
           ? window.innerHeight * 0.82
           : window.innerHeight - 44;
-      const threshold = Math.max(40, heroH - 72);
+      // Switch to solid header chrome before the bottom-anchored hero headline & CTAs reach the top bar
+      const threshold = Math.max(40, heroH - 280);
       setIsHeroScrolled(window.scrollY > threshold);
     };
     handleScroll();
@@ -807,6 +802,43 @@ function MainAppContent({
 
   const overHero = view === "home" && !isHeroScrolled;
   const overDarkHero = overHero && theme === "dark";
+  const topModalKind = useTopOpenModalKind();
+
+  // Keep iOS Safari / standalone status-bar tint (#asr-theme-color) matched to the true top-edge surface
+  // so Light Mode never paints a #FAFAFA white top wash over dark modal/video/search scrims or #FFFFFF sticky headers
+  useLayoutEffect(() => {
+    const themeMeta = document.getElementById("asr-theme-color");
+    if (!themeMeta) return;
+    const hasDarkTopOverlay =
+      Boolean(playingVideoUrl) ||
+      isSearchOpen ||
+      (isSubmitModalOpen && !isSubmitMinimized) ||
+      showOnboarding ||
+      Boolean(storyCardPreview) ||
+      topModalKind === "video" ||
+      topModalKind === "lightbox" ||
+      topModalKind === "shell";
+
+    let metaColor: string;
+    if (hasDarkTopOverlay) {
+      metaColor = "#030303";
+    } else if (theme === "dark") {
+      metaColor = topModalKind === "inspector" || overHero ? "#030303" : "#09090b";
+    } else {
+      metaColor = topModalKind !== "inspector" && overHero ? "#FAFAFA" : "#FFFFFF";
+    }
+    themeMeta.setAttribute("content", metaColor);
+  }, [
+    theme,
+    overHero,
+    topModalKind,
+    playingVideoUrl,
+    isSearchOpen,
+    isSubmitModalOpen,
+    isSubmitMinimized,
+    showOnboarding,
+    storyCardPreview,
+  ]);
 
   const handleViewChange = useCallback(
     (v: string) => {
@@ -864,15 +896,17 @@ function MainAppContent({
           : "theme-bg-base text-zinc-900 selection:bg-blue-500/20",
       )}
     >
-      {/* Background Texture/Gradient */}
-      <div
-        className={cn(
-          "fixed inset-0 pointer-events-none transition-opacity duration-150",
-          theme === "dark"
-            ? "bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(59,130,246,0.08),rgba(255,255,255,0))] opacity-100"
-            : "bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(59,130,246,0.09),rgba(0,0,0,0))] opacity-100",
-        )}
-      />
+      {/* Background Ambient Glow (unmounted over full-bleed WebGL map) */}
+      {view !== "challenges" && (
+        <div
+          className={cn(
+            "fixed inset-0 pointer-events-none",
+            theme === "dark"
+              ? "bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(59,130,246,0.08),rgba(0,0,0,0))]"
+              : "bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(59,130,246,0.06),rgba(255,255,255,0))]",
+          )}
+        />
+      )}
 
       {/* Global Noise Texture (unmounted over full-bleed WebGL map; zero mix-blend-mode) */}
       {view !== "challenges" && (

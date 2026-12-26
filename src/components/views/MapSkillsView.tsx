@@ -90,6 +90,7 @@ export const MapSkillsView = React.memo(
     isActive?: boolean;
   }) => {
   const isLoading = useDataStore(s => s.isLoading);
+  const kpiChallengesCount = useDataStore((s) => Number(s.kpiStats?.challenges || 0));
   const { navigateToEntity } = useAppNavigation();
   const { isAllTimeContext, eventType, activeSeasonLabel } = useURLState();
   const skillList = useSkillList();
@@ -564,6 +565,17 @@ export const MapSkillsView = React.memo(
     () => (skillList ? (skillList as SkillData[]).filter((c) => c && !c.isDivider) : []),
     [skillList]
   );
+
+  const listedChallengesCount =
+    validSkillList.length > 0
+      ? validSkillList.length
+      : eventType !== "2026"
+        ? kpiChallengesCount
+        : 0;
+  const searchPlaceholder =
+    listedChallengesCount > 0
+      ? `search ${listedChallengesCount.toLocaleString()} ${listedChallengesCount === 1 ? "challenge" : "challenges"}...`
+      : "search challenges...";
 
   // Hydrate shareable /challenges?circuit=slug1,slug2&title=... (and legacy ?session=) links into Session Circuit
   React.useEffect(() => {
@@ -1524,7 +1536,7 @@ export const MapSkillsView = React.memo(
               value={search}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
               theme={theme}
-              placeholder="search challenges, cities..."
+              placeholder={searchPlaceholder}
               enableFocusShortcut="slash"
             />
           </div>

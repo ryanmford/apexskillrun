@@ -1298,10 +1298,11 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     expect(playerDetailsSrc).not.toContain('"🪙 Score"');
     expect(playerDetailsSrc).toContain('label: "🪙"');
 
-    // Global Search mobile/touch X button + Recent challenge MapPin & formatLocation
+    // Global Search mobile/touch X button + Recent challenge tier LVL/sends (omits redundant formatLocation)
     expect(searchSrc).toContain("sm:[@media(pointer:fine)]:hidden");
     expect(searchSrc).toContain("hidden sm:[@media(pointer:fine)]:inline-flex");
-    expect(searchSrc).toContain("formatLocation(recentChallenge)");
+    expect(searchSrc).not.toContain("formatLocation(recentChallenge)");
+    expect(searchSrc).toContain("getSkillRating(recentChallenge)");
 
     // Server /api/og.png locked to canonical routes & prerender sw.js MD5 revision sync
     expect(serverSrc).toContain("resolveTrustedRequestOrigin");

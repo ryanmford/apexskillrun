@@ -245,6 +245,29 @@ describe("SKILL-113 — 4-App Ecosystem Sync v12", () => {
     expect(indexHtml).toContain('property="og:image:height" content="512"');
     expect(indexHtml).toContain('href="/favicon.ico"');
     expect(indexHtml).toContain('href="/favicon-16x16.png"');
+    expect(indexHtml).toContain('<meta name="apple-mobile-web-app-title" content="Apex Skill Run">');
+
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(process.cwd(), "public", "manifest.json"), "utf8"),
+    ) as { name?: string; short_name?: string };
+    expect(manifest.name).toBe("Apex Skill Run");
+    expect(manifest.short_name).toBe("Apex Skill Run");
+
+    const globalSearchSrc = fs.readFileSync(
+      path.join(process.cwd(), "src", "components", "common", "ASRGlobalSearch.tsx"),
+      "utf8",
+    );
+    expect(globalSearchSrc).toContain('placeholder="search Apex Skill Run..."');
+    expect(globalSearchSrc).not.toContain("${loc ? ` · ${loc}` : \"\"}");
+
+    const mapViewSrc = fs.readFileSync(
+      path.join(process.cwd(), "src", "components", "views", "MapSkillsView.tsx"),
+      "utf8",
+    );
+    expect(mapViewSrc).toContain(
+      '`search ${listedChallengesCount.toLocaleString()} ${listedChallengesCount === 1 ? "challenge" : "challenges"}...`',
+    );
+    expect(mapViewSrc).not.toContain('placeholder="search challenges, cities..."');
 
     const jsonLd = buildWebAppJsonLd("https://apexskillrun.com") as Record<string, unknown>;
     expect(jsonLd.image).toBe("https://apexskillrun.com/asr.png");

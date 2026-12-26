@@ -38,7 +38,6 @@ import {
   cn,
   computeRatingUpgradeMetrics,
   createSlug,
-  formatLocation,
   getCombinedFlags,
   normalizeForSearch,
   getSkillRating,
@@ -360,9 +359,9 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
           recent.type === "challenge"
             ? masterSkillList.find((c) => c.name === recent.name)
             : undefined;
-        const recentChallengeLoc = recentChallenge
-          ? formatLocation(recentChallenge)
-          : "";
+        const rcRating = recentChallenge ? getSkillRating(recentChallenge) : 0;
+        const rcTier = recentChallenge ? getSkillTierConfig(rcRating) : null;
+        const rcSends = recentChallenge ? recentChallenge.totalAllTimeRuns || 0 : 0;
 
         const recentPlayer =
           recent.type === "player"
@@ -391,13 +390,16 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
           flag: recentFlag || undefined,
           meta:
             recent.type === "challenge"
-              ? recentChallengeLoc || "CHALLENGE"
+              ? recentChallenge
+                ? `${rcRating > 0 ? `LVL ${Math.round(rcRating)}` : "UNRATED"} · ${rcSends} ${rcSends === 1 ? "send" : "sends"}`
+                : "CHALLENGE"
               : recent.type.toUpperCase(),
           icon:
             recent.type === "challenge" ? (
               <MapPin
                 size={15}
-                className="opacity-75 group-hover:text-blue-500 transition-colors"
+                style={rcTier ? { color: rcTier.pinHex } : undefined}
+                className={rcTier ? undefined : "opacity-75 group-hover:text-blue-500 transition-colors"}
               />
             ) : (
               <Clock size={15} className="opacity-55" />
@@ -485,7 +487,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         {
           id: "jump-setters",
           section: "Quick Jumps",
-          label: "Challenge setters",
+          label: "Setters",
           meta: `${(settersList || []).filter((s) => !s.isDivider).length} credited setters by impact`,
           icon: <Waypoints size={15} className="opacity-65" />,
           onSelect: () => {
@@ -495,7 +497,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         {
           id: "jump-hof",
           section: "Quick Jumps",
-          label: "Hall of Fame",
+          label: "HOF",
           meta: "All-time milestones & records",
           icon: <Award size={15} className="opacity-65" />,
           onSelect: () => {
@@ -505,7 +507,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         {
           id: "jump-submit",
           section: "Quick Jumps",
-          label: "Submit a send or challenge",
+          label: "Submit",
           meta: "Raw video proof & Apex Skool audit",
           icon: <Plus size={15} className="text-blue-500" />,
           onSelect: () => {
@@ -578,13 +580,13 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         suggestedChallenges.forEach((c) => {
           const rating = getSkillRating(c);
           const tier = getSkillTierConfig(rating);
-          const loc = [c.city, c.country].filter(Boolean).join(", ");
+          const sends = c.totalAllTimeRuns || 0;
           out.push({
             id: `suggested-challenge-${c.name}`,
             section: sectionTitle,
             label: c.name,
             flag: getCombinedFlags(c).trim() || undefined,
-            meta: `${rating > 0 ? `LVL ${Math.round(rating)}` : "UNRATED"}${loc ? ` · ${loc}` : ""} · ${c.totalAllTimeRuns || 0} sends`,
+            meta: `${rating > 0 ? `LVL ${Math.round(rating)}` : "UNRATED"} · ${sends} ${sends === 1 ? "send" : "sends"}`,
             icon: <MapPin size={15} style={{ color: tier.pinHex }} />,
             accentHex: tier.pinHex,
             onPrefetch: () => prefetchChallengeDetail(c.name),
@@ -628,13 +630,13 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
     allMatchedChallenges.slice(0, 8).forEach((c) => {
       const rating = getSkillRating(c);
       const tier = getSkillTierConfig(rating);
-      const loc = [c.city, c.country].filter(Boolean).join(", ");
+      const sends = c.totalAllTimeRuns || 0;
       out.push({
         id: `challenge-${c.name}`,
         section: "Challenges",
         label: c.name,
         flag: getCombinedFlags(c).trim() || undefined,
-        meta: `${rating > 0 ? `LVL ${Math.round(rating)}` : "UNRATED"}${loc ? ` · ${loc}` : ""} · ${c.totalAllTimeRuns || 0} sends`,
+        meta: `${rating > 0 ? `LVL ${Math.round(rating)}` : "UNRATED"} · ${sends} ${sends === 1 ? "send" : "sends"}`,
         icon: <MapPin size={15} style={{ color: tier.pinHex }} />,
         accentHex: tier.pinHex,
         onPrefetch: () => prefetchChallengeDetail(c.name),
@@ -696,7 +698,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         section: "Players",
         label: p.name,
         flag: getCombinedFlags(p).trim() || undefined,
-        meta: `${Number(p.rating || 0).toFixed(2)} Rating · ${p.sends || 0} sends`,
+        meta: `${Number(p.rating || 0).toFixed(2)} Rating · ${p.sends || 0} ${(p.sends || 0) === 1 ? "send" : "sends"}`,
         icon: isRowPinned ? (
           <Pin size={15} className="text-blue-500 fill-current" />
         ) : (
@@ -821,7 +823,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         section: "Setters",
         label: s.name,
         flag: setterFlag || undefined,
-        meta: `${s.sets || 0} sets · ${s.impact || 0} impact`,
+        meta: `${s.sets || 0} ${(s.sets || 0) === 1 ? "set" : "sets"} · ${s.impact || 0} impact`,
         icon: <Waypoints size={15} className="opacity-65" />,
         onPrefetch: () => {
           if (s.name) prefetchPlayerDetail(s.name);
@@ -936,7 +938,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
           id: `loc-${l.name}`,
           section: "Regions",
           label: l.name,
-          meta: `${l.count} challenges`,
+          meta: `${l.count} ${l.count === 1 ? "challenge" : "challenges"}`,
           icon: <span className="text-sm leading-none">{l.flag}</span>,
           mapJumpLabel: `View ${l.name} on map`,
           onMapJump: () => {
@@ -1091,7 +1093,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="search challenges, players, setters, teams, regions..."
+            placeholder="search Apex Skill Run..."
             autoComplete="off"
             autoCorrect="off"
             spellCheck={false}

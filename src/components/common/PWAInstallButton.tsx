@@ -1,5 +1,4 @@
 import React, { useState } from "react";
-import { createPortal } from "react-dom";
 import { Compass, Download, Share, PlusSquare } from "lucide-react";
 import { cn } from "../../lib/core-utils";
 import { usePWAInstall } from "../../hooks/usePWAInstall";
@@ -112,8 +111,8 @@ export const PWAInstallButton = React.memo(
               : overLightHero
                 ? "bg-white/75 border-black/[0.12] text-zinc-800 hover:bg-white/95 hover:border-blue-500/40 hover:text-zinc-950 shadow-none"
                 : btnTheme === "dark"
-                  ? "bg-zinc-900/80 border-white/[0.08] text-zinc-200 hover:bg-zinc-800 hover:border-blue-500/40 hover:text-white"
-                  : "bg-white border-black/[0.08] text-zinc-700 hover:bg-zinc-50 hover:border-blue-500/40 hover:text-zinc-950 shadow-xs",
+                  ? "bg-zinc-900/85 border-white/[0.12] text-zinc-200 hover:bg-zinc-800 hover:border-blue-400/40 hover:text-white"
+                  : "bg-white border-black/[0.12] text-zinc-700 hover:bg-zinc-50 hover:border-blue-500/40 hover:text-zinc-950 shadow-xs",
           )}
         >
           <Download
@@ -127,9 +126,7 @@ export const PWAInstallButton = React.memo(
           {!compact && <span className="hidden lg:inline">Install</span>}
         </button>
 
-        {modalNode && typeof document !== "undefined"
-          ? createPortal(modalNode, document.body)
-          : modalNode}
+        {modalNode}
       </>
     );
   },
