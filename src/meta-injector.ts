@@ -293,6 +293,9 @@ export function getSnapshotHealth() {
     warmed: Boolean(cachedData),
     etag: cachedEtag || null,
     fetchedAt: lastFetchTime || null,
+    degraded: Boolean(
+      cachedData && (cachedData.hasError || cachedData.hasPartialError),
+    ),
     degradedFallbacks,
     players: Array.isArray(cachedData?.data) ? cachedData.data.length : 0,
     challenges: Array.isArray(cachedData?.masterSkillList)

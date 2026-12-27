@@ -71,6 +71,7 @@ export function registerDataRoutes(
       uptimeSec: Math.round(process.uptime()),
       snapshot: getSnapshotHealth(),
       detailApi: { ...detailApiStats },
+      entityCache: entityDetailCache.getStats(),
       ogCache: deps.getOgCacheStats(),
     });
   });

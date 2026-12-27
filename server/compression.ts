@@ -41,6 +41,8 @@ export class CompressedEntityCache {
   private readonly maxBytes: number;
   private totalBytes = 0;
   private snapshotTag = "";
+  private hits = 0;
+  private misses = 0;
   private readonly cache = new Map<
     string,
     {
@@ -70,12 +72,16 @@ export class CompressedEntityCache {
     totalBytes: number;
     maxEntries: number;
     maxBytes: number;
+    hits: number;
+    misses: number;
   } {
     return {
       entries: this.cache.size,
       totalBytes: this.totalBytes,
       maxEntries: this.maxEntries,
       maxBytes: this.maxBytes,
+      hits: this.hits,
+      misses: this.misses,
     };
   }
 
@@ -85,7 +91,11 @@ export class CompressedEntityCache {
   ): { etag: string; raw: Buffer; gzip?: Buffer; brotli?: Buffer } | undefined {
     this.syncSnapshotTag(snapshotTag);
     const hit = this.cache.get(key);
-    if (!hit) return undefined;
+    if (!hit) {
+      this.misses++;
+      return undefined;
+    }
+    this.hits++;
     this.cache.delete(key);
     this.cache.set(key, hit);
     return hit;

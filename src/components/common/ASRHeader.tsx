@@ -15,7 +15,6 @@ import {
   buildApwEntityPath,
   buildSpeedRunEntityPath,
   buildSisterAppUrl,
-  getSearchShortcutLabel,
   trackEvent,
 } from "../../lib/core-utils";
 import { preloadRouteChunk } from "../../lib/route-preload";
@@ -85,8 +84,6 @@ export const ASRHeader = React.memo(
     const triggerRef = useRef<HTMLButtonElement>(null);
     const menuRef = useRef<HTMLDivElement>(null);
     const focusFirstOnOpenRef = useRef(false);
-
-    const shortcutLabel = getSearchShortcutLabel();
 
     const prevViewRef = useRef(currentView);
     const allowSurfaceTransition =
@@ -592,118 +589,11 @@ export const ASRHeader = React.memo(
             })}
           </nav>
 
-          {/* Right Zone: Search Trigger, Mobile Subtle Submit, Desktop Submit, PWA Install, Theme Toggle */}
+          {/* Right Zone: Unified 44x44px Icon Squares (Search, Submit, PWA Install, Theme Toggle) */}
           <div className="flex items-center justify-end gap-1 sm:gap-2 shrink-0">
-            <button
-              type="button"
-              onPointerEnter={() => preloadRouteChunk("search")}
-              onFocus={() => preloadRouteChunk("search")}
-              onClick={() => setIsSearchOpen(true)}
-              aria-label="Open global search"
-              className={cn(
-                "hidden md:inline-flex min-h-[44px] px-3 rounded-xl border items-center justify-center gap-2 text-xs font-bold transition-[background-color,border-color,color,transform] duration-150 transform-gpu backface-hidden active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap shrink-0",
-                isOverDarkHero
-                  ? "bg-black/40 border-white/20 text-white hover:bg-black/60 hover:border-blue-400/70"
-                  : isOverLightHero
-                    ? "bg-white/75 border-black/[0.12] text-zinc-800 hover:text-zinc-950 hover:bg-white/95 hover:border-blue-500/45 shadow-none"
-                    : theme === "dark"
-                      ? "bg-zinc-900/85 border-white/[0.12] text-zinc-300 hover:text-white hover:bg-zinc-800 hover:border-blue-400/40"
-                      : "bg-white border-black/[0.12] text-zinc-700 hover:text-zinc-950 hover:bg-zinc-50 hover:border-blue-500/40 shadow-xs",
-              )}
-            >
-              <Search size={15} strokeWidth={2.5} />
-              <span className="hidden lg:inline opacity-70 font-medium">search</span>
-              <kbd
-                className={cn(
-                  "hidden sm:inline-block px-1.5 py-0.5 rounded text-[10px] font-mono",
-                  useDarkSurface ? "bg-white/15 text-zinc-100" : "bg-black/[0.06] text-zinc-600",
-                )}
-              >
-                {shortcutLabel}
-              </kbd>
-            </button>
-
-            <button
-              type="button"
-              onPointerEnter={() => preloadRouteChunk("submit")}
-              onTouchStart={() => preloadRouteChunk("submit")}
-              onFocus={() => preloadRouteChunk("submit")}
-              onClick={handleHeaderSubmitClick}
-              aria-label="Submit send or challenge"
-              title={submitLabel}
-              className={cn(
-                "md:hidden w-11 h-11 flex items-center justify-center rounded-xl border transition-[background-color,border-color,color,transform] duration-150 transform-gpu backface-hidden active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 shrink-0 relative",
-                isOverDarkHero
-                  ? "bg-black/40 border-white/20 text-white hover:bg-black/60"
-                  : isOverLightHero
-                    ? "bg-white/75 border-black/[0.12] text-zinc-800 hover:bg-white/95 hover:text-zinc-950 shadow-none"
-                    : theme === "dark"
-                      ? "bg-zinc-900/85 border-white/[0.12] text-zinc-200 hover:text-white hover:bg-zinc-800"
-                      : "bg-white border-black/[0.12] text-zinc-700 hover:text-zinc-950 hover:bg-zinc-50 shadow-xs",
-              )}
-            >
-              <Plus size={18} strokeWidth={2.5} />
-              {indicatorTone && (
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2",
-                    isOverDarkHero || theme === "dark"
-                      ? "ring-zinc-950"
-                      : "ring-white",
-                    indicatorTone === "rose"
-                      ? "bg-rose-500"
-                      : indicatorTone === "emerald"
-                        ? "bg-emerald-500"
-                        : "bg-amber-400",
-                  )}
-                />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onPointerEnter={() => preloadRouteChunk("submit")}
-              onFocus={() => preloadRouteChunk("submit")}
-              onClick={handleHeaderSubmitClick}
-              aria-label={submitLabel}
-              title={submitLabel}
-              className="relative hidden md:inline-flex min-h-[44px] px-3.5 rounded-xl border border-blue-400/20 items-center gap-1.5 text-[11px] font-black uppercase tracking-wider transition-[background-color,border-color,color,transform] duration-150 transform-gpu backface-hidden active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 bg-blue-600 hover:bg-blue-500 text-white cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Plus size={14} strokeWidth={2.5} />
-              <span>Submit</span>
-              {indicatorTone && (
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full ring-2",
-                    isOverDarkHero || theme === "dark"
-                      ? "ring-zinc-950"
-                      : "ring-white",
-                    indicatorTone === "rose"
-                      ? "bg-rose-500"
-                      : indicatorTone === "emerald"
-                        ? "bg-emerald-500"
-                        : "bg-amber-400",
-                  )}
-                />
-              )}
-            </button>
-
-            <PWAInstallButton
-              theme={theme}
-              surfaceTheme={surfaceTheme}
-              overDarkHero={isOverDarkHero}
-              overLightHero={isOverLightHero}
-              compact
-            />
-
-            <button
-              type="button"
-              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-              aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
-              className={cn(
-                "w-11 h-11 flex items-center justify-center rounded-xl border transition-[background-color,border-color,color,transform] duration-150 transform-gpu backface-hidden active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer shrink-0",
+            {(() => {
+              const actionSurfaceCls = cn(
+                "transition-[background-color,border-color,color,transform] duration-150 transform-gpu backface-hidden active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer shrink-0",
                 isOverDarkHero
                   ? "bg-black/40 border-white/20 text-white hover:bg-black/60"
                   : isOverLightHero
@@ -711,10 +601,83 @@ export const ASRHeader = React.memo(
                     : theme === "dark"
                       ? "bg-zinc-900/85 border-white/[0.12] text-zinc-300 hover:text-white hover:bg-zinc-800"
                       : "bg-white border-black/[0.12] text-zinc-700 hover:text-zinc-950 hover:bg-zinc-50 shadow-xs",
-              )}
-            >
-              {theme === "dark" ? <Sun size={16} strokeWidth={2} /> : <Moon size={16} strokeWidth={2} />}
-            </button>
+              );
+              return (
+                <>
+                  <button
+                    type="button"
+                    onPointerEnter={() => preloadRouteChunk("search")}
+                    onFocus={() => preloadRouteChunk("search")}
+                    onClick={() => setIsSearchOpen(true)}
+                    aria-label="Open global search"
+                    title="Search"
+                    className={cn(
+                      "hidden md:flex w-11 h-11 items-center justify-center rounded-xl border",
+                      actionSurfaceCls,
+                    )}
+                  >
+                    <Search size={16} strokeWidth={2} />
+                  </button>
+
+                  <button
+                    type="button"
+                    onPointerEnter={() => preloadRouteChunk("submit")}
+                    onTouchStart={() => preloadRouteChunk("submit")}
+                    onFocus={() => preloadRouteChunk("submit")}
+                    onClick={handleHeaderSubmitClick}
+                    aria-label={submitLabel}
+                    title={submitLabel}
+                    className={cn(
+                      "w-11 h-11 flex items-center justify-center rounded-xl border relative",
+                      actionSurfaceCls,
+                    )}
+                  >
+                    <Plus size={16} strokeWidth={2} />
+                    {indicatorTone && (
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2",
+                          isOverDarkHero || theme === "dark"
+                            ? "ring-zinc-950"
+                            : "ring-white",
+                          indicatorTone === "rose"
+                            ? "bg-rose-500"
+                            : indicatorTone === "emerald"
+                              ? "bg-emerald-500"
+                              : "bg-amber-400",
+                        )}
+                      />
+                    )}
+                  </button>
+
+                  <PWAInstallButton
+                    theme={theme}
+                    surfaceTheme={surfaceTheme}
+                    overDarkHero={isOverDarkHero}
+                    overLightHero={isOverLightHero}
+                    compact
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+                    aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+                    title={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+                    className={cn(
+                      "w-11 h-11 flex items-center justify-center rounded-xl border",
+                      actionSurfaceCls,
+                    )}
+                  >
+                    {theme === "dark" ? (
+                      <Sun size={16} strokeWidth={2} />
+                    ) : (
+                      <Moon size={16} strokeWidth={2} />
+                    )}
+                  </button>
+                </>
+              );
+            })()}
           </div>
         </div>
 

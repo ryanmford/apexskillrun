@@ -12,6 +12,7 @@ import {
   normalizeForSearch,
   parseCanonicalDayMs,
   resolveActiveSeasonYear,
+  splitPersonList,
 } from "./asr-utils.ts";
 import {
   isSkillEligibleForSeason,
@@ -112,18 +113,88 @@ export function computeAllState(payload: {
   assignRanks(atM, "M", true);
   assignRanks(atF, "F", true);
 
+  const promoteAthleteDisplayName = (pKey: string, candidateName: string): boolean => {
+    const cleanCandidate = String(candidateName || "").trim();
+    if (!pKey || !cleanCandidate) return false;
+    const meta = processed.athleteMetadata[pKey];
+    if (!meta || !shouldPromoteDisplayName(meta.name, cleanCandidate)) {
+      return false;
+    }
+    meta.name = cleanCandidate;
+    meta.searchKey = normalizeForSearch(
+      [
+        meta.name,
+        meta.igHandle,
+        meta.location,
+        meta.homeGym,
+        meta.teamLocation,
+        meta.countryName,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    );
+    processed.athleteDisplayNameMap[pKey] = cleanCandidate;
+    for (const r of processed.allTimeRankings) {
+      if (r.pKey === pKey) {
+        r.name = cleanCandidate;
+        r.searchKey = meta.searchKey;
+      }
+    }
+    for (const r of processed.season26Rankings) {
+      if (r.pKey === pKey) {
+        r.name = cleanCandidate;
+        r.searchKey = meta.searchKey;
+      }
+    }
+    for (const historyMap of [
+      processed.skillRunsHistory,
+      processed.season26RunsHistory,
+    ]) {
+      if (!historyMap) continue;
+      for (const entries of Object.values(historyMap)) {
+        for (const entry of entries) {
+          if (entry.pKey === pKey) entry.name = cleanCandidate;
+        }
+      }
+    }
+    for (const item of processed.recentFeed) {
+      if (
+        item.athlete?.pKey === pKey ||
+        normalizeName(item.name) === pKey
+      ) {
+        item.name = cleanCandidate;
+      }
+    }
+    return true;
+  };
+
   const allSetters = [
     ...processSettersData(rM || ""),
     ...processSettersData(rF || ""),
   ];
+
+  Object.values(processed.skillMetadata || {}).forEach((skillMeta) => {
+    const setterCandidates = [
+      ...splitPersonList(String(skillMeta.leadSetters || "")),
+      ...splitPersonList(String(skillMeta.assistantsetters || "")),
+    ];
+    for (const rawSetter of setterCandidates) {
+      const pKey = normalizeName(rawSetter);
+      if (!pKey) continue;
+      promoteAthleteDisplayName(pKey, rawSetter);
+      for (const s of allSetters) {
+        if (s && s.pKey === pKey && shouldPromoteDisplayName(s.name, rawSetter)) {
+          s.name = rawSetter;
+        }
+      }
+    }
+  });
+
   allSetters.forEach((s) => {
     if (!s) return;
-    const meta = processed.athleteMetadata[s.pKey];
-    if (meta) {
-      if (shouldPromoteDisplayName(meta.name, s.name)) {
-        meta.name = s.name;
-        processed.athleteDisplayNameMap[s.pKey] = s.name;
-      } else if (shouldPromoteDisplayName(s.name, meta.name)) {
+    if (!promoteAthleteDisplayName(s.pKey, s.name)) {
+      const meta = processed.athleteMetadata[s.pKey];
+      if (meta && shouldPromoteDisplayName(s.name, meta.name)) {
         s.name = meta.name;
       }
     }

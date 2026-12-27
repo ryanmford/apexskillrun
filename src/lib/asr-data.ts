@@ -780,9 +780,11 @@ export const processLiveFeedData = (
           ),
         };
       } else {
+        let shouldRefreshSearchKey = false;
         if (shouldPromoteDisplayName(athleteMetadata[pKey].name, pName)) {
           athleteMetadata[pKey].name = pName;
           athleteDisplayNameMap[pKey] = pName;
+          shouldRefreshSearchKey = true;
         }
         if (
           feedGeo &&
@@ -796,6 +798,15 @@ export const processLiveFeedData = (
           !athleteMetadata[pKey].countryName
         ) {
           athleteMetadata[pKey].countryName = feedGeo.name;
+          shouldRefreshSearchKey = true;
+        }
+        if (shouldRefreshSearchKey) {
+          const m = athleteMetadata[pKey];
+          m.searchKey = normalizeForSearch(
+            [m.name, m.igHandle, m.location, m.homeGym, m.teamLocation, m.countryName]
+              .filter(Boolean)
+              .join(" "),
+          );
         }
       }
 

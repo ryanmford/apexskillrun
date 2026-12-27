@@ -50,14 +50,15 @@ export function SubmitConfirmation({
   bodyTextCls,
   surfaceCls,
 }: SubmitConfirmationProps) {
-  const [copiedCode, setCopiedCode] = useState(false);
-  const [sharedCopied, setSharedCopied] = useState(false);
-  const [calloutCopied, setCalloutCopied] = useState(false);
+  const [copyCodeState, setCopyCodeState] = useState<"idle" | "copied" | "failed">("idle");
+  const [shareCopyState, setShareCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const [calloutCopyState, setCalloutCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const [localBlobUrl, setLocalBlobUrl] = useState<string | null>(null);
   const [showLocalPlayer, setShowLocalPlayer] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
   const shareTimerRef = useRef<number | null>(null);
   const calloutTimerRef = useRef<number | null>(null);
+  const blueTextCls = isDark ? "text-blue-400" : "text-blue-700";
 
   // Create revocable 0ms local Blob URL so athletes can replay their raw 4K send immediately
   // without waiting for Google Drive's server-side video transcoding delay.
@@ -116,14 +117,12 @@ export function SubmitConfirmation({
 
   const handleCopyCode = async () => {
     const ok = await copyTextWithFallback(confirmation.sendId);
-    if (ok) {
-      setCopiedCode(true);
-      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = window.setTimeout(() => {
-        setCopiedCode(false);
-        copyTimerRef.current = null;
-      }, 1800);
-    }
+    setCopyCodeState(ok ? "copied" : "failed");
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopyCodeState("idle");
+      copyTimerRef.current = null;
+    }, 1800);
   };
 
   const handlePreviewClip = () => {
@@ -163,14 +162,12 @@ export function SubmitConfirmation({
     }
 
     const copied = await copyTextWithFallback(`${shareTitle}\n${shareUrl}`);
-    if (copied) {
-      setSharedCopied(true);
-      if (shareTimerRef.current !== null) window.clearTimeout(shareTimerRef.current);
-      shareTimerRef.current = window.setTimeout(() => {
-        setSharedCopied(false);
-        shareTimerRef.current = null;
-      }, 2200);
-    }
+    setShareCopyState(copied ? "copied" : "failed");
+    if (shareTimerRef.current !== null) window.clearTimeout(shareTimerRef.current);
+    shareTimerRef.current = window.setTimeout(() => {
+      setShareCopyState("idle");
+      shareTimerRef.current = null;
+    }, 2200);
   };
 
   const handleCalloutFriend = async () => {
@@ -202,14 +199,12 @@ export function SubmitConfirmation({
     }
 
     const copied = await copyTextWithFallback(`${calloutText}\n${calloutUrl}`);
-    if (copied) {
-      setCalloutCopied(true);
-      if (calloutTimerRef.current !== null) window.clearTimeout(calloutTimerRef.current);
-      calloutTimerRef.current = window.setTimeout(() => {
-        setCalloutCopied(false);
-        calloutTimerRef.current = null;
-      }, 2200);
-    }
+    setCalloutCopyState(copied ? "copied" : "failed");
+    if (calloutTimerRef.current !== null) window.clearTimeout(calloutTimerRef.current);
+    calloutTimerRef.current = window.setTimeout(() => {
+      setCalloutCopyState("idle");
+      calloutTimerRef.current = null;
+    }, 2200);
   };
 
   const skoolHref = useMemo(() => {
@@ -254,13 +249,17 @@ export function SubmitConfirmation({
             aria-label={`Copy submission ID ${confirmation.sendId}`}
             className={cn(
               "min-h-[36px] px-2 -mr-1 rounded-lg font-mono text-[11px] font-bold tabular-nums inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0",
-              isDark
-                ? "text-zinc-300 hover:bg-white/[0.08]"
-                : "text-zinc-700 hover:bg-black/[0.06]",
+              copyCodeState === "failed"
+                ? "text-rose-500 bg-rose-500/10"
+                : isDark
+                  ? "text-zinc-300 hover:bg-white/[0.08]"
+                  : "text-zinc-700 hover:bg-black/[0.06]",
             )}
           >
-            <span>{confirmation.sendId}</span>
-            {copiedCode ? (
+            <span>
+              {copyCodeState === "failed" ? "COPY FAILED" : confirmation.sendId}
+            </span>
+            {copyCodeState === "copied" ? (
               <Check size={12} className="text-emerald-500" />
             ) : (
               <Copy size={11} className="opacity-70" />
@@ -276,7 +275,7 @@ export function SubmitConfirmation({
             </h3>
             {confirmation.lvl && confirmation.lvl > 0 ? (
               <div className="shrink-0 text-right font-mono tabular-nums">
-                <span className="text-sm font-black text-blue-500">
+                <span className={cn("text-sm font-black", blueTextCls)}>
                   LVL {Math.round(confirmation.lvl)}
                 </span>
                 {tierCfg ? (
@@ -308,7 +307,7 @@ export function SubmitConfirmation({
             {typeof confirmation.feltLvl === "number" && confirmation.feltLvl >= 1 ? (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="font-mono tabular-nums text-blue-500 font-bold">
+                <span className={cn("font-mono tabular-nums font-bold", blueTextCls)}>
                   Felt LVL {Math.round(confirmation.feltLvl)}
                 </span>
               </>
@@ -345,7 +344,7 @@ export function SubmitConfirmation({
                   </>
                 ) : null}
                 <span aria-hidden="true">·</span>
-                <span className="font-mono tabular-nums font-bold text-blue-500">
+                <span className={cn("font-mono tabular-nums font-bold", blueTextCls)}>
                   +{coinGain.toFixed(2)} 🪙
                 </span>
               </div>
@@ -383,7 +382,7 @@ export function SubmitConfirmation({
               ) : (
                 <span className={bodyTextCls}>Verified on video · Reviewed within 24–48h</span>
               )}
-              <span className="font-mono text-xs font-bold tabular-nums text-blue-500 shrink-0">
+              <span className={cn("font-mono text-xs font-bold tabular-nums shrink-0", blueTextCls)}>
                 +{coinGain.toFixed(2)} 🪙
               </span>
             </div>
@@ -412,15 +411,23 @@ export function SubmitConfirmation({
               onClick={() => void handleShareReceipt()}
               className={cn(
                 "min-h-[44px] px-3.5 rounded-xl border font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                sharedCopied
+                shareCopyState === "copied"
                   ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-500"
-                  : isDark
-                    ? "bg-white/[0.07] border-white/[0.14] text-zinc-100 hover:bg-white/[0.13]"
-                    : "bg-white border-black/[0.14] text-zinc-900 hover:bg-black/[0.05]",
+                  : shareCopyState === "failed"
+                    ? "bg-rose-500/15 border-rose-500/40 text-rose-500"
+                    : isDark
+                      ? "bg-white/[0.07] border-white/[0.14] text-zinc-100 hover:bg-white/[0.13]"
+                      : "bg-white border-black/[0.14] text-zinc-900 hover:bg-black/[0.05]",
               )}
             >
-              {sharedCopied ? <Check size={13} /> : <Share size={13} />}
-              <span>{sharedCopied ? "LINK COPIED" : "SHARE"}</span>
+              {shareCopyState === "copied" ? <Check size={13} /> : <Share size={13} />}
+              <span>
+                {shareCopyState === "copied"
+                  ? "LINK COPIED"
+                  : shareCopyState === "failed"
+                    ? "COPY FAILED"
+                    : "SHARE"}
+              </span>
             </button>
 
             {confirmation.kind === "send" &&
@@ -431,15 +438,23 @@ export function SubmitConfirmation({
                   onClick={() => void handleCalloutFriend()}
                   className={cn(
                     "min-h-[44px] px-3.5 rounded-xl border font-mono text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                    calloutCopied
+                    calloutCopyState === "copied"
                       ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-500"
-                      : isDark
-                        ? "bg-blue-500/15 border-blue-500/35 text-blue-300 hover:bg-blue-500/25"
-                        : "bg-blue-50 border-blue-500/35 text-blue-800 hover:bg-blue-100",
+                      : calloutCopyState === "failed"
+                        ? "bg-rose-500/15 border-rose-500/40 text-rose-500"
+                        : isDark
+                          ? "bg-blue-500/15 border-blue-500/35 text-blue-300 hover:bg-blue-500/25"
+                          : "bg-blue-50 border-blue-500/35 text-blue-800 hover:bg-blue-100",
                   )}
                 >
-                  {calloutCopied ? <Check size={13} /> : <Send size={13} />}
-                  <span>{calloutCopied ? "CALLOUT COPIED" : "CALLOUT A FRIEND"}</span>
+                  {calloutCopyState === "copied" ? <Check size={13} /> : <Send size={13} />}
+                  <span>
+                    {calloutCopyState === "copied"
+                      ? "CALLOUT COPIED"
+                      : calloutCopyState === "failed"
+                        ? "COPY FAILED"
+                        : "CALLOUT A FRIEND"}
+                  </span>
                 </button>
               )}
 
@@ -505,7 +520,12 @@ export function SubmitConfirmation({
             Follow live video audits, Level consensus, and local setters.
           </div>
         </div>
-        <span className="shrink-0 font-mono text-xs font-black uppercase text-blue-500 inline-flex items-center gap-1">
+        <span
+          className={cn(
+            "shrink-0 font-mono text-xs font-black uppercase inline-flex items-center gap-1",
+            blueTextCls,
+          )}
+        >
           <span>JOIN</span>
           <ArrowUpRight size={12} />
         </span>

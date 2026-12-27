@@ -104,23 +104,34 @@ export const PWAInstallButton = React.memo(
           aria-label="Install Apex Skill Run app"
           title="Install Apex Skill Run"
           className={cn(
-            "min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl border text-[11px] font-black uppercase tracking-wider transition-[background-color,border-color,color,transform] duration-150 transform-gpu backface-hidden active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap",
+            "min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl border text-[11px] font-black uppercase tracking-wider transition-[background-color,border-color,color,transform] duration-150 transform-gpu backface-hidden active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer whitespace-nowrap shrink-0",
             compact ? "w-11 h-11 px-0" : "min-w-[44px] px-3.5",
             overDarkHero
-              ? "bg-black/40 border-white/20 text-zinc-100 hover:bg-black/60 hover:border-blue-400/70 hover:text-white"
+              ? cn(
+                  "bg-black/40 border-white/20 text-white hover:bg-black/60",
+                  !compact && "hover:border-blue-400/70",
+                )
               : overLightHero
-                ? "bg-white/75 border-black/[0.12] text-zinc-800 hover:bg-white/95 hover:border-blue-500/40 hover:text-zinc-950 shadow-none"
+                ? cn(
+                    "bg-white/75 border-black/[0.12] text-zinc-800 hover:bg-white/95 hover:text-zinc-950 shadow-none",
+                    !compact && "hover:border-blue-500/40",
+                  )
                 : btnTheme === "dark"
-                  ? "bg-zinc-900/85 border-white/[0.12] text-zinc-200 hover:bg-zinc-800 hover:border-blue-400/40 hover:text-white"
-                  : "bg-white border-black/[0.12] text-zinc-700 hover:bg-zinc-50 hover:border-blue-500/40 hover:text-zinc-950 shadow-xs",
+                  ? compact
+                    ? "bg-zinc-900/85 border-white/[0.12] text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                    : "bg-zinc-900/85 border-white/[0.12] text-zinc-200 hover:bg-zinc-800 hover:border-blue-400/40 hover:text-white"
+                  : compact
+                    ? "bg-white border-black/[0.12] text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 shadow-xs"
+                    : "bg-white border-black/[0.12] text-zinc-700 hover:bg-zinc-50 hover:border-blue-500/40 hover:text-zinc-950 shadow-xs",
           )}
         >
           <Download
-            size={14}
-            strokeWidth={2.5}
+            size={16}
+            strokeWidth={compact ? 2 : 2.5}
             className={cn(
               "shrink-0",
-              btnTheme === "dark" ? "text-blue-400" : "text-blue-600",
+              !compact &&
+                (btnTheme === "dark" ? "text-blue-400" : "text-blue-600"),
             )}
           />
           {!compact && <span className="hidden lg:inline">Install</span>}

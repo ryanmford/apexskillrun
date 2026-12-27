@@ -161,14 +161,24 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
                   onClick={handleCopy}
                   aria-label="Copy Story Card image"
                   title="Copy image to clipboard"
-                  className={secondaryBtnClass}
+                  className={cn(
+                    secondaryBtnClass,
+                    copyState === "failed" &&
+                      "bg-rose-500/15 border-rose-500/40 text-rose-500",
+                  )}
                 >
                   {copyState === "copied" ? (
                     <Check size={15} strokeWidth={2.5} className="text-emerald-500" />
                   ) : (
                     <Copy size={15} strokeWidth={2} />
                   )}
-                  <span>{copyState === "copied" ? "Copied" : "Copy"}</span>
+                  <span>
+                    {copyState === "copied"
+                      ? "Copied"
+                      : copyState === "failed"
+                        ? "Retry"
+                        : "Copy"}
+                  </span>
                 </button>
               )}
               <button
@@ -206,7 +216,11 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
                 <button
                   type="button"
                   onClick={handleCopy}
-                  className={secondaryBtnClass}
+                  className={cn(
+                    secondaryBtnClass,
+                    copyState === "failed" &&
+                      "bg-rose-500/15 border-rose-500/40 text-rose-500",
+                  )}
                 >
                   {copyState === "copied" ? (
                     <Check size={15} strokeWidth={2.5} className="text-emerald-500" />

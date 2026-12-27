@@ -22,7 +22,10 @@ import {
 } from "lucide-react";
 import { useDataStore } from "../../store/useDataStore";
 import { useAppStore, RecentSearchItem } from "../../store/useAppStore";
-import { useSessionQueueStore } from "../../store/useSessionQueueStore";
+import {
+  useSessionQueueStore,
+  useQueueCapToast,
+} from "../../store/useSessionQueueStore";
 import { useAppNavigation, useURLState } from "../../hooks/useDerivedData";
 import {
   useModalBehavior,
@@ -112,7 +115,9 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
   const setActiveSkillId = useAppStore((s) => s.setActiveSkillId);
   const setMapViewport = useAppStore((s) => s.setMapViewport);
   const queuedNames = useSessionQueueStore((s) => s.queuedNames);
+  const maxQueueItems = useSessionQueueStore((s) => s.maxItems);
   const toggleChallengeInQueue = useSessionQueueStore((s) => s.toggleChallenge);
+  const showQueueCapNotice = useQueueCapToast();
   const queuedChallengeSet = useMemo(
     () => new Set(queuedNames.map((n) => String(n || "").trim().toUpperCase())),
     [queuedNames],
@@ -1118,36 +1123,36 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
               <X size={17} />
             </button>
           ) : (
-            <>
-              <button
-                type="button"
-                onClick={handleClose}
-                aria-label="Close search"
-                className={cn(
-                  "sm:[@media(pointer:fine)]:hidden min-w-[44px] min-h-[44px] -mr-1.5 rounded-xl flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
-                  theme === "dark"
-                    ? "text-zinc-400 hover:bg-white/10"
-                    : "text-zinc-500 hover:bg-black/5",
-                )}
-              >
-                <X size={17} />
-              </button>
-              <button
-                type="button"
-                onClick={handleClose}
-                aria-label="Close search"
-                className={cn(
-                  "hidden sm:[@media(pointer:fine)]:inline-flex px-2 py-1 rounded-md border text-[10px] font-mono uppercase tracking-wider cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
-                  theme === "dark"
-                    ? "border-white/[0.12] text-zinc-400 hover:text-white"
-                    : "border-black/[0.1] text-zinc-500 hover:text-black",
-                )}
-              >
-                ESC
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={handleClose}
+              aria-label="Close search"
+              className={cn(
+                "sm:[@media(pointer:fine)]:hidden min-w-[44px] min-h-[44px] -mr-1.5 rounded-xl flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer",
+                theme === "dark"
+                  ? "text-zinc-400 hover:bg-white/10"
+                  : "text-zinc-500 hover:bg-black/5",
+              )}
+            >
+              <X size={17} />
+            </button>
           )}
         </div>
+
+        {showQueueCapNotice && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={cn(
+              "px-4 sm:px-5 py-2 border-b font-mono text-[11px] font-bold uppercase tracking-wider shrink-0",
+              theme === "dark"
+                ? "bg-amber-500/12 border-amber-500/25 text-amber-300"
+                : "bg-amber-50 border-amber-500/25 text-amber-800",
+            )}
+          >
+            Session Circuit full ({maxQueueItems}/{maxQueueItems}) — remove a challenge to add another
+          </div>
+        )}
 
         {/* Results Body */}
         <div
@@ -1280,21 +1285,6 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
               />
             </div>
           )}
-        </div>
-
-        {/* Footer Hints (Desktop) */}
-        <div
-          className={cn(
-            "hidden sm:flex items-center justify-between px-5 py-2.5 border-t text-[10px] font-mono uppercase tracking-wider opacity-60 shrink-0",
-            theme === "dark" ? "border-white/[0.08]" : "border-black/[0.08]",
-          )}
-        >
-          <span>
-            {items[activeIndex]?.onMapJump
-              ? "↑↓ Navigate · ↵ Open · ⌘↵ Map · Esc Close"
-              : "↑↓ Navigate · ↵ Open · Esc Close"}
-          </span>
-          <span>Apex Skill Run</span>
         </div>
       </div>
     </div>

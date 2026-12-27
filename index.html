@@ -321,6 +321,7 @@
         function showFallbackUI() {
           if (recoveryShown || isMounted()) return;
           recoveryShown = true;
+          cleanup();
           var root = document.getElementById("root");
           if (!root) return;
           root.setAttribute("data-asr-boot-fallback", "1");
@@ -398,7 +399,7 @@
         }
         window.addEventListener("error", onScriptError, true);
         timer = setTimeout(function () {
-          triggerRecovery(true);
+          triggerRecovery(false);
         }, 15000);
       })();
     </script>

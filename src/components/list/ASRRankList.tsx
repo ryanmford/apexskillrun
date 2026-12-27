@@ -570,7 +570,7 @@ export const ASRRankList = ({
                 <span
                   title={`${repeatCount} verified sends across distinct days`}
                   className={cn(
-                    "inline-flex items-center px-1.5 py-0.5 rounded-md border font-mono text-xs font-black tabular-nums leading-none tracking-tight",
+                    "inline-flex items-center px-1.5 py-0.5 rounded-md border font-mono text-[10px] font-black tabular-nums leading-none tracking-tight shrink-0",
                     isDark
                       ? "bg-blue-500/15 border-blue-500/35 text-blue-300"
                       : "bg-blue-50 border-blue-500/30 text-blue-700",

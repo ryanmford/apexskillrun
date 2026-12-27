@@ -893,7 +893,12 @@ export const ASRCompareDrawer = React.memo(
                         <strong>{baseRecord.name}</strong> is provisional (
                         <span className="font-mono font-black">UR</span>, 1
                         challenge from Ranked). Sending one unsent{" "}
-                        <span className="font-mono font-black text-blue-500">
+                        <span
+                          className={cn(
+                            "font-mono font-black",
+                            isDark ? "text-blue-400" : "text-blue-700",
+                          )}
+                        >
                           LVL {comparison.oneSendTargetLvl}+
                         </span>{" "}
                         challenge qualifies and passes{" "}
@@ -908,7 +913,12 @@ export const ASRCompareDrawer = React.memo(
                         . <strong>{baseRecord.name}</strong> is provisional (
                         <span className="font-mono font-black">UR</span>) and
                         needs{" "}
-                        <span className="font-mono font-black text-blue-500">
+                        <span
+                          className={cn(
+                            "font-mono font-black",
+                            isDark ? "text-blue-400" : "text-blue-700",
+                          )}
+                        >
                           {comparison.baseChallengesNeeded}
                         </span>{" "}
                         more unique{" "}
@@ -936,7 +946,12 @@ export const ASRCompareDrawer = React.memo(
                   ) : Math.abs(comparison.ratingGap) < 1e-6 ? (
                     <>
                       Dead heat at{" "}
-                      <span className="font-mono font-black text-blue-500">
+                      <span
+                        className={cn(
+                          "font-mono font-black",
+                          isDark ? "text-blue-400" : "text-blue-700",
+                        )}
+                      >
                         {comparison.baseRating.toFixed(2)}
                       </span>{" "}
                       Rating.
@@ -967,7 +982,12 @@ export const ASRCompareDrawer = React.memo(
                         -{comparison.ratingGap.toFixed(2)}
                       </span>{" "}
                       Rating. Sending one unsent{" "}
-                      <span className="font-mono font-black text-blue-500">
+                      <span
+                        className={cn(
+                          "font-mono font-black",
+                          isDark ? "text-blue-400" : "text-blue-700",
+                        )}
+                      >
                         LVL {comparison.oneSendTargetLvl}+
                       </span>{" "}
                       challenge passes {opponent.name}.
@@ -979,7 +999,12 @@ export const ASRCompareDrawer = React.memo(
                         -{comparison.ratingGap.toFixed(2)}
                       </span>{" "}
                       Rating. One LVL 100 send adds{" "}
-                      <span className="font-mono font-black text-blue-500">
+                      <span
+                        className={cn(
+                          "font-mono font-black",
+                          isDark ? "text-blue-400" : "text-blue-700",
+                        )}
+                      >
                         +{comparison.maxOneSendGain.toFixed(2)}
                       </span>{" "}
                       — multiple Top-10 upgrades needed to pass.
@@ -1019,7 +1044,11 @@ export const ASRCompareDrawer = React.memo(
                         <span
                           className={cn(
                             "font-black",
-                            aWins ? "text-blue-500" : "opacity-75",
+                            aWins
+                              ? isDark
+                                ? "text-blue-400"
+                                : "text-blue-700"
+                              : "opacity-75",
                           )}
                         >
                           {m.fmt(m.a)}

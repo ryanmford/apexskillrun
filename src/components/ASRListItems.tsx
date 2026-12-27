@@ -261,7 +261,7 @@ export const ASRListItem = React.memo(
                 {title}
               </div>
               {badgeContent && (
-                <div className="flex items-center gap-1 shrink-0 ml-1 scale-75 origin-left">
+                <div className="flex items-center gap-1 shrink-0 ml-1">
                   {badgeContent}
                 </div>
               )}
