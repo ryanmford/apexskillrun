@@ -9,15 +9,39 @@ export function escapeHtml(str: string): string {
     .replace(/'/g, "&#39;");
 }
 
-const TRUSTED_EXACT_HOSTNAMES = new Set([
+const TRUSTED_CUSTOM_HOSTNAMES = new Set([
   "apexskillrun.com",
   "www.apexskillrun.com",
   "ryanmford.github.io",
+]);
+
+const TRUSTED_EXACT_HOSTNAMES = new Set([
+  ...TRUSTED_CUSTOM_HOSTNAMES,
   "localhost",
   "127.0.0.1",
 ]);
 
-const TRUSTED_HOST_SUFFIXES = [".run.app", ".onrender.com"];
+function isTrustedManagedPlatformHostname(hostname: string): boolean {
+  if (hostname.length > ".run.app".length && hostname.endsWith(".run.app")) {
+    const firstLabel = hostname.split(".")[0] || "";
+    return (
+      /^(?:ais-(?:dev|pre)-|asr-)/.test(firstLabel) ||
+      firstLabel.includes("apexskillrun")
+    );
+  }
+  if (
+    hostname.length > ".onrender.com".length &&
+    hostname.endsWith(".onrender.com")
+  ) {
+    const sub = hostname.slice(0, -".onrender.com".length);
+    return (
+      Boolean(sub) &&
+      !sub.includes(".") &&
+      (sub.startsWith("asr-") || sub.includes("apexskillrun"))
+    );
+  }
+  return false;
+}
 
 export function isTrustedRequestHost(
   hostWithOptionalPort: string,
@@ -26,13 +50,11 @@ export function isTrustedRequestHost(
   const cleaned = String(hostWithOptionalPort || "").trim().toLowerCase();
   if (!/^[a-z0-9.-]+(?::\d{1,5})?$/.test(cleaned)) return false;
   const hostname = cleaned.split(":")[0];
-  if (!hostname) return false;
+  if (!hostname || hostname.startsWith(".") || hostname.endsWith(".")) {
+    return false;
+  }
   if (TRUSTED_EXACT_HOSTNAMES.has(hostname)) return true;
-  if (
-    TRUSTED_HOST_SUFFIXES.some(
-      (suffix) => hostname.length > suffix.length && hostname.endsWith(suffix),
-    )
-  ) {
+  if (isTrustedManagedPlatformHostname(hostname)) {
     return true;
   }
   if (configuredOrigin) {
@@ -75,7 +97,9 @@ export function resolveTrustedRequestOrigin(opts: {
     return validEnvOrigin;
   }
 
-  const toTrustedOrigin = (rawHeader?: string | string[]): string | null => {
+  const parseTrustedHeader = (
+    rawHeader?: string | string[],
+  ): { origin: string; hostname: string } | null => {
     const first = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
     const candidate = String(first || "")
       .split(",")[0]
@@ -87,14 +111,40 @@ export function resolveTrustedRequestOrigin(opts: {
     const hostname = candidate.split(":")[0];
     const scheme =
       hostname === "localhost" || hostname === "127.0.0.1" ? "http" : "https";
-    return `${scheme}://${candidate}`;
+    return { origin: `${scheme}://${candidate}`, hostname };
   };
 
-  return (
-    toTrustedOrigin(opts.forwardedHost) ||
-    toTrustedOrigin(opts.host) ||
-    fallback
-  );
+  const rawForwarded = Array.isArray(opts.forwardedHost)
+    ? opts.forwardedHost[0]
+    : opts.forwardedHost;
+  const hasForwardedHeader = Boolean(String(rawForwarded || "").trim());
+
+  const hostEntry = parseTrustedHeader(opts.host);
+  const forwardedEntry = parseTrustedHeader(opts.forwardedHost);
+
+  // If the direct Host header is already an explicit custom production domain,
+  // never let a conflicting X-Forwarded-Host downgrade canonical/OG URLs to a preview host.
+  if (
+    hostEntry &&
+    TRUSTED_CUSTOM_HOSTNAMES.has(hostEntry.hostname) &&
+    forwardedEntry &&
+    forwardedEntry.origin !== hostEntry.origin
+  ) {
+    return hostEntry.origin;
+  }
+
+  // If X-Forwarded-Host was supplied by a reverse proxy (or spoofed) and rejected as untrusted,
+  // do not leak the container's internal loopback Host (e.g. 127.0.0.1:8080) as public canonical origin.
+  if (
+    hasForwardedHeader &&
+    !forwardedEntry &&
+    hostEntry &&
+    (hostEntry.hostname === "localhost" || hostEntry.hostname === "127.0.0.1")
+  ) {
+    return fallback;
+  }
+
+  return forwardedEntry?.origin || hostEntry?.origin || fallback;
 }
 
 export function isValidSheetGid(gid: unknown): gid is string {
@@ -213,8 +263,13 @@ export function shouldIncludeFrameAncestorsForHost(
 }
 
 export function isPrivateOrLoopbackHost(hostname: string): boolean {
-  const raw = String(hostname || "").trim().toLowerCase();
-  const h = raw.startsWith("[") && raw.endsWith("]") ? raw.slice(1, -1) : raw;
+  const raw = String(hostname || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\.+$/, "");
+  const unwrapped =
+    raw.startsWith("[") && raw.endsWith("]") ? raw.slice(1, -1) : raw;
+  const h = unwrapped.replace(/\.+$/, "");
   if (
     !h ||
     h === "localhost" ||
@@ -232,9 +287,14 @@ export function isPrivateOrLoopbackHost(hostname: string): boolean {
     /^127\./.test(h) ||
     /^10\./.test(h) ||
     /^192\.168\./.test(h) ||
-    /^169\.254\./.test(h)
+    /^169\.254\./.test(h) ||
+    /^198\.1[89]\./.test(h)
   ) {
     return true;
+  }
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(h)) {
+    const firstOctet = Number(h.split(".")[0]);
+    if (firstOctet >= 224) return true;
   }
   const m172 = h.match(/^172\.(\d{1,3})\./);
   if (m172) {
@@ -247,11 +307,18 @@ export function isPrivateOrLoopbackHost(hostname: string): boolean {
     if (second >= 64 && second <= 127) return true;
   }
   if (h.includes(":")) {
-    if (/^(?:fc|fd)[0-9a-f]{0,2}:/i.test(h) || /^fe[89ab][0-9a-f]:/i.test(h)) {
+    if (
+      /^(?:fc|fd)[0-9a-f]{0,2}:/i.test(h) ||
+      /^fe[89ab][0-9a-f]:/i.test(h) ||
+      /^ff[0-9a-f]{2}:/i.test(h) ||
+      /^64:ff9b:/i.test(h) ||
+      /^2002:/i.test(h)
+    ) {
       return true;
     }
     if (h.startsWith("::ffff:")) {
-      const tail = h.slice(7);
+      const rawTail = h.slice(7);
+      const tail = rawTail.startsWith("0:") ? rawTail.slice(2) : rawTail;
       if (tail.includes(".")) return isPrivateOrLoopbackHost(tail);
       const hexParts = tail.split(":");
       if (hexParts.length === 2) {
@@ -309,7 +376,6 @@ export function buildCspPolicy({
       "https://*.tiles.mapbox.com",
       "https://docs.google.com",
       "https://raw.githubusercontent.com",
-      "https://cdnjs.cloudflare.com",
       "https://www.google-analytics.com",
       "https://*.google-analytics.com",
       "https://*.r2.cloudflarestorage.com",

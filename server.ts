@@ -515,6 +515,22 @@ export async function createApp(options?: CreateAppOptions) {
       }
     });
   } else {
+    const MAX_DYNAMIC_STATIC_CACHE = 24;
+    const MAX_DYNAMIC_STATIC_FILE_BYTES = 2 * 1024 * 1024;
+    interface CachedDynamicStaticAsset {
+      mtimeMs: number;
+      size: number;
+      etag: string;
+      raw: Buffer;
+      gzip: Buffer;
+      brotli: Buffer;
+    }
+    const dynamicStaticCache = new Map<string, CachedDynamicStaticAsset>();
+    const dynamicStaticInflight = new Map<
+      string,
+      Promise<CachedDynamicStaticAsset>
+    >();
+
     // Compressed static file middleware for compressible assets with strict path confinement
     app.use(async (req, res, next) => {
       if (req.method !== "GET" && req.method !== "HEAD") return next();
@@ -577,8 +593,70 @@ export async function createApp(options?: CreateAppOptions) {
 
         const stat = await fs.stat(resolved);
         if (!stat.isFile()) return next();
-        const fileBuf = await fs.readFile(resolved);
         const etag = `"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
+
+        if (stat.size <= MAX_DYNAMIC_STATIC_FILE_BYTES) {
+          const hit = dynamicStaticCache.get(resolved);
+          if (hit && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size) {
+            dynamicStaticCache.delete(resolved);
+            dynamicStaticCache.set(resolved, hit);
+            await sendCompressedPayload(
+              req,
+              res,
+              hit.raw,
+              mime,
+              hit.etag,
+              cacheControl,
+              { gzip: hit.gzip, brotli: hit.brotli },
+            );
+            return;
+          }
+
+          const inflightKey = `${resolved}:${stat.mtimeMs}:${stat.size}`;
+          let pending = dynamicStaticInflight.get(inflightKey);
+          if (!pending) {
+            pending = (async () => {
+              const fileBuf = await fs.readFile(resolved);
+              const [gzip, brotli] = await Promise.all([
+                gzipAsync(fileBuf, 6),
+                brotliAsync(fileBuf, 4),
+              ]);
+              const entry: CachedDynamicStaticAsset = {
+                mtimeMs: stat.mtimeMs,
+                size: stat.size,
+                etag,
+                raw: fileBuf,
+                gzip,
+                brotli,
+              };
+              dynamicStaticCache.delete(resolved);
+              while (dynamicStaticCache.size >= MAX_DYNAMIC_STATIC_CACHE) {
+                const oldestKey = dynamicStaticCache.keys().next().value;
+                if (oldestKey === undefined) break;
+                dynamicStaticCache.delete(oldestKey);
+              }
+              dynamicStaticCache.set(resolved, entry);
+              return entry;
+            })().finally(() => {
+              dynamicStaticInflight.delete(inflightKey);
+            });
+            dynamicStaticInflight.set(inflightKey, pending);
+          }
+
+          const entry = await pending;
+          await sendCompressedPayload(
+            req,
+            res,
+            entry.raw,
+            mime,
+            entry.etag,
+            cacheControl,
+            { gzip: entry.gzip, brotli: entry.brotli },
+          );
+          return;
+        }
+
+        const fileBuf = await fs.readFile(resolved);
         await sendCompressedPayload(req, res, fileBuf, mime, etag, cacheControl);
       } catch {
         next();

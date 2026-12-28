@@ -294,9 +294,18 @@
         }
         window.__asrMarkMounted = function () {
           mounted = true;
+          var root = document.getElementById("root");
+          if (root) root.removeAttribute("data-asr-boot-fallback");
           cleanup();
         };
+        function isBrowserOffline() {
+          return typeof navigator !== "undefined" && navigator.onLine === false;
+        }
         function clearStaleWorkersAndCaches(done) {
+          if (isBrowserOffline()) {
+            done();
+            return;
+          }
           var tasks = [];
           try {
             if ("serviceWorker" in navigator && typeof navigator.serviceWorker.getRegistrations === "function") {
@@ -339,7 +348,9 @@
           brand.textContent = "APEX SKILL RUN";
           brand.setAttribute("style", "font-family:'JetBrains Mono',ui-monospace,monospace;font-weight:900;font-size:12px;letter-spacing:0.35em;color:#3b82f6;");
           var msg = document.createElement("p");
-          msg.textContent = "App failed to finish loading. Clear cache and reload.";
+          msg.textContent = isBrowserOffline()
+            ? "You are offline. Reconnect to finish loading."
+            : "App failed to finish loading. Clear cache and reload.";
           msg.setAttribute("style", "margin:0;font-size:14px;opacity:0.7;max-width:300px;line-height:1.5;");
           var btn = document.createElement("button");
           btn.type = "button";
@@ -349,6 +360,10 @@
             "min-height:44px;min-width:140px;padding:0 20px;border:none;border-radius:12px;background:#2563eb;color:#ffffff;font-family:'Space Grotesk',system-ui,sans-serif;font-weight:800;font-size:12px;letter-spacing:0.12em;cursor:pointer;"
           );
           btn.addEventListener("click", function () {
+            if (isBrowserOffline()) {
+              msg.textContent = "Still offline. Reconnect to the internet, then tap Reload.";
+              return;
+            }
             btn.disabled = true;
             btn.textContent = "RELOADING...";
             clearStaleWorkersAndCaches(function () {
@@ -366,7 +381,7 @@
             return;
           }
           var canAutoReload = false;
-          if (immediateReloadAllowed) {
+          if (immediateReloadAllowed && !isBrowserOffline()) {
             try {
               var last = Number(sessionStorage.getItem(RECOVER_KEY) || "0");
               var now = Date.now();

@@ -59,8 +59,10 @@ export function registerDataRoutes(
   const detailApiStats = {
     playersHits: 0,
     playersMisses: 0,
+    playersNotFound: 0,
     challengesHits: 0,
     challengesMisses: 0,
+    challengesNotFound: 0,
   };
 
   // Health endpoint
@@ -157,11 +159,12 @@ export function registerDataRoutes(
       const cacheKey = `p:${slug.toLowerCase()}`;
       let cached = entityDetailCache.get(bundle.etag, cacheKey);
       if (!cached) {
-        detailApiStats.playersMisses++;
         const detail = buildPlayerDetailPayload(bundle.full, slug);
         if (!detail) {
+          detailApiStats.playersNotFound++;
           return res.status(404).json({ error: "Player not found" });
         }
+        detailApiStats.playersMisses++;
         const rawTag = bundle.etag.replace(/"/g, "");
         const etag = `"${rawTag}-p-${detail.pKey}"`;
         cached = await entityDetailCache.set(
@@ -212,11 +215,12 @@ export function registerDataRoutes(
       const cacheKey = `c:${slug.toLowerCase()}`;
       let cached = entityDetailCache.get(bundle.etag, cacheKey);
       if (!cached) {
-        detailApiStats.challengesMisses++;
         const detail = buildChallengeDetailPayload(bundle.full, slug);
         if (!detail) {
+          detailApiStats.challengesNotFound++;
           return res.status(404).json({ error: "Challenge not found" });
         }
+        detailApiStats.challengesMisses++;
         const rawTag = bundle.etag.replace(/"/g, "");
         const etag = `"${rawTag}-c-${detail.slug}"`;
         cached = await entityDetailCache.set(

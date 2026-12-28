@@ -92,7 +92,7 @@ export const ASRCompareDrawer = React.memo(
 
     const [searchQuery, setSearchQuery] = useState("");
     const [matrixTab, setMatrixTab] = useState<MatrixTab>("shared");
-    const [copiedLink, setCopiedLink] = useState(false);
+    const [copyLinkStatus, setCopyLinkStatus] = useState<"idle" | "copied" | "error">("idle");
     const [storyStatus, setStoryStatus] = useState<"idle" | "busy" | "done">("idle");
     const [pinnedMetricHint, setPinnedMetricHint] = useState<string | null>(null);
     const [hoveredMetricHint, setHoveredMetricHint] = useState<string | null>(null);
@@ -512,16 +512,17 @@ export const ASRCompareDrawer = React.memo(
 
     const handleCopyMatchup = async () => {
       const ok = await copyTextWithFallback(window.location.href);
-      if (ok) {
-        setCopiedLink(true);
-        if (copyTimerRef.current !== null) {
-          window.clearTimeout(copyTimerRef.current);
-        }
-        copyTimerRef.current = window.setTimeout(() => {
-          setCopiedLink(false);
-          copyTimerRef.current = null;
-        }, 2000);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
       }
+      setCopyLinkStatus(ok ? "copied" : "error");
+      copyTimerRef.current = window.setTimeout(
+        () => {
+          setCopyLinkStatus("idle");
+          copyTimerRef.current = null;
+        },
+        ok ? 2000 : 2500,
+      );
     };
 
     const handleSwapPlayers = () => {
@@ -703,17 +704,29 @@ export const ASRCompareDrawer = React.memo(
                     onClick={handleCopyMatchup}
                     className={cn(
                       "min-h-[44px] px-2 sm:px-2.5 rounded-xl border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
-                      isDark
-                        ? "border-white/[0.1] text-zinc-200 hover:bg-white/[0.08]"
-                        : "border-black/[0.1] text-zinc-700 hover:bg-black/[0.05]",
+                      copyLinkStatus === "error"
+                        ? isDark
+                          ? "border-rose-500/40 bg-rose-500/12 text-rose-300"
+                          : "border-rose-500/35 bg-rose-500/10 text-rose-700"
+                        : isDark
+                          ? "border-white/[0.1] text-zinc-200 hover:bg-white/[0.08]"
+                          : "border-black/[0.1] text-zinc-700 hover:bg-black/[0.05]",
                     )}
                   >
-                    {copiedLink ? (
+                    {copyLinkStatus === "copied" ? (
                       <Check size={13} className="text-emerald-500" />
+                    ) : copyLinkStatus === "error" ? (
+                      <X size={13} className="text-rose-500" />
                     ) : (
                       <Link2 size={13} />
                     )}
-                    <span>{copiedLink ? "Copied" : "Link"}</span>
+                    <span>
+                      {copyLinkStatus === "copied"
+                        ? "Copied"
+                        : copyLinkStatus === "error"
+                          ? "Copy Failed"
+                          : "Link"}
+                    </span>
                   </button>
                 </>
               )}

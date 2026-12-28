@@ -15,6 +15,7 @@ import {
   splitPersonList,
 } from "./asr-utils.ts";
 import {
+  buildSetterSearchKey,
   isSkillEligibleForSeason,
   processRankingData,
   processLiveFeedData,
@@ -64,11 +65,64 @@ export function computeAllState(payload: {
   pM.forEach((p) => (initialMetadata[p.pKey] = { ...p, gender: "M" }));
   pF.forEach((p) => (initialMetadata[p.pKey] = { ...p, gender: "F" }));
 
+  const skillSetMap = processSetListData(rSet || "");
+  const allSetters = [
+    ...processSettersData(rM || ""),
+    ...processSettersData(rF || ""),
+  ];
+
+  // Collect canonical spaced display names upfront across MENS/WOMENS rankings, SETTERS, and SETS credits
+  // so LIVE FEED processing resolves canonical spaced names in one pass without post-hoc sweeps.
+  const displayNameHints: Record<string, string> = {};
+  const recordDisplayNameHint = (pKey: string, candidateName: string | undefined) => {
+    const clean = String(candidateName || "").trim();
+    if (!pKey || !clean || isPlaceholderPlayer(clean)) return;
+    if (shouldPromoteDisplayName(displayNameHints[pKey], clean)) {
+      displayNameHints[pKey] = clean;
+    }
+  };
+
+  Object.values(initialMetadata).forEach((p) => {
+    recordDisplayNameHint(p.pKey, p.name);
+  });
+  allSetters.forEach((s) => {
+    if (s) recordDisplayNameHint(s.pKey, s.name);
+  });
+  Object.values(skillSetMap).forEach((skillMeta) => {
+    const setterCandidates = [
+      ...splitPersonList(String(skillMeta.leadSetters || "")),
+      ...splitPersonList(String(skillMeta.assistantsetters || "")),
+    ];
+    for (const rawSetter of setterCandidates) {
+      const pKey = normalizeName(rawSetter);
+      if (pKey) recordDisplayNameHint(pKey, rawSetter);
+    }
+  });
+
+  Object.values(initialMetadata).forEach((meta) => {
+    const hinted = displayNameHints[meta.pKey];
+    if (hinted && shouldPromoteDisplayName(meta.name, hinted)) {
+      meta.name = hinted;
+      meta.searchKey = normalizeForSearch(
+        [
+          meta.name,
+          meta.igHandle,
+          meta.location,
+          meta.homeGym,
+          meta.teamLocation,
+          meta.countryName,
+        ]
+          .filter(Boolean)
+          .join(" "),
+      );
+    }
+  });
+
   const processed = processLiveFeedData(
     rLive || "",
     initialMetadata,
-    processSetListData(rSet || ""),
-    { seasonYear: activeSeasonYear },
+    skillSetMap,
+    { seasonYear: activeSeasonYear, displayNameHints },
   );
 
   const assignRanks = (
@@ -113,90 +167,14 @@ export function computeAllState(payload: {
   assignRanks(atM, "M", true);
   assignRanks(atF, "F", true);
 
-  const promoteAthleteDisplayName = (pKey: string, candidateName: string): boolean => {
-    const cleanCandidate = String(candidateName || "").trim();
-    if (!pKey || !cleanCandidate) return false;
-    const meta = processed.athleteMetadata[pKey];
-    if (!meta || !shouldPromoteDisplayName(meta.name, cleanCandidate)) {
-      return false;
-    }
-    meta.name = cleanCandidate;
-    meta.searchKey = normalizeForSearch(
-      [
-        meta.name,
-        meta.igHandle,
-        meta.location,
-        meta.homeGym,
-        meta.teamLocation,
-        meta.countryName,
-      ]
-        .filter(Boolean)
-        .join(" "),
-    );
-    processed.athleteDisplayNameMap[pKey] = cleanCandidate;
-    for (const r of processed.allTimeRankings) {
-      if (r.pKey === pKey) {
-        r.name = cleanCandidate;
-        r.searchKey = meta.searchKey;
-      }
-    }
-    for (const r of processed.season26Rankings) {
-      if (r.pKey === pKey) {
-        r.name = cleanCandidate;
-        r.searchKey = meta.searchKey;
-      }
-    }
-    for (const historyMap of [
-      processed.skillRunsHistory,
-      processed.season26RunsHistory,
-    ]) {
-      if (!historyMap) continue;
-      for (const entries of Object.values(historyMap)) {
-        for (const entry of entries) {
-          if (entry.pKey === pKey) entry.name = cleanCandidate;
-        }
-      }
-    }
-    for (const item of processed.recentFeed) {
-      if (
-        item.athlete?.pKey === pKey ||
-        normalizeName(item.name) === pKey
-      ) {
-        item.name = cleanCandidate;
-      }
-    }
-    return true;
-  };
-
-  const allSetters = [
-    ...processSettersData(rM || ""),
-    ...processSettersData(rF || ""),
-  ];
-
-  Object.values(processed.skillMetadata || {}).forEach((skillMeta) => {
-    const setterCandidates = [
-      ...splitPersonList(String(skillMeta.leadSetters || "")),
-      ...splitPersonList(String(skillMeta.assistantsetters || "")),
-    ];
-    for (const rawSetter of setterCandidates) {
-      const pKey = normalizeName(rawSetter);
-      if (!pKey) continue;
-      promoteAthleteDisplayName(pKey, rawSetter);
-      for (const s of allSetters) {
-        if (s && s.pKey === pKey && shouldPromoteDisplayName(s.name, rawSetter)) {
-          s.name = rawSetter;
-        }
-      }
-    }
-  });
-
+  // Sync setter display names & searchKey if LIVE FEED or SETS credits carry a richer spaced name
   allSetters.forEach((s) => {
     if (!s) return;
-    if (!promoteAthleteDisplayName(s.pKey, s.name)) {
-      const meta = processed.athleteMetadata[s.pKey];
-      if (meta && shouldPromoteDisplayName(s.name, meta.name)) {
-        s.name = meta.name;
-      }
+    const bestCandidate =
+      processed.athleteMetadata[s.pKey]?.name || displayNameHints[s.pKey];
+    if (bestCandidate && shouldPromoteDisplayName(s.name, bestCandidate)) {
+      s.name = bestCandidate;
+      s.searchKey = buildSetterSearchKey(s);
     }
   });
 

@@ -353,7 +353,11 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
           meta: `Filter map to ${pinnedPlayer.name}'s unsent challenges`,
           icon: <Compass size={15} className="text-blue-500" />,
           onSelect: () => {
-            navigateFromSearch("/challenges?unsent=1");
+            navigateFromSearch(
+              eventType === "2026"
+                ? "/challenges?unsent=1&eventType=2026"
+                : "/challenges?unsent=1",
+            );
           },
         });
       }
@@ -666,7 +670,9 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         meta: `Filter map by "${trimmed}"`,
         icon: <Compass size={15} className="text-blue-500" />,
         onSelect: () => {
-          navigateFromSearch(`/challenges?q=${encodeURIComponent(trimmed)}`);
+          navigateFromSearch(
+            `/challenges?q=${encodeURIComponent(trimmed)}${eventType === "2026" ? "&eventType=2026" : ""}`,
+          );
         },
       });
     }
@@ -799,7 +805,9 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         meta: `Filter rankings by "${trimmed}"`,
         icon: <Users size={15} className="text-blue-500" />,
         onSelect: () => {
-          navigateFromSearch(`/rankings?q=${encodeURIComponent(trimmed)}`);
+          navigateFromSearch(
+            `/rankings?q=${encodeURIComponent(trimmed)}${eventType === "2026" ? "&eventType=2026" : ""}`,
+          );
         },
       });
     }
@@ -809,7 +817,11 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
       .filter((s) => {
         if (!s || s.isDivider) return false;
         if (isSingleChar) return matchesSingleCharPrefix(s.name || "", q);
-        const key = normalizeForSearch(`${s.name} ${s.location || ""}`);
+        const key =
+          s.searchKey ||
+          normalizeForSearch(
+            `${s.name} ${s.igHandle || ""} ${s.location || ""} ${s.homeGym || ""}`,
+          );
         return terms.every((t) => key.includes(t));
       })
       .sort((a, b) => {
@@ -939,6 +951,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
             : l.name.trim());
         if (cityVal) mapParams.set("city", cityVal.toUpperCase());
         if (countryVal) mapParams.set("country", countryVal.toUpperCase());
+        if (eventType === "2026") mapParams.set("eventType", "2026");
         out.push({
           id: `loc-${l.name}`,
           section: "Regions",

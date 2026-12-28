@@ -19,8 +19,13 @@ const ROUTE_LOADERS: Record<string, () => Promise<unknown>> = {
   setters: () => import("../components/views/RankingsView"),
   hof: () => import("../components/views/RankingsView"),
   submit: () => import("../components/common/ASRSubmitModal"),
+  submit_challenge: () => import("../components/common/submit/SubmitChallengeForm"),
+  submit_receipts: () => import("../components/common/submit/SubmitReceiptsSection"),
+  submit_confirmation: () => import("../components/common/submit/SubmitConfirmation"),
   search: () => import("../components/common/ASRGlobalSearch"),
   inspector: () => import("../components/inspector/InspectorBody"),
+  inspector_player: () => import("../components/inspector/PlayerDetails"),
+  inspector_challenge: () => import("../components/inspector/SkillDetails"),
   video: () => import("../components/common/ASRVideoModal"),
 };
 
@@ -184,12 +189,23 @@ export function preloadRouteChunk(
   warmChunk(normalizedKey, loader);
 }
 
-const IDLE_WARMUP_KEYS = ["submit", "inspector", "video", "search"] as const;
+const IDLE_WARMUP_KEYS = [
+  "submit",
+  "inspector",
+  "inspector_challenge",
+  "inspector_player",
+  "video",
+  "search",
+  "submit_challenge",
+  "submit_receipts",
+  "submit_confirmation",
+] as const;
 
 /**
  * Quietly warms core modal/drawer chunks ~2.5s after mount on online, non-Save-Data connections
- * so Workbox's `asr-lazy-chunks-cache` has `ASRSubmitModal` (and its offline draft UI),
- * `InspectorBody`, `ASRVideoModal`, and `ASRGlobalSearch` ready before an athlete walks into a dead signal zone.
+ * so Workbox's `asr-lazy-chunks-cache` has `ASRSubmitModal` (and its sub-tabs),
+ * `InspectorBody` (`PlayerDetails` / `SkillDetails`), `ASRVideoModal`, and `ASRGlobalSearch`
+ * ready before an athlete walks into a dead signal zone.
  * Skipped on unbundled Vite dev servers to prevent 200+ `.tsx` HTTP request storms against rate-limited dev proxies.
  */
 export function scheduleIdleCoreChunkWarmup(): () => void {
@@ -208,7 +224,7 @@ export function scheduleIdleCoreChunkWarmup(): () => void {
         if (cancelled || isSlowConnection() || isUnbundledDevServer()) return;
         if (typeof navigator !== "undefined" && navigator.onLine === false) return;
         preloadRouteChunk(key);
-      }, idx * 350);
+      }, idx * 300);
       timers.push(id);
     });
   };

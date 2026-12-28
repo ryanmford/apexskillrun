@@ -627,7 +627,7 @@ describe("DOM behavioral hook suite (happy-dom)", () => {
 
       // Surrounding app shell remains mounted (never crashes GlobalErrorBoundary)
       expect(mountEl.querySelector('[data-testid="app-shell"]')?.textContent).toBe("APP ALIVE");
-      expect(mountEl.textContent).toContain("Offline — Not Cached Yet");
+      expect(document.body.textContent).toContain("Offline — Not Cached Yet");
       expect(importCalls).toBe(1);
 
       // Network returns -> tapping Retry re-invokes importer() instead of re-throwing cached React.lazy error
@@ -636,7 +636,7 @@ describe("DOM behavioral hook suite (happy-dom)", () => {
         configurable: true,
         value: true,
       });
-      const retryBtn = Array.from(mountEl.querySelectorAll("button")).find((b) =>
+      const retryBtn = Array.from(document.body.querySelectorAll("button")).find((b) =>
         b.textContent?.includes("Retry"),
       );
       expect(retryBtn).toBeTruthy();
@@ -947,7 +947,7 @@ describe("DOM behavioral hook suite (happy-dom)", () => {
         );
       });
 
-      const backdrop = mountEl.querySelector('[role="alertdialog"]') as HTMLDivElement;
+      const backdrop = document.body.querySelector('[role="alertdialog"]') as HTMLDivElement;
       expect(backdrop).toBeTruthy();
       expect(backdrop.className).toContain("bg-black/45");
       expect(backdrop.className).toContain("touch-none");

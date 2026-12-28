@@ -46,9 +46,6 @@ export function usePWAInstall() {
         : null;
     const iosStandalone =
       (window.navigator as unknown as { standalone?: boolean }).standalone === true;
-    if (iosStandalone && typeof document !== "undefined") {
-      document.documentElement.dataset.iosPwa = "true";
-    }
     const isStandalone = Boolean(standaloneMql?.matches) || iosStandalone;
     setIsInstalled(isStandalone);
 
@@ -58,6 +55,9 @@ export function usePWAInstall() {
       window.navigator.platform,
       window.navigator.maxTouchPoints,
     );
+    if (isStandalone && detected.isIOS && typeof document !== "undefined") {
+      document.documentElement.dataset.iosPwa = "true";
+    }
     setIsIOS(detected.isIOS);
     setIsIOSNonSafari(detected.isIOSNonSafari);
 
@@ -75,6 +75,9 @@ export function usePWAInstall() {
       if (e.matches) {
         setIsInstalled(true);
         setDeferredPrompt(null);
+        if (detected.isIOS && typeof document !== "undefined") {
+          document.documentElement.dataset.iosPwa = "true";
+        }
       }
     };
 
@@ -101,15 +104,21 @@ export function usePWAInstall() {
   }, []);
 
   const install = async () => {
-    if (!deferredPrompt) return false;
-    await deferredPrompt.prompt();
-    const { outcome } = await deferredPrompt.userChoice;
-    if (outcome === "accepted") {
-      setIsInstalled(true);
-      setDeferredPrompt(null);
-      return true;
+    const promptEvent = deferredPrompt;
+    if (!promptEvent) return false;
+    try {
+      await promptEvent.prompt();
+      const { outcome } = await promptEvent.userChoice;
+      if (outcome === "accepted") {
+        setIsInstalled(true);
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      setDeferredPrompt((curr) => (curr === promptEvent ? null : curr));
     }
-    return false;
   };
 
   return {

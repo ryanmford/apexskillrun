@@ -3,6 +3,7 @@ import os from "os";
 import path from "path";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
+  buildCspPolicy,
   escapeHtml,
   isPrivateOrLoopbackHost,
   isTrustedRequestHost,
@@ -49,7 +50,20 @@ describe("Server Utilities", () => {
     expect(isTrustedRequestHost("www.apexskillrun.com")).toBe(true);
     expect(isTrustedRequestHost("localhost:3000")).toBe(true);
     expect(isTrustedRequestHost("asr-preview-xyz.a.run.app")).toBe(true);
+    expect(
+      isTrustedRequestHost(
+        "ais-dev-vqihbmbfpzg7qkl6jww7zb-67113201427.us-west2.run.app",
+      ),
+    ).toBe(true);
+    expect(
+      isTrustedRequestHost(
+        "ais-pre-vqihbmbfpzg7qkl6jww7zb-67113201427.us-west2.run.app",
+      ),
+    ).toBe(true);
     expect(isTrustedRequestHost("apexskillrun-relay.onrender.com")).toBe(true);
+    expect(isTrustedRequestHost("evil.onrender.com")).toBe(false);
+    expect(isTrustedRequestHost("attacker.a.run.app")).toBe(false);
+    expect(isTrustedRequestHost("apexskillrun.com.")).toBe(false);
     expect(isTrustedRequestHost("evil.example.com")).toBe(false);
     expect(isTrustedRequestHost("apexskillrun.com.evil.test")).toBe(false);
 
@@ -57,6 +71,23 @@ describe("Server Utilities", () => {
       resolveTrustedRequestOrigin({
         forwardedHost: "evil.example.com",
         host: "evil.example.com",
+        fallbackOrigin: "https://apexskillrun.com",
+      }),
+    ).toBe("https://apexskillrun.com");
+
+    expect(
+      resolveTrustedRequestOrigin({
+        forwardedHost: "evil.onrender.com",
+        host: "127.0.0.1:8080",
+        fallbackOrigin: "https://apexskillrun.com",
+      }),
+    ).toBe("https://apexskillrun.com");
+
+    // Direct custom production domain Host must not be downgraded by a conflicting X-Forwarded-Host
+    expect(
+      resolveTrustedRequestOrigin({
+        forwardedHost: "asr-preview.a.run.app",
+        host: "apexskillrun.com",
         fallbackOrigin: "https://apexskillrun.com",
       }),
     ).toBe("https://apexskillrun.com");
@@ -127,12 +158,25 @@ describe("Server Utilities", () => {
     expect(isPrivateOrLoopbackHost("fe80::1")).toBe(true);
     expect(isPrivateOrLoopbackHost("[::ffff:127.0.0.1]")).toBe(true);
     expect(isPrivateOrLoopbackHost("::ffff:169.254.169.254")).toBe(true);
+    expect(isPrivateOrLoopbackHost("::ffff:0:169.254.169.254")).toBe(true);
+    expect(isPrivateOrLoopbackHost("64:ff9b::a00:1")).toBe(true);
+    expect(isPrivateOrLoopbackHost("2002:7f00:1::")).toBe(true);
+    expect(isPrivateOrLoopbackHost("ff02::1")).toBe(true);
+    expect(isPrivateOrLoopbackHost("198.18.0.1")).toBe(true);
+    expect(isPrivateOrLoopbackHost("224.0.0.1")).toBe(true);
     expect(isPrivateOrLoopbackHost("metadata.google.internal")).toBe(true);
+    expect(isPrivateOrLoopbackHost("metadata.google.internal.")).toBe(true);
+    expect(isPrivateOrLoopbackHost("localhost.")).toBe(true);
+    expect(isPrivateOrLoopbackHost("printer.local.")).toBe(true);
+    expect(isPrivateOrLoopbackHost("[::1].")).toBe(true);
 
     expect(isPrivateOrLoopbackHost("apexskillrun.com")).toBe(false);
     expect(isPrivateOrLoopbackHost("script.google.com")).toBe(false);
     expect(isPrivateOrLoopbackHost("172.32.0.1")).toBe(false);
     expect(isPrivateOrLoopbackHost("100.128.0.1")).toBe(false);
+
+    const csp = buildCspPolicy({ scriptHashes: [] });
+    expect(csp).not.toContain("cdnjs.cloudflare.com");
   });
 
   it("rejects empty, 1-line, HTML CAPTCHA, or >50%-degraded sheet/prerender payloads", () => {

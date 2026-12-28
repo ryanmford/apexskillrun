@@ -430,6 +430,46 @@ export async function getPageMeta(
         ogEyebrow: "SETTERS",
       };
     }
+    if (root === "players") {
+      return {
+        title: "PLAYERS — APEX SKILL RUN",
+        ogTitle: "PLAYERS",
+        description: baseDesc,
+        ogHeadline: "PLAYERS",
+        ogSubline: "GLOBAL SKILL PARKOUR ATHLETE DIRECTORY",
+        ogEyebrow: "PLAYERS",
+      };
+    }
+    if (root === "gyms") {
+      return {
+        title: "PARKOUR GYMS — APEX SKILL RUN",
+        ogTitle: "PARKOUR GYMS",
+        description: baseDesc,
+        ogHeadline: "PARKOUR GYMS",
+        ogSubline: "GLOBAL GYM LEADERBOARDS & ROSTERS",
+        ogEyebrow: "GYMS",
+      };
+    }
+    if (root === "teams") {
+      return {
+        title: "PARKOUR TEAMS — APEX SKILL RUN",
+        ogTitle: "PARKOUR TEAMS",
+        description: baseDesc,
+        ogHeadline: "PARKOUR TEAMS",
+        ogSubline: "GLOBAL TEAM LEADERBOARDS & SQUADS",
+        ogEyebrow: "TEAMS",
+      };
+    }
+    if (root === "regions") {
+      return {
+        title: "GLOBAL REGIONS — APEX SKILL RUN",
+        ogTitle: "GLOBAL REGIONS",
+        description: baseDesc,
+        ogHeadline: "GLOBAL REGIONS",
+        ogSubline: "COUNTRIES & CITIES WITH VERIFIED CHALLENGES",
+        ogEyebrow: "REGIONS",
+      };
+    }
     if (root === "hof" || root === "wof") {
       return {
         title: "HALL OF FAME — APEX SKILL RUN",
@@ -863,7 +903,11 @@ export async function getPageMeta(
       parts[0] === "home" ||
       parts[0] === "rankings" ||
       parts[0] === "stats" ||
+      parts[0] === "players" ||
       parts[0] === "setters" ||
+      parts[0] === "gyms" ||
+      parts[0] === "teams" ||
+      parts[0] === "regions" ||
       parts[0] === "challenges" ||
       parts[0] === "map" ||
       parts[0] === "hof" ||
@@ -980,6 +1024,75 @@ export async function getPageMeta(
         ogEyebrow = "LEADERBOARDS";
         ogType = "directory";
         ogStats = globalStats;
+      } else if (parts[0] === "players") {
+        title = "PLAYERS — APEX SKILL RUN";
+        ogTitle = "PLAYERS";
+        description = `Explore ${totalPlayers} ranked and unranked parkour players across ${totalSkills} verified challenges and ${totalRuns} sends in ${totalCountries} countries.`;
+        ogHeadline = "PLAYERS";
+        ogSubline = "GLOBAL SKILL PARKOUR ATHLETE DIRECTORY";
+        ogEyebrow = "PLAYERS";
+        ogType = "directory";
+        ogStats = globalStats;
+      } else if (parts[0] === "gyms") {
+        const agg = activeData?.teamsAggregated;
+        const aggMap =
+          agg && !Array.isArray(agg) ? (agg as TeamsAggregatedMap) : undefined;
+        const totalGyms = Math.round(
+          Number((aggMap?.gyms?.allTime || []).length || 0),
+        );
+        title = "PARKOUR GYMS — APEX SKILL RUN";
+        ogTitle = "PARKOUR GYMS";
+        description = `${totalGyms} parkour gyms ranked across ${totalPlayers} players, ${totalRuns} sends, and ${totalCountries} countries on Apex Skill Run.`;
+        ogHeadline = "PARKOUR GYMS";
+        ogSubline = "GLOBAL GYM LEADERBOARDS & ROSTERS";
+        ogEyebrow = "GYMS";
+        ogType = "directory";
+        ogStats = [
+          { value: String(totalGyms), label: "GYMS" },
+          { value: String(totalPlayers), label: "PLAYERS" },
+          { value: String(totalRuns), label: "SENDS" },
+          { value: String(totalCountries), label: "COUNTRIES" },
+        ];
+      } else if (parts[0] === "teams") {
+        const agg = activeData?.teamsAggregated;
+        const aggMap =
+          agg && !Array.isArray(agg) ? (agg as TeamsAggregatedMap) : undefined;
+        const totalTeams = Math.round(
+          Number((aggMap?.teams?.allTime || []).length || 0),
+        );
+        title = "PARKOUR TEAMS — APEX SKILL RUN";
+        ogTitle = "PARKOUR TEAMS";
+        description = `${totalTeams} parkour teams ranked across ${totalPlayers} players, ${totalRuns} sends, and ${totalCountries} countries on Apex Skill Run.`;
+        ogHeadline = "PARKOUR TEAMS";
+        ogSubline = "GLOBAL TEAM LEADERBOARDS & SQUADS";
+        ogEyebrow = "TEAMS";
+        ogType = "directory";
+        ogStats = [
+          { value: String(totalTeams), label: "TEAMS" },
+          { value: String(totalPlayers), label: "PLAYERS" },
+          { value: String(totalRuns), label: "SENDS" },
+          { value: String(totalCountries), label: "COUNTRIES" },
+        ];
+      } else if (parts[0] === "regions") {
+        const totalCities = Math.round(
+          Number(kpi.cities || 0),
+        );
+        title = "GLOBAL REGIONS — APEX SKILL RUN";
+        ogTitle = "GLOBAL REGIONS";
+        description = `Explore ${totalCountries} countries${totalCities > 0 ? ` and ${totalCities} cities` : ""} hosting ${totalSkills} verified outdoor challenges and ${totalRuns} sends.`;
+        ogHeadline = "GLOBAL REGIONS";
+        ogSubline = "COUNTRIES & CITIES WITH VERIFIED CHALLENGES";
+        ogEyebrow = "REGIONS";
+        ogType = "directory";
+        ogStats =
+          totalCities > 0
+            ? [
+                { value: String(totalCountries), label: "COUNTRIES" },
+                { value: String(totalCities), label: "CITIES" },
+                { value: String(totalSkills), label: "CHALLENGES" },
+                { value: String(totalRuns), label: "SENDS" },
+              ]
+            : globalStats;
       } else if (parts[0] === "hof" || parts[0] === "wof") {
         title = "HALL OF FAME — APEX SKILL RUN";
         ogTitle = "HALL OF FAME";

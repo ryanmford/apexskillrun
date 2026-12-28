@@ -546,10 +546,10 @@ export const processSettersData = (csv: string) => {
 
       const pTeams: TeamProfile[] = extractTeamsFromRow(vals);
 
-      const teamNamesStr = pTeams.map((t) => t.name).join(" ");
       const countryTerms = resolveCountryEntities(vals.country, vals.flag)
         .map((c) => `${c.key} ${c.name}`)
         .join(" ");
+      const igHandle = (vals.ig || "").replace(/@/g, "").trim();
       return {
         id: `setter-${normalizeName(name)}-${i}`,
         name,
@@ -561,19 +561,54 @@ export const processSettersData = (csv: string) => {
         townFlag: townEntity.flag,
         gymFlag: gymEntity.flag,
         countryName: fixed.name,
-        igHandle: (vals.ig || "").replace(/@/g, "").trim(),
+        igHandle,
         sets: cleanNumeric(vals.sets) || 0,
         leads: cleanNumeric(vals.leads) || 0,
         assists: cleanNumeric(vals.assists) || 0,
         contributionScore: cleanNumeric(vals.contribution) || 0,
         certLevel: (vals.cert || "").trim().toUpperCase() || "NONE",
-        searchKey: normalizeForSearch(
-          `${name} ${fixed.name} ${countryTerms} ${pLocation} ${pHomeGym} ${teamNamesStr}`
-        ),
+        searchKey: buildSetterSearchKey({
+          name,
+          igHandle,
+          countryName: fixed.name,
+          countryTerms,
+          location: pLocation,
+          homeGym: pHomeGym,
+          teams: pTeams,
+        }),
       };
     })
     .filter(Boolean);
 };
+
+export function buildSetterSearchKey(s: {
+  name?: string;
+  igHandle?: string;
+  countryName?: string;
+  countryTerms?: string;
+  location?: string;
+  homeGym?: string;
+  teams?: Array<{ name?: string } | string>;
+}): string {
+  const teamNamesStr = Array.isArray(s.teams)
+    ? s.teams
+        .map((t) => (typeof t === "string" ? t : t?.name || ""))
+        .join(" ")
+    : "";
+  return normalizeForSearch(
+    [
+      s.name,
+      s.igHandle,
+      s.countryName,
+      s.countryTerms,
+      s.location,
+      s.homeGym,
+      teamNamesStr,
+    ]
+      .filter(Boolean)
+      .join(" "),
+  );
+}
 
 export interface ProcessedLiveFeedResult {
   activeSeasonYear: number;
@@ -618,7 +653,7 @@ export const processLiveFeedData = (
   csv: string,
   athleteMetadata: Record<string, PlayerProfile> = {},
   skillSetMap: Record<string, SkillData> = {},
-  options?: { seasonYear?: number },
+  options?: { seasonYear?: number; displayNameHints?: Record<string, string> },
 ): ProcessedLiveFeedResult => {
   const activeSeasonYear =
     typeof options?.seasonYear === "number" && Number.isFinite(options.seasonYear)
@@ -753,8 +788,19 @@ export const processLiveFeedData = (
     const proofUrl = String(vals.proof || (vals.__raw && vals.__raw[7]) || "").trim();
     const parsedFeltLvl = sanitizeFeltLvl(vals.feltLvl);
 
+    const hintedName = !isPlaceholder ? options?.displayNameHints?.[pKey] : undefined;
+    const effectiveName =
+      !isPlaceholder && shouldPromoteDisplayName(pName, hintedName)
+        ? String(hintedName).trim()
+        : pName;
+
     if (!isPlaceholder) {
-      if (!athleteDisplayNameMap[pKey]) athleteDisplayNameMap[pKey] = pName;
+      if (
+        !athleteDisplayNameMap[pKey] ||
+        shouldPromoteDisplayName(athleteDisplayNameMap[pKey], effectiveName)
+      ) {
+        athleteDisplayNameMap[pKey] = effectiveName;
+      }
 
       const feedCountryRaw = String(vals.country || "").trim();
       const feedFlagRaw = String(vals.flag || "").trim();
@@ -768,7 +814,7 @@ export const processLiveFeedData = (
           sends: 0,
           rating: 0,
           pKey,
-          name: pName,
+          name: effectiveName,
           gender: pGender,
           region: feedGeo?.flag || "🏳️",
           location: "",
@@ -776,14 +822,14 @@ export const processLiveFeedData = (
           teamLocation: "",
           countryName: feedGeo?.name && feedGeo.name !== "Unknown" ? feedGeo.name : "",
           searchKey: normalizeForSearch(
-            `${pName} ${feedGeo?.name && feedGeo.name !== "Unknown" ? feedGeo.name : ""}`,
+            `${effectiveName} ${feedGeo?.name && feedGeo.name !== "Unknown" ? feedGeo.name : ""}`,
           ),
         };
       } else {
         let shouldRefreshSearchKey = false;
-        if (shouldPromoteDisplayName(athleteMetadata[pKey].name, pName)) {
-          athleteMetadata[pKey].name = pName;
-          athleteDisplayNameMap[pKey] = pName;
+        if (shouldPromoteDisplayName(athleteMetadata[pKey].name, effectiveName)) {
+          athleteMetadata[pKey].name = effectiveName;
+          athleteDisplayNameMap[pKey] = effectiveName;
           shouldRefreshSearchKey = true;
         }
         if (
@@ -815,7 +861,7 @@ export const processLiveFeedData = (
         if (!allKnownRunsBySkill[normC]) allKnownRunsBySkill[normC] = [];
         const knownEntry: RunHistoryEntry = {
           pKey,
-          name: pName,
+          name: athleteMetadata[pKey]?.name || effectiveName,
           gender: pGender,
           challenge: rawSkill,
           num: numericValue,
@@ -855,7 +901,7 @@ export const processLiveFeedData = (
           if (!skillRunsHistory[normC]) skillRunsHistory[normC] = [];
           const historyEntry: RunHistoryEntry = {
             pKey,
-            name: pName,
+            name: athleteMetadata[pKey]?.name || effectiveName,
             gender: pGender,
             challenge: rawSkill,
             num: numericValue,
@@ -917,7 +963,7 @@ export const processLiveFeedData = (
           if (!season26RunsHistory[normC]) season26RunsHistory[normC] = [];
           const s26Entry: RunHistoryEntry = {
             pKey,
-            name: pName,
+            name: athleteMetadata[pKey]?.name || effectiveName,
             date: isoDate,
             feedOrder,
           };

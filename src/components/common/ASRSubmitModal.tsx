@@ -17,6 +17,7 @@ import { useAppStore } from "../../store/useAppStore";
 import { useDataStore } from "../../store/useDataStore";
 import { ThemeContext } from "../../theme-context";
 import { ASRModalShell } from "./ASRModalShell";
+import { InlineChunkErrorBoundary } from "./ModalChunkBoundary";
 import { InspectorSegmentedControl } from "./ASRPrimitives";
 import { hasActiveModalHistorySlot } from "../../hooks/useModalBehavior";
 import { useOnlineStatus } from "../../hooks/useOnlineStatus";
@@ -342,10 +343,11 @@ export function ASRSubmitModal() {
     };
   }, [isOpen]);
 
-  // Preload Set Challenge chunk on modal open so switching tabs is instant without a Suspense flash
+  // Preload Set Challenge chunk on modal open when online so switching tabs is instant without unhandled offline rejections
   useEffect(() => {
     if (!isOpen) return;
-    void import("./submit/SubmitChallengeForm");
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    void import("./submit/SubmitChallengeForm").catch(() => {});
   }, [isOpen]);
 
   // Keep synchronous ref of active upload / minimized draft state so external openSubmitModal(context)
@@ -2988,57 +2990,71 @@ export function ASRSubmitModal() {
           )}
 
           {confirmation ? (
-            <Suspense
-              fallback={
-                <div className="py-12 flex items-center justify-center">
-                  <Loader2 size={20} className="animate-spin text-blue-500" />
-                </div>
-              }
+            <InlineChunkErrorBoundary
+              isDark={isDark}
+              resetKey="confirmation"
+              backLabel="Done"
+              onBack={() => setIsOpen(false)}
             >
-              <SubmitConfirmation
-                confirmation={confirmation}
-                localVideoFile={
-                  confirmation.kind === "send"
-                    ? sendController.state.file
-                    : challengeController.state.file
+              <Suspense
+                fallback={
+                  <div className="py-12 flex items-center justify-center">
+                    <Loader2 size={20} className="animate-spin text-blue-500" />
+                  </div>
                 }
-                onOpenVideo={openVideo}
-                onViewChallenge={
-                  confirmation.canOpenChallenge
-                    ? () => handleViewApprovedChallenge(confirmation.challengeName)
-                    : undefined
-                }
-                onSubmitAnother={handleSubmitAnother}
-                onDone={() => setIsOpen(false)}
-                isDark={isDark}
-                bodyTextCls={bodyTextCls}
-                surfaceCls={surfaceCls}
-              />
-            </Suspense>
+              >
+                <SubmitConfirmation
+                  confirmation={confirmation}
+                  localVideoFile={
+                    confirmation.kind === "send"
+                      ? sendController.state.file
+                      : challengeController.state.file
+                  }
+                  onOpenVideo={openVideo}
+                  onViewChallenge={
+                    confirmation.canOpenChallenge
+                      ? () => handleViewApprovedChallenge(confirmation.challengeName)
+                      : undefined
+                  }
+                  onSubmitAnother={handleSubmitAnother}
+                  onDone={() => setIsOpen(false)}
+                  isDark={isDark}
+                  bodyTextCls={bodyTextCls}
+                  surfaceCls={surfaceCls}
+                />
+              </Suspense>
+            </InlineChunkErrorBoundary>
           ) : receiptsStandaloneView ? (
-            <Suspense
-              fallback={
-                <div className="py-12 flex items-center justify-center">
-                  <Loader2 size={20} className="animate-spin text-blue-500" />
-                </div>
-              }
+            <InlineChunkErrorBoundary
+              isDark={isDark}
+              resetKey="receipts"
+              backLabel="Back to Form"
+              onBack={() => setReceiptsStandaloneView(false)}
             >
-              <SubmitReceiptsSection
-                receipts={receipts}
-                showReceipts={true}
-                standalone={true}
-                onToggleShow={() => {}}
-                onBackToForm={() => setReceiptsStandaloneView(false)}
-                onRemoveReceipt={(sendId) => setReceipts(removeLocalReceipt(sendId))}
-                onResubmitReceipt={handleResubmitReceipt}
-                onViewApprovedChallenge={handleViewApprovedChallenge}
-                submissionStatuses={submissionStatuses}
-                skillRunsHistory={skillRunsHistory}
-                lbAT={lbAT}
-                isDark={isDark}
-                surfaceCls={surfaceCls}
-              />
-            </Suspense>
+              <Suspense
+                fallback={
+                  <div className="py-12 flex items-center justify-center">
+                    <Loader2 size={20} className="animate-spin text-blue-500" />
+                  </div>
+                }
+              >
+                <SubmitReceiptsSection
+                  receipts={receipts}
+                  showReceipts={true}
+                  standalone={true}
+                  onToggleShow={() => {}}
+                  onBackToForm={() => setReceiptsStandaloneView(false)}
+                  onRemoveReceipt={(sendId) => setReceipts(removeLocalReceipt(sendId))}
+                  onResubmitReceipt={handleResubmitReceipt}
+                  onViewApprovedChallenge={handleViewApprovedChallenge}
+                  submissionStatuses={submissionStatuses}
+                  skillRunsHistory={skillRunsHistory}
+                  lbAT={lbAT}
+                  isDark={isDark}
+                  surfaceCls={surfaceCls}
+                />
+              </Suspense>
+            </InlineChunkErrorBoundary>
           ) : mode === "send" ? (
             <SubmitSendForm
               honeypot={honeypot}
@@ -3140,14 +3156,20 @@ export function ASRSubmitModal() {
               surfaceCls={surfaceCls}
             />
           ) : (
-            <Suspense
-              fallback={
-                <div className="py-12 flex items-center justify-center">
-                  <Loader2 size={20} className="animate-spin text-blue-500" />
-                </div>
-              }
+            <InlineChunkErrorBoundary
+              isDark={isDark}
+              resetKey="challenge"
+              backLabel="Send Form"
+              onBack={() => setMode("send")}
             >
-              <SubmitChallengeForm
+              <Suspense
+                fallback={
+                  <div className="py-12 flex items-center justify-center">
+                    <Loader2 size={20} className="animate-spin text-blue-500" />
+                  </div>
+                }
+              >
+                <SubmitChallengeForm
                 honeypot={honeypot}
                 onHoneypotChange={setHoneypot}
                 challengeStep={challengeStep}
@@ -3242,7 +3264,8 @@ export function ASRSubmitModal() {
                 bodyTextCls={bodyTextCls}
                 surfaceCls={surfaceCls}
               />
-            </Suspense>
+              </Suspense>
+            </InlineChunkErrorBoundary>
           )}
         </div>
       </ASRModalShell>
