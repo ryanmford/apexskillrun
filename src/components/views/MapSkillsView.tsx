@@ -690,7 +690,7 @@ export const MapSkillsView = React.memo(
             {lvlInt > 0 ? `LVL ${lvlInt}` : "UNRATED"}
           </span>
           <span aria-hidden="true" className="opacity-35 shrink-0">
-            ·
+            /
           </span>
           <span className="shrink-0">
             {sendsCount} {sendsCount === 1 ? "SEND" : "SENDS"}
@@ -698,7 +698,7 @@ export const MapSkillsView = React.memo(
           {typeof distKm === "number" && (
             <>
               <span aria-hidden="true" className="opacity-35 shrink-0">
-                ·
+                /
               </span>
               <span className="shrink-0">{distKm.toFixed(2)} KM</span>
             </>
@@ -706,7 +706,7 @@ export const MapSkillsView = React.memo(
           {isCleared ? (
             <>
               <span aria-hidden="true" className="opacity-35 shrink-0">
-                ·
+                /
               </span>
               <span
                 className={cn(
@@ -720,7 +720,7 @@ export const MapSkillsView = React.memo(
           ) : ratingDelta > 0 ? (
             <>
               <span aria-hidden="true" className="opacity-35 shrink-0">
-                ·
+                /
               </span>
               <span
                 className={cn(
@@ -906,7 +906,7 @@ export const MapSkillsView = React.memo(
           )}
         </button>
         <span aria-hidden="true" className="opacity-30">
-          ·
+          /
         </span>
         <button
           type="button"
@@ -1673,7 +1673,7 @@ export const MapSkillsView = React.memo(
             <span className="flex items-center gap-2 min-w-0">
               <Radar size={13} className="text-blue-500 shrink-0" />
               <span className="text-[11px] font-display font-black uppercase tracking-wider truncate">
-                PIN YOUR PLAYER · UNLOCK UPGRADE RADAR
+                PIN YOUR PLAYER / UNLOCK UPGRADE RADAR
               </span>
             </span>
             <span className="inline-flex items-center gap-0.5 text-[10px] font-mono font-black uppercase tracking-wider text-blue-500 shrink-0 whitespace-nowrap">
@@ -1707,7 +1707,7 @@ export const MapSkillsView = React.memo(
                 </span>
                 {remainingToQualify > 0 && (
                   <span className="text-[10px] font-mono font-black tabular-nums uppercase tracking-wider text-blue-500 shrink-0">
-                    · QUALIFY {pinnedUniqueCount}/{QUALIFICATION_CHALLENGES_REQUIRED}
+                    / QUALIFY {pinnedUniqueCount} OF {QUALIFICATION_CHALLENGES_REQUIRED}
                   </span>
                 )}
                 <ArrowUpRight size={12} className="opacity-45 group-hover:opacity-100 group-hover:text-blue-500 shrink-0" />
@@ -1806,7 +1806,7 @@ export const MapSkillsView = React.memo(
                   <div className="min-w-0">
                     <div className="text-[10px] font-mono font-black uppercase tracking-widest text-blue-500 leading-none">
                       {userLocation && typeof bestNextUpgrade.distanceKm === "number"
-                        ? `BEST NEXT UPGRADE · ${bestNextUpgrade.distanceKm.toFixed(2)} KM`
+                        ? `BEST NEXT UPGRADE / ${bestNextUpgrade.distanceKm.toFixed(2)} KM`
                         : "BEST NEXT UPGRADE"}
                     </div>
                     <div className="text-xs font-display font-black uppercase truncate mt-0.5">
@@ -1862,7 +1862,7 @@ export const MapSkillsView = React.memo(
                 >
                   <span>
                     {activeFilterCount >= 2
-                      ? `${activeFilterCount} FILTERS · RESET`
+                      ? `${activeFilterCount} FILTERS / RESET`
                       : "RESET"}
                   </span>
                   <X size={11} strokeWidth={2.5} className="shrink-0" />
@@ -1889,13 +1889,13 @@ export const MapSkillsView = React.memo(
               {activeFilterCount >= 2 ? (
                 <>
                   <span>{activeFilterCount} FILTERS</span>
-                  <span aria-hidden="true">·</span>
+                  <span aria-hidden="true" className="opacity-45">/</span>
                   <span>RESET ALL</span>
                 </>
               ) : (
                 <>
                   <span>{visibleRealSkillsCount}</span>
-                  <span aria-hidden="true">·</span>
+                  <span aria-hidden="true" className="opacity-45">/</span>
                   <span>RESET</span>
                 </>
               )}

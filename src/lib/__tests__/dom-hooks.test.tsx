@@ -665,7 +665,7 @@ describe("DOM behavioral hook suite (happy-dom)", () => {
               </button>
             </header>
             <main data-testid="rankings-table">
-              <span>RANK 1 · 88.50 RTG</span>
+              <span>RANK 1 / 88.50 RTG</span>
             </main>
             <div data-testid="sheet-list">
               <span>CHALLENGE ROW</span>

@@ -265,8 +265,8 @@ export const StoryCardPreviewModal: React.FC<StoryCardPreviewModalProps> = ({
           )}
         >
           {inEmbeddedWebView
-            ? "1080 × 1920 PNG · Long-press image or tap Save"
-            : "1080 × 1920 PNG · Ready for Stories"}
+            ? "1080 × 1920 PNG / Long-press image or tap Save"
+            : "1080 × 1920 PNG / Ready for Stories"}
         </p>
       </div>
     </ASRModalShell>

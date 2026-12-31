@@ -606,7 +606,7 @@ export function PersonAutocompleteInput({
                     </span>
                   </span>
                   <span className="font-mono text-[10px] font-bold uppercase opacity-75 shrink-0">
-                    NEW · ENTER
+                    NEW / ENTER
                   </span>
                 </button>
               )}

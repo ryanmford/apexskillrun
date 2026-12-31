@@ -135,7 +135,7 @@ describe("Mapbox GL v3 Spatial Utilities", () => {
     const nearFeature = geojson.features.find((f) => f.properties.name === "SPOT NEAR");
     expect(nearFeature).toBeDefined();
     expect(nearFeature?.properties.stackCount).toBe(1);
-    expect(nearFeature?.properties.spotLabel).toBe("SPOT NEAR · 25");
+    expect(nearFeature?.properties.spotLabel).toBe("SPOT NEAR / 25");
 
     const clearedFeature = geojson.features.find((f) => f.properties.name === "SPOT C");
     expect(clearedFeature?.properties.cleared).toBe(true);
@@ -754,19 +754,19 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     ];
     const fileA = getOgCardCacheFilename(
       "BOULDER WALL",
-      "Boulder, USA · APEX",
+      "Boulder, USA / APEX",
       stats14,
       "none",
     );
     const fileA2 = getOgCardCacheFilename(
       "BOULDER WALL",
-      "Boulder, USA · APEX",
+      "Boulder, USA / APEX",
       stats14,
       "none",
     );
     const fileB = getOgCardCacheFilename(
       "BOULDER WALL",
-      "Boulder, USA · APEX",
+      "Boulder, USA / APEX",
       stats15,
       "none",
     );
@@ -779,7 +779,7 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
       // Real Satori + Resvg render with bundled Space Grotesk + JetBrains Mono + Inter fonts
       const firstRender = await renderOgPngBufferWithMeta({
         title: "BOULDER WALL",
-        desc: "Boulder, USA · APEX",
+        desc: "Boulder, USA / APEX",
         stats: stats14,
         skipMapbox: true,
         cardCacheDir: tmpDir,
@@ -793,7 +793,7 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
       // Second call with identical inputs must hit the disk cache without re-rendering
       const secondRender = await renderOgPngBufferWithMeta({
         title: "BOULDER WALL",
-        desc: "Boulder, USA · APEX",
+        desc: "Boulder, USA / APEX",
         stats: stats14,
         skipMapbox: true,
         cardCacheDir: tmpDir,
@@ -945,7 +945,7 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     const separatedHtml = injectMetaTags(sampleHtml, {
       title: "🇺🇸 JOEY JEPSEN — APEX SKILL RUN",
       ogTitle: "🇺🇸 JOEY JEPSEN",
-      description: "Rating: 86.00 · Rank: #1 · Challenges: 32 · Sends: 32 · 1st Sends: 14",
+      description: "Rating: 86.00 / Rank: #1 / Challenges: 32 / Sends: 32 / 1st Sends: 14",
       canonicalUrl: "https://apexskillrun.com/players/joey-jepsen",
       ogImageUrl: `https://apexskillrun.com/og/players-joey-jepsen.png?v=${OG_IMAGE_CACHE_BUST}`,
       ogType: "profile",
@@ -981,14 +981,14 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     expect(withFirstSends.title).toBe("🇺🇸 JOEY JEPSEN — APEX SKILL RUN");
     expect(withFirstSends.ogTitle).toBe("🇺🇸 JOEY JEPSEN");
     expect(withFirstSends.ogHeadline).toBe("🇺🇸 JOEY JEPSEN");
-    expect(withFirstSends.ogEyebrow).toBe("PLAYER · MEN");
+    expect(withFirstSends.ogEyebrow).toBe("PLAYER / MEN");
     expect(withFirstSends.ogStats).toEqual([
       { value: "86.00", label: "RATING" },
       { value: "#1", label: "RANK" },
       { value: "14", label: "1ST SENDS" },
       { value: "32", label: "SENDS" },
     ]);
-    expect(withFirstSends.ogSubline).toBe("32 CHALLENGES · APEX DENVER · 9 SETS");
+    expect(withFirstSends.ogSubline).toBe("32 CHALLENGES / APEX DENVER / 9 SETS");
 
     // When firstSends === 0, keep CHALLENGES in the 3rd stat slot without duplicating it in ogSubline
     const withoutFirstSends = buildPlayerSocialCard({
@@ -1034,7 +1034,7 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
       },
       lbEntry: { rank: "UR", rating: 45, challenges: 4, sends: 4 },
     });
-    expect(unrankedCard.ogEyebrow).toBe("PLAYER · WOMEN");
+    expect(unrankedCard.ogEyebrow).toBe("PLAYER / WOMEN");
     expect(unrankedCard.ogStats.find((s) => s.label === "RANK")?.value).toBe("UR");
 
     // 3. Challenge 5-tier canonical accents + pure ogTitle + integer meters
@@ -1059,7 +1059,7 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
       leadSetters: "Ryan Ford",
     });
     expect(challengeCard.ogTitle).toBe("🇺🇸 RED ROCKS TECH");
-    expect(challengeCard.ogEyebrow).toBe("CHALLENGE · HARD");
+    expect(challengeCard.ogEyebrow).toBe("CHALLENGE / HARD");
     expect(challengeCard.ogAccentHex).toBe("#f43f5e");
     expect(challengeCard.ogStats).toEqual([
       { value: "74", label: "LEVEL" },
@@ -1082,7 +1082,7 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
       },
     });
     expect(setterCard.ogTitle).toBe("🇺🇸 RYAN FORD");
-    expect(setterCard.ogEyebrow).toBe("SETTER · LVL 2");
+    expect(setterCard.ogEyebrow).toBe("SETTER / LVL 2");
     expect(setterCard.ogStats).toContainEqual({ value: "4.90", label: "COINS" });
 
     const teamA = {
@@ -1158,7 +1158,7 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
     );
     const safeSerialized = JSON.stringify(safeNode);
     expect(safeSerialized).toContain(`"height":${OG_SAFE_ZONE_MAX_Y}`);
-    expect(safeSerialized).toContain("PLAYER · MEN");
+    expect(safeSerialized).toContain("PLAYER / MEN");
     expect(safeSerialized).toContain("1ST SENDS");
 
     const renderedPlayerPng = await renderOgPngBufferWithMeta({
@@ -1446,7 +1446,7 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
 
     const serializedOg = JSON.stringify(ogNode);
     expect(serializedOg).toContain("M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z");
-    expect(serializedOg).toContain("BOULDER, UNITED STATES · RAIL");
+    expect(serializedOg).toContain("BOULDER, UNITED STATES / RAIL");
     expect(serializedOg).toContain("1,312");
     expect(serializedOg).toContain("APEXSKILLRUN.COM");
 

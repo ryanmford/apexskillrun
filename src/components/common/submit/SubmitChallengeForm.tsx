@@ -335,8 +335,8 @@ export function SubmitChallengeForm({
                   <Loader2 size={13} className="animate-spin text-blue-500 shrink-0" />
                   <span className="truncate font-mono text-[11px] tabular-nums">
                     {isQueuedAutoSubmit
-                      ? `Auto-submits at 100% · ${uploadProgress ?? 1}%`
-                      : `Uploading video · ${uploadProgress ?? 1}%`}
+                      ? `Auto-submits at 100% / ${uploadProgress ?? 1}%`
+                      : `Uploading video / ${uploadProgress ?? 1}%`}
                   </span>
                 </>
               )}
@@ -378,7 +378,7 @@ export function SubmitChallengeForm({
           startAtText={challengeStartAtText}
           onStartAtChange={onChallengeStartAtChange}
           validation={challengeVideoCheck}
-          previewTitle={`${provisionalChallengeName || "NEW CHALLENGE"} · DEMO`}
+          previewTitle={`${provisionalChallengeName || "NEW CHALLENGE"} / DEMO`}
           onOpenVideo={onOpenVideo}
           capabilities={capabilities}
           capabilitiesLoading={capabilitiesLoading}
@@ -455,7 +455,7 @@ export function SubmitChallengeForm({
             </label>
             {dateAutoFromClip && (
               <span className="font-mono text-[10px] font-bold uppercase text-emerald-500">
-                · From Clip
+                / From Clip
               </span>
             )}
           </div>
@@ -496,7 +496,7 @@ export function SubmitChallengeForm({
               )}
             >
               <SlidersHorizontal size={13} className="shrink-0" />
-              <span className="truncate">Optional{challengeFilmer.trim() ? " · +1" : ""}</span>
+              <span className="truncate">Optional{challengeFilmer.trim() ? " / +1" : ""}</span>
             </button>
           </div>
         </div>
@@ -815,7 +815,7 @@ export function SubmitChallengeForm({
                       <Minus size={14} strokeWidth={2.5} />
                     </button>
                     <span className="font-mono text-xs font-black tabular-nums px-1.5">
-                      LVL {proposedLvl} · {proposedTier.tierName}
+                      LVL {proposedLvl} / {proposedTier.tierName}
                     </span>
                     <button
                       type="button"
@@ -937,7 +937,7 @@ export function SubmitChallengeForm({
               <span className="shrink-0 inline-flex items-center gap-1 font-mono text-[11px] font-black uppercase text-blue-500 whitespace-nowrap">
                 <span>
                   {challengeType || "Street"}
-                  {textureTokens.length > 0 ? ` · +${textureTokens.length}` : ""}
+                  {textureTokens.length > 0 ? ` / +${textureTokens.length}` : ""}
                 </span>
                 <ChevronRight size={13} />
               </span>

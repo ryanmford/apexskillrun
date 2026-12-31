@@ -288,7 +288,7 @@ export function auditSnapshotIntegrity(
   for (const item of computed?.recentFeed || []) {
     checkUrlField(
       item?.videoUrl,
-      `recentFeed (${String(item?.athlete || "unknown")} · ${String(item?.challenge || "unknown")})`,
+      `recentFeed (${String(item?.athlete || "unknown")} / ${String(item?.challenge || "unknown")})`,
     );
   }
 

@@ -271,7 +271,7 @@ export function SubmitSendForm({
             isDark ? "text-blue-300" : "text-blue-700",
           )}
         >
-          Repeat send · +1 Send
+          Repeat send / +1 Send
         </span>
       );
     }
@@ -283,9 +283,9 @@ export function SubmitSendForm({
         : "";
     let summaryText: string;
     if (projectedImpact.unlocksOfficialRank) {
-      summaryText = `${seasonPrefix}UNLOCKS RANK ${QUALIFICATION_CHALLENGES_REQUIRED}/${QUALIFICATION_CHALLENGES_REQUIRED} · TOP-10 ${projectedImpact.nextRating.toFixed(2)}`;
+      summaryText = `${seasonPrefix}UNLOCKS RANK (${QUALIFICATION_CHALLENGES_REQUIRED} OF ${QUALIFICATION_CHALLENGES_REQUIRED}) / TOP-10 ${projectedImpact.nextRating.toFixed(2)}`;
     } else if (!projectedImpact.wasQualified) {
-      summaryText = `${seasonPrefix}${projectedImpact.nextChallenges}/${QUALIFICATION_CHALLENGES_REQUIRED} TO RANK · +${projectedImpact.ptsGain.toFixed(2)} PTS`;
+      summaryText = `${seasonPrefix}${projectedImpact.nextChallenges} OF ${QUALIFICATION_CHALLENGES_REQUIRED} TO RANK / +${projectedImpact.ptsGain.toFixed(2)} PTS`;
     } else if (
       projectedImpact.hasExactScorecard &&
       projectedImpact.entersTop10 &&
@@ -293,11 +293,11 @@ export function SubmitSendForm({
     ) {
       summaryText = `${seasonPrefix}TOP-10 ${projectedImpact.nextRating.toFixed(2)} (+${projectedImpact.ratingDelta.toFixed(2)})`;
     } else if (projectedImpact.scope === "season") {
-      summaryText = `${projectedImpact.seasonLabel || ACTIVE_SEASON_LABEL} RENEWAL · +${projectedImpact.ptsGain.toFixed(2)} PTS`;
+      summaryText = `${projectedImpact.seasonLabel || ACTIVE_SEASON_LABEL} RENEWAL / +${projectedImpact.ptsGain.toFixed(2)} PTS`;
     } else if (projectedImpact.hasExactScorecard) {
-      summaryText = `+${projectedImpact.ptsGain.toFixed(2)} PTS · TOP-10 ${projectedImpact.priorRating.toFixed(2)}`;
+      summaryText = `+${projectedImpact.ptsGain.toFixed(2)} PTS / TOP-10 ${projectedImpact.priorRating.toFixed(2)}`;
     } else {
-      summaryText = `+${projectedImpact.ptsGain.toFixed(2)} PTS · #${projectedImpact.nextChallenges}`;
+      summaryText = `+${projectedImpact.ptsGain.toFixed(2)} PTS / #${projectedImpact.nextChallenges}`;
     }
 
     return (
@@ -356,7 +356,7 @@ export function SubmitSendForm({
           startAtText={startAtText}
           onStartAtChange={onStartAtChange}
           validation={sendVideoCheck}
-          previewTitle={`${selectedChallenge?.name || "VIDEO"} · PREVIEW`}
+          previewTitle={`${selectedChallenge?.name || "VIDEO"} / PREVIEW`}
           onOpenVideo={onOpenVideo}
           capabilities={capabilities}
           capabilitiesLoading={capabilitiesLoading}
@@ -384,7 +384,7 @@ export function SubmitSendForm({
             </label>
             {selectedChallenge && challengeAutoFromClip && (
               <span className="font-mono text-[10px] font-bold uppercase text-emerald-500">
-                · Clip GPS
+                / Clip GPS
               </span>
             )}
           </div>
@@ -431,7 +431,7 @@ export function SubmitSendForm({
                 </span>
                 {selectedChallenge.location && (
                   <span className="text-[11px] opacity-70 truncate hidden xs:inline sm:inline">
-                    · {selectedChallenge.location}
+                    / {selectedChallenge.location}
                   </span>
                 )}
               </div>
@@ -722,7 +722,7 @@ export function SubmitSendForm({
                           </span>
                         </div>
                         <span className="shrink-0 font-mono text-[11px] opacity-70 tabular-nums">
-                          LAST VIEWED{lvl > 0 ? ` · LVL ${lvl}` : ""}
+                          LAST VIEWED{lvl > 0 ? ` / LVL ${lvl}` : ""}
                         </span>
                       </button>
                     );
@@ -760,7 +760,7 @@ export function SubmitSendForm({
                           {distKm < 1
                             ? `${Math.round(distKm * 1000)}m`
                             : `${distKm.toFixed(1)}km`}
-                          {lvl > 0 ? ` · LVL ${lvl}` : ""}
+                          {lvl > 0 ? ` / LVL ${lvl}` : ""}
                         </span>
                       </button>
                     );
@@ -878,7 +878,7 @@ export function SubmitSendForm({
           </label>
           {exactMatchedPlayer ? (
             <span className="font-mono text-[11px] font-bold text-emerald-500 truncate">
-              Matched{exactMatchedPlayer.region ? ` · ${exactMatchedPlayer.region}` : ""}
+              Matched{exactMatchedPlayer.region ? ` / ${exactMatchedPlayer.region}` : ""}
             </span>
           ) : needsFullNameNudge ? (
             <span className={cn("text-[11px]", bodyTextCls)}>First &amp; last name</span>
@@ -962,7 +962,7 @@ export function SubmitSendForm({
             </label>
             {dateAutoFromClip && (
               <span className="font-mono text-[10px] font-bold uppercase text-emerald-500">
-                · From Clip
+                / From Clip
               </span>
             )}
           </div>
@@ -1005,7 +1005,7 @@ export function SubmitSendForm({
           >
             <SlidersHorizontal size={13} className="shrink-0" />
             <span className="truncate">
-              Optional{optionalFilledCount > 0 ? ` · +${optionalFilledCount}` : ""}
+              Optional{optionalFilledCount > 0 ? ` / +${optionalFilledCount}` : ""}
             </span>
           </button>
         </div>

@@ -1897,7 +1897,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
                       </span>
                       {microSpecs.length > 0 && (
                         <span className="opacity-80 truncate">
-                          · {microSpecs.join(" · ")}
+                          / {microSpecs.join(" / ")}
                         </span>
                       )}
                     </div>
@@ -1907,7 +1907,7 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
                         {statusNode}
                         {statusNode && distKm !== null && Number.isFinite(distKm) && (
                           <span aria-hidden="true" className="opacity-45">
-                            ·
+                            /
                           </span>
                         )}
                         {distKm !== null && Number.isFinite(distKm) && (
@@ -1953,15 +1953,15 @@ export const ASRMap = forwardRef<ASRMapHandle, ASRMapProps>(
               )}
               {clusterTooltip.hasPinnedPlayer && clusterTooltip.clearedChallenges > 0 && (
                 <span className="font-mono text-[10px] font-black uppercase tabular-nums text-emerald-500">
-                  ·{" "}
+                  /{" "}
                   {clusterTooltip.clearedChallenges === clusterTooltip.totalChallenges
                     ? "ALL SENT"
-                    : `${clusterTooltip.clearedChallenges}/${clusterTooltip.totalChallenges} SENT`}
+                    : `${clusterTooltip.clearedChallenges} OF ${clusterTooltip.totalChallenges} SENT`}
                 </span>
               )}
               {clusterTooltip.hasPinnedPlayer && clusterTooltip.upgradeChallenges > 0 && (
                 <span className="font-mono text-[10px] font-black uppercase tabular-nums text-blue-500">
-                  · {clusterTooltip.upgradeChallenges} +RATING
+                  / {clusterTooltip.upgradeChallenges} +RATING
                 </span>
               )}
             </div>

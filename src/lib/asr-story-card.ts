@@ -219,7 +219,7 @@ export function buildPlayerStoryCardSummary(payload: PlayerStoryCardPayload) {
     brand: "APEX SKILL RUN",
     kicker: isSetter
       ? "SETTER IMPACT RECORD"
-      : `PLAYER RECORD · ${divisionLabel}`,
+      : `PLAYER RECORD / ${divisionLabel}`,
     badge: isSetter
       ? payload.setterLevel
         ? `CERTIFIED L${payload.setterLevel}`
@@ -276,7 +276,7 @@ export function buildChallengeStoryCardSummary(payload: ChallengeStoryCardPayloa
 
   return {
     brand: "APEX SKILL RUN",
-    kicker: `CHALLENGE RECORD · ${divisionLabel}`,
+    kicker: `CHALLENGE RECORD / ${divisionLabel}`,
     tierPalette: pal,
     lvlLabel: lvlInt > 0 ? `LVL ${lvlInt}` : "UNRATED",
     tierBadge: lvlInt > 0 ? `${pal.label} TIER` : "UNRATED",
@@ -511,7 +511,7 @@ export async function renderPlayerStoryCardBlob(
   ctx.font = '500 24px "Inter", system-ui, sans-serif';
   ctx.fillStyle = "#a1a1aa";
   ctx.fillText(
-    truncateCanvasText(ctx, subParts.join("  ·  "), innerW),
+    truncateCanvasText(ctx, subParts.join("  /  "), innerW),
     padX,
     cardY + 296,
   );
@@ -851,7 +851,7 @@ export async function renderChallengeStoryCardBlob(
   ].filter(Boolean);
 
   const metaRows = [
-    { label: "SURFACES & STYLE", value: surfaceParts.join("  ·  ") },
+    { label: "SURFACES & STYLE", value: surfaceParts.join("  /  ") },
     {
       label: "LEAD SETTER",
       value: payload.leadSetters ? String(payload.leadSetters).trim() : "Community",
@@ -895,7 +895,7 @@ export async function renderChallengeStoryCardBlob(
   ctx.font = '700 32px "JetBrains Mono", ui-monospace, monospace';
   ctx.fillStyle = "#ffffff";
   ctx.fillText(
-    `${Math.round(payload.menSends || 0)} MEN  ·  ${Math.round(payload.womenSends || 0)} WOMEN`,
+    `${Math.round(payload.menSends || 0)} MEN  /  ${Math.round(payload.womenSends || 0)} WOMEN`,
     padX + 36,
     verY + 124,
   );
@@ -1170,7 +1170,7 @@ export async function renderCompareStoryCardBlob(
     W,
     H,
     "rgba(59, 130, 246, 0.16)",
-    `HEAD-TO-HEAD · ${divisionLabel}`,
+    `HEAD-TO-HEAD / ${divisionLabel}`,
     "MATCHUP",
     "#93c5fd",
     "#0c1e3d",
@@ -1196,7 +1196,7 @@ export async function renderCompareStoryCardBlob(
       p.rank === "UR" || !p.rank ? "UR" : `#${p.rank}`;
     ctx.font = '700 17px "JetBrains Mono", ui-monospace, monospace';
     ctx.fillStyle = accent;
-    ctx.fillText(`${role} · ${rankStr}`, x + 28, headY + 46);
+    ctx.fillText(`${role} / ${rankStr}`, x + 28, headY + 46);
 
     const flags = String(p.flags || "").trim();
     const displayTitle = flags ? `${flags} ${p.name.toUpperCase()}` : p.name.toUpperCase();
@@ -1267,28 +1267,28 @@ export async function renderCompareStoryCardBlob(
     calloutText =
       aNeed === 1 && payload.oneSendTargetLvl
         ? `1 UNSENT LVL ${payload.oneSendTargetLvl}+ SEND QUALIFIES & PASSES ${payload.playerB.name.toUpperCase()}`
-        : `${payload.playerB.name.toUpperCase()} RANKED #${payload.playerB.rank} · ${payload.playerA.name.toUpperCase()} NEEDS ${aNeed} MORE TO QUALIFY`;
+        : `${payload.playerB.name.toUpperCase()} RANKED #${payload.playerB.rank} / ${payload.playerA.name.toUpperCase()} NEEDS ${aNeed} MORE TO QUALIFY`;
   } else if (aQual && !bQual) {
     calloutColor = "#60a5fa";
-    calloutText = `${payload.playerA.name.toUpperCase()} RANKED #${payload.playerA.rank} · ${payload.playerB.name.toUpperCase()} NEEDS ${bNeed} MORE TO QUALIFY`;
+    calloutText = `${payload.playerA.name.toUpperCase()} RANKED #${payload.playerA.rank} / ${payload.playerB.name.toUpperCase()} NEEDS ${bNeed} MORE TO QUALIFY`;
   } else if (Math.abs(gap) < 1e-4) {
     const ptsDiff = Number(payload.playerA.pts || 0) - Number(payload.playerB.pts || 0);
     const sendsDiff = Number(payload.playerA.sends || 0) - Number(payload.playerB.sends || 0);
     if (Math.abs(ptsDiff) > 1e-4) {
       const winner = ptsDiff > 0 ? payload.playerA.name : payload.playerB.name;
       calloutColor = ptsDiff > 0 ? "#60a5fa" : "#34d399";
-      calloutText = `DEAD HEAT AT ${Number(payload.playerA.rating || 0).toFixed(2)} · ${winner.toUpperCase()} LEADS ON POINTS`;
+      calloutText = `DEAD HEAT AT ${Number(payload.playerA.rating || 0).toFixed(2)} / ${winner.toUpperCase()} LEADS ON POINTS`;
     } else if (sendsDiff !== 0) {
       const winner = sendsDiff > 0 ? payload.playerA.name : payload.playerB.name;
       calloutColor = sendsDiff > 0 ? "#60a5fa" : "#34d399";
-      calloutText = `DEAD HEAT AT ${Number(payload.playerA.rating || 0).toFixed(2)} · ${winner.toUpperCase()} LEADS ON SENDS`;
+      calloutText = `DEAD HEAT AT ${Number(payload.playerA.rating || 0).toFixed(2)} / ${winner.toUpperCase()} LEADS ON SENDS`;
     } else {
       calloutText = `DEAD HEAT AT ${Number(payload.playerA.rating || 0).toFixed(2)} RATING`;
     }
   } else if (gap < 0) {
     calloutText = `${payload.playerA.name.toUpperCase()} LEADS BY +${Math.abs(gap).toFixed(2)} RATING`;
   } else if (payload.oneSendTargetLvl) {
-    calloutText = `GAP -${gap.toFixed(2)} · 1 UNSENT LVL ${payload.oneSendTargetLvl}+ SEND PASSES ${payload.playerB.name.toUpperCase()}`;
+    calloutText = `GAP -${gap.toFixed(2)} / 1 UNSENT LVL ${payload.oneSendTargetLvl}+ SEND PASSES ${payload.playerB.name.toUpperCase()}`;
   } else {
     calloutText = `${payload.playerB.name.toUpperCase()} LEADS BY +${gap.toFixed(2)} RATING`;
   }
@@ -1404,7 +1404,7 @@ export async function renderCompareStoryCardBlob(
   ctx.fillStyle = "#d4d4d8";
   ctx.fillText("SHARED CHALLENGES SENT", padX + 36, sharedY + 52);
 
-  const overlapSummary = `${payload.totalShared} SHARED  ·  ${payload.onlyACount} ONLY A  ·  ${payload.onlyBCount} ONLY B`;
+  const overlapSummary = `${payload.totalShared} SHARED  /  ${payload.onlyACount} ONLY A  /  ${payload.onlyBCount} ONLY B`;
   ctx.font = '600 17px "JetBrains Mono", ui-monospace, monospace';
   const ovW = ctx.measureText(overlapSummary).width;
   ctx.fillStyle = "#71717a";

@@ -58,7 +58,7 @@ export function useSubmitDirectory({
         region: p.region,
         countryName: p.countryName,
         shoe: p.shoe,
-        subtitle: `${p.gender === "F" ? "WOMEN" : "MEN"} · ${p.sends || 0} SENDS`,
+        subtitle: `${p.gender === "F" ? "WOMEN" : "MEN"} / ${p.sends || 0} SENDS`,
         weight: (p.sends || 0) + 1,
         searchKey:
           p.searchKey || normalizeForSearch(`${p.name} ${p.countryName || ""}`),
@@ -73,7 +73,7 @@ export function useSubmitDirectory({
         name: s.name,
         region: s.flag,
         countryName: s.country,
-        subtitle: `SETTER · ${s.sets || 0} SETS`,
+        subtitle: `SETTER / ${s.sets || 0} SETS`,
         weight: (s.sets || 0) + (s.impact || 0) * 0.1,
         searchKey: normalizeForSearch(`${s.name} ${s.country || ""}`),
       });

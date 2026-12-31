@@ -344,7 +344,7 @@ export const RegionDetails = React.memo(
             {showCity && (
               <>
                 <span aria-hidden="true" className="opacity-35 shrink-0">
-                  ·
+                  /
                 </span>
                 <span className="truncate opacity-80">{rawCity.toUpperCase()}</span>
               </>
@@ -817,7 +817,7 @@ export const RegionDetails = React.memo(
                   {
                     label: "PLAYERS",
                     value: allRegionalPlayers.length,
-                    hint: `${rankedRegionalCount} ranked (10+ unique challenges sent) · ${allRegionalPlayers.length - rankedRegionalCount} unranked active in this region.`,
+                    hint: `${rankedRegionalCount} ranked (10+ unique challenges sent) / ${allRegionalPlayers.length - rankedRegionalCount} unranked active in this region.`,
                   },
                   {
                     label: "CHALLENGES",

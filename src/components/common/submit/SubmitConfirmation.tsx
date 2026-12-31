@@ -133,7 +133,7 @@ export function SubmitConfirmation({
     if (confirmation.videoUrl) {
       onOpenVideo(
         confirmation.videoUrl,
-        `${confirmation.challengeName} · ${confirmation.playerName}`,
+        `${confirmation.challengeName} / ${confirmation.playerName}`,
       );
     }
   };
@@ -143,8 +143,8 @@ export function SubmitConfirmation({
       confirmation.lvl && confirmation.lvl > 0 ? ` (LVL ${Math.round(confirmation.lvl)})` : "";
     const shareTitle =
       confirmation.kind === "challenge"
-        ? `${confirmation.challengeName}${lvlPart} · New Challenge on APEX SKILL RUN`
-        : `${confirmation.playerName} sent ${confirmation.challengeName}${lvlPart} · APEX SKILL RUN`;
+        ? `${confirmation.challengeName}${lvlPart} / New Challenge on APEX SKILL RUN`
+        : `${confirmation.playerName} sent ${confirmation.challengeName}${lvlPart} / APEX SKILL RUN`;
 
     if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
       try {
@@ -186,7 +186,7 @@ export function SubmitConfirmation({
     if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
       try {
         await navigator.share({
-          title: `${confirmation.challengeName} · APEX SKILL RUN`,
+          title: `${confirmation.challengeName} / APEX SKILL RUN`,
           text: calloutText,
           url: calloutUrl,
         });
@@ -287,26 +287,26 @@ export function SubmitConfirmation({
             ) : null}
           </div>
 
-          {/* Clean dot-separated athlete & context metadata (zero pill-slop) */}
+          {/* Clean slash-separated athlete & context metadata (zero pill-slop) */}
           <div className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 text-xs", bodyTextCls)}>
             <strong className={isDark ? "text-zinc-100 font-semibold" : "text-zinc-900 font-semibold"}>
               {confirmation.playerName}
             </strong>
-            <span aria-hidden="true">·</span>
+            <span aria-hidden="true" className="opacity-45">/</span>
             <span className="font-mono font-bold uppercase">
               {confirmation.division === "F" ? "WOMEN" : "MEN"}
             </span>
-            <span aria-hidden="true">·</span>
+            <span aria-hidden="true" className="opacity-45">/</span>
             <span className="font-mono tabular-nums">{confirmation.date}</span>
             {confirmation.location ? (
               <>
-                <span aria-hidden="true">·</span>
+                <span aria-hidden="true" className="opacity-45">/</span>
                 <span>{confirmation.location}</span>
               </>
             ) : null}
             {typeof confirmation.feltLvl === "number" && confirmation.feltLvl >= 1 ? (
               <>
-                <span aria-hidden="true">·</span>
+                <span aria-hidden="true" className="opacity-45">/</span>
                 <span className={cn("font-mono tabular-nums font-bold", blueTextCls)}>
                   Felt LVL {Math.round(confirmation.feltLvl)}
                 </span>
@@ -333,17 +333,17 @@ export function SubmitConfirmation({
                 ) : null}
                 {confirmation.challengeType ? (
                   <>
-                    <span aria-hidden="true">·</span>
+                    <span aria-hidden="true" className="opacity-45">/</span>
                     <span>{confirmation.challengeType}</span>
                   </>
                 ) : null}
                 {confirmation.textures ? (
                   <>
-                    <span aria-hidden="true">·</span>
+                    <span aria-hidden="true" className="opacity-45">/</span>
                     <span>{confirmation.textures}</span>
                   </>
                 ) : null}
-                <span aria-hidden="true">·</span>
+                <span aria-hidden="true" className="opacity-45">/</span>
                 <span className={cn("font-mono tabular-nums font-bold", blueTextCls)}>
                   +{coinGain.toFixed(2)} 🪙
                 </span>
@@ -369,9 +369,9 @@ export function SubmitConfirmation({
                   <TrendingUp size={13} strokeWidth={2.5} className="text-blue-500 shrink-0" />
                   <span className="font-mono font-bold tabular-nums">
                     {impact.unlocksOfficialRank
-                      ? `Unlocks Official Rank (${QUALIFICATION_CHALLENGES_REQUIRED}/${QUALIFICATION_CHALLENGES_REQUIRED}) · Top-10 ${impact.nextRating.toFixed(2)}`
+                      ? `Unlocks Official Rank (${QUALIFICATION_CHALLENGES_REQUIRED} of ${QUALIFICATION_CHALLENGES_REQUIRED}) / Top-10 ${impact.nextRating.toFixed(2)}`
                       : !impact.wasQualified
-                        ? `Challenge ${impact.nextChallenges}/${QUALIFICATION_CHALLENGES_REQUIRED} Toward Ranked · +${impact.ptsGain.toFixed(2)} PTS`
+                        ? `Challenge ${impact.nextChallenges} of ${QUALIFICATION_CHALLENGES_REQUIRED} Toward Ranked / +${impact.ptsGain.toFixed(2)} PTS`
                         : impact.hasExactScorecard &&
                             impact.entersTop10 &&
                             impact.ratingDelta > 0.0005
@@ -380,7 +380,7 @@ export function SubmitConfirmation({
                   </span>
                 </div>
               ) : (
-                <span className={bodyTextCls}>Verified on video · Reviewed within 24–48h</span>
+                <span className={bodyTextCls}>Verified on video / Reviewed within 24–48h</span>
               )}
               <span className={cn("font-mono text-xs font-bold tabular-nums shrink-0", blueTextCls)}>
                 +{coinGain.toFixed(2)} 🪙
@@ -534,7 +534,7 @@ export function SubmitConfirmation({
       <LocalVideoLightbox
         isOpen={showLocalPlayer}
         src={localBlobUrl}
-        title={`${confirmation.challengeName} · ${confirmation.playerName}`}
+        title={`${confirmation.challengeName} / ${confirmation.playerName}`}
         ariaLabel="Submitted video preview"
         onClose={() => setShowLocalPlayer(false)}
       />

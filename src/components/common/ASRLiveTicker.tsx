@@ -581,7 +581,7 @@ function mapSendToTickerEntry(
   const videoUrl = isSafeHttpUrl(item.videoUrl)
     ? String(item.videoUrl).trim()
     : "";
-  const badgeTitle = `${playerName} sent ${challengeName}${challengeScore !== null ? ` (${badgeText} · ${tier.tierName})` : ""}${videoUrl ? " · Click to watch video proof" : ""}`;
+  const badgeTitle = `${playerName} sent ${challengeName}${challengeScore !== null ? ` (${badgeText} / ${tier.tierName})` : ""}${videoUrl ? " / Click to watch video proof" : ""}`;
 
   const parsedDate =
     item.timeString && item.timeString !== "LATEST"
@@ -619,7 +619,7 @@ function mapSendToTickerEntry(
     badgeDarkCls: tier.badgeDarkCls,
     badgeLightCls: tier.badgeLightCls,
     videoUrl,
-    videoModalTitle: `${playerName} · ${challengeName}${challengeScore !== null ? ` (LVL ${challengeScore})` : ""}`,
+    videoModalTitle: `${playerName} / ${challengeName}${challengeScore !== null ? ` (LVL ${challengeScore})` : ""}`,
   };
 }
 
@@ -691,7 +691,7 @@ function mapChallengeSetToTickerEntry(
   const locBits = [challenge.city, challenge.country]
     .filter((v): v is string => Boolean(v) && v.toUpperCase() !== "UNKNOWN")
     .join(", ");
-  const badgeTitle = `New${challengeScore !== null ? ` LVL ${challengeScore}` : ""} challenge${locBits ? ` in ${locBits}` : ""} set by ${fullSetterCredits}${videoUrl ? " · Click to watch demo video" : ""}`;
+  const badgeTitle = `New${challengeScore !== null ? ` LVL ${challengeScore}` : ""} challenge${locBits ? ` in ${locBits}` : ""} set by ${fullSetterCredits}${videoUrl ? " / Click to watch demo video" : ""}`;
 
   return {
     key: `set-${challengeName}-${idx}`,
@@ -718,7 +718,7 @@ function mapChallengeSetToTickerEntry(
     badgeDarkCls: NEW_CHALLENGE_BADGE.darkCls,
     badgeLightCls: NEW_CHALLENGE_BADGE.lightCls,
     videoUrl,
-    videoModalTitle: `${challengeName} · Challenge Demo`,
+    videoModalTitle: `${challengeName} / Challenge Demo`,
   };
 }
 
@@ -1967,7 +1967,7 @@ export const ASRLiveTicker = React.memo(
               >
                 <span
                   className={cn(
-                    "h-5 px-1.5 inline-flex items-center font-mono tabular-nums text-[10px] font-black leading-none rounded-md border transition-all group-hover/pill:brightness-115 group-active/pill:scale-95 group-focus-visible/pill:ring-2",
+                    "h-5 px-1.5 inline-flex items-center gap-1 font-mono tabular-nums text-[10px] font-black leading-none rounded-md border transition-all group-hover/pill:brightness-115 group-active/pill:scale-95 group-focus-visible/pill:ring-2",
                     isSet
                       ? "group-focus-visible/pill:ring-emerald-500"
                       : "group-focus-visible/pill:ring-blue-500",
@@ -1975,9 +1975,6 @@ export const ASRLiveTicker = React.memo(
                   )}
                 >
                   <span>{entry.badgeText}</span>
-                  <span aria-hidden="true" className="whitespace-pre">
-                    {" · "}
-                  </span>
                   <Play className="w-[9px] h-[9px] fill-current shrink-0 opacity-90 group-hover/pill:opacity-100" />
                 </span>
               </button>

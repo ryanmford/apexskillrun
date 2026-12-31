@@ -140,7 +140,7 @@ export const ASRListDividerRow = React.memo(
                     isDark ? "text-zinc-600" : "text-zinc-400",
                   )}
                 >
-                  ·
+                  /
                 </span>
                 <span
                   className={cn(

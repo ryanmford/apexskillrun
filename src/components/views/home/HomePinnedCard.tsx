@@ -480,7 +480,7 @@ export const HomePinnedCard = React.memo(
       targetVideoQueue.push({
         url: opportunity.videoUrl,
         title: opportunity.skill.name,
-        subtitle: `${opportunityRoleLabel.toUpperCase()}${opportunity.lvl > 0 ? ` · LVL ${opportunity.lvl}` : ""}`,
+        subtitle: `${opportunityRoleLabel.toUpperCase()}${opportunity.lvl > 0 ? ` / LVL ${opportunity.lvl}` : ""}`,
       });
     }
     if (
@@ -495,7 +495,7 @@ export const HomePinnedCard = React.memo(
       targetVideoQueue.push({
         url: nearestActionChallenge.videoUrl,
         title: nearestActionChallenge.skill.name,
-        subtitle: `${nearestLabel}${nearestActionChallenge.lvl > 0 ? ` · LVL ${nearestActionChallenge.lvl}` : ""}`,
+        subtitle: `${nearestLabel}${nearestActionChallenge.lvl > 0 ? ` / LVL ${nearestActionChallenge.lvl}` : ""}`,
       });
     }
 
@@ -564,8 +564,8 @@ export const HomePinnedCard = React.memo(
             >
               {params.roleLabel}
             </span>
-            <span aria-hidden="true" className="opacity-50">
-              ·
+            <span aria-hidden="true" className="opacity-45">
+              /
             </span>
             <span className="inline-flex items-center gap-1 min-w-0 font-mono tabular-nums">
               <MapPin
@@ -655,7 +655,7 @@ export const HomePinnedCard = React.memo(
                       "inline-flex items-center gap-1 font-mono tabular-nums",
                       isDark ? "text-emerald-400" : "text-emerald-700",
                     )}
-                    title={`Best monthly streak: ${streaks.bestMonthStreak} mo · ${streaks.sends30d} sends in last 30d`}
+                    title={`Best monthly streak: ${streaks.bestMonthStreak} mo / ${streaks.sends30d} sends in last 30d`}
                   >
                     <Calendar size={10} className="shrink-0" />
                     <span>{streaks.currentMonthStreak}MO STREAK</span>
@@ -667,7 +667,7 @@ export const HomePinnedCard = React.memo(
                       isDark ? "text-emerald-400" : "text-emerald-700",
                     )}
                   >
-                    · {streaks.sends30d} IN 30D
+                    / {streaks.sends30d} IN 30D
                   </span>
                 ) : null}
               </div>
@@ -765,7 +765,7 @@ export const HomePinnedCard = React.memo(
                   </strong>{" "}
                   raises Rating{" "}
                   <span className="opacity-70">
-                    · {upgrade.slotsRemainingInTop10} Top-10 open
+                    / {upgrade.slotsRemainingInTop10} Top-10 open
                   </span>
                 </>
               ) : upgrade.lowestTop10Score >= 100 ? (
@@ -792,7 +792,7 @@ export const HomePinnedCard = React.memo(
                   </strong>{" "}
                   raises Rating{" "}
                   <span className="opacity-70">
-                    · replaces{" "}
+                    / replaces{" "}
                     <span className="font-mono tabular-nums tracking-tight">
                       LVL {Math.round(upgrade.lowestTop10Score)}
                     </span>
@@ -922,7 +922,7 @@ export const HomePinnedCard = React.memo(
                             isDark ? "text-blue-400" : "text-blue-700",
                           )}
                         >
-                          #1 Leader · Extend Lead
+                          #1 Leader / Extend Lead
                         </span>
                       </span>
                     )}
@@ -934,7 +934,7 @@ export const HomePinnedCard = React.memo(
                             {nextRankUp.rivalRating.toFixed(2)}
                           </span>
                           <span aria-hidden="true" className="opacity-40">
-                            ·
+                            /
                           </span>
                           <span
                             className={cn(
@@ -954,7 +954,7 @@ export const HomePinnedCard = React.memo(
                             isDark ? "text-blue-400" : "text-blue-700",
                           )}
                         >
-                          {uniqueCount}/10 SENT
+                          {uniqueCount} OF 10 SENT
                         </span>
                       ) : null}
 

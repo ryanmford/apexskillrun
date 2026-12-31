@@ -466,7 +466,7 @@ export async function getPageMeta(
         ogTitle: "GLOBAL REGIONS",
         description: baseDesc,
         ogHeadline: "GLOBAL REGIONS",
-        ogSubline: "COUNTRIES & CITIES WITH VERIFIED CHALLENGES",
+        ogSubline: "VERIFIED CHALLENGES ACROSS CITIES & COUNTRIES",
         ogEyebrow: "REGIONS",
       };
     }
@@ -971,11 +971,11 @@ export async function getPageMeta(
           cityFilter ? cityFilter.toUpperCase() : null,
           countryFilter ? countryFilter.toUpperCase() : null,
         ].filter(Boolean);
-        const scopeTitle = scopeParts.join(" · ");
+        const scopeTitle = scopeParts.join(" / ");
 
-        title = `CHALLENGES · ${scopeTitle} — APEX SKILL RUN`;
+        title = `CHALLENGES / ${scopeTitle} — APEX SKILL RUN`;
         ogTitle = scopeTitle || "CHALLENGES";
-        description = `Challenges: ${filtered.length} · Sends: ${filteredSends} on Apex Skill Run.`;
+        description = `Challenges: ${filtered.length} / Sends: ${filteredSends} on Apex Skill Run.`;
         ogHeadline = scopeTitle || "CHALLENGES";
         ogSubline = "FILTERED CHALLENGE MAP & DIRECTORY";
         ogEyebrow = "CHALLENGE MAP";
@@ -1079,17 +1079,17 @@ export async function getPageMeta(
         );
         title = "GLOBAL REGIONS — APEX SKILL RUN";
         ogTitle = "GLOBAL REGIONS";
-        description = `Explore ${totalCountries} countries${totalCities > 0 ? ` and ${totalCities} cities` : ""} hosting ${totalSkills} verified outdoor challenges and ${totalRuns} sends.`;
+        description = `Explore ${totalSkills} verified outdoor challenges across ${totalCities > 0 ? `${totalCities} cities and ` : ""}${totalCountries} countries (${totalRuns} sends).`;
         ogHeadline = "GLOBAL REGIONS";
-        ogSubline = "COUNTRIES & CITIES WITH VERIFIED CHALLENGES";
+        ogSubline = "VERIFIED CHALLENGES ACROSS CITIES & COUNTRIES";
         ogEyebrow = "REGIONS";
         ogType = "directory";
         ogStats =
           totalCities > 0
             ? [
-                { value: String(totalCountries), label: "COUNTRIES" },
-                { value: String(totalCities), label: "CITIES" },
                 { value: String(totalSkills), label: "CHALLENGES" },
+                { value: String(totalCities), label: "CITIES" },
+                { value: String(totalCountries), label: "COUNTRIES" },
                 { value: String(totalRuns), label: "SENDS" },
               ]
             : globalStats;

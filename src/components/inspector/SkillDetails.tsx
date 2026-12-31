@@ -557,7 +557,7 @@ export const SkillDetails = React.memo(
               {isFirstSend && (
                 <>
                   <span aria-hidden="true" className="opacity-35 shrink-0">
-                    ·
+                    /
                   </span>
                   <span
                     className={cn(
@@ -572,7 +572,7 @@ export const SkillDetails = React.memo(
               {feltLvl !== null && (
                 <>
                   <span aria-hidden="true" className="opacity-35 shrink-0">
-                    ·
+                    /
                   </span>
                   <span className="opacity-75 shrink-0">FELT {feltLvl}</span>
                 </>
@@ -727,7 +727,7 @@ export const SkillDetails = React.memo(
           id: "first",
           label,
           url: firstVid,
-          caption: [label, athleteLabel, dateLabel].filter(Boolean).join(" · "),
+          caption: [label, athleteLabel, dateLabel].filter(Boolean).join(" / "),
         });
       }
 
@@ -739,7 +739,7 @@ export const SkillDetails = React.memo(
           id: "men",
           label: "MEN'S",
           url: String(topMen.videoUrl),
-          caption: ["MEN'S SEND", athleteLabel, dateLabel].filter(Boolean).join(" · "),
+          caption: ["MEN'S SEND", athleteLabel, dateLabel].filter(Boolean).join(" / "),
         });
       }
 
@@ -751,7 +751,7 @@ export const SkillDetails = React.memo(
           id: "women",
           label: "WOMEN'S",
           url: String(topWomen.videoUrl),
-          caption: ["WOMEN'S SEND", athleteLabel, dateLabel].filter(Boolean).join(" · "),
+          caption: ["WOMEN'S SEND", athleteLabel, dateLabel].filter(Boolean).join(" / "),
         });
       }
 
@@ -785,7 +785,7 @@ export const SkillDetails = React.memo(
         seen.add(s.url);
         queue.push({
           url: s.url,
-          title: `${cName} · ${s.label}`,
+          title: `${cName} / ${s.label}`,
           subtitle: s.caption,
         });
       }
@@ -809,10 +809,10 @@ export const SkillDetails = React.memo(
         const dateStr = r.date ? formatIsoCalendarDate(String(r.date)) : "";
         queue.push({
           url: rawUrl,
-          title: `${athleteName} · ${cName}`,
+          title: `${athleteName} / ${cName}`,
           subtitle: [athleteName, dateStr || "LEGACY SEND"]
             .filter(Boolean)
-            .join(" · "),
+            .join(" / "),
         });
       }
       return queue;
@@ -1128,7 +1128,7 @@ export const SkillDetails = React.memo(
           label: "Level",
           value:
             ratingInt > 0
-              ? `LVL ${ratingInt} · ${tierCfg.tierName}`
+              ? `LVL ${ratingInt} / ${tierCfg.tierName}`
               : meta.difficulty || "UNRATED",
         },
         ...(consensusGrade.gradeVotesCount > 0 && consensusGrade.consensusLvl !== null
@@ -1201,7 +1201,7 @@ export const SkillDetails = React.memo(
       if (telemetry.totalSenders > 0) {
         items.push({
           label: "Men / Women Split",
-          value: `${telemetry.menCount} MEN · ${telemetry.womenCount} WOMEN`,
+          value: `${telemetry.menCount} MEN / ${telemetry.womenCount} WOMEN`,
           fullWidth: true,
         });
       }
@@ -1341,7 +1341,7 @@ export const SkillDetails = React.memo(
       });
 
       await calloutShare.triggerShare({
-        title: `${cName} · APEX SKILL RUN`,
+        title: `${cName} / APEX SKILL RUN`,
         text: calloutText,
         url: calloutUrl,
       });
@@ -1503,7 +1503,7 @@ export const SkillDetails = React.memo(
                 {distanceFromUserKm !== null && (
                   <>
                     <span aria-hidden="true" className="opacity-40 shrink-0">
-                      ·
+                      /
                     </span>
                     <span className="font-mono tabular-nums text-blue-500 shrink-0">
                       {distanceFromUserKm.toFixed(2)} KM
@@ -1529,7 +1529,7 @@ export const SkillDetails = React.memo(
                     onPlay={() =>
                       openChallengeClip(
                         activeShowcaseVideo.url,
-                        `${cName} · ${activeShowcaseVideo.label}`,
+                        `${cName} / ${activeShowcaseVideo.label}`,
                       )
                     }
                   />
@@ -1573,7 +1573,7 @@ export const SkillDetails = React.memo(
                     rel="noopener noreferrer"
                     onClick={(e) => {
                       e.preventDefault();
-                      openChallengeClip(rulesUrl, `${cName} · DEMO`);
+                      openChallengeClip(rulesUrl, `${cName} / DEMO`);
                     }}
                     className={cn(
                       "min-h-[44px] px-2 sm:px-3 rounded-xl border flex items-center justify-center gap-1 sm:gap-1.5 text-[10.5px] sm:text-[11px] font-display font-black uppercase tracking-wide sm:tracking-wider transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 whitespace-nowrap",
@@ -1659,12 +1659,12 @@ export const SkillDetails = React.memo(
                           <Clock size={11} className="shrink-0" />
                           <span className="truncate">
                             {status.state === "rejected"
-                              ? `NOT APPROVED · #${receipt.sendId} · TAP TO RESUBMIT`
-                              : `YOUR SEND · PENDING AUDIT · #${receipt.sendId}`}
+                              ? `NOT APPROVED / #${receipt.sendId} / TAP TO RESUBMIT`
+                              : `YOUR SEND / PENDING AUDIT / #${receipt.sendId}`}
                           </span>
                         </div>
                         <div className="text-xs font-semibold truncate mt-0.5">
-                          {receipt.playerName} · {receipt.date}
+                          {receipt.playerName} / {receipt.date}
                         </div>
                         {status.note && (
                           <div className="text-[11px] opacity-85 mt-0.5">{status.note}</div>
@@ -1773,7 +1773,7 @@ export const SkillDetails = React.memo(
                       : pinnedStatus.uniqueAfter <
                           QUALIFICATION_CHALLENGES_REQUIRED &&
                           pinnedStatus.ptsGain > 0
-                        ? `Unsent by ${pinnedStatus.playerName} · Qualify ${pinnedStatus.uniqueBefore}/${QUALIFICATION_CHALLENGES_REQUIRED} → ${pinnedStatus.uniqueAfter}/${QUALIFICATION_CHALLENGES_REQUIRED}`
+                        ? `Unsent by ${pinnedStatus.playerName} / Qualify ${pinnedStatus.uniqueBefore} of ${QUALIFICATION_CHALLENGES_REQUIRED} → ${pinnedStatus.uniqueAfter} of ${QUALIFICATION_CHALLENGES_REQUIRED}`
                         : `Unsent by ${pinnedStatus.playerName}`}
             </span>
             {pinnedStatus.isCleared ? (
@@ -1784,12 +1784,12 @@ export const SkillDetails = React.memo(
               )
             ) : pinnedStatus.qualifiesOnSend ? (
               <span className="font-mono font-black tabular-nums text-blue-500 shrink-0">
-                {pinnedStatus.uniqueBefore}/{QUALIFICATION_CHALLENGES_REQUIRED} → #
-                {pinnedStatus.projectedRank} · +{pinnedStatus.ptsGain} PTS
+                {pinnedStatus.uniqueBefore} OF {QUALIFICATION_CHALLENGES_REQUIRED} → #
+                {pinnedStatus.projectedRank} / +{pinnedStatus.ptsGain} PTS
               </span>
             ) : pinnedStatus.delta > 0 ? (
               <span className="font-mono font-black tabular-nums text-blue-500 shrink-0">
-                +{pinnedStatus.delta.toFixed(2)} RTG · +{pinnedStatus.ptsGain} PTS
+                +{pinnedStatus.delta.toFixed(2)} RTG / +{pinnedStatus.ptsGain} PTS
               </span>
             ) : pinnedStatus.ptsGain > 0 ? (
               <span className="font-mono font-bold tabular-nums opacity-80 shrink-0">
@@ -1832,7 +1832,7 @@ export const SkillDetails = React.memo(
                   onClick={() =>
                     openChallengeClip(
                       callerSendVideoUrl,
-                      `${cName} · ${calloutPayload.callerName}`,
+                      `${cName} / ${calloutPayload.callerName}`,
                     )
                   }
                   className={cn(
@@ -1954,7 +1954,7 @@ export const SkillDetails = React.memo(
                 >
                   {scoutingMetaParts.length > 0 && (
                     <p className="text-[10.5px] font-mono font-bold uppercase tracking-wider opacity-70 min-w-0">
-                      {scoutingMetaParts.join(" · ")}
+                      {scoutingMetaParts.join(" / ")}
                     </p>
                   )}
 

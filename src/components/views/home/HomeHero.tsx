@@ -5,6 +5,10 @@ import { cn } from "../../../lib/core-utils";
 import { useAppStore } from "../../../store/useAppStore";
 import { useDataStore } from "../../../store/useDataStore";
 import { preloadRouteChunk } from "../../../lib/route-preload";
+import {
+  CountUp,
+  resetCountUpSessionKeysForTest,
+} from "../../common/CountUp";
 
 interface HeroVideoAsset {
   src: string;
@@ -135,6 +139,10 @@ function pickInitialHeroIndex(): number {
     // safe fallback if sessionStorage is unavailable
   }
   return nextIndex;
+}
+
+export function resetHeroKpiCountUpForTest(): void {
+  resetCountUpSessionKeysForTest();
 }
 
 interface HomeHeroProps {
@@ -839,10 +847,11 @@ export const HomeHero = React.memo(
       [clearPendingSwapTimers],
     );
 
+    const challengesCount = Math.max(0, Math.round(kpiStats?.challenges || 0));
+    const citiesCount = Math.max(0, Math.round(kpiStats?.cities || 0));
+    const countriesCount = Math.max(0, Math.round(kpiStats?.countries || 0));
     const hasLiveCounts =
-      (kpiStats?.countries || 0) > 0 &&
-      (kpiStats?.cities || 0) > 0 &&
-      (kpiStats?.challenges || 0) > 0;
+      challengesCount > 0 && citiesCount > 0 && countriesCount > 0;
 
     const isDark = theme === "dark";
 
@@ -962,14 +971,63 @@ export const HomeHero = React.memo(
               <span className="block whitespace-nowrap">SKILL CHALLENGES</span>
             </h1>
             <p
+              aria-label={
+                hasLiveCounts
+                  ? `${challengesCount} CHALLENGES / ${citiesCount} CITIES / ${countriesCount} COUNTRIES`
+                  : undefined
+              }
               className={cn(
                 "whitespace-nowrap text-[10px] xs:text-[11px] sm:text-sm font-mono uppercase tracking-[0.08em] sm:tracking-[0.14em] tabular-nums",
                 isDark ? "text-zinc-200/90" : "text-zinc-800 font-bold",
               )}
             >
-              {hasLiveCounts
-                ? `${kpiStats.countries} COUNTRIES · ${kpiStats.cities} CITIES · ${kpiStats.challenges} CHALLENGES`
-                : "PASS OR FAIL. VERIFIED ON VIDEO."}
+              {hasLiveCounts ? (
+                <span aria-hidden="true">
+                  <CountUp
+                    end={challengesCount}
+                    immediate
+                    useGrouping={false}
+                    reserveSlotWidth
+                    ariaHidden
+                    sessionKey="hero-kpi:challenges"
+                  />{" "}
+                  CHALLENGES{" "}
+                  <span
+                    className={
+                      isDark ? "text-zinc-400/70" : "text-zinc-400 font-normal"
+                    }
+                  >
+                    /
+                  </span>{" "}
+                  <CountUp
+                    end={citiesCount}
+                    immediate
+                    useGrouping={false}
+                    reserveSlotWidth
+                    ariaHidden
+                    sessionKey="hero-kpi:cities"
+                  />{" "}
+                  CITIES{" "}
+                  <span
+                    className={
+                      isDark ? "text-zinc-400/70" : "text-zinc-400 font-normal"
+                    }
+                  >
+                    /
+                  </span>{" "}
+                  <CountUp
+                    end={countriesCount}
+                    immediate
+                    useGrouping={false}
+                    reserveSlotWidth
+                    ariaHidden
+                    sessionKey="hero-kpi:countries"
+                  />{" "}
+                  COUNTRIES
+                </span>
+              ) : (
+                "PASS OR FAIL. VERIFIED ON VIDEO."
+              )}
             </p>
           </div>
 

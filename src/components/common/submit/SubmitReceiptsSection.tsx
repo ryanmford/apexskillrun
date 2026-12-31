@@ -112,7 +112,7 @@ export function SubmitReceiptsSection({
                     {displayChallengeName}
                   </div>
                   <div className="text-xs opacity-75 truncate mt-0.5">
-                    {r.playerName} · {r.date}
+                    {r.playerName} / {r.date}
                   </div>
                   {status.state === "rejected" && (
                     <div className="text-[13px] text-rose-500 mt-1.5 font-medium">

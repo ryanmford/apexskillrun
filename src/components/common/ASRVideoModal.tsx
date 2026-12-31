@@ -855,7 +855,7 @@ export const ASRVideoModal = () => {
 
             <div className="min-w-0 flex-1 text-center px-1">
               <div className="text-[10px] font-mono font-black uppercase tracking-widest text-blue-400 tabular-nums">
-                CLIP {playingVideoQueueIndex + 1} / {playingVideoQueue.length}
+                CLIP {playingVideoQueueIndex + 1} OF {playingVideoQueue.length}
               </div>
               {activeQueueItem?.subtitle && (
                 <div className="text-[11px] font-mono text-zinc-400 truncate">

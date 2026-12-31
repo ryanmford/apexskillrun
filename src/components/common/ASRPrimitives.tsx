@@ -653,7 +653,7 @@ export const AdoptChallengeStrip = React.memo(
             Adopt This Challenge
           </span>
           <span className="hidden sm:inline text-[11px] opacity-65 truncate">
-            · Fund upkeep &amp; showcase your brand
+            / Fund upkeep &amp; showcase your brand
           </span>
         </div>
         <span

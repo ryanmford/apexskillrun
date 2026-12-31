@@ -34,14 +34,14 @@ export function MinimizedUploadPill({
   const clampedPct = Math.max(0, Math.min(100, Math.round(progress)));
 
   const statusText = (() => {
-    if (status === "error") return "Upload Paused · Tap to Retry";
-    if (status === "submitted") return "Submitted · View Receipt";
+    if (status === "error") return "Upload Paused / Tap to Retry";
+    if (status === "submitted") return "Submitted / View Receipt";
     if (status === "submitting") return "Submitting Send...";
     if (status === "finalizing") {
-      return autoSubmitQueued ? "Finishing · Auto-Submit" : "Finishing Video...";
+      return autoSubmitQueued ? "Finishing / Auto-Submit" : "Finishing Video...";
     }
     return autoSubmitQueued
-      ? `Uploading ${clampedPct}% · Auto-Submit`
+      ? `Uploading ${clampedPct}% / Auto-Submit`
       : `Uploading ${clampedPct}%`;
   })();
 

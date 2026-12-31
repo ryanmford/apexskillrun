@@ -166,7 +166,7 @@ export const MobilePinPreviewCard = React.memo(
           {showPoster && videoUrl && posterUrl && (
             <button
               type="button"
-              onClick={() => onOpenVideo(videoUrl, `${challenge.name} · VIDEO`)}
+              onClick={() => onOpenVideo(videoUrl, `${challenge.name} / VIDEO`)}
               aria-label={`Play ${challenge.name} video`}
               className="group/pinvid relative w-[84px] min-h-[47px] aspect-video rounded-lg overflow-hidden bg-zinc-900 border border-white/10 shrink-0 flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
@@ -212,7 +212,7 @@ export const MobilePinPreviewCard = React.memo(
               </span>
             </div>
             <div className="mt-1 text-[11px] font-mono font-bold uppercase tracking-wider opacity-75 truncate tabular-nums">
-              {metaParts.join(" · ")}
+              {metaParts.join(" / ")}
             </div>
           </button>
 
@@ -261,8 +261,8 @@ export const MobilePinPreviewCard = React.memo(
               <Clock size={11} className="shrink-0" />
               <span className="truncate">
                 {activeLocalReceipt.status.state === "rejected"
-                  ? `NOT APPROVED · #${activeLocalReceipt.receipt.sendId}`
-                  : `YOUR SEND · PENDING AUDIT · #${activeLocalReceipt.receipt.sendId}`}
+                  ? `NOT APPROVED / #${activeLocalReceipt.receipt.sendId}`
+                  : `YOUR SEND / PENDING AUDIT / #${activeLocalReceipt.receipt.sendId}`}
               </span>
             </span>
             <span className="font-display text-[10px] font-black uppercase tracking-wider shrink-0 opacity-90">
@@ -298,7 +298,7 @@ export const MobilePinPreviewCard = React.memo(
           {videoUrl && (
             <button
               type="button"
-              onClick={() => onOpenVideo(videoUrl, `${challenge.name} · VIDEO`)}
+              onClick={() => onOpenVideo(videoUrl, `${challenge.name} / VIDEO`)}
               className={cn(
                 "min-h-[44px] px-2 min-[390px]:px-2.5 rounded-xl border inline-flex items-center justify-center gap-1 min-[390px]:gap-1.5 text-[11px] font-display font-black uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0",
                 isDark

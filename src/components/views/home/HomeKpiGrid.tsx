@@ -33,6 +33,10 @@ const MISSION_TARGETS = {
   sends: 10000,
 } as const;
 
+function formatCompactMissionTarget(target: number): string {
+  return target >= 1000 ? `${target / 1000}K` : target.toLocaleString();
+}
+
 export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
   const isDark = theme === "dark";
   const isOnline = useOnlineStatus();
@@ -111,6 +115,7 @@ export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
       },
     ].map((m) => ({
       ...m,
+      targetLabel: formatCompactMissionTarget(m.target),
       pct: Math.min(100, Math.max(0, (m.current / m.target) * 100)),
     }));
   }, [kpi.countries, kpi.players, kpi.challenges, kpi.sends]);
@@ -208,7 +213,7 @@ export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
                 Global Network
               </span>
               <span className="text-[10px] font-mono tabular-nums uppercase tracking-wider text-zinc-500 truncate">
-                100 Countries · 1K Players · 1K Challenges · 10K Sends
+                100 Countries / 1K Players / 1K Challenges / 10K Sends
               </span>
             </div>
           </div>
@@ -242,7 +247,7 @@ export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
                       <span>{m.label}</span>
                     </span>
                     <span className={cn("font-black shrink-0", m.textClass)}>
-                      {m.current.toLocaleString()}/{m.target.toLocaleString()}
+                      {m.current.toLocaleString()} OF {m.targetLabel}
                     </span>
                   </div>
                   <div
@@ -336,7 +341,12 @@ export const HomeKpiGrid = React.memo(({ theme }: HomeKpiGridProps) => {
                   />
                 </div>
                 <span className="mt-1 font-mono tabular-nums text-base sm:text-lg font-black text-zinc-900 dark:text-white">
-                  <CountUp end={cell.value} decimals={cell.decimals} />
+                  <CountUp
+                    end={cell.value}
+                    decimals={cell.decimals}
+                    immediate
+                    sessionKey={`home-all-stats:${cell.label}`}
+                  />
                 </span>
               </button>
             ))}

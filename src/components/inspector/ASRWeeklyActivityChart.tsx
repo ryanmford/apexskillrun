@@ -302,7 +302,7 @@ export const ASRWeeklyActivityChart = ({
               <span className={currentColors.text}>
                 {activeWeek.count} {activeWeek.count === 1 ? unit : unitPlural}
               </span>
-              <span className="opacity-55"> · {activeWeek.shortDateStr}</span>
+              <span className="opacity-55"> / {activeWeek.shortDateStr}</span>
             </span>
           )}
         </div>

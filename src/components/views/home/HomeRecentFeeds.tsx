@@ -500,7 +500,9 @@ export const HomeRecentFeeds = React.memo(() => {
                         </span>
                       </span>
 
-                      <span aria-hidden="true">·</span>
+                      <span aria-hidden="true" className="opacity-45">
+                        /
+                      </span>
 
                       <span className="inline-flex flex-wrap items-center gap-1 min-w-0 max-w-full">
                         <Waypoints className="w-3 h-3 shrink-0" />

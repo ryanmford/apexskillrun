@@ -22,7 +22,7 @@ export const OfflineIndicator = React.memo(({ theme }: { theme: "light" | "dark"
       )}
     >
       <WifiOff size={13} strokeWidth={2.5} className="shrink-0" />
-      <span>Offline · Viewing cached snapshot</span>
+      <span>Offline / Viewing cached snapshot</span>
     </div>
   );
 });

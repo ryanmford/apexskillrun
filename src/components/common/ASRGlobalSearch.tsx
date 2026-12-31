@@ -328,7 +328,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
           section: "Pinned Profile",
           label: pinnedPlayer.name,
           flag: getCombinedFlags(pinnedPlayer).trim() || undefined,
-          meta: `${pinnedPlayer.rating ? Number(pinnedPlayer.rating).toFixed(2) : "0.00"} Rating · ${pinnedPlayer.challenges || 0} Challenges`,
+          meta: `${pinnedPlayer.rating ? Number(pinnedPlayer.rating).toFixed(2) : "0.00"} Rating / ${pinnedPlayer.challenges || 0} Challenges`,
           icon: <Pin size={15} className="text-blue-500" />,
           onPrefetch: () => {
             if (pKey) prefetchPlayerDetail(pKey);
@@ -400,7 +400,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
           meta:
             recent.type === "challenge"
               ? recentChallenge
-                ? `${rcRating > 0 ? `LVL ${Math.round(rcRating)}` : "UNRATED"} · ${rcSends} ${rcSends === 1 ? "send" : "sends"}`
+                ? `${rcRating > 0 ? `LVL ${Math.round(rcRating)}` : "UNRATED"} / ${rcSends} ${rcSends === 1 ? "send" : "sends"}`
                 : "CHALLENGE"
               : recent.type.toUpperCase(),
           icon:
@@ -595,7 +595,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
             section: sectionTitle,
             label: c.name,
             flag: getCombinedFlags(c).trim() || undefined,
-            meta: `${rating > 0 ? `LVL ${Math.round(rating)}` : "UNRATED"} · ${sends} ${sends === 1 ? "send" : "sends"}`,
+            meta: `${rating > 0 ? `LVL ${Math.round(rating)}` : "UNRATED"} / ${sends} ${sends === 1 ? "send" : "sends"}`,
             icon: <MapPin size={15} style={{ color: tier.pinHex }} />,
             accentHex: tier.pinHex,
             onPrefetch: () => prefetchChallengeDetail(c.name),
@@ -645,7 +645,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         section: "Challenges",
         label: c.name,
         flag: getCombinedFlags(c).trim() || undefined,
-        meta: `${rating > 0 ? `LVL ${Math.round(rating)}` : "UNRATED"} · ${sends} ${sends === 1 ? "send" : "sends"}`,
+        meta: `${rating > 0 ? `LVL ${Math.round(rating)}` : "UNRATED"} / ${sends} ${sends === 1 ? "send" : "sends"}`,
         icon: <MapPin size={15} style={{ color: tier.pinHex }} />,
         accentHex: tier.pinHex,
         onPrefetch: () => prefetchChallengeDetail(c.name),
@@ -709,7 +709,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         section: "Players",
         label: p.name,
         flag: getCombinedFlags(p).trim() || undefined,
-        meta: `${Number(p.rating || 0).toFixed(2)} Rating · ${p.sends || 0} ${(p.sends || 0) === 1 ? "send" : "sends"}`,
+        meta: `${Number(p.rating || 0).toFixed(2)} Rating / ${p.sends || 0} ${(p.sends || 0) === 1 ? "send" : "sends"}`,
         icon: isRowPinned ? (
           <Pin size={15} className="text-blue-500 fill-current" />
         ) : (
@@ -840,7 +840,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
         section: "Setters",
         label: s.name,
         flag: setterFlag || undefined,
-        meta: `${s.sets || 0} ${(s.sets || 0) === 1 ? "set" : "sets"} · ${s.impact || 0} impact`,
+        meta: `${s.sets || 0} ${(s.sets || 0) === 1 ? "set" : "sets"} / ${s.impact || 0} impact`,
         icon: <Waypoints size={15} className="opacity-65" />,
         onPrefetch: () => {
           if (s.name) prefetchPlayerDetail(s.name);

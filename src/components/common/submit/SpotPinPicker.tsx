@@ -538,7 +538,7 @@ export function SpotPinPicker({
         "w-3 h-3 rounded-full bg-zinc-950/85 border-2 border-white/85 shadow-sm cursor-pointer";
       el.title = item.lvl ? `${item.name} (LVL ${Math.round(item.lvl)})` : item.name;
       const popup = new mapboxgl.Popup({ offset: 10, closeButton: false }).setText(
-        item.lvl ? `${item.name} · LVL ${Math.round(item.lvl)}` : item.name,
+        item.lvl ? `${item.name} / LVL ${Math.round(item.lvl)}` : item.name,
       );
       const m = new mapboxgl.Marker({ element: el })
         .setLngLat([item.lng, item.lat])
@@ -650,10 +650,10 @@ export function SpotPinPicker({
             {city.trim() ? (
               <span className="font-mono font-normal opacity-75">
                 {" "}
-                · {[city, country].filter(Boolean).join(", ")}
+                / {[city, country].filter(Boolean).join(", ")}
               </span>
             ) : isReverseGeocoding ? (
-              <span className="font-mono font-normal opacity-75"> · locating...</span>
+              <span className="font-mono font-normal opacity-75"> / locating...</span>
             ) : null}
           </span>
 
@@ -1037,7 +1037,7 @@ export function SpotPinPicker({
             )}
             <span className="font-mono text-[11px] font-bold tabular-nums truncate">
               {parsedCoords.formatted}
-              {coordsFromVideoMeta ? " · clip GPS (~11m)" : ""}
+              {coordsFromVideoMeta ? " / clip GPS (~11m)" : ""}
             </span>
           </button>
 

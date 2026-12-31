@@ -545,7 +545,9 @@ export const HomeSpotlights = React.memo(
                     >
                       {dailyRecord.skillName}
                     </button>
-                    <span aria-hidden="true">·</span>
+                    <span aria-hidden="true" className="opacity-45">
+                      /
+                    </span>
                     <span
                       className={cn(
                         "font-bold",
@@ -637,7 +639,9 @@ export const HomeSpotlights = React.memo(
                         ? `#${topPlayer._gRank}`
                         : "UR"}
                     </span>
-                    <span aria-hidden="true">·</span>
+                    <span aria-hidden="true" className="opacity-45">
+                      /
+                    </span>
                     <span
                       className={cn(
                         "font-bold",
@@ -646,9 +650,13 @@ export const HomeSpotlights = React.memo(
                     >
                       {Number(topPlayer.rating || 0).toFixed(2)} RTG
                     </span>
-                    <span aria-hidden="true">·</span>
+                    <span aria-hidden="true" className="opacity-45">
+                      /
+                    </span>
                     <span>{Number(topPlayer.pts || 0).toFixed(2)} PTS</span>
-                    <span aria-hidden="true">·</span>
+                    <span aria-hidden="true" className="opacity-45">
+                      /
+                    </span>
                     <span>{Math.round(Number(topPlayer.sends || 0))} SENDS</span>
                   </div>
 
@@ -691,7 +699,9 @@ export const HomeSpotlights = React.memo(
                       </button>
                       {topPlayer._bestSend.lvl > 0 && (
                         <>
-                          <span aria-hidden="true">·</span>
+                          <span aria-hidden="true" className="opacity-45">
+                            /
+                          </span>
                           <span
                             className={cn(
                               "font-bold",
@@ -801,11 +811,15 @@ export const HomeSpotlights = React.memo(
                           >
                             {lvl > 0 ? `LVL ${lvl} ${tier.tierName}` : "UNRATED"}
                           </span>
-                          <span aria-hidden="true">·</span>
+                          <span aria-hidden="true" className="opacity-45">
+                            /
+                          </span>
                           <span>{sendsCount} SENDS</span>
                           {loc && (
                             <>
-                              <span aria-hidden="true">·</span>
+                              <span aria-hidden="true" className="opacity-45">
+                                /
+                              </span>
                               <span className="uppercase">{loc}</span>
                             </>
                           )}

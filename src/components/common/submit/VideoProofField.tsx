@@ -232,15 +232,15 @@ export function VideoProofField({
     resolvedFps ? `${resolvedFps}fps` : null,
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(" / ");
 
   const progressHeadline =
     slotState.phase === "finalizing"
       ? "Finalizing permissions..."
       : isQueuedAutoSubmit
-        ? "Uploading · auto-submits at 100%"
+        ? "Uploading / auto-submits at 100%"
         : resolvedSize > 0
-          ? `Uploading ${formatFileSizeMb((resolvedSize * slotState.progress) / 100)} / ${formatFileSizeMb(resolvedSize)}`
+          ? `Uploading ${formatFileSizeMb((resolvedSize * slotState.progress) / 100)} of ${formatFileSizeMb(resolvedSize)}`
           : "Uploading raw clip...";
 
   return (
@@ -258,8 +258,8 @@ export function VideoProofField({
           </label>
           <span className={cn("text-[11px]", bodyTextCls)}>
             {capabilities.directUpload || capabilitiesLoading
-              ? "Uncut · 1 take"
-              : "YouTube · IG · Vimeo · Drive"}
+              ? "Uncut / 1 take"
+              : "YouTube / IG / Vimeo / Drive"}
           </span>
         </div>
       )}
@@ -294,7 +294,7 @@ export function VideoProofField({
               <span className="font-semibold truncate">{progressHeadline}</span>
               {clipMetaSummary ? (
                 <span className={cn("hidden sm:inline font-mono text-[11px] tabular-nums shrink-0", bodyTextCls)}>
-                  · {clipMetaSummary}
+                  / {clipMetaSummary}
                 </span>
               ) : null}
             </div>
@@ -499,9 +499,9 @@ export function VideoProofField({
                     : validation.platform === "vimeo"
                       ? "Vimeo Ready"
                       : validation.platform === "instagram"
-                        ? "Instagram · Public"
-                        : "Drive · Link Ready"}
-                  {startAtText.trim() ? ` · @${startAtText.trim()}` : ""}
+                        ? "Instagram / Public"
+                        : "Drive / Link Ready"}
+                  {startAtText.trim() ? ` / @${startAtText.trim()}` : ""}
                 </div>
               </div>
             </div>
@@ -586,10 +586,10 @@ export function VideoProofField({
                 </div>
                 <div className="min-w-0">
                   <div className="font-display text-xs font-black uppercase tracking-wider leading-tight truncate">
-                    Upload Raw Video · Best
+                    Upload Raw Video / Best
                   </div>
                   <div className={cn("text-[11px] leading-tight mt-0.5 truncate", bodyTextCls)}>
-                    Camera roll MP4/MOV · 4K 24–60fps · {capabilities.maxMb}MB
+                    Camera roll MP4 or MOV / 4K 24–60fps / {capabilities.maxMb}MB
                   </div>
                 </div>
               </div>

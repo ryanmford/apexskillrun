@@ -356,7 +356,7 @@ export const SessionQueuePanel = React.memo(
       );
     }
     if (summary.clearedCount > 0) {
-      metaParts.push(`${summary.clearedCount}/${queuedItems.length} SENT`);
+      metaParts.push(`${summary.clearedCount} OF ${queuedItems.length} SENT`);
     }
     if (circuitOnlyFilter) {
       metaParts.push("MAP FILTERED");
@@ -386,7 +386,7 @@ export const SessionQueuePanel = React.memo(
                 </span>
               </div>
               <div className="mt-0.5 text-[10px] font-mono font-bold uppercase tracking-wider opacity-70 truncate tabular-nums">
-                {metaParts.join(" · ")}
+                {metaParts.join(" / ")}
               </div>
               {sim && (hasPositiveDelta || rankImproved) && (
                 <div className="text-[10px] font-mono font-bold tabular-nums text-blue-500 truncate mt-0.5">
@@ -394,7 +394,7 @@ export const SessionQueuePanel = React.memo(
                     ? `PROJECTED ${sim.projectedRating.toFixed(2)} (+${sim.ratingDelta.toFixed(2)})`
                     : `PROJECTED ${sim.projectedRating.toFixed(2)}`}
                   {rankImproved && summary.projectedRank !== null
-                    ? ` · ${summary.currentRank === "UR" ? "UR" : `#${summary.currentRank}`} → #${summary.projectedRank}`
+                    ? ` / ${summary.currentRank === "UR" ? "UR" : `#${summary.currentRank}`} → #${summary.projectedRank}`
                     : ""}
                 </div>
               )}
@@ -543,7 +543,7 @@ export const SessionCircuitDrawer = React.memo(
         queue.push({
           url: rawUrl,
           title: `${it.upperName} — ${it.challenge.firstRunVideoUrl ? "1st Send" : "Demo"}`,
-          subtitle: `STOP ${idx + 1}/${queuedItems.length}${it.lvl > 0 ? ` · LVL ${it.lvl}` : ""}`,
+          subtitle: `STOP ${idx + 1} OF ${queuedItems.length}${it.lvl > 0 ? ` / LVL ${it.lvl}` : ""}`,
         });
       });
       return { circuitVideoQueue: queue, queueIdxByStop: byStop };
@@ -692,7 +692,7 @@ export const SessionCircuitDrawer = React.memo(
         `↑${Math.round(circuitElevation.gainMeters)}M ↓${Math.round(circuitElevation.lossMeters)}M`,
       );
     }
-    summaryParts.push(`${summary.clearedCount}/${queuedItems.length} SENT`);
+    summaryParts.push(`${summary.clearedCount} OF ${queuedItems.length} SENT`);
 
     return (
       <div className="flex flex-col h-full bg-transparent">
@@ -793,7 +793,7 @@ export const SessionCircuitDrawer = React.memo(
 
           {/* Single Unboxed Tabular Summary Line (Zero-Pill Discipline) */}
           <div className="mt-0.5 text-[11px] font-mono font-bold uppercase tracking-wider opacity-70 tabular-nums">
-            {summaryParts.join(" · ")}
+            {summaryParts.join(" / ")}
           </div>
 
           {sim && (hasPositiveDelta || rankImproved) && (
@@ -802,7 +802,7 @@ export const SessionCircuitDrawer = React.memo(
                 ? `PROJECTED ${sim.projectedRating.toFixed(2)} (+${sim.ratingDelta.toFixed(2)})`
                 : `PROJECTED ${sim.projectedRating.toFixed(2)}`}
               {rankImproved && summary.projectedRank !== null
-                ? ` · ${summary.currentRank === "UR" ? "UR" : `#${summary.currentRank}`} → #${summary.projectedRank}`
+                ? ` / ${summary.currentRank === "UR" ? "UR" : `#${summary.currentRank}`} → #${summary.projectedRank}`
                 : ""}
             </div>
           )}
@@ -1022,7 +1022,7 @@ export const SessionCircuitDrawer = React.memo(
 
                   <div className="flex flex-col items-center gap-1 min-w-0">
                     <span className="text-[10px] font-mono font-black uppercase tracking-widest text-blue-500 tabular-nums">
-                      STOP {clampedFieldIdx + 1} / {queuedItems.length} · {completedCount}/
+                      STOP {clampedFieldIdx + 1} OF {queuedItems.length} / {completedCount} OF{" "}
                       {queuedItems.length} SENT
                     </span>
                     <div className="flex items-center gap-0.5 flex-wrap justify-center">
@@ -1106,7 +1106,7 @@ export const SessionCircuitDrawer = React.memo(
                             : "opacity-50",
                         )}
                       >
-                        {lvl > 0 ? `LVL ${lvl} · ${tier.label}` : "UNRATED"}
+                        {lvl > 0 ? `LVL ${lvl} / ${tier.label}` : "UNRATED"}
                       </span>
                       {isMarkedDone && (
                         <span className="inline-flex items-center gap-1 text-[10px] font-mono font-black uppercase tracking-wider text-emerald-500">
@@ -1120,7 +1120,7 @@ export const SessionCircuitDrawer = React.memo(
                     </h3>
                     <div className="mt-0.5 text-[11px] font-mono tabular-nums opacity-65">
                       {typeof distKm === "number"
-                        ? `${distKm.toFixed(2)} KM · ${formatLocation(challenge)}`
+                        ? `${distKm.toFixed(2)} KM / ${formatLocation(challenge)}`
                         : formatLocation(challenge)}
                     </div>
                     {microSpecs && (
@@ -1226,7 +1226,7 @@ export const SessionCircuitDrawer = React.memo(
                         className="w-full min-h-[48px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-display text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                       >
                         <Check size={15} strokeWidth={2.5} />
-                        <span>ALREADY SENT · NEXT STOP</span>
+                        <span>ALREADY SENT / NEXT STOP</span>
                       </button>
                     )
                   ) : (
@@ -1247,7 +1247,7 @@ export const SessionCircuitDrawer = React.memo(
                         {fieldDoneSet.has(upperName)
                           ? "UNMARK DONE"
                           : queuedItems.length > 1
-                            ? "MARK SENT · NEXT STOP"
+                            ? "MARK SENT / NEXT STOP"
                             : "MARK SENT"}
                       </span>
                     </button>
@@ -1306,7 +1306,7 @@ export const SessionCircuitDrawer = React.memo(
                       {isCleared
                         ? "SENT"
                         : typeof distKm === "number"
-                          ? `${distKm.toFixed(2)} KM · ${formatLocation(challenge)}`
+                          ? `${distKm.toFixed(2)} KM / ${formatLocation(challenge)}`
                           : formatLocation(challenge)}
                     </div>
                   </div>

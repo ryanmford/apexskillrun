@@ -433,7 +433,7 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
         const sets = Math.round(Number(s.sets || 0));
         const leads = Math.round(Number(s.leads || 0));
         const assists = Math.round(Number(s.assists || 0));
-        const subtitle = `${sets} ${sets === 1 ? "SET" : "SETS"} (${leads}L · ${assists}A)`;
+        const subtitle = `${sets} ${sets === 1 ? "SET" : "SETS"} (${leads}L / ${assists}A)`;
         const countryTerms = resolvePlayerCountries(athlete || s)
           .map((c) => `${c.key} ${c.name}`)
           .join(" ");
@@ -963,11 +963,11 @@ export const RankingsView = React.memo(({ theme }: { theme: "light" | "dark" }) 
 
   const sortNoticeText =
     contentMode === "players" && playerSort !== "rating"
-      ? `* SORTED BY ${PLAYER_SORT_OPTIONS.find((o) => o.value === playerSort)?.label} · 10+ CHALLENGES TO RANK`
+      ? `* SORTED BY ${PLAYER_SORT_OPTIONS.find((o) => o.value === playerSort)?.label} / 10+ CHALLENGES TO RANK`
       : contentMode === "setters" && setterSort !== "impact"
-        ? `* SORTED BY ${SETTER_SORT_OPTIONS.find((o) => o.value === setterSort)?.label} · CERTIFIED BY IMPACT & SETS`
+        ? `* SORTED BY ${SETTER_SORT_OPTIONS.find((o) => o.value === setterSort)?.label} / CERTIFIED BY IMPACT & SETS`
         : contentMode === "teams" && teamSort !== "pts"
-          ? `* SORTED BY ${TEAM_SORT_OPTIONS.find((o) => o.value === teamSort)?.label} · ${TEAM_QUALIFICATION_PLAYERS_REQUIRED}+ PLAYERS TO RANK`
+          ? `* SORTED BY ${TEAM_SORT_OPTIONS.find((o) => o.value === teamSort)?.label} / ${TEAM_QUALIFICATION_PLAYERS_REQUIRED}+ PLAYERS TO RANK`
           : null;
 
   const renderSearchSubtext = useCallback(

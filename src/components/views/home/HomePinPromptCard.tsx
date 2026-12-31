@@ -187,7 +187,7 @@ export const HomePinPromptCard = React.memo(
                   </div>
                   <div className="flex items-center gap-2.5 shrink-0">
                     <span className="font-mono tabular-nums text-[11px] opacity-65">
-                      {Number(p.rating || 0).toFixed(2)} RTG · {Math.round(Number(p.challenges || 0))} CHAL
+                      {Number(p.rating || 0).toFixed(2)} RTG / {Math.round(Number(p.challenges || 0))} CHAL
                     </span>
                     <span className="px-2 py-1 rounded-md bg-blue-600 text-white text-[10px] font-display font-black uppercase tracking-wider inline-flex items-center gap-1">
                       <Pin size={10} className="fill-current" />

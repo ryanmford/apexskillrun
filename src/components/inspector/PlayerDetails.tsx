@@ -568,8 +568,8 @@ export const PlayerDetails = React.memo(
           url: highlight.videoUrl,
           title:
             highlight.lvl > 0
-              ? `${displayName} · ${highlight.challengeName} (LVL ${highlight.lvl})`
-              : `${displayName} · ${highlight.challengeName}`,
+              ? `${displayName} / ${highlight.challengeName} (LVL ${highlight.lvl})`
+              : `${displayName} / ${highlight.challengeName}`,
           subtitle: highlight.dateStr || null,
         });
       }
@@ -738,8 +738,8 @@ export const PlayerDetails = React.memo(
               url: v.videoUrl,
               title:
                 v.lvl > 0
-                  ? `${v.challengeName} (LVL ${v.lvl}) · Set by ${displayName}`
-                  : `${v.challengeName} · Set by ${displayName}`,
+                  ? `${v.challengeName} (LVL ${v.lvl}) / Set by ${displayName}`
+                  : `${v.challengeName} / Set by ${displayName}`,
               subtitle:
                 [
                   `${v.sends} ${v.sends === 1 ? "SEND" : "SENDS"}`,
@@ -747,7 +747,7 @@ export const PlayerDetails = React.memo(
                   v.dateStr,
                 ]
                   .filter(Boolean)
-                  .join(" · ") || null,
+                  .join(" / ") || null,
             }))
           : undefined;
 
@@ -868,7 +868,7 @@ export const PlayerDetails = React.memo(
               <>
                 {dateLabel && (
                   <span aria-hidden="true" className="opacity-35 shrink-0">
-                    ·
+                    /
                   </span>
                 )}
                 <span
@@ -885,7 +885,7 @@ export const PlayerDetails = React.memo(
               <>
                 {(dateLabel || isFirstSend) && (
                   <span aria-hidden="true" className="opacity-35 shrink-0">
-                    ·
+                    /
                   </span>
                 )}
                 <span className="truncate opacity-80">{rawCity.toUpperCase()}</span>
@@ -933,7 +933,7 @@ export const PlayerDetails = React.memo(
         const hasRange =
           top10Summary.ceilingLvl !== null && top10Summary.floorLvl !== null;
         const rangeMeta = hasRange
-          ? `${top10Summary.ceilingLvl} CEILING · ${top10Summary.floorLvl} FLOOR`
+          ? `${top10Summary.ceilingLvl} CEILING / ${top10Summary.floorLvl} FLOOR`
           : undefined;
         return [
           ...annotated.slice(0, RATING_SCORECARD_SLOTS),
@@ -980,7 +980,7 @@ export const PlayerDetails = React.memo(
                 <>
                   <span className="shrink-0">{dateLabel}</span>
                   <span aria-hidden="true" className="opacity-35 shrink-0">
-                    ·
+                    /
                   </span>
                 </>
               )}
@@ -990,7 +990,7 @@ export const PlayerDetails = React.memo(
               {roleStr && (
                 <>
                   <span aria-hidden="true" className="opacity-35 shrink-0">
-                    ·
+                    /
                   </span>
                   <span
                     className={cn(
@@ -1269,7 +1269,7 @@ export const PlayerDetails = React.memo(
           />
           <div className="flex items-center justify-between gap-2 px-0.5 text-[10px] font-mono font-bold uppercase tracking-wider min-w-0">
             <span className="opacity-65 truncate">
-              {video.metaTokens.filter(Boolean).join(" · ")}
+              {video.metaTokens.filter(Boolean).join(" / ")}
             </span>
             {video.lvl > 0 && tier && (
               <span
@@ -1278,7 +1278,7 @@ export const PlayerDetails = React.memo(
                   isDark ? tier.textDarkCls : tier.textLightCls,
                 )}
               >
-                LVL {video.lvl} · {tier.tierName}
+                LVL {video.lvl} / {tier.tierName}
               </span>
             )}
           </div>
@@ -1304,7 +1304,7 @@ export const PlayerDetails = React.memo(
               : null,
             "Play best verified send",
             bestVideoSend
-              ? `${displayName} · ${bestVideoSend.challengeName}`
+              ? `${displayName} / ${bestVideoSend.challengeName}`
               : displayName,
             sendsVideoQueue,
           )}
@@ -1358,7 +1358,7 @@ export const PlayerDetails = React.memo(
               : null,
             "Play featured set challenge",
             featuredSetVideo
-              ? `${featuredSetVideo.challengeName} · Set by ${displayName}`
+              ? `${featuredSetVideo.challengeName} / Set by ${displayName}`
               : displayName,
             setsVideoQueue,
           )}
@@ -1376,7 +1376,7 @@ export const PlayerDetails = React.memo(
                 ) : (
                   "-"
                 ),
-                hint: "Setter certification tier (L1: 10+ sets & 50+ impact · L2: 50+ sets & 300+ impact · L3: 300+ sets & 3,000+ impact).",
+                hint: "Setter certification tier (L1: 10+ sets & 50+ impact / L2: 50+ sets & 300+ impact / L3: 300+ sets & 3,000+ impact).",
               },
               {
                 label: "IMPACT",
@@ -1387,7 +1387,7 @@ export const PlayerDetails = React.memo(
               {
                 label: "SETS",
                 value: skillsSet.length,
-                hint: `${setterLeads} leads · ${setterAssists} assists`,
+                hint: `${setterLeads} leads / ${setterAssists} assists`,
               },
               {
                 label: "🪙",
@@ -1416,7 +1416,7 @@ export const PlayerDetails = React.memo(
               : null,
             "Play verified send",
             bioVideoSend
-              ? `${displayName} · ${bioVideoSend.challengeName}`
+              ? `${displayName} / ${bioVideoSend.challengeName}`
               : displayName,
             sendsVideoQueue,
           )}

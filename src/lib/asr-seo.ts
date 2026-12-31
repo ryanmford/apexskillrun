@@ -316,19 +316,19 @@ export function buildPlayerSocialCard(opts: {
 
   const genderLabel = (player.gender || "M") === "F" ? "WOMEN" : "MEN";
   const ogEyebrow = isAllTime
-    ? `PLAYER · ${genderLabel}`
-    : `PLAYER · ${genderLabel} · ${seasonLabel}`;
+    ? `PLAYER / ${genderLabel}`
+    : `PLAYER / ${genderLabel} / ${seasonLabel}`;
 
   const description = isAllTime
-    ? `Rating: ${rating} · Rank: ${rankDisplay} · Challenges: ${challenges} · Sends: ${sends}${firstSends > 0 ? ` · 1st Sends: ${firstSends}` : ""}`
-    : `${seasonLabel} Rating: ${rating} · ${seasonLabel} Rank: ${rankDisplay} · Challenges: ${challenges} · Sends: ${sends}${firstSends > 0 ? ` · 1st Sends: ${firstSends}` : ""}`;
+    ? `Rating: ${rating} / Rank: ${rankDisplay} / Challenges: ${challenges} / Sends: ${sends}${firstSends > 0 ? ` / 1st Sends: ${firstSends}` : ""}`
+    : `${seasonLabel} Rating: ${rating} / ${seasonLabel} Rank: ${rankDisplay} / Challenges: ${challenges} / Sends: ${sends}${firstSends > 0 ? ` / 1st Sends: ${firstSends}` : ""}`;
 
   return {
     title: `${pureName} — APEX SKILL RUN`,
     ogTitle: pureName,
     description,
     ogHeadline: pureName,
-    ogSubline: sublineParts.join(" · "),
+    ogSubline: sublineParts.join(" / "),
     ogEyebrow,
     ogStats,
   };
@@ -388,15 +388,15 @@ export function buildChallengeSocialCard(
   }
 
   const levelSuffix = level > 0 ? `LVL ${level}` : "UNRATED";
-  const description = `${hasKnownLoc ? `${locFormatted} · ` : ""}${levelSuffix} (${tier.tierName}) · Sends: ${sends}`;
+  const description = `${hasKnownLoc ? `${locFormatted} / ` : ""}${levelSuffix} (${tier.tierName}) / Sends: ${sends}`;
 
   return {
     title: `${pureName} — ${levelSuffix} CHALLENGE — APEX SKILL RUN`,
     ogTitle: pureName,
     description,
     ogHeadline: pureName,
-    ogSubline: sublineParts.join(" · "),
-    ogEyebrow: level > 0 ? `CHALLENGE · ${tier.tierName}` : "CHALLENGE",
+    ogSubline: sublineParts.join(" / "),
+    ogEyebrow: level > 0 ? `CHALLENGE / ${tier.tierName}` : "CHALLENGE",
     ogAccentHex: level > 0 ? tier.accentHex : undefined,
     ogAccentLightHex: level > 0 ? tier.accentLightHex : undefined,
     ogStats,
@@ -459,10 +459,10 @@ export function buildSetterSocialCard(opts: {
   return {
     title: `${pureName} — CHALLENGE SETTER — APEX SKILL RUN`,
     ogTitle: pureName,
-    description: `Impact: ${impact} · Sets: ${sets} · Leads: ${leads}${assists > 0 ? ` · Assists: ${assists}` : ""}`,
+    description: `Impact: ${impact} / Sets: ${sets} / Leads: ${leads}${assists > 0 ? ` / Assists: ${assists}` : ""}`,
     ogHeadline: pureName,
-    ogSubline: sublineParts.join(" · "),
-    ogEyebrow: certLevel > 0 ? `SETTER · LVL ${certLevel}` : "CHALLENGE SETTER",
+    ogSubline: sublineParts.join(" / "),
+    ogEyebrow: certLevel > 0 ? `SETTER / LVL ${certLevel}` : "CHALLENGE SETTER",
     ogStats,
   };
 }
@@ -517,10 +517,10 @@ export function buildTeamSocialCard(opts: {
   return {
     title: `${pureName} — ${shortType} — APEX SKILL RUN`,
     ogTitle: pureName,
-    description: `${labelType} · Rank: ${rankDisplay} · Points: ${ptsStr} · Players: ${playersCount} · Sends: ${sendsCount}`,
+    description: `${labelType} / Rank: ${rankDisplay} / Points: ${ptsStr} / Players: ${playersCount} / Sends: ${sendsCount}`,
     ogHeadline: pureName,
-    ogSubline: sublineParts.join(" · "),
-    ogEyebrow: isAllTime ? labelType : `${labelType} · ${seasonLabel}`,
+    ogSubline: sublineParts.join(" / "),
+    ogEyebrow: isAllTime ? labelType : `${labelType} / ${seasonLabel}`,
     ogStats: [
       { value: ptsStr, label: "POINTS" },
       { value: rankDisplay, label: "RANK" },
@@ -545,7 +545,7 @@ export function buildRegionSocialCard(opts: {
   return {
     title: `${pureName} — APEX SKILL RUN`,
     ogTitle: pureName,
-    description: `Challenges: ${challenges} · Sends: ${sends} · Regional Leaderboard on Apex Skill Run.`,
+    description: `Challenges: ${challenges} / Sends: ${sends} / Regional Leaderboard on Apex Skill Run.`,
     ogHeadline: pureName,
     ogSubline: "REGIONAL CHALLENGE DIRECTORY & LEADERBOARD",
     ogEyebrow: "REGION",

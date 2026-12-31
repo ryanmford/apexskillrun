@@ -174,8 +174,12 @@ export const ASRLocationsCard = React.memo(
             </span>
             {!open && (
               <span className="font-mono tabular-nums text-[10px] font-bold text-zinc-500 truncate">
-                {countries.length} {countries.length === 1 ? "COUNTRY" : "COUNTRIES"} ·{" "}
-                {cities.length} {cities.length === 1 ? "CITY" : "CITIES"}
+                {cities.length} {cities.length === 1 ? "CITY" : "CITIES"}{" "}
+                <span aria-hidden="true" className="opacity-60">
+                  /
+                </span>{" "}
+                {countries.length}{" "}
+                {countries.length === 1 ? "COUNTRY" : "COUNTRIES"}
               </span>
             )}
             {open ? (

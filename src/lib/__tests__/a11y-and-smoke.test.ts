@@ -113,7 +113,7 @@ describe("Accessibility, focus containment, offline recovery & map reset contrac
     try {
       initialSnap.playingVideoUrl =
         "https://drive.google.com/file/d/108078NPbWut4W59ST4Un-IIvW_bLXYpx/view";
-      initialSnap.playingVideoTitle = "MINNEAPOLIS 1 · 1ST SEND";
+      initialSnap.playingVideoTitle = "MINNEAPOLIS 1 / 1ST SEND";
       const driveMarkup = renderToStaticMarkup(React.createElement(ASRVideoModal));
       expect(driveMarkup).toContain(
         'src="https://drive.google.com/file/d/108078NPbWut4W59ST4Un-IIvW_bLXYpx/preview"',

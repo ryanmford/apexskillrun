@@ -2519,7 +2519,7 @@ export function ASRSubmitModal() {
         : "Submit a Send";
 
   const modalSubtitle = confirmation
-    ? "Waiting for admin approval · Usually 24–48 hours"
+    ? "Waiting for admin approval / Usually 24–48 hours"
     : receiptsStandaloneView
       ? "Track review status or re-submit a clip."
       : undefined;
@@ -2588,7 +2588,7 @@ export function ASRSubmitModal() {
               >
                 <Loader2 size={14} className="animate-spin text-blue-500 shrink-0" />
                 <span className="truncate">
-                  UPLOADING {uploadProgress ?? 1}% · WILL AUTO-SUBMIT
+                  UPLOADING {uploadProgress ?? 1}% / WILL AUTO-SUBMIT
                 </span>
               </div>
             ) : (
@@ -2703,7 +2703,7 @@ export function ASRSubmitModal() {
             >
               <Loader2 size={14} className="animate-spin text-blue-500 shrink-0" />
               <span className="truncate">
-                UPLOADING {uploadProgress ?? 1}% · WILL AUTO-SUBMIT
+                UPLOADING {uploadProgress ?? 1}% / WILL AUTO-SUBMIT
               </span>
             </div>
           ) : (
@@ -2745,7 +2745,7 @@ export function ASRSubmitModal() {
         value: "send" as SubmitMode,
         label:
           sendController.isBusy && mode !== "send"
-            ? `SUBMIT SEND · ${Math.max(1, Math.round(sendController.state.progress))}%`
+            ? `SUBMIT SEND / ${Math.max(1, Math.round(sendController.state.progress))}%`
             : "SUBMIT SEND",
         ariaLabel: "Submit a Send",
       },
@@ -2753,7 +2753,7 @@ export function ASRSubmitModal() {
         value: "challenge" as SubmitMode,
         label:
           challengeController.isBusy && mode !== "challenge"
-            ? `SET CHALLENGE · ${Math.max(1, Math.round(challengeController.state.progress))}%`
+            ? `SET CHALLENGE / ${Math.max(1, Math.round(challengeController.state.progress))}%`
             : "SET CHALLENGE",
         ariaLabel: "Set a Challenge",
       },

@@ -259,6 +259,7 @@ describe("SKILL-113 — 4-App Ecosystem Sync v12", () => {
     );
     expect(globalSearchSrc).toContain('placeholder="search Apex Skill Run..."');
     expect(globalSearchSrc).not.toContain("${loc ? ` · ${loc}` : \"\"}");
+    expect(globalSearchSrc).not.toContain("${loc ? ` / ${loc}` : \"\"}");
 
     const mapViewSrc = fs.readFileSync(
       path.join(process.cwd(), "src", "components", "views", "MapSkillsView.tsx"),

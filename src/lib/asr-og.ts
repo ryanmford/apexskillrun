@@ -557,7 +557,7 @@ function clampOgText(raw: string, maxVisualChars: number): string {
   if (wordBoundary >= Math.floor(out.length * 0.65)) {
     out = out.slice(0, wordBoundary);
   }
-  return `${out.replace(/[\s·|—–-]+$/g, "")}…`;
+  return `${out.replace(/[\s·/|—–-]+$/g, "")}…`;
 }
 
 export function formatOgStatValue(raw: string, label?: string): string {
@@ -598,7 +598,7 @@ export function buildOgSvgNode(
   const hasLocationPin = rawDesc.startsWith("📍");
   const normalizedDesc = rawDesc
     .replace(/^📍\s*/u, "")
-    .replace(/\s*\|\s*/g, " · ");
+    .replace(/\s*\|\s*/g, " / ");
 
   const safeTitle = clampOgText(title, 48);
   const safeDesc = clampOgText(normalizedDesc, 68);

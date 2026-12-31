@@ -12,6 +12,13 @@ import {
   InlineChunkErrorBoundary,
   ModalChunkErrorBoundary,
 } from "../../components/common/ModalChunkBoundary";
+import { ASRLocationsCard } from "../../components/inspector/ASRLocationsCard";
+import { resetCountUpSessionKeysForTest } from "../../components/common/CountUp";
+import {
+  HomeHero,
+  resetHeroKpiCountUpForTest,
+} from "../../components/views/home/HomeHero";
+import { HomeKpiGrid } from "../../components/views/home/HomeKpiGrid";
 import { computeAllState } from "../asr-data-compute";
 import { getPageMeta } from "../../meta-injector";
 import { useAppStore } from "../../store/useAppStore";
@@ -346,8 +353,8 @@ describe("SKILL-120 — Post-Sync Deep Audit & Hardening", () => {
   });
 
   it("returns bespoke directory SSR titles for bare /players, /gyms, /teams, and /regions routes and wires Copy Failed in ASRCompareDrawer", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response("", { status: 503 }),
+    vi.spyOn(globalThis, "fetch").mockImplementation(() =>
+      Promise.resolve(new Response("", { status: 503 })),
     );
     const [playersMeta, gymsMeta, teamsMeta, regionsMeta] = await Promise.all([
       getPageMeta("/players", new URLSearchParams(), false, {
@@ -378,3 +385,307 @@ describe("SKILL-120 — Post-Sync Deep Audit & Hardening", () => {
     expect(compareSrc).toContain('"Copy Failed"');
   });
 });
+
+describe("SKILL-121 — Hero CHALLENGES / CITIES / COUNTRIES Count-Up & Slash Divider Unification", () => {
+  let mountEl: HTMLDivElement;
+  let reactRoot: Root | null = null;
+
+  beforeEach(() => {
+    document.body.innerHTML = "";
+    mountEl = document.createElement("div");
+    document.body.appendChild(mountEl);
+  });
+
+  afterEach(() => {
+    if (reactRoot) {
+      const rootToUnmount = reactRoot;
+      reactRoot = null;
+      act(() => {
+        rootToUnmount.unmount();
+      });
+    }
+    document.body.innerHTML = "";
+    vi.restoreAllMocks();
+  });
+
+  function mount(element: React.ReactElement) {
+    if (!reactRoot) {
+      reactRoot = createRoot(mountEl);
+    }
+    act(() => {
+      reactRoot!.render(element);
+    });
+  }
+
+  it("orders HomeHero subline as CHALLENGES / CITIES / COUNTRIES, animates 0 -> live totals once per session, and keeps aria-label static", () => {
+    const prevKpi = useDataStore.getState().kpiStats;
+    resetHeroKpiCountUpForTest();
+
+    const rafQueue: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+
+    const flushRafAt = (timestampMs: number) => {
+      const pending = rafQueue.splice(0, rafQueue.length);
+      act(() => {
+        for (const cb of pending) {
+          cb(timestampMs);
+        }
+      });
+    };
+
+    try {
+      act(() => {
+        useDataStore.setState({
+          kpiStats: {
+            ...prevKpi,
+            challenges: 183,
+            cities: 47,
+            countries: 11,
+          },
+        });
+      });
+
+      mount(
+        <MemoryRouter>
+          <HomeHero theme="dark" onGetStarted={() => {}} />
+        </MemoryRouter>,
+      );
+
+      const statLine = mountEl.querySelector(
+        'p[aria-label="183 CHALLENGES / 47 CITIES / 11 COUNTRIES"]',
+      );
+      expect(statLine).toBeTruthy();
+
+      // Frame 0 starts at 0 CHALLENGES / 0 CITIES / 0 COUNTRIES
+      flushRafAt(1000);
+      expect(statLine?.textContent?.replace(/\s+/g, " ").trim()).toBe(
+        "0 CHALLENGES / 0 CITIES / 0 COUNTRIES",
+      );
+
+      // Mid-animation (~260ms of 520ms -> progress = 0.5 -> quartic eased = 0.9375)
+      flushRafAt(1260);
+      const midText = statLine?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+      expect(midText).toMatch(
+        /^\d+ CHALLENGES \/ \d+ CITIES \/ \d+ COUNTRIES$/,
+      );
+      expect(midText).not.toBe("0 CHALLENGES / 0 CITIES / 0 COUNTRIES");
+      expect(midText).not.toBe("183 CHALLENGES / 47 CITIES / 11 COUNTRIES");
+
+      // Completion at >= 520ms settles cleanly on exact live counts
+      flushRafAt(1530);
+      expect(statLine?.textContent?.replace(/\s+/g, " ").trim()).toBe(
+        "183 CHALLENGES / 47 CITIES / 11 COUNTRIES",
+      );
+
+      // Unmount and remount within the same session: renders final counts immediately without flashing 0
+      act(() => {
+        reactRoot!.unmount();
+        reactRoot = null;
+      });
+      mount(
+        <MemoryRouter>
+          <HomeHero theme="light" onGetStarted={() => {}} />
+        </MemoryRouter>,
+      );
+      const remountedLine = mountEl.querySelector(
+        'p[aria-label="183 CHALLENGES / 47 CITIES / 11 COUNTRIES"]',
+      );
+      expect(remountedLine?.textContent?.replace(/\s+/g, " ").trim()).toBe(
+        "183 CHALLENGES / 47 CITIES / 11 COUNTRIES",
+      );
+    } finally {
+      act(() => {
+        useDataStore.setState({ kpiStats: prevKpi });
+      });
+    }
+  });
+
+  it("orders collapsed ASRLocationsCard summary as CITIES / COUNTRIES and eliminates stray middle-dot UI dividers across src/", () => {
+    mount(
+      <ASRLocationsCard
+        items={[
+          { challenge: "SPOT A", city: "Boulder", country: "USA", flag: "🇺🇸" },
+          { challenge: "SPOT B", city: "Denver", country: "USA", flag: "🇺🇸" },
+          { challenge: "SPOT C", city: "Paris", country: "France", flag: "🇫🇷" },
+        ]}
+        mode="sends"
+        theme="dark"
+        selectedCountry={null}
+        selectedCity={null}
+        onSelectFilter={() => {}}
+        defaultExpanded={false}
+      />,
+    );
+
+    expect(mountEl.textContent?.replace(/\s+/g, " ")).toContain(
+      "3 CITIES / 2 COUNTRIES",
+    );
+
+    const walkFiles = (dir: string): string[] => {
+      const out: string[] = [];
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name === "__tests__") continue;
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          out.push(...walkFiles(full));
+        } else if (/\.(ts|tsx)$/.test(entry.name)) {
+          out.push(full);
+        }
+      }
+      return out;
+    };
+
+    const offenders: string[] = [];
+    for (const filePath of walkFiles(path.join(process.cwd(), "src"))) {
+      const rel = path.relative(process.cwd(), filePath).replace(/\\/g, "/");
+      const content = fs.readFileSync(filePath, "utf8");
+      if (content.includes("·")) {
+        // Only the trailing-punctuation truncation regex in src/lib/asr-og.ts may retain `·`
+        if (rel === "src/lib/asr-og.ts") {
+          const withoutRegex = content.replace("/[\\s·/|—–-]+$/g", "");
+          if (withoutRegex.includes("·")) offenders.push(rel);
+        } else {
+          offenders.push(rel);
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("renders compact OF mission targets, animates ALL STATS CountUp from 0 without Frame-0 snap-back or tab-switch replay, and closes CLIP/SENT/Share//regions stragglers", async () => {
+    const prevKpi = useDataStore.getState().kpiStats;
+    const prevLoading = useDataStore.getState().isLoading;
+    resetCountUpSessionKeysForTest();
+
+    const rafQueue: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+
+    const flushRafAt = (timestampMs: number) => {
+      const pending = rafQueue.splice(0, rafQueue.length);
+      act(() => {
+        for (const cb of pending) {
+          cb(timestampMs);
+        }
+      });
+    };
+
+    try {
+      act(() => {
+        useDataStore.setState({
+          isLoading: false,
+          kpiStats: {
+            ...prevKpi,
+            countries: 11,
+            players: 214,
+            challenges: 183,
+            cities: 47,
+            sends: 1240,
+          },
+        });
+      });
+
+      mount(
+        <MemoryRouter>
+          <HomeKpiGrid theme="dark" />
+        </MemoryRouter>,
+      );
+
+      // 1. MISSION tab uses compact OF denominators (11 OF 100, 214 OF 1K, 183 OF 1K, 1,240 OF 10K)
+      const missionText = mountEl.textContent?.replace(/\s+/g, " ") ?? "";
+      expect(missionText).toContain("11 OF 100");
+      expect(missionText).toContain("214 OF 1K");
+      expect(missionText).toContain("183 OF 1K");
+      expect(missionText).toContain("1,240 OF 10K");
+      expect(missionText).not.toContain("/1,000");
+      expect(missionText).not.toContain("/10,000");
+
+      // 2. Switch to ALL STATS: Frame 0 starts at 0 (no 183 -> 0 snap-back) while aria-label exposes final value
+      const allStatsTab = Array.from(mountEl.querySelectorAll("button")).find(
+        (b) => b.textContent?.trim() === "ALL STATS",
+      );
+      expect(allStatsTab).toBeTruthy();
+      act(() => {
+        allStatsTab!.click();
+      });
+
+      const challengesAria = mountEl.querySelector('span[aria-label="183"]');
+      expect(challengesAria).toBeTruthy();
+      expect(challengesAria?.textContent).toBe("0");
+
+      flushRafAt(2000);
+      expect(challengesAria?.textContent).toBe("0");
+      flushRafAt(2530);
+      expect(challengesAria?.textContent).toBe("183");
+
+      // Toggle back to MISSION and back to ALL STATS: settles immediately at 183 without replaying 0
+      const missionTab = Array.from(mountEl.querySelectorAll("button")).find(
+        (b) => b.textContent?.trim() === "MISSION",
+      );
+      act(() => {
+        missionTab!.click();
+      });
+      const allStatsTabAgain = Array.from(
+        mountEl.querySelectorAll("button"),
+      ).find((b) => b.textContent?.trim() === "ALL STATS");
+      act(() => {
+        allStatsTabAgain!.click();
+      });
+      expect(
+        mountEl.querySelector('span[aria-label="183"]')?.textContent,
+      ).toBe("183");
+
+      // 3. Verify CLIP X OF Y, X OF 10 SENT, em-dash Web Share title, and /regions OG subline
+      const [videoModalSrc, pinnedCardSrc, baseModalSrc] = [
+        fs.readFileSync(
+          path.join(process.cwd(), "src/components/common/ASRVideoModal.tsx"),
+          "utf8",
+        ),
+        fs.readFileSync(
+          path.join(
+            process.cwd(),
+            "src/components/views/home/HomePinnedCard.tsx",
+          ),
+          "utf8",
+        ),
+        fs.readFileSync(
+          path.join(process.cwd(), "src/components/common/ASRBaseModal.tsx"),
+          "utf8",
+        ),
+      ];
+      expect(videoModalSrc).toContain(
+        "CLIP {playingVideoQueueIndex + 1} OF {playingVideoQueue.length}",
+      );
+      expect(pinnedCardSrc).toContain("{uniqueCount} OF 10 SENT");
+      expect(pinnedCardSrc).not.toContain("{uniqueCount}/10 SENT");
+      expect(baseModalSrc).toContain("${title} — Apex Skill Run");
+      expect(baseModalSrc).not.toContain("| Apex Skill Run");
+
+      vi.spyOn(globalThis, "fetch").mockImplementation(() =>
+        Promise.resolve(new Response("", { status: 503 })),
+      );
+      const regionsMeta = await getPageMeta(
+        "/regions",
+        new URLSearchParams(),
+        false,
+        { nonBlocking: true },
+      );
+      await Promise.resolve();
+      expect(regionsMeta.ogSubline).toBe(
+        "VERIFIED CHALLENGES ACROSS CITIES & COUNTRIES",
+      );
+    } finally {
+      act(() => {
+        useDataStore.setState({ kpiStats: prevKpi, isLoading: prevLoading });
+      });
+    }
+  });
+});
+

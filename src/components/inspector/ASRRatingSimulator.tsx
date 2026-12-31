@@ -708,8 +708,8 @@ export const ASRRatingSimulator = React.memo(
                     )}
                   >
                     {upgradeMetrics.slotsRemainingInTop10 > 0
-                      ? `${upgradeMetrics.slotsRemainingInTop10} OPEN TOP-10 SLOTS · LVL ${upgradeMetrics.minLvlToRaiseRating}+ RAISES RATING`
-                      : `TOP-10 FLOOR LVL ${Math.round(upgradeMetrics.lowestTop10Score)} · LVL ${upgradeMetrics.minLvlToRaiseRating}+ RAISES RATING`}
+                      ? `${upgradeMetrics.slotsRemainingInTop10} OPEN TOP-10 SLOTS / LVL ${upgradeMetrics.minLvlToRaiseRating}+ RAISES RATING`
+                      : `TOP-10 FLOOR LVL ${Math.round(upgradeMetrics.lowestTop10Score)} / LVL ${upgradeMetrics.minLvlToRaiseRating}+ RAISES RATING`}
                   </div>
                 </div>
               </div>
@@ -760,8 +760,8 @@ export const ASRRatingSimulator = React.memo(
                     )}
                   >
                     {upgradeMetrics.slotsRemainingInTop10 > 0
-                      ? `${upgradeMetrics.slotsRemainingInTop10} OPEN TOP-10 SLOTS · LVL ${upgradeMetrics.minLvlToRaiseRating}+ RAISES RATING`
-                      : `TOP-10 FLOOR LVL ${Math.round(upgradeMetrics.lowestTop10Score)} · LVL ${upgradeMetrics.minLvlToRaiseRating}+ RAISES RATING`}
+                      ? `${upgradeMetrics.slotsRemainingInTop10} OPEN TOP-10 SLOTS / LVL ${upgradeMetrics.minLvlToRaiseRating}+ RAISES RATING`
+                      : `TOP-10 FLOOR LVL ${Math.round(upgradeMetrics.lowestTop10Score)} / LVL ${upgradeMetrics.minLvlToRaiseRating}+ RAISES RATING`}
                   </div>
                 </div>
               </div>
@@ -957,7 +957,7 @@ export const ASRRatingSimulator = React.memo(
                                 className="px-1.5 py-0.5 rounded text-[9px] font-mono font-black text-white uppercase"
                                 style={{ backgroundColor: tier.pinHex }}
                               >
-                                LVL {item.lvl} · {tier.tierName}
+                                LVL {item.lvl} / {tier.tierName}
                               </span>
                             </div>
                             {hypotheticals.length > 1 && (

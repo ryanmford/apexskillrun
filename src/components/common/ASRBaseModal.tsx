@@ -291,7 +291,7 @@ export const ASRBaseModal = React.memo(
       if (typeof navigator !== "undefined" && navigator.share) {
         try {
           await navigator.share({
-            title: title ? `${title} | Apex Skill Run` : "Apex Skill Run",
+            title: title ? `${title} — Apex Skill Run` : "Apex Skill Run",
             url,
           });
           return;

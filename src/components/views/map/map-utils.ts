@@ -816,7 +816,7 @@ export function buildChallengesGeoJson(
       sortedGroup.length > 1
         ? `${shortName} +${sortedGroup.length - 1}`
         : rating > 0
-          ? `${shortName} · ${rating}`
+          ? `${shortName} / ${rating}`
           : shortName;
 
     const videoUrl = String(
