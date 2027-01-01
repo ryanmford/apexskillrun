@@ -21,6 +21,7 @@ import {
   sortAthletesWithTiebreakers,
 } from "../../lib/asr-snapshot";
 import {
+  ACTIVE_SEASON_YEAR,
   QUALIFICATION_CHALLENGES_REQUIRED,
   cn,
   computeRatingUpgradeMetrics,
@@ -597,15 +598,28 @@ export const ASRCompareDrawer = React.memo(
     const exportH2HStoryRef = useRef(handleExportStoryCard);
     exportH2HStoryRef.current = handleExportStoryCard;
 
+    const activeSeasonLabel = String(
+      dataContext.activeSeasonYear || ACTIVE_SEASON_YEAR,
+    );
+
     useEffect(() => {
       if (!opponent || !comparison) return;
       registerStoryAction({
-        label: is2026 ? "Save 9:16 2026 H2H Story" : "Save 9:16 H2H Story",
+        label: is2026
+          ? `Save 9:16 ${activeSeasonLabel} H2H Story`
+          : "Save 9:16 H2H Story",
         onExportStory: () => exportH2HStoryRef.current(),
         isBusy: storyStatus === "busy",
       });
       return () => registerStoryAction(null);
-    }, [opponent, comparison, registerStoryAction, storyStatus, is2026]);
+    }, [
+      opponent,
+      comparison,
+      registerStoryAction,
+      storyStatus,
+      is2026,
+      activeSeasonLabel,
+    ]);
 
     const firstNameA = useMemo(() => {
       const token = String(baseRecord.name || "").trim().split(/\s+/)[0] || "Subject";
@@ -680,7 +694,7 @@ export const ASRCompareDrawer = React.memo(
                     disabled={storyStatus === "busy"}
                     title={
                       is2026
-                        ? "Save 9:16 2026 Head-to-Head Story Card"
+                        ? `Save 9:16 ${activeSeasonLabel} Head-to-Head Story Card`
                         : "Save 9:16 Head-to-Head Story Card"
                     }
                     className={cn(

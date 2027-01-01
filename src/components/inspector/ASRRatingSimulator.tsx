@@ -18,6 +18,7 @@ import { useSessionQueueStore } from "../../store/useSessionQueueStore";
 import { fetchPlayerDetail, promoteToFullSnapshot } from "../../hooks/useASRData";
 import { extractPlayerClearedSkills } from "../../lib/asr-snapshot";
 import {
+  ACTIVE_SEASON_YEAR,
   QUALIFICATION_CHALLENGES_REQUIRED,
   RATING_SCORECARD_SLOTS,
   cn,
@@ -432,6 +433,8 @@ export const ASRRatingSimulator = React.memo(
     const playerList_F_2026 = useDataStore((s) => s.playerList_F_2026);
     const snapshotKind = useDataStore((s) => s.snapshotKind);
     const hydratedPlayers = useDataStore((s) => s.hydratedPlayers);
+    const storeSeasonYear = useDataStore((s) => s.activeSeasonYear);
+    const activeSeasonLabel = String(storeSeasonYear || ACTIVE_SEASON_YEAR);
 
     const [isOpen, setIsOpen] = useState(Boolean(defaultOpen));
     const [tab, setTab] = useState<"sandbox" | "goal">("sandbox");
@@ -699,7 +702,9 @@ export const ASRRatingSimulator = React.memo(
                       isDark ? "text-zinc-100" : "text-zinc-900",
                     )}
                   >
-                    {is2026 ? "2026 STAT SIMULATOR" : "STAT SIMULATOR"}
+                    {is2026
+                      ? `${activeSeasonLabel} STAT SIMULATOR`
+                      : "STAT SIMULATOR"}
                   </div>
                   <div
                     className={cn(
@@ -751,7 +756,9 @@ export const ASRRatingSimulator = React.memo(
                       isDark ? "text-zinc-100" : "text-zinc-900",
                     )}
                   >
-                    {is2026 ? "2026 STAT SIMULATOR" : "STAT SIMULATOR"}
+                    {is2026
+                      ? `${activeSeasonLabel} STAT SIMULATOR`
+                      : "STAT SIMULATOR"}
                   </div>
                   <div
                     className={cn(

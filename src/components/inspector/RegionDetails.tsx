@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { MapPin } from "lucide-react";
 import {
+  ACTIVE_SEASON_YEAR,
   UNRANKED_DIVIDER_LABEL,
   cn,
   normalizeName,
@@ -100,7 +101,7 @@ export const RegionDetails = React.memo(
 
     const storeSeasonYear = useDataStore((s) => s.activeSeasonYear);
     const activeSeasonLabel = String(
-      storeSeasonYear || dataContext.activeSeasonYear || 2026,
+      storeSeasonYear || dataContext.activeSeasonYear || ACTIVE_SEASON_YEAR,
     );
     const eventTypeMode = searchParams.get("eventType");
     const legacyUrlMode = searchParams.get("mode");

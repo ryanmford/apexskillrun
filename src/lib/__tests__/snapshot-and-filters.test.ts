@@ -225,6 +225,7 @@ describe("Split-Snapshot Serialization & Lazy Payloads", () => {
       rSet: setsCsv,
       hasTotalError: false,
       hasPartialError: false,
+      seasonYear: 2026,
     }) as unknown as ASRDataContext;
 
     // Add > 60 recentFeed items to verify directory snapshot caps recentFeed at 60

@@ -2,6 +2,7 @@ import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
 import {
+  ACTIVE_SEASON_YEAR,
   CONFIG,
   createSlug,
   formatYYYYMMDD,
@@ -564,9 +565,9 @@ async function main() {
       ogFileName: "rankings.png",
       title: "GLOBAL RANKINGS — APEX SKILL RUN",
       ogTitle: "GLOBAL RANKINGS",
-      description: `All-Time & 2026 leaderboards across ${totalPlayers} players, ${totalChallenges} challenges, ${totalSends} sends, and ${totalCountries} countries.`,
+      description: `All-Time & ${String(computed.activeSeasonYear || ACTIVE_SEASON_YEAR)} leaderboards across ${totalPlayers} players, ${totalChallenges} challenges, ${totalSends} sends, and ${totalCountries} countries.`,
       ogHeadline: "GLOBAL RANKINGS",
-      ogSubline: "ALL-TIME & 2026 SEASON LEADERBOARDS",
+      ogSubline: `ALL-TIME & ${String(computed.activeSeasonYear || ACTIVE_SEASON_YEAR)} SEASON LEADERBOARDS`,
       ogEyebrow: "LEADERBOARDS",
       stats: globalStats,
       jsonLd: webAppJsonLd,

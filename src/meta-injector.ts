@@ -416,7 +416,7 @@ export async function getPageMeta(
         ogTitle: "GLOBAL RANKINGS",
         description: baseDesc,
         ogHeadline: "GLOBAL RANKINGS",
-        ogSubline: "ALL-TIME & 2026 SEASON LEADERBOARDS",
+        ogSubline: `ALL-TIME & ${ACTIVE_SEASON_YEAR} SEASON LEADERBOARDS`,
         ogEyebrow: "LEADERBOARDS",
       };
     }
@@ -1016,11 +1016,16 @@ export async function getPageMeta(
           { value: String(totalCountries), label: "COUNTRIES" },
         ];
       } else if (parts[0] === "rankings" || parts[0] === "stats") {
+        const activeSeasonLabel = String(
+          Number(
+            (activeData as { activeSeasonYear?: number })?.activeSeasonYear,
+          ) || ACTIVE_SEASON_YEAR,
+        );
         title = "GLOBAL RANKINGS — APEX SKILL RUN";
         ogTitle = "GLOBAL RANKINGS";
-        description = `All-Time & 2026 leaderboards across ${totalPlayers} players, ${totalSkills} challenges, ${totalRuns} sends, and ${totalCountries} countries.`;
+        description = `All-Time & ${activeSeasonLabel} leaderboards across ${totalPlayers} players, ${totalSkills} challenges, ${totalRuns} sends, and ${totalCountries} countries.`;
         ogHeadline = "GLOBAL RANKINGS";
-        ogSubline = "ALL-TIME & 2026 SEASON LEADERBOARDS";
+        ogSubline = `ALL-TIME & ${activeSeasonLabel} SEASON LEADERBOARDS`;
         ogEyebrow = "LEADERBOARDS";
         ogType = "directory";
         ogStats = globalStats;

@@ -270,6 +270,7 @@ describe("ASR End-to-End Pipeline (computeAllState)", () => {
       rSet: setsCsv,
       hasTotalError: false,
       hasPartialError: false,
+      seasonYear: 2026,
     });
 
     type RankedPlayerEntry = Exclude<
@@ -374,6 +375,7 @@ describe("ASR End-to-End Pipeline (computeAllState)", () => {
       rSet: goldenSetsCsv,
       hasTotalError: false,
       hasPartialError: false,
+      seasonYear: 2026,
     });
 
     const records = state.skillRecords_M_AT["GOLDEN 4"];
@@ -1361,6 +1363,7 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
       rSet,
       hasTotalError: false,
       hasPartialError: false,
+      seasonYear: 2026,
     });
 
     const pioneerAT = computed.data.find((p) => p.pKey === "zackpioneer");
@@ -1426,6 +1429,7 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
       rSet,
       hasTotalError: false,
       hasPartialError: false,
+      seasonYear: 2026,
     });
 
     // 1. Ghost challenge absent from SETS never enters masterSkillList, recentFeed, or player stats
@@ -1480,6 +1484,16 @@ describe("URL Safety, Video Embed Resolver, Dates & Feed Integrity", () => {
     // 1. America/Denver rollover boundary: 2026-12-31 23:30 MST -> 2026, 2027-01-01 00:05 MST -> 2027
     expect(resolveActiveSeasonYear(new Date("2027-01-01T06:30:00Z"))).toBe(2026);
     expect(resolveActiveSeasonYear(new Date("2027-01-01T07:05:00Z"))).toBe(2027);
+    expect(
+      computeAllState({
+        rM: "",
+        rF: "",
+        rLive: "",
+        rSet: "",
+        hasTotalError: false,
+        hasPartialError: false,
+      }).activeSeasonYear,
+    ).toBe(resolveActiveSeasonYear());
 
     // 2. SETS catalog WITHOUT a 2027? column on ALL-TIME challenges + one explicit 2027? = FALSE override
     const rSet = [

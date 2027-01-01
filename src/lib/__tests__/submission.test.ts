@@ -974,7 +974,7 @@ describe("CSV parser pending approval gates & snapshot sync", () => {
     const sets = processSetListData(
       '"","#","Course","CHALLENGE STATS Points","City","Country","Flag","GAME MODE All-time?","2026?"\n"","1","DENVER 1","80","Denver","USA","🇺🇸","YES","YES"',
     );
-    const live = processLiveFeedData(liveCsv, {}, sets);
+    const live = processLiveFeedData(liveCsv, {}, sets, { seasonYear: 2026 });
 
     expect(live.allTimeRankings.map((p) => p.name)).toEqual(["Approved Athlete"]);
     // Critical regression check: recentFeed must NEVER leak pending/rejected rows to Home or Live Ticker
@@ -1025,7 +1025,7 @@ describe("CSV parser pending approval gates & snapshot sync", () => {
     const sets = processSetListData(setsCsv);
     expect(sets["GOLDEN 8"]).toBeUndefined();
 
-    const live = processLiveFeedData(liveCsv, {}, sets);
+    const live = processLiveFeedData(liveCsv, {}, sets, { seasonYear: 2026 });
 
     // Only the published DENVER 1 send should enter rankings & recentFeed
     expect(live.allTimeRankings.map((p) => p.name)).toEqual(["Zach Wiegert"]);
@@ -1057,7 +1057,7 @@ describe("CSV parser pending approval gates & snapshot sync", () => {
       '"","2026-12-07","DENVER 1","Alex Rivera","✅","F","","https://youtube.com/shorts/VS84a7Bhui4","","","","","","SND-VOTE02","USA","🇺🇸","","999"',
     ].join("\n");
 
-    const live = processLiveFeedData(liveCsv, {}, sets);
+    const live = processLiveFeedData(liveCsv, {}, sets, { seasonYear: 2026 });
     const runs = live.skillRunsHistory["DENVER 1"] || [];
     expect(runs).toHaveLength(2);
     expect(runs.find((r) => r.name === "Olof Wood")?.feltLvl).toBe(85);
