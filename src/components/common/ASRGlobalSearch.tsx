@@ -1009,7 +1009,24 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
     setActiveIndex(0);
   }, [deferredQuery]);
 
+  const handleDialogKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.key === "Escape" && query.length > 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      setQuery("");
+      setActiveIndex(0);
+      inputRef.current?.focus();
+    }
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Escape" && query.length > 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      setQuery("");
+      setActiveIndex(0);
+      return;
+    }
     if (items.length === 0) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
@@ -1084,6 +1101,7 @@ export const ASRGlobalSearch = React.memo(({ theme }: { theme: "light" | "dark" 
       <div
         ref={dialogRef}
         tabIndex={-1}
+        onKeyDown={handleDialogKeyDown}
         className={cn(
           "relative w-full max-w-xl rounded-2xl border shadow-2xl overflow-hidden flex flex-col max-h-[min(78dvh,var(--asr-search-max-h,78dvh))] outline-none asr-dialog-in",
           theme === "dark"

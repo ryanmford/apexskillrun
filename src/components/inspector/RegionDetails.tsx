@@ -5,6 +5,7 @@ import {
   ACTIVE_SEASON_YEAR,
   UNRANKED_DIVIDER_LABEL,
   cn,
+  normalizeDivisionParam,
   normalizeName,
   fixCountryEntity,
   getCombinedFlags,
@@ -75,7 +76,6 @@ interface RankedRegionalPlayer extends PlayerProfile {
 }
 
 const REGION_VALID_TABS: RegionTab[] = ["players", "challenges"];
-const REGION_VALID_MODES: RegionDivision[] = ["all-time", "2026"];
 
 export const RegionDetails = React.memo(
   ({ region, dataContext, onEntityClick, theme }: RegionDetailsProps) => {
@@ -100,27 +100,15 @@ export const RegionDetails = React.memo(
         : "players";
 
     const storeSeasonYear = useDataStore((s) => s.activeSeasonYear);
-    const activeSeasonLabel = String(
+    const activeSeasonYear = Number(
       storeSeasonYear || dataContext.activeSeasonYear || ACTIVE_SEASON_YEAR,
     );
+    const activeSeasonLabel = String(activeSeasonYear);
     const eventTypeMode = searchParams.get("eventType");
     const legacyUrlMode = searchParams.get("mode");
-    const resolvedUrlMode: RegionDivision =
-      eventTypeMode &&
-      (REGION_VALID_MODES.includes(eventTypeMode as RegionDivision) ||
-        eventTypeMode === activeSeasonLabel ||
-        eventTypeMode === "season")
-        ? eventTypeMode === "all-time"
-          ? "all-time"
-          : "2026"
-        : legacyUrlMode &&
-            (REGION_VALID_MODES.includes(legacyUrlMode as RegionDivision) ||
-              legacyUrlMode === activeSeasonLabel ||
-              legacyUrlMode === "season")
-          ? legacyUrlMode === "all-time"
-            ? "all-time"
-            : "2026"
-          : "all-time";
+    const resolvedUrlMode: RegionDivision = eventTypeMode
+      ? normalizeDivisionParam(eventTypeMode, activeSeasonYear)
+      : normalizeDivisionParam(legacyUrlMode, activeSeasonYear);
 
     const rawDiv = searchParams.get("div");
     const playerDiv: RegionGenderFilter =

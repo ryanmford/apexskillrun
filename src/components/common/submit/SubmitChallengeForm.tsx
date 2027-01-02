@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowUpRight,
@@ -6,11 +6,16 @@ import {
   ChevronRight,
   Copy,
   Loader2,
+  LocateFixed,
   Minus,
   Plus,
+  RotateCcw,
   SlidersHorizontal,
+  WifiOff,
 } from "lucide-react";
 import { appendStoredUtms, cn, CONFIG, getSkillTierConfig } from "../../../lib/asr-utils";
+import { lazyWithRetry } from "../../../lib/lazy-with-retry";
+import { preloadRouteChunk } from "../../../lib/route-preload";
 import {
   formatLocalIsoDate,
   hasCommaSeparatedToken,
@@ -22,8 +27,8 @@ import {
 } from "../../../lib/submission-utils";
 import type { SlotUploadController } from "../../../lib/use-direct-video-upload";
 import { DivisionSegmentedControl } from "../ASRPrimitives";
+import { InlineChunkErrorBoundary } from "../ModalChunkBoundary";
 import { PersonAutocompleteInput } from "./PersonAutocompleteInput";
-import { SpotPinPicker } from "./SpotPinPicker";
 import { VideoProofField } from "./VideoProofField";
 import {
   LEVEL_TIER_PRESETS,
@@ -35,6 +40,10 @@ import {
   type UploadCapabilities,
   type VideoMetaDetected,
 } from "./types";
+
+const SpotPinPicker = lazyWithRetry(() =>
+  import("./SpotPinPicker").then((m) => ({ default: m.SpotPinPicker })),
+);
 
 interface SubmitChallengeFormProps {
   honeypot: string;
@@ -234,6 +243,14 @@ export function SubmitChallengeForm({
   const step2Valid = Boolean(
     parseAndFormatCoordinates(coordsInput) && city.trim() && country.trim(),
   );
+
+  // Pre-warm SpotPinPicker (and Mapbox GL) only once Step 1 is ready or Step 2 is active while online,
+  // keeping Step 1 & idle app warmup free of the ~1.6 MB Mapbox bundle.
+  useEffect(() => {
+    if (!step1Valid && challengeStep !== 2) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    preloadRouteChunk("spot_pin_picker");
+  }, [step1Valid, challengeStep]);
   const step3Valid = Boolean(
     description.trim().length >= 6 &&
       proposedLvl !== null &&
@@ -279,6 +296,12 @@ export function SubmitChallengeForm({
           <button
             key={s.step}
             type="button"
+            onPointerEnter={
+              s.step === 2 ? () => preloadRouteChunk("spot_pin_picker") : undefined
+            }
+            onFocus={
+              s.step === 2 ? () => preloadRouteChunk("spot_pin_picker") : undefined
+            }
             onClick={() => {
               onStepHintChange(null);
               onStepChange(s.step);
@@ -570,50 +593,192 @@ export function SubmitChallengeForm({
             </div>
           )}
 
-          <SpotPinPicker
-            coordsInput={coordsInput}
-            onCoordsChange={(v) => {
-              onCoordsChange(v);
-              onStepHintChange(null);
-            }}
-            onApplyCoordsAndGeocode={onApplyCoordsAndGeocode}
-            onSelectGeocodedPlace={(place) => {
-              onSelectGeocodedPlace(place);
-              onStepHintChange(null);
-            }}
-            city={city}
-            stateProv={stateProv}
-            country={country}
-            onCityChange={(v) => {
-              onCityChange(v);
-              onStepHintChange(null);
-            }}
-            onStateChange={onStateChange}
-            onCountryChange={(v) => {
-              onCountryChange(v);
-              onStepHintChange(null);
-            }}
-            userLocation={userLocation}
-            sessionAnchorCoords={sessionAnchorCoords}
-            onUseCurrentGps={onUseCurrentGps}
-            isLocatingGps={isLocatingGps}
-            isReverseGeocoding={isReverseGeocoding}
-            geoAutoFillVersion={geoAutoFillVersion}
-            geoMessage={geoMessage}
-            onGeoMessage={onGeoMessage}
-            nearbyChallenges={nearbyChallenges}
-            coordsFromVideoMeta={coordsFromVideoMeta}
-            closeInteractiveMapSignal={closeInteractiveMapSignal}
-            onInteractiveMapOpenChange={(open) => {
-              setIsInteractiveMapOpen(open);
-              onInteractiveMapOpenChange?.(open);
-            }}
+          <InlineChunkErrorBoundary
             isDark={isDark}
-            inputCls={compactInputCls}
-            labelCls={labelCls}
-            bodyTextCls={bodyTextCls}
-            surfaceCls={surfaceCls}
-          />
+            renderFallback={({ retry, isOffline }) => (
+              <div className="space-y-2.5">
+                <div
+                  role="status"
+                  className={cn(
+                    "rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs",
+                    surfaceCls,
+                  )}
+                >
+                  <span className="inline-flex items-center gap-1.5 min-w-0">
+                    <WifiOff
+                      size={14}
+                      className={cn(
+                        "shrink-0",
+                        isDark ? "text-amber-400" : "text-amber-600",
+                      )}
+                    />
+                    <span className="truncate">
+                      {isOffline
+                        ? "Map offline — enter GPS & city manually"
+                        : "Map unavailable — enter GPS & city or retry"}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={retry}
+                    className="shrink-0 min-h-[34px] px-2.5 rounded-lg border border-blue-500/40 font-mono text-[11px] font-black uppercase text-blue-500 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw size={12} strokeWidth={2.5} />
+                    <span>RETRY MAP</span>
+                  </button>
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="asr-fallback-coords" className={cn(labelCls, "mb-0")}>
+                    GPS Coordinates (lat, lng)
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      id="asr-fallback-coords"
+                      type="text"
+                      inputMode="decimal"
+                      value={coordsInput}
+                      onChange={(e) => {
+                        onCoordsChange(e.target.value);
+                        onStepHintChange(null);
+                      }}
+                      placeholder="39.73920, -104.99030"
+                      className={cn(compactInputCls, "flex-1 font-mono")}
+                    />
+                    <button
+                      type="button"
+                      onClick={onUseCurrentGps}
+                      disabled={isLocatingGps}
+                      className={cn(
+                        "shrink-0 min-h-[42px] px-3 rounded-xl border font-mono text-xs font-black uppercase inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50",
+                        isDark
+                          ? "border-white/[0.12] text-zinc-200 hover:bg-white/[0.06]"
+                          : "border-black/[0.12] text-zinc-800 hover:bg-black/[0.04]",
+                      )}
+                    >
+                      {isLocatingGps ? (
+                        <Loader2 size={14} className="animate-spin text-blue-500" />
+                      ) : (
+                        <LocateFixed size={14} className="text-blue-500" />
+                      )}
+                      <span>GPS</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div>
+                    <label htmlFor="asr-fallback-city" className={cn(labelCls, "mb-1")}>
+                      City
+                    </label>
+                    <input
+                      id="asr-fallback-city"
+                      type="text"
+                      value={city}
+                      onChange={(e) => {
+                        onCityChange(e.target.value);
+                        onStepHintChange(null);
+                      }}
+                      placeholder="City"
+                      className={compactInputCls}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="asr-fallback-state" className={cn(labelCls, "mb-1")}>
+                      State / Region
+                    </label>
+                    <input
+                      id="asr-fallback-state"
+                      type="text"
+                      value={stateProv}
+                      onChange={(e) => onStateChange(e.target.value)}
+                      placeholder="Optional"
+                      className={compactInputCls}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="asr-fallback-country" className={cn(labelCls, "mb-1")}>
+                      Country
+                    </label>
+                    <input
+                      id="asr-fallback-country"
+                      type="text"
+                      value={country}
+                      onChange={(e) => {
+                        onCountryChange(e.target.value);
+                        onStepHintChange(null);
+                      }}
+                      placeholder="Country"
+                      className={compactInputCls}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+          >
+            <Suspense
+              fallback={
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className={cn(
+                    "min-h-[168px] rounded-2xl border flex items-center justify-center gap-2.5 px-4 py-6",
+                    surfaceCls,
+                  )}
+                >
+                  <Loader2 size={16} className="animate-spin text-blue-500 shrink-0" />
+                  <span className="font-mono text-xs font-bold uppercase tracking-wider opacity-75">
+                    Loading spot picker...
+                  </span>
+                </div>
+              }
+            >
+              <SpotPinPicker
+                coordsInput={coordsInput}
+                onCoordsChange={(v) => {
+                  onCoordsChange(v);
+                  onStepHintChange(null);
+                }}
+                onApplyCoordsAndGeocode={onApplyCoordsAndGeocode}
+                onSelectGeocodedPlace={(place) => {
+                  onSelectGeocodedPlace(place);
+                  onStepHintChange(null);
+                }}
+                city={city}
+                stateProv={stateProv}
+                country={country}
+                onCityChange={(v) => {
+                  onCityChange(v);
+                  onStepHintChange(null);
+                }}
+                onStateChange={onStateChange}
+                onCountryChange={(v) => {
+                  onCountryChange(v);
+                  onStepHintChange(null);
+                }}
+                userLocation={userLocation}
+                sessionAnchorCoords={sessionAnchorCoords}
+                onUseCurrentGps={onUseCurrentGps}
+                isLocatingGps={isLocatingGps}
+                isReverseGeocoding={isReverseGeocoding}
+                geoAutoFillVersion={geoAutoFillVersion}
+                geoMessage={geoMessage}
+                onGeoMessage={onGeoMessage}
+                nearbyChallenges={nearbyChallenges}
+                coordsFromVideoMeta={coordsFromVideoMeta}
+                closeInteractiveMapSignal={closeInteractiveMapSignal}
+                onInteractiveMapOpenChange={(open) => {
+                  setIsInteractiveMapOpen(open);
+                  onInteractiveMapOpenChange?.(open);
+                }}
+                isDark={isDark}
+                inputCls={compactInputCls}
+                labelCls={labelCls}
+                bodyTextCls={bodyTextCls}
+                surfaceCls={surfaceCls}
+              />
+            </Suspense>
+          </InlineChunkErrorBoundary>
         </div>
       )}
 

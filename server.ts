@@ -515,7 +515,7 @@ export async function createApp(options?: CreateAppOptions) {
       }
     });
   } else {
-    const MAX_DYNAMIC_STATIC_CACHE = 24;
+    const MAX_DYNAMIC_STATIC_CACHE = 48;
     const MAX_DYNAMIC_STATIC_FILE_BYTES = 2 * 1024 * 1024;
     interface CachedDynamicStaticAsset {
       mtimeMs: number;
@@ -552,7 +552,8 @@ export async function createApp(options?: CreateAppOptions) {
       }
 
       try {
-        const isImmutableAsset = req.path.startsWith("/assets/");
+        const isImmutableAsset =
+          req.path.startsWith("/assets/") || req.path.startsWith("/fonts/");
         const isNoStore =
           req.path.endsWith("sw.js") ||
           req.path.endsWith("service-worker.js") ||
@@ -562,6 +563,26 @@ export async function createApp(options?: CreateAppOptions) {
           : isImmutableAsset
             ? "public, max-age=31536000, immutable"
             : "public, max-age=300";
+
+        // Fast-path: content-hashed immutable assets never mutate in-place during a process lifetime,
+        // so warm memory hits bypass per-request sidecar + file fs.stat() syscalls altogether.
+        if (isImmutableAsset) {
+          const immutableHit = dynamicStaticCache.get(resolved);
+          if (immutableHit) {
+            dynamicStaticCache.delete(resolved);
+            dynamicStaticCache.set(resolved, immutableHit);
+            await sendCompressedPayload(
+              req,
+              res,
+              immutableHit.raw,
+              mime,
+              immutableHit.etag,
+              cacheControl,
+              { gzip: immutableHit.gzip, brotli: immutableHit.brotli },
+            );
+            return;
+          }
+        }
 
         // Serve pre-compressed .br/.gz sidecar files directly when available
         const acceptEncoding = String(

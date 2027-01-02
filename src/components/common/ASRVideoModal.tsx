@@ -516,7 +516,7 @@ export const ASRVideoModal = () => {
           className={cn(
             "flex flex-col shrink-0 touch-none",
             showEmbed
-              ? "px-3 sm:px-4 pt-[var(--safe-top)] sm:pt-0 bg-black"
+              ? "px-3 sm:px-4 pt-[max(0.625rem,calc(var(--safe-top)+0.375rem))] sm:pt-0 bg-black"
               : "px-4 pt-2.5 sm:pt-2 pb-1.5 border-b border-white/[0.08] bg-[#09090b]",
           )}
         >

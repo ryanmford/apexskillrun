@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AlertTriangle, Loader2, RotateCcw, WifiOff, X } from "lucide-react";
+import { useModalBehavior } from "../../hooks/useModalBehavior";
 import { cn } from "../../lib/core-utils";
 import { isChunkLoadError } from "../../lib/lazy-with-retry";
 import { bumpLazyRetryEpoch } from "../../lib/pwa-reload-guard";
@@ -78,7 +79,155 @@ export function ModalChunkLoadingFallback({
   return typeof document !== "undefined" ? createPortal(overlay, document.body) : overlay;
 }
 
+interface ModalChunkErrorDialogProps {
+  isOpen: boolean;
+  theme: "light" | "dark";
+  title?: string;
+  error: Error | null;
+  onDismiss: () => void;
+  onRetry: () => void;
+}
+
+function ModalChunkErrorDialog({
+  isOpen,
+  theme,
+  title,
+  error,
+  onDismiss,
+  onRetry,
+}: ModalChunkErrorDialogProps) {
+  const dialogCardRef = useRef<HTMLDivElement>(null);
+
+  useModalBehavior(isOpen, onDismiss, dialogCardRef, {
+    kind: "shell",
+    topChrome: "scrim",
+  });
+
+  if (!isOpen) return null;
+
+  const isDark = theme === "dark";
+  const isOffline =
+    typeof navigator !== "undefined" && navigator.onLine === false;
+  const isNetworkOrChunk = isOffline || isChunkLoadError(error);
+  const heading = isOffline
+    ? "Offline — Not Cached Yet"
+    : isNetworkOrChunk
+      ? "Connection Interrupted"
+      : "Panel Error";
+  const message = isOffline
+    ? "Connect once to load this panel. After one online load, it stays cached on your phone for offline sessions."
+    : isNetworkOrChunk
+      ? "Signal dropped before this panel finished downloading. Tap Retry to load it now."
+      : "Something went wrong while rendering this panel. Tap Retry or close and reopen.";
+
+  const dialog = (
+    <div
+      role="alertdialog"
+      aria-modal="true"
+      aria-label={title || heading}
+      data-asr-no-page-zoom="true"
+      onClick={onDismiss}
+      className={cn(
+        "asr-backdrop-in touch-none fixed inset-0 flex items-end sm:items-center justify-center p-4",
+        isDark ? "bg-black/75" : "bg-black/45",
+        Z_LAYER.MODAL,
+      )}
+    >
+      <div
+        ref={dialogCardRef}
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+        className={cn(
+          "w-full max-w-sm rounded-2xl border p-4 shadow-2xl space-y-3 outline-none",
+          isDark
+            ? "bg-zinc-950 border-white/15 text-zinc-100"
+            : "bg-white border-black/12 text-zinc-900",
+        )}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            {isNetworkOrChunk ? (
+              <WifiOff
+                size={16}
+                className={cn(
+                  "shrink-0",
+                  isOffline
+                    ? isDark
+                      ? "text-amber-400"
+                      : "text-amber-600"
+                    : isDark
+                      ? "text-blue-400"
+                      : "text-blue-600",
+                )}
+              />
+            ) : (
+              <AlertTriangle
+                size={16}
+                className={cn(
+                  "shrink-0",
+                  isDark ? "text-rose-400" : "text-rose-600",
+                )}
+              />
+            )}
+            <h3 className="font-display text-sm font-black uppercase tracking-wide leading-tight">
+              {heading}
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={onDismiss}
+            aria-label="Close"
+            className={cn(
+              "min-w-[44px] min-h-[44px] -mt-2 -mr-2 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer",
+              isDark
+                ? "text-zinc-400 hover:text-white hover:bg-white/10"
+                : "text-zinc-500 hover:text-zinc-950 hover:bg-black/5",
+            )}
+          >
+            <X size={16} strokeWidth={2.5} />
+          </button>
+        </div>
+
+        <p
+          className={cn(
+            "text-xs leading-relaxed",
+            isDark ? "text-zinc-400" : "text-zinc-600",
+          )}
+        >
+          {message}
+        </p>
+
+        <div className="grid grid-cols-2 gap-2 pt-0.5">
+          <button
+            type="button"
+            onClick={onDismiss}
+            className={cn(
+              "min-h-[44px] px-3 rounded-xl border font-display text-xs font-black uppercase tracking-wider transition-colors cursor-pointer",
+              isDark
+                ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
+                : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200/80",
+            )}
+          >
+            Close
+          </button>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="min-h-[44px] px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-display text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <RotateCcw size={13} strokeWidth={2.5} />
+            <span>Retry</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  return typeof document !== "undefined" ? createPortal(dialog, document.body) : dialog;
+}
+
 interface ModalChunkErrorBoundaryProps {
+  isOpen?: boolean;
   theme: "light" | "dark";
   title?: string;
   onDismiss: () => void;
@@ -101,8 +250,6 @@ export class ModalChunkErrorBoundary extends React.Component<
     retryNonce: 0,
   };
 
-  private escapeBound = false;
-
   static getDerivedStateFromError(
     error: unknown,
   ): Partial<ModalChunkErrorBoundaryState> {
@@ -114,41 +261,11 @@ export class ModalChunkErrorBoundary extends React.Component<
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
     console.error("[ModalChunkErrorBoundary] Modal failed to load or render:", error, errorInfo);
-    this.syncEscapeListener(true);
-  }
-
-  componentDidUpdate(
-    _prevProps: ModalChunkErrorBoundaryProps,
-    prevState: ModalChunkErrorBoundaryState,
-  ) {
-    if (prevState.hasError !== this.state.hasError) {
-      this.syncEscapeListener(this.state.hasError);
-    }
   }
 
   componentWillUnmount() {
-    this.syncEscapeListener(false);
     if (this.state.hasError) {
       bumpLazyRetryEpoch();
-    }
-  }
-
-  private handleKeyDown = (e: KeyboardEvent) => {
-    if (e.key === "Escape" && this.state.hasError) {
-      e.preventDefault();
-      e.stopPropagation();
-      this.props.onDismiss();
-    }
-  };
-
-  private syncEscapeListener(shouldBind: boolean) {
-    if (typeof window === "undefined") return;
-    if (shouldBind && !this.escapeBound) {
-      window.addEventListener("keydown", this.handleKeyDown, true);
-      this.escapeBound = true;
-    } else if (!shouldBind && this.escapeBound) {
-      window.removeEventListener("keydown", this.handleKeyDown, true);
-      this.escapeBound = false;
     }
   }
 
@@ -170,123 +287,16 @@ export class ModalChunkErrorBoundary extends React.Component<
       );
     }
 
-    const isDark = this.props.theme === "dark";
-    const isOffline =
-      typeof navigator !== "undefined" && navigator.onLine === false;
-    const isNetworkOrChunk = isOffline || isChunkLoadError(this.state.error);
-    const heading = isOffline
-      ? "Offline — Not Cached Yet"
-      : isNetworkOrChunk
-        ? "Connection Interrupted"
-        : "Panel Error";
-    const message = isOffline
-      ? "Connect once to load this panel. After one online load, it stays cached on your phone for offline sessions."
-      : isNetworkOrChunk
-        ? "Signal dropped before this panel finished downloading. Tap Retry to load it now."
-        : "Something went wrong while rendering this panel. Tap Retry or close and reopen.";
-
-    const dialog = (
-      <div
-        role="alertdialog"
-        aria-modal="true"
-        aria-label={this.props.title || heading}
-        data-asr-no-page-zoom="true"
-        onClick={this.props.onDismiss}
-        className={cn(
-          "asr-backdrop-in touch-none fixed inset-0 flex items-end sm:items-center justify-center p-4",
-          isDark ? "bg-black/75" : "bg-black/45",
-          Z_LAYER.MODAL,
-        )}
-      >
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className={cn(
-            "w-full max-w-sm rounded-2xl border p-4 shadow-2xl space-y-3",
-            isDark
-              ? "bg-zinc-950 border-white/15 text-zinc-100"
-              : "bg-white border-black/12 text-zinc-900",
-          )}
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-2 min-w-0">
-              {isNetworkOrChunk ? (
-                <WifiOff
-                  size={16}
-                  className={cn(
-                    "shrink-0",
-                    isOffline
-                      ? isDark
-                        ? "text-amber-400"
-                        : "text-amber-600"
-                      : isDark
-                        ? "text-blue-400"
-                        : "text-blue-600",
-                  )}
-                />
-              ) : (
-                <AlertTriangle
-                  size={16}
-                  className={cn(
-                    "shrink-0",
-                    isDark ? "text-rose-400" : "text-rose-600",
-                  )}
-                />
-              )}
-              <h3 className="font-display text-sm font-black uppercase tracking-wide leading-tight">
-                {heading}
-              </h3>
-            </div>
-            <button
-              type="button"
-              onClick={this.props.onDismiss}
-              aria-label="Close"
-              className={cn(
-                "min-w-[44px] min-h-[44px] -mt-2 -mr-2 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer",
-                isDark
-                  ? "text-zinc-400 hover:text-white hover:bg-white/10"
-                  : "text-zinc-500 hover:text-zinc-950 hover:bg-black/5",
-              )}
-            >
-              <X size={16} strokeWidth={2.5} />
-            </button>
-          </div>
-
-          <p
-            className={cn(
-              "text-xs leading-relaxed",
-              isDark ? "text-zinc-400" : "text-zinc-600",
-            )}
-          >
-            {message}
-          </p>
-
-          <div className="grid grid-cols-2 gap-2 pt-0.5">
-            <button
-              type="button"
-              onClick={this.props.onDismiss}
-              className={cn(
-                "min-h-[44px] px-3 rounded-xl border font-display text-xs font-black uppercase tracking-wider transition-colors cursor-pointer",
-                isDark
-                  ? "bg-zinc-900 border-white/10 text-zinc-200 hover:bg-zinc-800"
-                  : "bg-zinc-100 border-black/10 text-zinc-800 hover:bg-zinc-200/80",
-              )}
-            >
-              Close
-            </button>
-            <button
-              type="button"
-              onClick={this.handleRetry}
-              className="min-h-[44px] px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-display text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <RotateCcw size={13} strokeWidth={2.5} />
-              <span>Retry</span>
-            </button>
-          </div>
-        </div>
-      </div>
+    return (
+      <ModalChunkErrorDialog
+        isOpen={this.props.isOpen ?? true}
+        theme={this.props.theme}
+        title={this.props.title}
+        error={this.state.error}
+        onDismiss={this.props.onDismiss}
+        onRetry={this.handleRetry}
+      />
     );
-
-    return typeof document !== "undefined" ? createPortal(dialog, document.body) : dialog;
   }
 }
 
@@ -295,6 +305,11 @@ interface InlineChunkErrorBoundaryProps {
   resetKey?: string | number;
   backLabel?: string;
   onBack?: () => void;
+  renderFallback?: (ctx: {
+    retry: () => void;
+    error: Error | null;
+    isOffline: boolean;
+  }) => React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -362,9 +377,16 @@ export class InlineChunkErrorBoundary extends React.Component<
       );
     }
 
-    const { isDark, backLabel = "Back", onBack } = this.props;
+    const { isDark, backLabel = "Back", onBack, renderFallback } = this.props;
     const isOffline =
       typeof navigator !== "undefined" && navigator.onLine === false;
+    if (renderFallback) {
+      return renderFallback({
+        retry: this.handleRetry,
+        error: this.state.error,
+        isOffline,
+      });
+    }
     const isNetworkOrChunk = isOffline || isChunkLoadError(this.state.error);
 
     return (

@@ -10,10 +10,13 @@ import {
  * Global LIFO modal stack so only the top-most open modal responds to Escape
  * and document.body scroll lock + scrollbar compensation are reference-counted.
  */
+export type ModalTopChrome = "dark" | "inspector" | "scrim";
+
 interface ModalEntry {
   id: string;
   allowGlobalSearch: boolean;
   kind: ModalHistoryKind;
+  topChrome: ModalTopChrome;
 }
 
 const modalStack: ModalEntry[] = [];
@@ -46,6 +49,16 @@ function getServerTopOpenModalKindSnapshot(): ModalHistoryKind | null {
   return null;
 }
 
+function getTopOpenModalChromeSnapshot(): ModalTopChrome | null {
+  return modalStack.length > 0
+    ? modalStack[modalStack.length - 1].topChrome
+    : null;
+}
+
+function getServerTopOpenModalChromeSnapshot(): ModalTopChrome | null {
+  return null;
+}
+
 export function useHasOpenModal(): boolean {
   return useSyncExternalStore(
     subscribeModalStack,
@@ -59,6 +72,14 @@ export function useTopOpenModalKind(): ModalHistoryKind | null {
     subscribeModalStack,
     getTopOpenModalKindSnapshot,
     getServerTopOpenModalKindSnapshot,
+  );
+}
+
+export function useTopOpenModalChrome(): ModalTopChrome | null {
+  return useSyncExternalStore(
+    subscribeModalStack,
+    getTopOpenModalChromeSnapshot,
+    getServerTopOpenModalChromeSnapshot,
   );
 }
 let savedBodyOverflow: string | null = null;
@@ -122,8 +143,10 @@ function pushModal(
   id: string,
   allowGlobalSearch: boolean,
   kind: ModalHistoryKind,
+  topChrome: ModalTopChrome,
 ) {
   const prevTopKind = getTopOpenModalKindSnapshot();
+  const prevTopChrome = getTopOpenModalChromeSnapshot();
   const wasEmpty = modalStack.length === 0;
   const existingIdx = modalStack.findIndex((m) => m.id === id);
   if (existingIdx !== -1) modalStack.splice(existingIdx, 1);
@@ -166,14 +189,19 @@ function pushModal(
     }
     setBackgroundRootInert(true);
   }
-  modalStack.push({ id, allowGlobalSearch, kind });
-  if (wasEmpty || prevTopKind !== getTopOpenModalKindSnapshot()) {
+  modalStack.push({ id, allowGlobalSearch, kind, topChrome });
+  if (
+    wasEmpty ||
+    prevTopKind !== getTopOpenModalKindSnapshot() ||
+    prevTopChrome !== getTopOpenModalChromeSnapshot()
+  ) {
     notifyModalStackListeners();
   }
 }
 
 function popModal(id: string) {
   const prevTopKind = getTopOpenModalKindSnapshot();
+  const prevTopChrome = getTopOpenModalChromeSnapshot();
   const idx = modalStack.findIndex((m) => m.id === id);
   if (idx !== -1) modalStack.splice(idx, 1);
   if (modalStack.length === 0 && typeof document !== "undefined") {
@@ -204,7 +232,9 @@ function popModal(id: string) {
   }
   if (
     idx !== -1 &&
-    (modalStack.length === 0 || prevTopKind !== getTopOpenModalKindSnapshot())
+    (modalStack.length === 0 ||
+      prevTopKind !== getTopOpenModalKindSnapshot() ||
+      prevTopChrome !== getTopOpenModalChromeSnapshot())
   ) {
     notifyModalStackListeners();
   }
@@ -291,6 +321,7 @@ export function useModalBehavior(
     preventDismiss?: boolean;
     onPreventedDismiss?: () => void;
     kind?: ModalHistoryKind;
+    topChrome?: ModalTopChrome;
     coldEntryBaseUrl?: string | null;
   },
 ) {
@@ -312,6 +343,13 @@ export function useModalBehavior(
         : options?.kind === "lightbox"
           ? "lightbox"
           : "shell";
+  const topChrome: ModalTopChrome =
+    options?.topChrome ??
+    (historyKind === "video" || historyKind === "lightbox"
+      ? "dark"
+      : historyKind === "inspector"
+        ? "inspector"
+        : "scrim");
   const coldEntryBaseUrl = options?.coldEntryBaseUrl ?? null;
 
   useEffect(() => {
@@ -320,7 +358,7 @@ export function useModalBehavior(
     const previouslyFocused =
       typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null;
 
-    pushModal(id, allowGlobalSearch, historyKind);
+    pushModal(id, allowGlobalSearch, historyKind, topChrome);
 
     const stateKey = getHistoryStateKey(historyKind);
     let stateToken: string | null = null;
@@ -558,6 +596,7 @@ export function useModalBehavior(
     allowGlobalSearch,
     enableBackClose,
     historyKind,
+    topChrome,
     coldEntryBaseUrl,
   ]);
 }

@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { brotliAsync, gzipAsync } from "../server/compression.ts";
 import {
   ACTIVE_SEASON_YEAR,
+  normalizeDivisionParam,
   normalizeName,
   createSlug,
   CONFIG,
@@ -554,12 +555,7 @@ export async function getPageMeta(
       2026;
     const rawEventType =
       searchParams.get("mode") || searchParams.get("eventType");
-    const eventType: "all-time" | "2026" =
-      rawEventType === "2026" ||
-      rawEventType === "season" ||
-      rawEventType === String(activeSeasonYear)
-        ? "2026"
-        : "all-time";
+    const eventType = normalizeDivisionParam(rawEventType, activeSeasonYear);
 
     if (parts[0] === "players" && parts[1]) {
       const decoded = safeDecodeSegment(parts[1]);
@@ -574,8 +570,9 @@ export async function getPageMeta(
         Boolean(slug) &&
         (normalizeName(p.name || "") === slug ||
           (rawSlug && createSlug(p.name || "") === rawSlug));
+      const divisionMatch = rankData.find(matchPlayer);
       const player =
-        rankData.find(matchPlayer) ||
+        divisionMatch ||
         (activeData.data || []).find(matchPlayer) ||
         (slug ? activeData.atMet?.[slug] : undefined);
 
@@ -598,6 +595,7 @@ export async function getPageMeta(
           setsCount: setterData?.sets || 0,
           eventType,
           seasonYear: activeSeasonYear,
+          isAllTimeFallback: !isAllTime && !divisionMatch && !lbEntry,
         });
 
         title = card.title;

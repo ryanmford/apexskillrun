@@ -38,7 +38,7 @@ export function LocalVideoLightbox({
       aria-modal="true"
       aria-label={ariaLabel || title}
       data-asr-no-page-zoom="true"
-      className={`fixed inset-0 ${Z_LAYER.LIGHTBOX} bg-black/90 flex items-center justify-center p-4 touch-none asr-backdrop-in`}
+      className={`fixed inset-0 ${Z_LAYER.LIGHTBOX} bg-black/90 flex items-center justify-center px-4 pt-[max(1rem,calc(var(--safe-top)+0.5rem))] pb-[max(1rem,calc(var(--safe-bottom)+0.5rem))] sm:p-4 touch-none asr-backdrop-in`}
       onClick={onClose}
     >
       <div

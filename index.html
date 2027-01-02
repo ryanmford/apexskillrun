@@ -120,6 +120,21 @@
         document.documentElement.style.backgroundColor = bg;
         document.documentElement.style.color = fg;
         document.documentElement.style.colorScheme = isDark ? "dark" : "light";
+        try {
+          var ua = navigator.userAgent || "";
+          var isIOS =
+            /iP(ad|hone|od)/i.test(ua) ||
+            (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+          var isStandalone =
+            Boolean(navigator.standalone) ||
+            Boolean(
+              window.matchMedia &&
+                window.matchMedia("(display-mode: standalone)").matches
+            );
+          if (isIOS && isStandalone) {
+            document.documentElement.dataset.iosPwa = "true";
+          }
+        } catch (e) {}
         var meta = document.getElementById("asr-theme-color");
         if (meta) meta.setAttribute("content", bg);
       })();

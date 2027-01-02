@@ -20,6 +20,7 @@ const ROUTE_LOADERS: Record<string, () => Promise<unknown>> = {
   hof: () => import("../components/views/RankingsView"),
   submit: () => import("../components/common/ASRSubmitModal"),
   submit_challenge: () => import("../components/common/submit/SubmitChallengeForm"),
+  spot_pin_picker: () => import("../components/common/submit/SpotPinPicker"),
   submit_receipts: () => import("../components/common/submit/SubmitReceiptsSection"),
   submit_confirmation: () => import("../components/common/submit/SubmitConfirmation"),
   search: () => import("../components/common/ASRGlobalSearch"),
@@ -177,7 +178,7 @@ export function preloadRouteChunk(
         ? "challenges"
         : key;
 
-  if (normalizedKey === "challenges") {
+  if (normalizedKey === "challenges" || normalizedKey === "spot_pin_picker") {
     ensureMapboxPreconnect();
   } else if (normalizedKey === "submit") {
     ensureMapboxPreconnect();

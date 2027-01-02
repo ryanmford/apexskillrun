@@ -111,8 +111,8 @@ export const ASRModalShell = ({
       className={cn(
         "group/modal fixed inset-0 flex justify-center overflow-hidden pointer-events-auto",
         mobileSheet
-          ? "items-end px-0 pt-[var(--asr-vv-top,0px)] pb-[var(--asr-vv-bottom,0px)] sm:items-center sm:px-6 sm:pt-[max(1.5rem,var(--asr-vv-top,0px))] sm:pb-[max(1.5rem,var(--asr-vv-bottom,0px))]"
-          : "items-center px-4 pt-[max(1rem,var(--asr-vv-top,0px))] pb-[max(1rem,var(--asr-vv-bottom,0px))] sm:px-6 sm:pt-[max(1.5rem,var(--asr-vv-top,0px))] sm:pb-[max(1.5rem,var(--asr-vv-bottom,0px))]",
+          ? "items-end px-0 pt-[max(0.75rem,calc(var(--safe-top)+0.375rem),var(--asr-vv-top,0px))] pb-[var(--asr-vv-bottom,0px)] sm:items-center sm:px-6 sm:pt-[max(1.5rem,var(--asr-vv-top,0px))] sm:pb-[max(1.5rem,var(--asr-vv-bottom,0px))]"
+          : "items-center px-4 pt-[max(1rem,calc(var(--safe-top)+0.5rem),var(--asr-vv-top,0px))] pb-[max(1rem,var(--asr-vv-bottom,0px))] sm:px-6 sm:pt-[max(1.5rem,var(--asr-vv-top,0px))] sm:pb-[max(1.5rem,var(--asr-vv-bottom,0px))]",
         zLayer,
         isMinimized && "hidden pointer-events-none",
       )}
@@ -135,8 +135,8 @@ export const ASRModalShell = ({
         className={cn(
           "relative w-full shadow-2xl overflow-hidden flex flex-col outline-none asr-dialog-in border",
           mobileSheet
-            ? "rounded-t-2xl rounded-b-none sm:rounded-2xl max-h-[min(94dvh,var(--asr-modal-max-h,94dvh))] sm:max-h-[min(90dvh,var(--asr-modal-max-h,90dvh))]"
-            : "rounded-2xl max-h-[min(92dvh,var(--asr-modal-max-h,92dvh))]",
+            ? "rounded-t-2xl rounded-b-none sm:rounded-2xl max-h-[min(calc(100dvh-max(0.75rem,calc(var(--safe-top)+0.375rem))),var(--asr-modal-max-h,94dvh))] sm:max-h-[min(90dvh,var(--asr-modal-max-h,90dvh))]"
+            : "rounded-2xl max-h-[min(calc(100dvh-max(2rem,calc(var(--safe-top)+1rem))),var(--asr-modal-max-h,92dvh))]",
           heightClass,
           mobileSheet &&
             !footer &&

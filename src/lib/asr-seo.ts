@@ -3,6 +3,7 @@ import {
   CONFIG,
   formatLocation,
   getCombinedFlags,
+  getSetterLevel,
   getSkillRating,
   normalizeName,
   resolvePlayerCountries,
@@ -82,10 +83,7 @@ export interface EntitySocialCardPayload {
 }
 
 export function computeSetterCertLevel(impact: number, sets: number): 0 | 1 | 2 | 3 {
-  if (impact >= 1000 && sets >= 100) return 3;
-  if (impact >= 100 && sets >= 10) return 2;
-  if (impact >= 10 && sets >= 3) return 1;
-  return 0;
+  return Number(getSetterLevel(impact, sets) || 0) as 0 | 1 | 2 | 3;
 }
 
 export function computeTieAwareTeamRanks(list: TeamProfile[]): number[] {
@@ -243,6 +241,7 @@ export function buildPlayerSocialCard(opts: {
   setsCount?: number;
   eventType?: "all-time" | "2026";
   seasonYear?: number;
+  isAllTimeFallback?: boolean;
 }): EntitySocialCardPayload {
   const {
     player,
@@ -250,23 +249,35 @@ export function buildPlayerSocialCard(opts: {
     setsCount = 0,
     eventType = "all-time",
     seasonYear,
+    isAllTimeFallback = false,
   } = opts;
   const isAllTime = eventType === "all-time";
+  const zeroSeasonalFallback = !isAllTime && !lbEntry && isAllTimeFallback;
   const seasonLabel = String(seasonYear || ACTIVE_SEASON_YEAR || 2026);
   const flags = getCombinedFlags(player).trim();
   const flagPrefix = flags && flags !== "🏳️" ? `${flags} ` : "";
   const upperName = String(player.name || "").trim().toUpperCase();
   const pureName = `${flagPrefix}${upperName}`;
 
-  const rawRank = lbEntry?.rank || "UR";
+  const rawRank = zeroSeasonalFallback ? "UR" : lbEntry?.rank || "UR";
   const rankDisplay = rawRank === "UR" ? "UR" : `#${rawRank}`;
-  const rating = Number(lbEntry?.rating ?? player.rating ?? 0).toFixed(2);
+  const rating = Number(
+    zeroSeasonalFallback ? 0 : (lbEntry?.rating ?? player.rating ?? 0),
+  ).toFixed(2);
   const challenges = Math.round(
-    Number(lbEntry?.challenges ?? player.challenges ?? 0),
+    Number(
+      zeroSeasonalFallback ? 0 : (lbEntry?.challenges ?? player.challenges ?? 0),
+    ),
   );
-  const sends = Math.round(Number(lbEntry?.sends ?? player.sends ?? 0));
+  const sends = Math.round(
+    Number(zeroSeasonalFallback ? 0 : (lbEntry?.sends ?? player.sends ?? 0)),
+  );
   const firstSends = Math.round(
-    Number(lbEntry?.firstSends ?? player.firstSends ?? 0),
+    Number(
+      zeroSeasonalFallback
+        ? 0
+        : (lbEntry?.firstSends ?? player.firstSends ?? 0),
+    ),
   );
 
   const affilRaw =

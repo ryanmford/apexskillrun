@@ -1082,7 +1082,7 @@ describe("SEO Meta-Tag Injection & Schema.org JSON-LD", () => {
       },
     });
     expect(setterCard.ogTitle).toBe("🇺🇸 RYAN FORD");
-    expect(setterCard.ogEyebrow).toBe("SETTER / LVL 2");
+    expect(setterCard.ogEyebrow).toBe("SETTER / LVL 1");
     expect(setterCard.ogStats).toContainEqual({ value: "4.90", label: "COINS" });
 
     const teamA = {

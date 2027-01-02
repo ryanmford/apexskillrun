@@ -282,6 +282,26 @@ export function isPrivateOrLoopbackHost(hostname: string): boolean {
   ) {
     return true;
   }
+  // Block single-label decimal/octal/hex integer IPv4 literals (e.g. 2130706433 or 0x7f000001 = 127.0.0.1)
+  if (/^(?:0x[0-9a-f]+|\d+)$/i.test(h)) {
+    return true;
+  }
+  // Canonicalize shorthand or hex/octal dotted numeric IPv4 literals (e.g. 127.1, 0177.0.0.1, 0x7f.0.0.1)
+  if (
+    !h.includes(":") &&
+    /^(?:0x[0-9a-f]+|\d+)(?:\.(?:0x[0-9a-f]+|\d+))+$/i.test(h) &&
+    (!/^\d{1,3}(?:\.\d{1,3}){3}$/.test(h) || /(?:^|\.)0\d/.test(h))
+  ) {
+    try {
+      const canonical = new URL(`http://${h}`).hostname.toLowerCase();
+      if (canonical && canonical !== h) {
+        return isPrivateOrLoopbackHost(canonical);
+      }
+    } catch {
+      // Malformed/overflow numeric IPv4 literal — reject conservatively
+    }
+    return true;
+  }
   if (
     /^0\./.test(h) ||
     /^127\./.test(h) ||
@@ -293,8 +313,9 @@ export function isPrivateOrLoopbackHost(hostname: string): boolean {
     return true;
   }
   if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(h)) {
-    const firstOctet = Number(h.split(".")[0]);
-    if (firstOctet >= 224) return true;
+    const octets = h.split(".").map(Number);
+    if (octets.some((o) => !Number.isFinite(o) || o > 255)) return true;
+    if (octets[0] >= 224) return true;
   }
   const m172 = h.match(/^172\.(\d{1,3})\./);
   if (m172) {

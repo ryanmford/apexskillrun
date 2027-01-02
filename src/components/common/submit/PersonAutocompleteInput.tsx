@@ -522,6 +522,7 @@ export function PersonAutocompleteInput({
                   window.clearTimeout(blurTimerRef.current);
                   blurTimerRef.current = null;
                 }
+                restoreSingleOnCancelRef.current = null;
                 emitState(committedRef.current, "");
                 setOpen(true);
                 setActiveIndex(-1);

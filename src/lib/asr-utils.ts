@@ -2237,7 +2237,13 @@ export const normalizeCalendarDateString = (
     }
   }
   const parsed = parseCalendarDate(raw);
-  if (!parsed || parsed.getTime() <= 0) return "";
+  if (
+    !parsed ||
+    parsed.getTime() <= 0 ||
+    Date.UTC(parsed.getFullYear(), parsed.getMonth(), parsed.getDate()) <= 0
+  ) {
+    return "";
+  }
   return formatYYYYMMDD(parsed);
 };
 

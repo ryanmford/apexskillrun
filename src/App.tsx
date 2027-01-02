@@ -44,7 +44,8 @@ const InspectorBody = lazyWithRetry(() => import("./components/inspector/Inspect
 import { RouteScrollRestoration } from "./components/common/RouteScrollRestoration";
 import {
   hasBlockingModalForSearch,
-  useTopOpenModalKind,
+  useTopOpenModalChrome,
+  type ModalTopChrome,
 } from "./hooks/useModalBehavior";
 import { useAppStore } from "./store/useAppStore";
 import { useDataStore } from "./store/useDataStore";
@@ -802,36 +803,66 @@ function MainAppContent({
 
   const overHero = view === "home" && !isHeroScrolled;
   const overDarkHero = overHero && theme === "dark";
-  const topModalKind = useTopOpenModalKind();
+  const topModalChrome = useTopOpenModalChrome();
 
-  // Keep iOS Safari / standalone status-bar tint (#asr-theme-color) matched to the true top-edge surface
-  // so Light Mode never paints a #FAFAFA white top wash over dark modal/video/search scrims or #FFFFFF sticky headers
+  // Keep iOS 26 Safari / standalone PWA status-bar tint (#asr-theme-color), root colorScheme,
+  // and html/body overscroll background matched to the top-most LIFO surface without toggling .dark on #root.
   useLayoutEffect(() => {
-    const themeMeta = document.getElementById("asr-theme-color");
-    if (!themeMeta) return;
-    const hasDarkTopOverlay =
-      Boolean(playingVideoUrl) ||
-      isSearchOpen ||
-      (isSubmitModalOpen && !isSubmitMinimized) ||
-      showOnboarding ||
-      Boolean(storyCardPreview) ||
-      topModalKind === "video" ||
-      topModalKind === "lightbox" ||
-      topModalKind === "shell";
+    const isDarkTheme = theme === "dark";
+    const baseBg = isDarkTheme ? "#030303" : "#FAFAFA";
+
+    let effectiveChrome: ModalTopChrome | null = topModalChrome;
+    if (!effectiveChrome) {
+      if (playingVideoUrl) {
+        effectiveChrome = "dark";
+      } else if (
+        isSearchOpen ||
+        (isSubmitModalOpen && !isSubmitMinimized) ||
+        showOnboarding ||
+        storyCardPreview
+      ) {
+        effectiveChrome = "scrim";
+      }
+    }
 
     let metaColor: string;
-    if (hasDarkTopOverlay) {
+    let rootBg: string;
+    let rootColorScheme: "light" | "dark";
+
+    if (effectiveChrome === "dark") {
       metaColor = "#030303";
-    } else if (theme === "dark") {
-      metaColor = topModalKind === "inspector" || overHero ? "#030303" : "#09090b";
+      rootBg = "#030303";
+      rootColorScheme = "dark";
+    } else if (effectiveChrome === "scrim") {
+      metaColor = "#030303";
+      rootBg = baseBg;
+      rootColorScheme = isDarkTheme ? "dark" : "light";
+    } else if (effectiveChrome === "inspector") {
+      metaColor = isDarkTheme ? "#030303" : "#FFFFFF";
+      rootBg = isDarkTheme ? "#030303" : "#FFFFFF";
+      rootColorScheme = isDarkTheme ? "dark" : "light";
+    } else if (isDarkTheme) {
+      metaColor = overHero ? "#030303" : "#09090b";
+      rootBg = baseBg;
+      rootColorScheme = "dark";
     } else {
-      metaColor = topModalKind !== "inspector" && overHero ? "#FAFAFA" : "#FFFFFF";
+      metaColor = overHero ? "#FAFAFA" : "#FFFFFF";
+      rootBg = baseBg;
+      rootColorScheme = "light";
     }
-    themeMeta.setAttribute("content", metaColor);
+
+    document.documentElement.style.backgroundColor = rootBg;
+    document.documentElement.style.colorScheme = rootColorScheme;
+    document.body.style.backgroundColor = rootBg;
+
+    const themeMeta = document.getElementById("asr-theme-color");
+    if (themeMeta) {
+      themeMeta.setAttribute("content", metaColor);
+    }
   }, [
     theme,
     overHero,
-    topModalKind,
+    topModalChrome,
     playingVideoUrl,
     isSearchOpen,
     isSubmitModalOpen,
@@ -1128,6 +1159,7 @@ function MainAppContent({
       <OfflineIndicator theme={theme} />
       {(isSearchOpen || hasOpenedSearch) && (
         <ModalChunkErrorBoundary
+          isOpen={isSearchOpen}
           theme={theme}
           title="Search"
           onDismiss={() => {

@@ -457,6 +457,62 @@ async function runViewportSmoke(browser, baseUrl, label, viewport, isMobile) {
   }
 }
 
+const HEADLESS_CHROMIUM_ARGS = [
+  "--no-sandbox",
+  "--disable-dev-shm-usage",
+  "--disable-gpu-sandbox",
+  "--disable-background-networking",
+  "--disable-component-update",
+  "--disable-default-apps",
+  "--disable-notifications",
+  "--disable-speech-api",
+  "--disable-sync",
+  "--metrics-recording-only",
+  "--mute-audio",
+  "--no-first-run",
+  "--no-default-browser-check",
+  "--password-store=basic",
+  "--use-mock-keychain",
+];
+
+function buildHeadlessLaunchEnv() {
+  if (process.platform !== "linux") return process.env;
+  // On Ubuntu 24.04 GitHub Actions runners, system google-chrome-stable probes D-Bus on the main thread
+  // and can stall across 2 x 7.5s socket timeouts. Pointing both buses at a non-existent path forces an
+  // immediate ENOENT fast-fail in <1ms without hanging browser startup.
+  const noDbusAddr = "unix:path=/var/empty/asr-no-dbus";
+  return {
+    ...process.env,
+    DBUS_SESSION_BUS_ADDRESS: noDbusAddr,
+    DBUS_SYSTEM_BUS_ADDRESS: noDbusAddr,
+  };
+}
+
+async function launchChromiumWithRetry(chromium, executablePath, maxAttempts = 3) {
+  let lastError = null;
+  const env = buildHeadlessLaunchEnv();
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await chromium.launch({
+        headless: true,
+        timeout: 45_000,
+        env,
+        args: HEADLESS_CHROMIUM_ARGS,
+        ...(executablePath ? { executablePath } : {}),
+      });
+    } catch (err) {
+      lastError = err;
+      console.warn(
+        `[e2e-smoke] Chromium launch attempt ${attempt}/${maxAttempts} failed: ${String(err?.message || err)}`,
+      );
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 750 * attempt));
+      }
+    }
+  }
+  throw lastError;
+}
+
 async function main() {
   const distServer = SERVE_DIST ? await startStaticDistServer() : null;
   const baseUrl = distServer
@@ -465,11 +521,7 @@ async function main() {
 
   const { chromium } = await loadPlaywright();
   const executablePath = resolveChromeExecutable();
-  const browser = await chromium.launch({
-    headless: true,
-    args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu-sandbox"],
-    ...(executablePath ? { executablePath } : {}),
-  });
+  const browser = await launchChromiumWithRetry(chromium, executablePath);
 
   const results = [];
   let failure = null;
